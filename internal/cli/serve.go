@@ -617,12 +617,17 @@ func (s *instance) run(ctx context.Context, listener net.Listener) int {
 	// first would replace the session it restores. The hooks spool what is
 	// refused meanwhile, for the drain below.
 	s.history.restore(ctx, s.tracker)
-	// The configured accounts are listed from the start, not from the first
-	// poll of their dirs, which a missing dir or a failing claude may never
-	// bring. Added after the restore, which keeps nothing of an account the
-	// tracker already knows.
-	s.tracker.AddAccounts(s.configured)
-	s.srv.OpenIngest()
+	// A server stopped by now takes nothing in. Its restore may have been cut
+	// short, and an account or a session it took for new would replace the one
+	// the history keeps.
+	if ctx.Err() == nil {
+		// The configured accounts are listed from the start, not from the
+		// first poll of their dirs, which a missing dir or a failing claude may
+		// never bring. Added after the restore, which keeps nothing of an
+		// account the tracker already knows.
+		s.tracker.AddAccounts(s.configured)
+		s.srv.OpenIngest()
+	}
 	if s.opts.Ready != nil {
 		s.opts.Ready(listener.Addr().String())
 	}

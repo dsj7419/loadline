@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
 	"time"
@@ -41,10 +42,14 @@ type history struct {
 
 // openHistory opens the history database. One that cannot be opened is
 // logged and left out: the dashboard works as well without it, and only
-// forgets what it saw when the server restarts.
+// forgets what it saw when the server restarts. One left unopened because
+// the server was stopped is not logged.
 func (s *instance) openHistory(ctx context.Context, retentionDays int) *history {
 	path := s.opts.Paths.DBFile
 	db, err := store.Open(ctx, path)
+	if causedByStop(ctx, err) {
+		return nil
+	}
 	if err != nil {
 		s.log.Warn("history is off: the dashboard forgets what it saw when the server restarts", "err", err)
 		return nil
@@ -59,6 +64,13 @@ func (s *instance) openHistory(ctx context.Context, retentionDays int) *history 
 		log:       s.log,
 		failures:  s.failures,
 	}
+}
+
+// causedByStop reports whether err says only that ctx, the server's, has
+// ended: the server was stopped while it started, and nothing is wrong with
+// the history.
+func causedByStop(ctx context.Context, err error) bool {
+	return errors.Is(err, context.Canceled) && ctx.Err() != nil
 }
 
 // retentionOf is the span of days, or the longest time.Duration for a span
@@ -79,12 +91,17 @@ func (h *history) recorder() tracker.Recorder {
 }
 
 // restore gives the tracker what the history kept from earlier runs, as far
-// back as the retention reaches, which covers every total the view shows.
+// back as the retention reaches, which covers every total the view shows. It
+// gives all of that or, when the history cannot be read or the server is
+// stopped meanwhile, nothing.
 func (h *history) restore(ctx context.Context, t *tracker.Tracker) {
 	if h == nil {
 		return
 	}
 	restored, skipped, err := h.db.Load(ctx, h.clock().Add(-h.retention))
+	if causedByStop(ctx, err) {
+		return
+	}
 	if err != nil {
 		h.log.Warn("history not restored", "err", err)
 		return
