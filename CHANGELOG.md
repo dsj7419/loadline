@@ -11,6 +11,9 @@ All notable changes to Loadline are recorded here. The format follows
 - On Windows, install and `loadline doctor` skip a `PATH` entry that names no folder, such as `\\`
   or `\\host`, when they look for Git Bash. They looked for a `git.exe` in it, and could wait for
   seconds while Windows searched the network for that host. (#92)
+- On Linux and macOS, `loadline stop` and `loadline install` count a server that has exited as
+  stopped even when its parent process never reaped it, as happens in a container whose first
+  process reaps nothing. They used to wait out their full time and say that it still ran. (#93)
 - A subscription account that goes on working on usage credits at a plan limit shows ON CREDITS on
   its card, and since when, even when no credits are recorded for it in `config.json`. Its spend is
   estimated only from recorded credits, as before, and the card says that none are recorded. (#95)
