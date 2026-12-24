@@ -82,18 +82,55 @@ func TestTracker_CreditsLowAlert(t *testing.T) {
 	}
 }
 
-func TestTracker_CreditsAreLeftOutWithoutGrantsOrAReport(t *testing.T) {
+func TestView_ShowsOnCreditsForASubscriptionWithNothingRecorded(t *testing.T) {
 	h := newSubscribedHarness(t, tracker.Config{Alerts: defaultAlerts})
-	h.tr.Apply(weekly(0, 100))
-	h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 2))
+	h.tr.Apply(weekly(0, 99))
+	h.tr.Apply(weekly(60, 100))
+	h.tr.RecordAPI(request(at(90), s1, "Opus 5.5", 2))
+	h.clock.Set(at(120))
 
 	v := h.tr.Snapshot()
 
-	if got := h.account(dirA).Credits; got != nil {
-		t.Errorf("credits %+v, want none: nothing is recorded or reported", got)
+	want := tracker.CreditsView{
+		Days: 30, OnCreditsSince: tracker.Timestamp(at(60)), Active: true, Source: domain.CreditSourceUnrecorded,
 	}
-	if active := alertsOfKind(v, domain.AlertCreditsActive); len(active) != 1 {
-		t.Errorf("credits_active alerts %+v, want one: the account is on credits all the same", active)
+	if got := h.account(dirA).Credits; got == nil || *got != want {
+		t.Errorf("credits %+v, want %+v: on credits, with no figures", got, want)
+	}
+	active := alertsOfKind(v, domain.AlertCreditsActive)
+	if len(active) != 1 || active[0].Dir != dirA || !active[0].Since.Equal(at(60)) {
+		t.Errorf("credits_active alerts %+v, want one for %s since %v", active, dirA, at(60))
+	}
+	if low := alertsOfKind(v, domain.AlertCreditsLow); len(low) != 0 {
+		t.Errorf("credits_low alerts %+v, want none: no balance is known", low)
+	}
+}
+
+// A spend limit's own figures are shown for as long as they stand, and with
+// no grants to estimate from, the account still shows as on credits after.
+func TestTracker_OnCreditsOutlivesAReportWithNothingRecorded(t *testing.T) {
+	h := newSubscribedHarness(t, tracker.Config{Alerts: defaultAlerts})
+	reporting := weekly(0, 100)
+	reporting.SpendLimit = &domain.SpendLimit{UsedUSD: 12.5, LimitUSD: 50}
+	h.tr.Apply(reporting)
+	h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 2))
+
+	for _, tc := range []struct {
+		sec  int
+		want tracker.CreditsView
+	}{
+		{3599, tracker.CreditsView{
+			BalanceUSD: 50, SpentUSD: 12.5, RemainingUSD: 37.5, Days: 30,
+			OnCreditsSince: tracker.Timestamp(at(0)), Active: true, Source: domain.CreditSourceReported,
+		}},
+		{3600, tracker.CreditsView{
+			Days: 30, OnCreditsSince: tracker.Timestamp(at(0)), Active: true, Source: domain.CreditSourceUnrecorded,
+		}},
+	} {
+		h.clock.Set(at(tc.sec))
+		if got := h.account(dirA).Credits; got == nil || *got != tc.want {
+			t.Errorf("credits %+v at %d s after the report, want %+v", got, tc.sec, tc.want)
+		}
 	}
 }
 

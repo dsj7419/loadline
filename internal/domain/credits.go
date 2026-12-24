@@ -83,6 +83,10 @@ const (
 	// CreditSourceReported figures are a spend limit's, as the status line
 	// reported them.
 	CreditSourceReported CreditSource = "reported"
+	// CreditSourceUnrecorded marks an account on credits that has no grant
+	// recorded and no spend limit reported, so there is nothing to work
+	// figures out from: only Active and OnCreditsSince mean anything.
+	CreditSourceUnrecorded CreditSource = "unrecorded"
 )
 
 // CreditEstimate is where an account's usage credits stand, in US dollars.
