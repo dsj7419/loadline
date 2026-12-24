@@ -174,12 +174,17 @@ func closeDB(ctx context.Context, db *sql.DB) error {
 }
 
 // UpsertSession stores the session as it now stands, and a state change
-// when its state differs from the stored one or the session is new.
+// when its state differs from the stored one or the session is new. It stores
+// neither when the history holds a row of the session that this version cannot
+// read. That row is kept for a version that can, and a state change beside it
+// would no longer fit it.
 func (s *SQLite) UpsertSession(ctx context.Context, session domain.Session) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error { return upsertSession(ctx, tx, session) })
 }
 
-// UpsertAccount stores the account as it now stands.
+// UpsertAccount stores the account as it now stands, unless the history holds
+// a row of it that this version cannot read: that one is kept, for a version
+// that can.
 func (s *SQLite) UpsertAccount(ctx context.Context, a domain.Account) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error { return upsertAccount(ctx, tx, a) })
 }
@@ -223,8 +228,6 @@ func whyDone(ctx context.Context, err error) error {
 }
 
 const (
-	sessionStateSQL = `SELECT state FROM sessions WHERE id = ?`
-
 	upsertSessionSQL = `INSERT INTO sessions (
 		id, dir, kind, pid, name, project_dir, state, wait_reason, end_reason,
 		state_at, started_at, last_seen_at, last_status_at, ended_at,
@@ -284,11 +287,13 @@ func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
 		return fmt.Errorf("store session %s: %w", s.ID, err)
 	}
 
-	var stored string
-	err = tx.QueryRowContext(ctx, sessionStateSQL, s.ID).Scan(&stored)
-	isNew := errors.Is(err, sql.ErrNoRows)
-	if err != nil && !isNew {
-		return fmt.Errorf("read session %s: %w", s.ID, err)
+	l := &loader{tx: tx}
+	stored, err := l.sessions(ctx, sessionSQL, s.ID)
+	if err != nil {
+		return fmt.Errorf("store session %s: %w", s.ID, err)
+	}
+	if l.skipped.Sessions > 0 {
+		return nil
 	}
 	if _, err := tx.ExecContext(ctx, upsertSessionSQL,
 		s.ID, s.Dir, kind, s.PID, s.Name, s.ProjectDir, state, s.WaitReason, s.EndReason,
@@ -297,7 +302,7 @@ func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
 	); err != nil {
 		return fmt.Errorf("store session %s: %w", s.ID, err)
 	}
-	if !isNew && stored == state {
+	if len(stored) > 0 && stored[0].State == s.State {
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx, insertStateChangeSQL, s.ID, millis(s.StateAt), state, cmp.Or(s.WaitReason, s.EndReason)); err != nil {
@@ -310,6 +315,13 @@ func upsertAccount(ctx context.Context, tx *sql.Tx, a domain.Account) error {
 	auth, err := textOf(a.Auth)
 	if err != nil {
 		return fmt.Errorf("store account %s: %w", a.Dir, err)
+	}
+	l := &loader{tx: tx}
+	if _, err := l.accounts(ctx, accountSQL, a.Dir); err != nil {
+		return fmt.Errorf("store account %s: %w", a.Dir, err)
+	}
+	if l.skipped.Accounts > 0 {
+		return nil
 	}
 	fiveHourPct, fiveHourResets := windowColumns(a.Limits.FiveHour)
 	sevenDayPct, sevenDayResets := windowColumns(a.Limits.SevenDay)
@@ -364,18 +376,23 @@ func addUsage(ctx context.Context, tx *sql.Tx, dir domain.ConfigDir, r domain.AP
 }
 
 const (
-	loadAccountsSQL = `SELECT
+	selectAccountsSQL = `SELECT
 		dir, label, email, plan, org, auth, probed_at,
 		five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at, limits_observed_at
-	FROM accounts ORDER BY dir`
+	FROM accounts `
+	accountSQL      = selectAccountsSQL + `WHERE dir = ?`
+	loadAccountsSQL = selectAccountsSQL + `ORDER BY dir`
 
-	// A session is loaded when it has not ended or was seen since the cut,
-	// and so are its state changes. The first parameter is the ended state.
-	loadSessionsSQL = `SELECT
+	selectSessionsSQL = `SELECT
 		id, dir, kind, pid, name, project_dir, state, wait_reason, end_reason,
 		state_at, started_at, last_seen_at, last_status_at, ended_at,
 		lost, subagents, subagent_ids, metrics_json
-	FROM sessions WHERE state != ? OR last_seen_at >= ? ORDER BY id`
+	FROM sessions `
+	sessionSQL = selectSessionsSQL + `WHERE id = ?`
+	// A session is loaded when it has not ended or was seen since the cut,
+	// and so are its state changes. The first parameter is the ended state.
+	// One without a last-seen time cannot be read, but is to be counted.
+	loadSessionsSQL = selectSessionsSQL + `WHERE state != ? OR coalesce(last_seen_at, state_at, started_at) >= ? ORDER BY id`
 
 	// A timeline runs in the order its changes were written, which a clock
 	// set back puts out of the order of their times.
@@ -395,6 +412,15 @@ const (
 	FROM usage_minutes WHERE minute >= ? ORDER BY rowid`
 )
 
+// Skipped counts the rows Load left out because this version cannot read
+// them: a damaged file or another program left them, or a later version wrote
+// a word in them that this one does not know.
+type Skipped struct {
+	Accounts, Sessions int
+	// Others are rows of the other tables, such as a session's state changes.
+	Others int
+}
+
 // Load returns what a new run of the tracker needs: every account, the
 // sessions that have not ended or were seen at or after since, with their
 // last 50 state changes, and the samples and usage from since on. Each
@@ -402,36 +428,36 @@ const (
 // earlier samples leave open at since, as Prune keeps it, so the spans come
 // back the same whether or not a prune came first. Usage comes in the order
 // its minutes were first written, the order the tracker sums it in. A row
-// that cannot be read is left out and counted in skipped: one that a damaged
-// file or another program left costs that row alone.
-func (s *SQLite) Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped int, err error) {
+// that cannot be read is left out and counted in skipped: it costs that row
+// alone, and UpsertAccount and UpsertSession do not write over it.
+func (s *SQLite) Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped Skipped, err error) {
 	ended, err := textOf(domain.StateEnded)
 	if err != nil {
-		return tracker.Restored{}, 0, fmt.Errorf("load history: %w", err)
+		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
 	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return tracker.Restored{}, 0, fmt.Errorf("load history: begin: %w", err)
+		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	l := &loader{tx: tx}
 	cut := since.UnixMilli()
 	var r tracker.Restored
-	if r.Accounts, err = l.accounts(ctx); err != nil {
-		return tracker.Restored{}, 0, fmt.Errorf("load history: %w", err)
+	if r.Accounts, err = l.accounts(ctx, loadAccountsSQL); err != nil {
+		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
 	}
-	if r.Sessions, err = l.sessions(ctx, ended, cut); err != nil {
-		return tracker.Restored{}, 0, fmt.Errorf("load history: %w", err)
+	if r.Sessions, err = l.sessions(ctx, loadSessionsSQL, ended, cut); err != nil {
+		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
 	}
 	if r.Timelines, err = l.timelines(ctx, ended, cut); err != nil {
-		return tracker.Restored{}, 0, fmt.Errorf("load history: %w", err)
+		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
 	}
 	if r.Samples, err = l.samplesFrom(ctx, cut); err != nil {
-		return tracker.Restored{}, 0, fmt.Errorf("load history: %w", err)
+		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
 	}
 	if r.Usage, err = l.usage(ctx, cut); err != nil {
-		return tracker.Restored{}, 0, fmt.Errorf("load history: %w", err)
+		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
 	}
 	return r, l.skipped, nil
 }
@@ -439,12 +465,12 @@ func (s *SQLite) Load(ctx context.Context, since time.Time) (restored tracker.Re
 // loader reads rows within one transaction, and counts those it cannot read.
 type loader struct {
 	tx      *sql.Tx
-	skipped int
+	skipped Skipped
 }
 
-// each runs query and reads each row it returns with read, skipping and
-// counting a row that read fails on.
-func (l *loader) each(ctx context.Context, what, query string, read func(*sql.Rows) error, args ...any) error {
+// each runs query and reads each row it returns with read, skipping a row
+// that read fails on and counting it in skipped.
+func (l *loader) each(ctx context.Context, skipped *int, what, query string, read func(*sql.Rows) error, args ...any) error {
 	rows, err := l.tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", what, err)
@@ -452,7 +478,7 @@ func (l *loader) each(ctx context.Context, what, query string, read func(*sql.Ro
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		if read(rows) != nil {
-			l.skipped++
+			*skipped++
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -461,9 +487,10 @@ func (l *loader) each(ctx context.Context, what, query string, read func(*sql.Ro
 	return nil
 }
 
-func (l *loader) accounts(ctx context.Context) ([]domain.Account, error) {
+// accounts returns the accounts query reads.
+func (l *loader) accounts(ctx context.Context, query string, args ...any) ([]domain.Account, error) {
 	var accounts []domain.Account
-	err := l.each(ctx, "accounts", loadAccountsSQL, func(rows *sql.Rows) error {
+	err := l.each(ctx, &l.skipped.Accounts, "accounts", query, func(rows *sql.Rows) error {
 		var a domain.Account
 		var auth string
 		var probedAt, fiveHourResets, sevenDayResets, observedAt sql.NullInt64
@@ -483,7 +510,7 @@ func (l *loader) accounts(ctx context.Context) ([]domain.Account, error) {
 		}
 		accounts = append(accounts, a)
 		return nil
-	})
+	}, args...)
 	return accounts, err
 }
 
@@ -494,9 +521,10 @@ func windowOf(pct sql.NullFloat64, resetsAt sql.NullInt64) *domain.Window {
 	return &domain.Window{UsedPct: pct.Float64, ResetsAt: fromMillis(resetsAt)}
 }
 
-func (l *loader) sessions(ctx context.Context, ended string, cut int64) ([]domain.Session, error) {
+// sessions returns the sessions query reads.
+func (l *loader) sessions(ctx context.Context, query string, args ...any) ([]domain.Session, error) {
 	var sessions []domain.Session
-	err := l.each(ctx, "sessions", loadSessionsSQL, func(rows *sql.Rows) error {
+	err := l.each(ctx, &l.skipped.Sessions, "sessions", query, func(rows *sql.Rows) error {
 		var s domain.Session
 		var kind, state, subagentIDs, metrics string
 		var stateAt, startedAt, lastSeenAt, lastStatusAt, endedAt sql.NullInt64
@@ -519,17 +547,22 @@ func (l *loader) sessions(ctx context.Context, ended string, cut int64) ([]domai
 		if err != nil {
 			return err
 		}
+		// The tracker dates every session it records, and does not restore
+		// one without these times.
+		if !stateAt.Valid || !startedAt.Valid || !lastSeenAt.Valid {
+			return errors.New("a time is missing")
+		}
 		s.StateAt, s.StartedAt, s.LastSeenAt = fromMillis(stateAt), fromMillis(startedAt), fromMillis(lastSeenAt)
 		s.LastStatusAt, s.EndedAt = fromMillis(lastStatusAt), fromMillis(endedAt)
 		sessions = append(sessions, s.WithSubagentIDs(ids))
 		return nil
-	}, ended, cut)
+	}, args...)
 	return sessions, err
 }
 
 func (l *loader) timelines(ctx context.Context, ended string, cut int64) (map[domain.SessionID][]domain.Transition, error) {
 	timelines := make(map[domain.SessionID][]domain.Transition)
-	err := l.each(ctx, "state changes", loadTimelinesSQL, func(rows *sql.Rows) error {
+	err := l.each(ctx, &l.skipped.Others, "state changes", loadTimelinesSQL, func(rows *sql.Rows) error {
 		var session domain.SessionID
 		var at sql.NullInt64
 		var state string
@@ -595,7 +628,7 @@ func carriedBefore(samples []domain.Sample, cut int64) []domain.Sample {
 // samples returns the limit samples query reads, each window's in time order.
 func (l *loader) samples(ctx context.Context, query string, cut int64) (map[domain.ConfigDir]domain.WindowSamples, error) {
 	samples := make(map[domain.ConfigDir]domain.WindowSamples)
-	err := l.each(ctx, "limit samples", query, func(rows *sql.Rows) error {
+	err := l.each(ctx, &l.skipped.Others, "limit samples", query, func(rows *sql.Rows) error {
 		var dir domain.ConfigDir
 		var window string
 		var at int64
@@ -622,7 +655,7 @@ func (l *loader) samples(ctx context.Context, query string, cut int64) (map[doma
 
 func (l *loader) usage(ctx context.Context, cut int64) ([]tracker.UsageRow, error) {
 	var usage []tracker.UsageRow
-	err := l.each(ctx, "usage", loadUsageSQL, func(rows *sql.Rows) error {
+	err := l.each(ctx, &l.skipped.Others, "usage", loadUsageSQL, func(rows *sql.Rows) error {
 		var r tracker.UsageRow
 		var minute int64
 		var beganAt sql.NullInt64
@@ -642,8 +675,10 @@ const (
 	pruneUsageSQL        = `DELETE FROM usage_minutes WHERE minute < ?`
 	pruneStateChangesSQL = `DELETE FROM state_changes WHERE at < ?`
 	// A session goes once it was neither seen nor ended since the cut; its
-	// state changes go with it.
-	pruneSessionsSQL = `DELETE FROM sessions WHERE max(coalesce(last_seen_at, 0), coalesce(ended_at, 0)) < ?`
+	// state changes go with it. One that cannot be read goes too, as nothing
+	// else would ever delete it. If what it lacks is its last-seen time, it
+	// goes by the next best one.
+	pruneSessionsSQL = `DELETE FROM sessions WHERE max(coalesce(last_seen_at, state_at, started_at, 0), coalesce(ended_at, 0)) < ?`
 )
 
 // Prune deletes what is older than before: limit samples, usage minutes and

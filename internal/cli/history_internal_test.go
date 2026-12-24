@@ -35,7 +35,7 @@ type heldLoad struct {
 	loading, release chan struct{}
 }
 
-func (h heldLoad) Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped int, err error) {
+func (h heldLoad) Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped store.Skipped, err error) {
 	close(h.loading)
 	select {
 	case <-h.release:
@@ -54,12 +54,12 @@ type failingLoad struct {
 	pruned, closed *int
 }
 
-func (f failingLoad) Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped int, err error) {
+func (f failingLoad) Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped store.Skipped, err error) {
 	if f.stop != nil {
 		f.stop()
 	}
 	if f.err != nil {
-		return tracker.Restored{}, 0, f.err
+		return tracker.Restored{}, store.Skipped{}, f.err
 	}
 	return f.historyDB.Load(ctx, since)
 }
@@ -291,7 +291,12 @@ func newRestoreRun(t *testing.T) restoreRun {
 // an empty one shows nothing.
 func (r restoreRun) everyRow(t *testing.T) map[string][][]any {
 	t.Helper()
-	db, err := sql.Open("sqlite", r.paths.DBFile)
+	return everyRow(t, r.paths.DBFile)
+}
+
+func everyRow(t *testing.T, path string) map[string][][]any {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,8 +352,8 @@ func (r restoreRun) kept(t *testing.T) tracker.Restored {
 	}
 	defer func() { _ = db.Close() }()
 	kept, skipped, err := db.Load(t.Context(), time.Time{})
-	if err != nil || skipped != 0 {
-		t.Fatalf("Load = %d rows skipped, %v", skipped, err)
+	if err != nil || skipped != (store.Skipped{}) {
+		t.Fatalf("Load = %+v rows skipped, %v", skipped, err)
 	}
 	return kept
 }
@@ -373,15 +378,23 @@ func (r restoreRun) use(t *testing.T, client forward.Client, s *instance) tracke
 	if err := client.Send(t.Context(), forward.HookPath, start); err != nil {
 		t.Errorf("a hook's event: %v", err)
 	}
+	sendCall(t, client, "s2", restartT0)
+	return s.tracker.Snapshot()
+}
+
+// sendCall sends the server the usage record of a call session made, which
+// ended at the time at and cost 1.5 dollars.
+func sendCall(t *testing.T, client forward.Client, session string, at time.Time) {
+	t.Helper()
 	call := fmt.Sprintf(`{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"timeUnixNano":"%d","attributes":[`+
-		`{"key":"event.name","value":{"stringValue":"api_request"}},{"key":"session.id","value":{"stringValue":"s2"}},`+
-		`{"key":"model","value":{"stringValue":"claude-opus-5-5"}},{"key":"cost_usd","value":{"doubleValue":1.5}}]}]}]}]}`, restartT0.UnixNano())
+		`{"key":"event.name","value":{"stringValue":"api_request"}},{"key":"session.id","value":{"stringValue":%q}},`+
+		`{"key":"model","value":{"stringValue":"claude-opus-5-5"}},{"key":"cost_usd","value":{"doubleValue":1.5}}]}]}]}]}`, at.UnixNano(), session)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, client.BaseURL+"/v1/logs", strings.NewReader(call))
 	if err != nil {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Loadline-Token", string(r.token))
+	req.Header.Set("X-Loadline-Token", string(client.Token))
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("a usage record: %v", err)
@@ -390,7 +403,6 @@ func (r restoreRun) use(t *testing.T, client forward.Client, s *instance) tracke
 	if res.StatusCode != http.StatusOK {
 		t.Errorf("a usage record: %s", res.Status)
 	}
-	return s.tracker.Snapshot()
 }
 
 // restoreOutcome is what a run left: its log, and how often it pruned and

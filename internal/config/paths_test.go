@@ -199,6 +199,89 @@ func TestResolveConfigDir_CaseIsPreservedOutsideWindows(t *testing.T) {
 	}
 }
 
+// The history is stored under these keys, so an account whose key came out one
+// byte different would lose its past.
+func TestResolveConfigDir_KeysNeverChange(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("Getwd: %v", err)
+	}
+
+	type row struct{ name, home, env, want string }
+	rows := []row{
+		{name: "trailing separator", env: "/srv/Acme/.claude-b/", want: "/srv/Acme/.claude-b"},
+		{name: "backslash is part of a name", env: `/srv/Acme\B/.claude`, want: `/srv/Acme\B/.claude`},
+		{name: "doubled separators", env: "//srv//Acme///.claude", want: "/srv/Acme/.claude"},
+		{name: "dot segments", env: "/srv/./Acme/x/../.claude/.", want: "/srv/Acme/.claude"},
+		{name: "dot segments above the root", env: "/../../srv/Acme", want: "/srv/Acme"},
+		{name: "longer in lower case", env: "/srv/\u023ACME", want: "/srv/\u023ACME"},
+		{name: "shorter in lower case", env: "/srv/\u0130ZM\u0130R", want: "/srv/\u0130ZM\u0130R"},
+		{name: "root", env: "/", want: "/"},
+		{name: "relative", env: "./Accounts//x/../B/", want: cwd + "/Accounts/B"},
+		{name: "current directory", env: ".", want: cwd},
+		{name: "empty", home: "/srv/Acme/", want: "/srv/Acme/.claude"},
+		{name: "empty, with no home", want: cwd + "/.claude"},
+	}
+	if runtime.GOOS == "windows" {
+		lowerCwd := strings.ToLower(cwd)
+		rows = []row{
+			{name: "trailing separator", env: `D:\Work\Acme\.claude-b\`, want: `d:\work\acme\.claude-b`},
+			{name: "mixed separators", env: `D:/Work\Acme//.Claude-B/`, want: `d:\work\acme\.claude-b`},
+			{name: "dot segments", env: `D:\Work\.\Acme\x\..\.claude\.`, want: `d:\work\acme\.claude`},
+			{name: "dot segments above the root", env: `D:\..\..\Work`, want: `d:\work`},
+			{name: "trailing dot", env: `D:\Work\Acme.`, want: `d:\work\acme`},
+			{name: "trailing blank", env: `D:\Work\Acme `, want: `d:\work\acme`},
+			{name: "trailing dots and blanks", env: `D:\Work\Acme. .`, want: `d:\work\acme`},
+			{name: "trailing dot on a folder above", env: `D:\Work.\Acme`, want: `d:\work\acme`},
+			{name: "longer in lower case", env: "D:\\Work\\\u023ACME", want: "d:\\work\\\u2C65cme"},
+			{name: "shorter in lower case", env: "D:\\Work\\\u0130ZM\u0130R", want: `d:\work\izmir`},
+			{name: "folds to another letter only when compared", env: "D:\\Work\\\u017Fite", want: "d:\\work\\\u017Fite"},
+			{name: "share", env: `\\Files\Shared\Acme\`, want: `\\files\shared\acme`},
+			{name: "share, forward slashes", env: `//Files/Shared/x/../Acme`, want: `\\files\shared\acme`},
+			{name: "root of a share", env: `\\Files\Shared`, want: `\\files\shared`},
+			{name: "root of a share, trailing separator", env: `\\Files\Shared\`, want: `\\files\shared\`},
+			{name: "extended-length path", env: `\\?\D:\Work\Acme\`, want: `\\?\d:\work\acme`},
+			{name: "drive root", env: `D:\`, want: `d:\`},
+			{name: "drive root, forward slash", env: `D:/`, want: `d:\`},
+			{name: "relative", env: `.\Accounts//x\../B/`, want: lowerCwd + `\accounts\b`},
+			{name: "current directory", env: ".", want: lowerCwd},
+			{name: "empty", home: `D:/Users/Example/`, want: `d:\users\example\.claude`},
+			{name: "empty, with no home", want: lowerCwd + `\.claude`},
+		}
+	}
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := config.ResolveConfigDir(tc.env, tc.home); string(got) != tc.want {
+				t.Errorf("ResolveConfigDir(%q, %q) = %q, want %q", tc.env, tc.home, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestResolveConfigDir_CleansARelativePathWhenTheWorkingDirectoryIsGone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows keeps a program's working directory from being removed")
+	}
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(gone, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(gone)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		t.Skipf("the system still names the removed working directory, %s", cwd)
+	}
+
+	got := config.ResolveConfigDir("./Accounts//x/../B/", "/srv/acme")
+
+	if want := domain.ConfigDir("Accounts/B"); got != want {
+		t.Errorf("ResolveConfigDir(relative) = %q, want %q", got, want)
+	}
+}
+
 // sameDir compares a resolved key with an expected path, folding case where
 // the key does.
 func sameDir(got domain.ConfigDir, want string) bool {

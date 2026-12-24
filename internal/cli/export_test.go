@@ -29,6 +29,20 @@ const ShutdownTimedOutMessage = shutdownTimedOutMessage
 // closes the history.
 const ShutdownTimeout = shutdownTimeout
 
+// EveryRow returns each table of the history at path with all its rows, and
+// fails the test when one of them has none.
+func EveryRow(t *testing.T, path string) map[string][][]any {
+	t.Helper()
+	return everyRow(t, path)
+}
+
+// SendCall sends the server the usage record of a call session made, which
+// ended at the time at and cost 1.5 dollars.
+func SendCall(t *testing.T, client forward.Client, session string, at time.Time) {
+	t.Helper()
+	sendCall(t, client, session, at)
+}
+
 // TapSendTimeout returns the bound on the tap's post.
 func TapSendTimeout() time.Duration { return tapSendTimeout }
 
