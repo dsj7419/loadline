@@ -1,6 +1,7 @@
 package serverlock_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/timer"
 )
 
 // holdEnv, when set, makes the test binary a process that takes the lock at
@@ -47,7 +49,7 @@ const heldPort = 8289
 // hold takes the lock at path, records itself as serving heldPort, creates
 // ready, and waits to be ended.
 func hold(path, ready string) int {
-	lock, err := serverlock.Acquire(path, 0, nil)
+	lock, err := serverlock.Acquire(context.Background(), path, 0, nil)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -74,7 +76,7 @@ func lockPath(t *testing.T) string {
 
 func acquire(t *testing.T, path string) *serverlock.Lock {
 	t.Helper()
-	lock, err := serverlock.Acquire(path, 0, nil)
+	lock, err := serverlock.Acquire(context.Background(), path, 0, nil)
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}
@@ -94,10 +96,10 @@ type acquired struct {
 	err  error
 }
 
-func acquireAsync(path string, wait time.Duration, clock *clocktest.Clock) <-chan acquired {
+func acquireAsync(ctx context.Context, path string, wait time.Duration, clock *clocktest.Clock) <-chan acquired {
 	done := make(chan acquired, 1)
 	go func() {
-		lock, err := serverlock.Acquire(path, wait, clock.AfterFunc)
+		lock, err := serverlock.Acquire(ctx, path, wait, clock.AfterFunc)
 		done <- acquired{lock, err}
 	}()
 	return done
@@ -143,7 +145,7 @@ func TestAcquire_TwoOpensInOneProcessExcludeEachOther(t *testing.T) {
 	path := lockPath(t)
 	first := acquire(t, path)
 
-	if second, err := serverlock.Acquire(path, 0, nil); !errors.Is(err, serverlock.ErrHeld) {
+	if second, err := serverlock.Acquire(context.Background(), path, 0, nil); !errors.Is(err, serverlock.ErrHeld) {
 		t.Fatalf("a second Acquire while the first holds the lock = %v, %v; want ErrHeld", second, err)
 	}
 	release(t, first)
@@ -195,7 +197,7 @@ func TestAcquire_WaitsUntilTheHolderReleases(t *testing.T) {
 	clock := clocktest.New(t0)
 	const wait = time.Minute
 
-	done := acquireAsync(path, wait, clock)
+	done := acquireAsync(context.Background(), path, wait, clock)
 	t.Cleanup(func() { endWait(t, clock, done, wait) })
 	for elapsed := time.Duration(0); elapsed < 150*time.Millisecond; elapsed += 50 * time.Millisecond {
 		clock.WaitForTimers(t, 2)
@@ -214,7 +216,7 @@ func TestAcquire_WaitsUntilTheHolderReleases(t *testing.T) {
 	if got.err != nil {
 		t.Fatalf("Acquire = %v once the holder released, want the lock", got.err)
 	}
-	if beside, err := serverlock.Acquire(path, 0, nil); !errors.Is(err, serverlock.ErrHeld) {
+	if beside, err := serverlock.Acquire(context.Background(), path, 0, nil); !errors.Is(err, serverlock.ErrHeld) {
 		t.Errorf("Acquire beside the waiter that got the lock = %v, want ErrHeld", err)
 		if beside != nil {
 			release(t, beside)
@@ -229,7 +231,7 @@ func TestAcquire_GivesUpWithErrHeldAfterWait(t *testing.T) {
 	clock := clocktest.New(t0)
 	const wait = 10 * time.Second
 
-	done := acquireAsync(path, wait, clock)
+	done := acquireAsync(context.Background(), path, wait, clock)
 	t.Cleanup(func() { endWait(t, clock, done, wait) })
 	waitArmed(t, clock, wait)
 	clock.Advance(wait - time.Nanosecond)
@@ -244,6 +246,85 @@ func TestAcquire_GivesUpWithErrHeldAfterWait(t *testing.T) {
 	if got.lock != nil || !errors.Is(got.err, serverlock.ErrHeld) {
 		t.Errorf("Acquire once %v had passed = %v, %v; want ErrHeld", wait, got.lock, got.err)
 	}
+}
+
+// A server stopped while it waits, as by Ctrl+C, has nothing left to wait
+// for: Acquire returns with none of the wait gone by, and leaves neither a
+// timer nor an open of the file behind.
+func TestAcquire_ReturnsWhenItsContextEndsDuringTheWait(t *testing.T) {
+	path := lockPath(t)
+	letGo := holdUntilReleased(t, path)
+	clock := clocktest.New(t0)
+	const wait = 10 * time.Second
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	done := acquireAsync(ctx, path, wait, clock)
+	t.Cleanup(func() { endWait(t, clock, done, wait) })
+	waitArmed(t, clock, serverlock.RetryEvery)
+	assertStillWaiting(t, done)
+	cancel()
+
+	got := receive(t, done)
+	if got.lock != nil {
+		release(t, got.lock)
+	}
+	if got.lock != nil || !errors.Is(got.err, context.Canceled) {
+		t.Errorf("Acquire once its context had ended = %v, %v; want context.Canceled", got.lock, got.err)
+	}
+	if left := clock.Pending(); len(left) != 0 {
+		t.Errorf("timers %v left pending", left)
+	}
+	letGo()
+	release(t, acquire(t, path))
+}
+
+// A caller that does not wait asks whether the lock is held, and its
+// context has no part in the answer. The context and the wait are both over
+// from the start here, so a choice between the two would go either way:
+// asked this often, it would give the context's error at least once.
+func TestAcquire_WithNoWaitAHeldLockIsErrHeldWhateverTheContext(t *testing.T) {
+	for name, after := range map[string]timer.AfterFunc{
+		"on the wall clock": nil,
+		"on timers that run at once when due": func(d time.Duration, f func()) (stop func() bool) {
+			if d > 0 {
+				return time.AfterFunc(d, f).Stop
+			}
+			f()
+			return func() bool { return false }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := lockPath(t)
+			holdUntilReleased(t, path)
+			ended, cancel := context.WithCancel(t.Context())
+			cancel()
+
+			for range 50 {
+				lock, err := serverlock.Acquire(ended, path, 0, after)
+
+				if lock != nil {
+					release(t, lock)
+				}
+				if lock != nil || !errors.Is(err, serverlock.ErrHeld) {
+					t.Fatalf("Acquire = %v, %v; want ErrHeld", lock, err)
+				}
+			}
+		})
+	}
+}
+
+// The context bounds the wait alone: a lock that is free is taken, and what
+// to do with it once the context has ended is the caller's to decide.
+func TestAcquire_TakesAFreeLockWhateverTheContext(t *testing.T) {
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	lock, err := serverlock.Acquire(ended, lockPath(t), time.Minute, clocktest.New(t0).AfterFunc)
+	if err != nil {
+		t.Fatalf("Acquire of a free lock = %v, want the lock", err)
+	}
+	release(t, lock)
 }
 
 // startHolder starts a process that takes the lock at path and records
@@ -285,13 +366,13 @@ func startHolder(t *testing.T, path string) (holder *exec.Cmd, end func()) {
 func TestAcquire_TheSystemReleasesTheLockOfAProcessThatEnds(t *testing.T) {
 	path := lockPath(t)
 	_, end := startHolder(t, path)
-	if _, err := serverlock.Acquire(path, 0, nil); !errors.Is(err, serverlock.ErrHeld) {
+	if _, err := serverlock.Acquire(context.Background(), path, 0, nil); !errors.Is(err, serverlock.ErrHeld) {
 		t.Fatalf("Acquire while another process holds the lock = %v, want ErrHeld", err)
 	}
 
 	end()
 
-	lock, err := serverlock.Acquire(path, hangBound, nil)
+	lock, err := serverlock.Acquire(context.Background(), path, hangBound, nil)
 	if err != nil {
 		t.Fatalf("Acquire once the holder had ended = %v, want the lock", err)
 	}

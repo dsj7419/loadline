@@ -1,7 +1,10 @@
 package launch
 
 import (
+	"errors"
+	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -151,5 +154,239 @@ func TestTakesProfile_AgreesWithCommand(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Quotes do not keep cmd.exe from acting on these characters, so neither the
+// path of a batch file nor any of its arguments may hold one.
+func TestCheckBatch(t *testing.T) {
+	const (
+		program = `C:\Program Files (x86)\Example\browser.cmd`
+		openURL = "--app=http://127.0.0.1:1/login?code=0123456789abcdef"
+	)
+	for _, tc := range []struct {
+		name string
+		char rune
+	}{
+		{name: "a double quote", char: '"'},
+		{name: "a percent sign", char: '%'},
+		{name: "an exclamation mark", char: '!'},
+		{name: "an ampersand", char: '&'},
+		{name: "a pipe", char: '|'},
+		{name: "a less-than sign", char: '<'},
+		{name: "a greater-than sign", char: '>'},
+		{name: "a caret", char: '^'},
+		{name: "a carriage return", char: '\r'},
+		{name: "a line feed", char: '\n'},
+		{name: "a NUL", char: 0},
+	} {
+		unsafe := "a" + string(tc.char) + "b"
+		for _, place := range []struct {
+			name, program string
+			args          []string
+			want          int
+		}{
+			{name: "in the first argument", program: program, args: []string{unsafe, openURL}, want: 0},
+			{name: "in a later argument", program: program, args: []string{openURL, unsafe}, want: 1},
+			{name: "in the path", program: `C:\` + unsafe + `\browser.cmd`, args: []string{openURL}, want: -1},
+		} {
+			t.Run(tc.name+" "+place.name, func(t *testing.T) {
+				err := checkBatch(place.program, place.args)
+
+				want := BatchArgError{Program: place.program, Arg: place.want, Char: tc.char}
+				var refused *BatchArgError
+				if !errors.As(err, &refused) || *refused != want {
+					t.Fatalf("checkBatch(%q, %q) = %#v, want %#v", place.program, place.args, err, want)
+				}
+				if !errors.Is(err, ErrUnsafeBatchArgument) {
+					t.Errorf("errors.Is(%v, ErrUnsafeBatchArgument) = false, want true", err)
+				}
+			})
+		}
+	}
+
+	t.Run("a login URL and a path with blanks and brackets are taken", func(t *testing.T) {
+		if err := checkBatch(program, []string{openURL}); err != nil {
+			t.Errorf("checkBatch(%q, %q) = %v, want no error", program, openURL, err)
+		}
+	})
+}
+
+// Go puts a program's path in quotes only for a blank or a tab in it. Without
+// them, cmd.exe takes the program's name to end at any of these characters,
+// and runs what C:\Tools names for C:\Tools(x64)\browser.cmd. With them, or
+// in an argument, it reads each as it is.
+func TestCheckBatch_WhatEndsAPathWithoutQuotes(t *testing.T) {
+	const url = "http://127.0.0.1:1/login?code=0123456789abcdef"
+	for _, char := range "(,;=\u0085\u00a0\u1680\u180e\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000" {
+		t.Run(fmt.Sprintf("%U", char), func(t *testing.T) {
+			bare := `C:\Tools` + string(char) + `x\browser.cmd`
+			assertRefusal(t, checkBatch(bare, []string{url}), BatchArgError{Program: bare, Arg: -1, Char: char})
+
+			for _, taken := range []struct{ program, arg string }{
+				{program: `C:\My Tools` + string(char) + `x\browser.cmd`, arg: url},
+				{program: `C:\Tools\browser.cmd`, arg: url + string(char)},
+				{program: `C:\My Tools\browser.cmd`, arg: url + string(char)},
+			} {
+				if err := checkBatch(taken.program, []string{taken.arg}); err != nil {
+					t.Errorf("checkBatch(%q, %q) = %v, want no error", taken.program, taken.arg, err)
+				}
+			}
+		})
+	}
+}
+
+// cmd.exe takes the quotes off a path that holds an @, or that an argument in
+// quotes of its own follows, and then takes the program's name to end at the
+// path's first blank. A path without quotes loses none.
+func TestCheckBatch_WhatTakesTheQuotesOffAPath(t *testing.T) {
+	const (
+		bare   = `C:\Tools\browser.cmd`
+		quoted = `C:\My Tools\browser.cmd`
+		url    = "http://127.0.0.1:1/login?code=0123456789abcdef"
+	)
+	for _, tc := range []struct {
+		name, program string
+		args          []string
+		// want is the refusal, or nil when the batch file is taken.
+		want *BatchArgError
+	}{
+		{name: "an at sign in a path with a blank", program: `C:\My Tools@home\browser.cmd`, args: []string{url}, want: &BatchArgError{Arg: -1, Char: '@'}},
+		{name: "an at sign in a path with a tab", program: "C:\\My\tTools@home\\browser.cmd", args: []string{url}, want: &BatchArgError{Arg: -1, Char: '@'}},
+		{name: "an at sign in a path without a blank", program: `C:\Tools@home\browser.cmd`, args: []string{url}},
+		{name: "an at sign in an argument", program: quoted, args: []string{url + "@"}},
+		{name: "a blank in an argument after a path with one", program: quoted, args: []string{url, url + " x"}, want: &BatchArgError{Arg: 1, Char: ' '}},
+		{name: "a tab in an argument after a path with a blank", program: quoted, args: []string{url + "\tx"}, want: &BatchArgError{Arg: 0, Char: '\t'}},
+		{name: "a blank and a tab in arguments after a path without a blank", program: bare, args: []string{url + " x", url + "\tx"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkBatch(tc.program, tc.args)
+
+			if tc.want == nil {
+				if err != nil {
+					t.Errorf("checkBatch(%q, %q) = %v, want no error", tc.program, tc.args, err)
+				}
+				return
+			}
+			want := *tc.want
+			want.Program = tc.program
+			assertRefusal(t, err, want)
+		})
+	}
+}
+
+// cmd.exe opens no path that begins with \\?\, the only kind that holds a
+// question mark, and after a blank in one it runs what the text before the
+// blank names. In an argument it reads one as it is, and the login URL has
+// one.
+func TestCheckBatch_AQuestionMark(t *testing.T) {
+	const url = "http://127.0.0.1:1/login?code=0123456789abcdef"
+	for _, path := range []string{`C:\Tools\browser.cmd`, `C:\My Tools\browser.cmd`} {
+		t.Run(path, func(t *testing.T) {
+			extended := `\\?\` + path
+			assertRefusal(t, checkBatch(extended, []string{url}), BatchArgError{Program: extended, Arg: -1, Char: '?'})
+
+			if err := checkBatch(path, []string{url}); err != nil {
+				t.Errorf("checkBatch(%q, %q) = %v, want no error", path, url, err)
+			}
+		})
+	}
+}
+
+// assertRefusal checks that err is the refusal want.
+func assertRefusal(t *testing.T, err error, want BatchArgError) {
+	t.Helper()
+	var refused *BatchArgError
+	if !errors.As(err, &refused) || *refused != want {
+		t.Errorf("the refusal is %#v, want %#v", err, want)
+	}
+}
+
+// Only Windows runs a batch file through cmd.exe: elsewhere a program is run
+// as it is, whatever its name and its path.
+func TestCommand_RefusesABatchFileOnWindowsAlone(t *testing.T) {
+	const url = "http://127.0.0.1:1/login?code=0123456789abcdef"
+	path := filepath.Join(t.TempDir(), "a&b", "browser.cmd")
+	browser := Browser{Pref: path, AppWindow: true}
+	for goos, refuses := range map[string]bool{"windows": true, "linux": false, "darwin": false} {
+		t.Run(goos, func(t *testing.T) {
+			name, args, err := commandOn(goos, url, browser, foundAt(nil))
+
+			if refuses {
+				assertRefusal(t, err, BatchArgError{Program: path, Arg: -1, Char: '&'})
+				return
+			}
+			if want := []string{"--app=" + url}; err != nil || name != path || !slices.Equal(args, want) {
+				t.Errorf("commandOn(%q) = %q %q, %v; want %q %q", goos, name, args, err, path, want)
+			}
+		})
+	}
+	t.Run("this system", func(t *testing.T) {
+		_, _, err := Command(url, browser, foundAt(nil))
+
+		if refused, want := errors.Is(err, ErrUnsafeBatchArgument), runtime.GOOS == "windows"; refused != want {
+			t.Errorf("Command on %s gave %v: refused = %v, want %v", runtime.GOOS, err, refused, want)
+		}
+	})
+}
+
+// cmd.exe looks for a batch file under the very text it is given, and Windows
+// under that text without the dots at its end. So Command starts a batch file
+// by the name that both find, and leaves every other program's name as it is.
+func TestCommand_NamesABatchFileAsWindowsReadsIt(t *testing.T) {
+	const url = "http://127.0.0.1:1/login?code=0123456789abcdef"
+	dir := filepath.Join(t.TempDir(), "My Tools")
+	for _, tc := range []struct{ goos, typed, started string }{
+		{goos: "windows", typed: "browser.cmd.", started: "browser.cmd"},
+		{goos: "windows", typed: "chrome.exe.", started: "chrome.exe."},
+		{goos: "windows", typed: "firefox.exe", started: "firefox.exe"},
+		{goos: "linux", typed: "browser.cmd.", started: "browser.cmd."},
+		{goos: "darwin", typed: "browser.cmd.", started: "browser.cmd."},
+	} {
+		t.Run(tc.goos+" "+tc.typed, func(t *testing.T) {
+			name, _, err := commandOn(tc.goos, url, Browser{Pref: filepath.Join(dir, tc.typed)}, foundAt(nil))
+
+			if want := filepath.Join(dir, tc.started); err != nil || name != want {
+				t.Errorf("commandOn(%q) starts %q, %v; want %q", tc.goos, name, err, want)
+			}
+		})
+	}
+}
+
+// The refusal is printed on a terminal and written to the log. It says where
+// the character is without the argument, which holds the login code, and
+// names one that does not show by its code point.
+func TestBatchArgError_SaysWhereTheCharacterIsAndWhatToDo(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  BatchArgError
+		want string
+	}{
+		{
+			name: "in the path", err: BatchArgError{Program: `C:\a&b\browser.cmd`, Arg: -1, Char: '&'},
+			want: `C:\a&b\browser.cmd is a batch file, and cmd.exe would act on the '&' in its path; set browser to the browser's own program`,
+		},
+		{
+			name: "in the first argument", err: BatchArgError{Program: `C:\Example\browser.cmd`, Arg: 0, Char: '%'},
+			want: `C:\Example\browser.cmd is a batch file, and cmd.exe would act on the '%' in argument 1; set browser to the browser's own program`,
+		},
+		{
+			name: "a line feed in the path", err: BatchArgError{Program: "C:\\a\nb\\browser.cmd", Arg: -1, Char: '\n'},
+			want: `C:\a\nb\browser.cmd is a batch file, and cmd.exe would act on the character U+000A in its path; set browser to the browser's own program`,
+		},
+		{
+			name: "a no-break space in the path", err: BatchArgError{Program: "C:\\a\u00a0b\\browser.cmd", Arg: -1, Char: '\u00a0'},
+			want: "C:\\a\u00a0b\\browser.cmd is a batch file, and cmd.exe would act on the character U+00A0 in its path; set browser to the browser's own program",
+		},
+		{
+			name: "a blank in the second argument", err: BatchArgError{Program: `C:\a b\browser.cmd`, Arg: 1, Char: ' '},
+			want: `C:\a b\browser.cmd is a batch file, and cmd.exe would act on the blank in argument 2; set browser to the browser's own program`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.err.Error(); got != tc.want {
+				t.Errorf("Error() = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

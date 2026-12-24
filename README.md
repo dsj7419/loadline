@@ -96,7 +96,7 @@ Loadline works without a config file. To change a default, create one with just 
 | --- | --- | --- |
 | `port` | `8289` | Loopback port of the dashboard and the ingest endpoint, 1024 to 65535. Run `loadline install` again after changing it: it points the settings at the new port, and moves a running server from the old port to the new one. Install leaves a server started with `loadline serve --port` where it is; stop that one with `loadline stop --port` and its port. |
 | `openOnStart` | `once_per_login` | When a starting server opens the dashboard: `once_per_login` (the first start after the computer boots), `always` or `never`. |
-| `browser` | `auto` | `auto` for the system default, `brave`, `chrome`, `edge`, `firefox`, or the absolute path of a browser, or of a batch file (`.cmd` or `.bat`) that starts one. A batch file, named with its extension or without, opens the dashboard in your normal profile, with `--app=<url>` alone: Windows runs it through cmd.exe, which would cut a profile path at an `&` or `^`. |
+| `browser` | `auto` | `auto` for the system default, `brave`, `chrome`, `edge`, `firefox`, or the absolute path of a browser, or of a batch file (`.cmd` or `.bat`) that starts one. A batch file, named with its extension or without, opens the dashboard in your normal profile, with `--app=<url>` alone: Windows runs it through cmd.exe, which would cut a profile path at an `&` or `^`. On Windows, a batch file whose own path holds a character that cmd.exe can act on, such as `&` or `%`, is refused: move it to a folder with a plain name, or set `browser` to the browser's own program. |
 | `appWindow` | `true` | Opens a Chromium-family browser as an app window, without tabs or an address bar. Firefox and the system default ignore it. |
 | `browserProfile` | `dedicated` | `dedicated` opens a Chromium app window in a profile of its own, `browser` in the data directory, which shares nothing with your browsing and keeps out your own extensions, extensions installed machine-wide and the browser's default apps (see [Privacy and security](#privacy-and-security)). `default` opens it in your normal profile. A tab, Firefox, a batch file and the system default always use your normal profile. A snap or Flatpak browser given by its path cannot write under `~/.local/state`: set `default` for one. |
 | `idleExitMinutes` | `30` | How long the server keeps running with no live session. `0` keeps it running. |
@@ -345,7 +345,7 @@ usage is counted.
 
 A subscription account that reaches a plan limit can keep working on usage credits. Claude Code
 does not report a credit balance, so Loadline estimates the spend: the list-price cost of every call
-the account makes while its 5-hour or weekly window is at 100%, counted from the earliest credits
+the account begins while its 5-hour or weekly window is at 100%, counted from the earliest credits
 you record for it in `config.json`:
 
 ```json
@@ -361,12 +361,15 @@ you record for it in `config.json`:
 ```
 
 Add an entry each time you buy credits; `addedAt` is an RFC 3339 time with its offset. The account
-card shows the estimate, marked with ≈ (`Credits ≈ $6.40 of $20 used · $13.60 left`), and an
-ON CREDITS badge while the account is on them. Loadline alerts when an account starts using credits
+card shows the estimate, marked with ≈ (`Credits ≈ $6.40 of $20 used · $13.60 left`). Its ON CREDITS
+badge shows whenever a subscription account at a limit goes on making calls, even with no credits
+recorded; the estimate needs recorded credits. Loadline alerts when an account starts using credits
 and when it has spent 80% of them. When a status line reports a spend limit, its own figures replace
 the estimate until an hour passes without one. Only subscription accounts show credits. The
 estimate counts the spend of the last 30 days, or of the last `retentionDays` when that is shorter,
-so a restart leaves it as it was; the credits row's tooltip says how many days it covers.
+so a restart leaves it as it was, but for calls that began on either side of the moment a limit was
+reached or reset and ended in the same minute: the history keeps those as one. The credits row's
+tooltip says how many days it covers.
 
 ## Troubleshooting
 

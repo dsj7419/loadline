@@ -33,6 +33,11 @@ import (
 // for holds.
 const hangBound = 30 * time.Second
 
+// lateEnd is how long a fake that endsLate keeps its process once it has
+// stopped answering: well past what install does between a stop and its own
+// end. Whoever waits for the process passes however long that is.
+const lateEnd = 500 * time.Millisecond
+
 // fakeLoadline stands in for a running Loadline server of any version, on a
 // loopback port of its own. It answers health with its version, and a stop
 // request with its token as it is told.
@@ -55,6 +60,11 @@ type fakeLoadline struct {
 	// keepsProcess, when set, stops the fake answering once it has answered a
 	// stop request, but leaves its process running.
 	keepsProcess bool
+	// endsLate, when set, keeps the fake's process running for lateEnd once
+	// it has stopped answering, as a server that still writes its history
+	// does. So one that goes on without waiting for the process finds it
+	// running.
+	endsLate bool
 	// successor, when set, is the version of a server that has the port the
 	// moment the fake has answered a stop request, as one a status line
 	// starts may: the fake answers health as that server from then on, while
@@ -133,6 +143,12 @@ func (f *fakeLoadline) handleStop(w http.ResponseWriter, r *http.Request) {
 	// first, the process last.
 	go func(ctx context.Context) {
 		f.stopAnswering(ctx)
+		if f.endsLate {
+			select {
+			case <-time.After(lateEnd):
+			case <-f.t.Context().Done():
+			}
+		}
 		if !f.keepsProcess {
 			f.process.End()
 		}
@@ -162,6 +178,9 @@ func (f *fakeLoadline) answers() bool { return f.client(nil).Healthy(f.t.Context
 
 // ours makes a fake that takes token, the installation's own.
 func ours(token []byte) func(*fakeLoadline) { return func(f *fakeLoadline) { f.token = token } }
+
+// late makes a fake whose process outlasts its answers.
+func late(f *fakeLoadline) { f.endsLate = true }
 
 // earlier makes a fake of 0.1.0, which predates the stop route.
 func earlier(status int) func(*fakeLoadline) {
@@ -393,7 +412,7 @@ func installToken(t *testing.T, home string) []byte {
 func TestRunStop_ExitCodes(t *testing.T) {
 	t.Run("stopped", func(t *testing.T) {
 		home := stopHome(t)
-		fake := newFakeLoadline(t, ours(installToken(t, home)))
+		fake := newFakeLoadline(t, ours(installToken(t, home)), late)
 		writeConfigPort(t, home, fake.port)
 
 		got := run(t, "stop")

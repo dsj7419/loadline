@@ -19,10 +19,12 @@ var update = flag.Bool("update", false, "rewrite testdata/view.golden.json from 
 const goldenPath = "testdata/view.golden.json"
 
 // The golden scenario's accounts beyond the three every test uses: one on a
-// cloud provider, and one whose sign-in is not known yet.
+// cloud provider, one whose sign-in is not known yet, and a subscription on
+// usage credits that none are recorded for.
 const (
-	dirCloud domain.ConfigDir = "/home/dev/.claude-cloud"
-	dirNew   domain.ConfigDir = "/home/dev/.claude-new"
+	dirCloud  domain.ConfigDir = "/home/dev/.claude-cloud"
+	dirNew    domain.ConfigDir = "/home/dev/.claude-new"
+	dirStudio domain.ConfigDir = "/home/dev/.claude-studio"
 )
 
 // The golden scenario's sessions.
@@ -38,13 +40,14 @@ const (
 	clearedID    domain.SessionID = "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
 	successorID  domain.SessionID = "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a"
 	retiredID    domain.SessionID = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"
+	studioID     domain.SessionID = "6f7a8b9c-0d1e-4f2a-b3c4-d5e6f7a8b9c0"
 )
 
 // goldenScenario is a tracker in a state that fills every field of the view:
 // an account of each sign-in, a session in each state, a /clear pair, usage
-// today, earlier this week and earlier this month, credits both estimated
-// and reported, and an alert of each kind. Every time in it is in testZone,
-// so the view must convert them to UTC.
+// today, earlier this week and earlier this month, credits from each source,
+// and an alert of each kind. Every time in it is in testZone, so the view must
+// convert them to UTC.
 func goldenScenario(t *testing.T) *tracker.Tracker {
 	t.Helper()
 	now := time.Date(2026, 11, 21, 10, 0, 0, 0, testZone)
@@ -60,8 +63,12 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 	}, tracker.NopRecorder{})
 	t.Cleanup(tr.Close)
 
+	studioResets := now.Add(2 * time.Hour)
 	tr.Restore(tracker.Restored{
-		Accounts: []domain.Account{{Dir: dirNew}},
+		Accounts: []domain.Account{
+			{Dir: dirNew},
+			{Dir: dirStudio, Limits: domain.Limits{FiveHour: &domain.Window{UsedPct: 100, ResetsAt: studioResets}, ObservedAt: minutes(-12)}},
+		},
 		Samples: map[domain.ConfigDir]domain.WindowSamples{
 			// The main account's five-hour window has been at its limit
 			// for 25 minutes, so it is on credits.
@@ -74,6 +81,9 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 			dirB: {SevenDay: []domain.Sample{
 				{At: minutes(-30), UsedPct: 4}, {At: minutes(-20), UsedPct: 4}, {At: minutes(-10), UsedPct: 4},
 			}},
+			// At its limit for 12 minutes, with a call made since and no
+			// credits recorded.
+			dirStudio: {FiveHour: []domain.Sample{{At: minutes(-12), UsedPct: 100, ResetsAt: studioResets}}},
 		},
 		Usage: []tracker.UsageRow{
 			{
@@ -85,6 +95,10 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 				Minute: now.AddDate(0, 0, -20), Dir: dirC, Session: retiredID, Model: "Sonnet 5.5",
 				Input: 40000, Output: 9000, CacheRead: 250000, CacheWrite: 12000, CostUSD: 1.5, Requests: 12,
 			},
+			{
+				Minute: minutes(-7), Dir: dirStudio, Session: studioID, Model: "Sonnet 5.5",
+				Input: 6000, Output: 1500, CacheRead: 40000, CacheWrite: 3000, CostUSD: 0.5, Requests: 2,
+			},
 		},
 	})
 
@@ -93,6 +107,7 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 	tr.SetAccount(domain.Account{Dir: dirB, Email: "other@example.com", Plan: "Pro", Auth: domain.AuthSubscription, ProbedAt: probedAt})
 	tr.SetAccount(domain.Account{Dir: dirC, Auth: domain.AuthAPIKey, ProbedAt: probedAt})
 	tr.SetAccount(domain.Account{Dir: dirCloud, Plan: "Bedrock", Auth: domain.AuthThirdParty, ProbedAt: probedAt})
+	tr.SetAccount(domain.Account{Dir: dirStudio, Email: "studio@example.com", Plan: "Pro", Auth: domain.AuthSubscription, ProbedAt: probedAt})
 
 	hookAt := func(when time.Time, dir domain.ConfigDir, id domain.SessionID, pid int, name string) domain.Hook {
 		return domain.Hook{At: when, Dir: dir, Session: id, PID: pid, Name: name}
@@ -242,12 +257,13 @@ func assertGoldenCoverage(t *testing.T, v tracker.View) {
 	for _, a := range v.Alerts {
 		kinds = append(kinds, a.Kind)
 	}
+	// Two accounts are on credits, one with credits recorded and one without.
 	allKinds := []domain.AlertKind{
-		domain.AlertNeedsYou, domain.AlertRunsOut, domain.AlertCreditsActive, domain.AlertCreditsLow,
+		domain.AlertNeedsYou, domain.AlertRunsOut, domain.AlertCreditsActive, domain.AlertCreditsActive, domain.AlertCreditsLow,
 		domain.AlertBudget, domain.AlertWeeklyThreshold, domain.AlertContextHigh,
 	}
 	if !slices.Equal(kinds, allKinds) {
-		t.Errorf("alerts %v, want one of each kind %v", kinds, allKinds)
+		t.Errorf("alerts %v, want one of each kind and a second credits_active %v", kinds, allKinds)
 	}
 
 	var windows []*tracker.WindowView
@@ -325,10 +341,11 @@ func assertGoldenCoverage(t *testing.T, v tracker.View) {
 }
 
 // assertCreditsCoverage checks that the golden view's accounts show credits
-// estimated while on them, credits reported while off them, and no credits.
+// estimated while on them, credits reported while off them, credits
+// unrecorded while on them, which have no figures, and no credits.
 func assertCreditsCoverage(t *testing.T, v tracker.View) {
 	t.Helper()
-	var estimatedOn, reportedOff, none bool
+	var estimatedOn, reportedOff, unrecordedOn, none bool
 	for _, a := range v.Accounts {
 		c := a.Credits
 		switch {
@@ -338,10 +355,13 @@ func assertCreditsCoverage(t *testing.T, v tracker.View) {
 			estimatedOn = true
 		case c.Source == domain.CreditSourceReported && !c.Active && time.Time(c.OnCreditsSince).IsZero():
 			reportedOff = true
+		case c.Source == domain.CreditSourceUnrecorded && c.Active && !time.Time(c.OnCreditsSince).IsZero():
+			unrecordedOn = c.BalanceUSD == 0 && c.SpentUSD == 0 && c.RemainingUSD == 0
 		}
 	}
-	if !estimatedOn || !reportedOff || !none {
-		t.Errorf("credits: estimated while on them %v, reported while off them %v, none %v; want all", estimatedOn, reportedOff, none)
+	if !estimatedOn || !reportedOff || !unrecordedOn || !none {
+		t.Errorf("credits: estimated while on them %v, reported while off them %v, unrecorded while on them and without figures %v, none %v; want all",
+			estimatedOn, reportedOff, unrecordedOn, none)
 	}
 }
 

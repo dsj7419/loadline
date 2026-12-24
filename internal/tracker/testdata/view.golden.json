@@ -173,6 +173,56 @@
       "modelsWeek": []
     },
     {
+      "dir": "/home/dev/.claude-studio",
+      "label": "studio",
+      "email": "studio@example.com",
+      "plan": "Pro",
+      "auth": "subscription",
+      "fiveHour": {
+        "usedPct": 100,
+        "resetsAt": "2026-11-21T20:00:00Z",
+        "observedAt": "2026-11-21T17:48:00Z",
+        "projection": null,
+        "pace": 1.6666666666666667
+      },
+      "sevenDay": null,
+      "spendTodayUSD": 0.5,
+      "spendWeekUSD": 0.5,
+      "spendMonthUSD": 0.5,
+      "budgetUSD": 0,
+      "credits": {
+        "balanceUSD": 0,
+        "spentUSD": 0,
+        "remainingUSD": 0,
+        "days": 30,
+        "onCreditsSince": "2026-11-21T17:48:00Z",
+        "active": true,
+        "source": "unrecorded"
+      },
+      "models": [
+        {
+          "model": "Sonnet 5.5",
+          "input": 6000,
+          "output": 1500,
+          "cacheRead": 40000,
+          "cacheWrite": 3000,
+          "costUSD": 0.5,
+          "requests": 2
+        }
+      ],
+      "modelsWeek": [
+        {
+          "model": "Sonnet 5.5",
+          "input": 6000,
+          "output": 1500,
+          "cacheRead": 40000,
+          "cacheWrite": 3000,
+          "costUSD": 0.5,
+          "requests": 2
+        }
+      ]
+    },
+    {
       "dir": "/home/dev/.claude-work",
       "label": ".claude-work",
       "email": "",
@@ -629,12 +679,12 @@
   "models": [
     {
       "model": "Sonnet 5.5",
-      "input": 58000,
-      "output": 7500,
-      "cacheRead": 230000,
-      "cacheWrite": 15000,
-      "costUSD": 6,
-      "requests": 2
+      "input": 64000,
+      "output": 9000,
+      "cacheRead": 270000,
+      "cacheWrite": 18000,
+      "costUSD": 6.5,
+      "requests": 4
     },
     {
       "model": "Opus 5.5",
@@ -658,12 +708,12 @@
   "modelsWeek": [
     {
       "model": "Sonnet 5.5",
-      "input": 58000,
-      "output": 7500,
-      "cacheRead": 230000,
-      "cacheWrite": 15000,
-      "costUSD": 6,
-      "requests": 2
+      "input": 64000,
+      "output": 9000,
+      "cacheRead": 270000,
+      "cacheWrite": 18000,
+      "costUSD": 6.5,
+      "requests": 4
     },
     {
       "model": "Opus 5.5",
@@ -705,6 +755,13 @@
       "session": "",
       "since": "2026-11-21T17:35:00Z",
       "message": "Main is using usage credits"
+    },
+    {
+      "kind": "credits_active",
+      "dir": "/home/dev/.claude-studio",
+      "session": "",
+      "since": "2026-11-21T17:48:00Z",
+      "message": "studio is using usage credits"
     },
     {
       "kind": "credits_low",

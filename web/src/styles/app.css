@@ -570,6 +570,11 @@ button.notify:hover {
   color: var(--muted);
 }
 
+/* The grid's gap spaces it from the badge, without the margin fine print brings. */
+.credits-unrecorded {
+  margin-top: 0;
+}
+
 .badge {
   display: inline-flex;
   align-items: center;

@@ -22,9 +22,19 @@ type CreditGrant struct {
 }
 
 // OnCreditsSpan is a stretch of time an account spent at a plan limit, when
-// every call it made was paid for with usage credits. It runs from From up
-// to, but not including, To; To is zero while the span is still open.
+// every call it made was paid for with usage credits. A call is made when it
+// begins: one still under way as the span opened was made before it, on the
+// plan. The span runs from From up to, but not including, To; To is zero
+// while it is still open.
 type OnCreditsSpan struct{ From, To time.Time }
+
+// CreditCall is a model call as a credit estimate reads it: when it began,
+// which decides whether credits paid for it, and what it cost. When it ended
+// decides nothing.
+type CreditCall struct {
+	BeganAt time.Time
+	CostUSD float64
+}
 
 // Holds reports whether at falls inside the span.
 func (s OnCreditsSpan) Holds(at time.Time) bool {
@@ -83,6 +93,10 @@ const (
 	// CreditSourceReported figures are a spend limit's, as the status line
 	// reported them.
 	CreditSourceReported CreditSource = "reported"
+	// CreditSourceUnrecorded marks an account on credits that has no grant
+	// recorded and no spend limit reported, so there is nothing to work
+	// figures out from: only Active and OnCreditsSince mean anything.
+	CreditSourceUnrecorded CreditSource = "unrecorded"
 )
 
 // CreditEstimate is where an account's usage credits stand, in US dollars.
@@ -92,7 +106,7 @@ type CreditEstimate struct {
 	// otherwise.
 	OnCreditsSince time.Time
 	// Active reports that the account is on credits now: a span is open and
-	// a call was made inside it, which only credits would have paid for.
+	// a call began inside it, which only credits would have paid for.
 	Active bool
 	Source CreditSource
 }
@@ -293,18 +307,18 @@ func ForgetOnCreditsBefore(samples []Sample, oldest time.Time) []Sample {
 }
 
 // EstimateCredits works out an account's credits from the grants the owner
-// recorded and the calls it made while at a limit. The balance is the sum of
-// the grants. The spend is the cost of the calls inside a span made at or
-// after the earliest grant, as nothing before it was paid from the balance;
-// a later grant only adds to the balance. Costs that are not positive and
-// finite count for nothing, and sums stop at the largest finite amount, as
-// Shares' do. The account is Active while a span holds at now and a call,
-// whatever it cost, was made inside it.
+// recorded and the calls it made while at a limit, a call being made when it
+// begins. The balance is the sum of the grants. The spend is the cost of the
+// calls that began inside a span, at or after the earliest grant, as nothing
+// before it was paid from the balance; a later grant only adds to the
+// balance. Costs that are not positive and finite count for nothing, and sums
+// stop at the largest finite amount, as Shares' do. The account is Active
+// while a span holds at now and a call, whatever it cost, began inside it.
 //
-// The spans are as OnCreditsSpans returns them. The requests may come in any
+// The spans are as OnCreditsSpans returns them. The calls may come in any
 // order; in time order, as the tracker keeps them, they and the spans are
 // read together in one pass.
-func EstimateCredits(grants []CreditGrant, spans []OnCreditsSpan, requests []APIRequest, now time.Time) CreditEstimate {
+func EstimateCredits(grants []CreditGrant, spans []OnCreditsSpan, calls []CreditCall, now time.Time) CreditEstimate {
 	estimate := CreditEstimate{Source: CreditSourceEstimate}
 	var earliest time.Time
 	granted := false
@@ -320,30 +334,30 @@ func EstimateCredits(grants []CreditGrant, spans []OnCreditsSpan, requests []API
 
 	current := slices.IndexFunc(spans, func(s OnCreditsSpan) bool { return s.To.IsZero() || s.To.After(now) })
 	holding := NewSpanCursor(spans)
-	for _, r := range inTimeOrderOfRequests(requests) {
-		inside, held := holding.Find(r.At)
+	for _, call := range inTimeOrderOfCalls(calls) {
+		inside, held := holding.Find(call.BeganAt)
 		if !held {
 			continue
 		}
 		if inside == current {
 			estimate.Active, estimate.OnCreditsSince = true, spans[current].From
 		}
-		if granted && !r.At.Before(earliest) && isSpendable(r.CostUSD) {
-			estimate.SpentUSD = addSpend(estimate.SpentUSD, r.CostUSD)
+		if granted && !call.BeganAt.Before(earliest) && isSpendable(call.CostUSD) {
+			estimate.SpentUSD = addSpend(estimate.SpentUSD, call.CostUSD)
 		}
 	}
 	estimate.RemainingUSD = max(0, estimate.BalanceUSD-estimate.SpentUSD)
 	return estimate
 }
 
-// inTimeOrderOfRequests returns requests in time order: themselves when they
-// are, and a sorted copy otherwise.
-func inTimeOrderOfRequests(requests []APIRequest) []APIRequest {
-	byTime := func(a, b APIRequest) int { return a.At.Compare(b.At) }
-	if slices.IsSortedFunc(requests, byTime) {
-		return requests
+// inTimeOrderOfCalls returns calls in time order: themselves when they are,
+// and a sorted copy otherwise.
+func inTimeOrderOfCalls(calls []CreditCall) []CreditCall {
+	byTime := func(a, b CreditCall) int { return a.BeganAt.Compare(b.BeganAt) }
+	if slices.IsSortedFunc(calls, byTime) {
+		return calls
 	}
-	sorted := slices.Clone(requests)
+	sorted := slices.Clone(calls)
 	slices.SortStableFunc(sorted, byTime)
 	return sorted
 }

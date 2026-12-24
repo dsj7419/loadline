@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -91,7 +92,7 @@ func handOverHome(t *testing.T, edit ...func(*fakeLoadline)) (home, dir string, 
 // waits until its process is gone, and starts the binary it put in place.
 func TestInstall_HandsARunningServerOverToTheNewBinary(t *testing.T) {
 	setVersion(t, "0.1.1-test")
-	home, dir, fake := handOverHome(t)
+	home, dir, fake := handOverHome(t, late)
 	starts := &serverStarts{}
 	var newServer *fakeLoadline
 	cli.SetServerSpawn(t, func(exe string, args ...string) error {
@@ -141,7 +142,7 @@ func TestInstall_WaitsForTheNewServerThroughItsWaitForTheLock(t *testing.T) {
 // it lives, and it runs the claude of a config the user can write. Install
 // stops the old one, and leaves the start to a normal shell.
 func TestInstall_DoesNotStartAServerWhenElevated(t *testing.T) {
-	_, dir, fake := handOverHome(t)
+	_, dir, fake := handOverHome(t, late)
 	cli.SetElevated(t, true)
 	starts := noStarts(t)
 
@@ -329,7 +330,7 @@ func holdHistoryGivenPort(t *testing.T, home string, fake *fakeLoadline) {
 // recorded as holder, until fake has stopped.
 func holdHistoryFor(t *testing.T, home string, fake *fakeLoadline, holder serverlock.Holder) {
 	t.Helper()
-	lock, err := serverlock.Acquire(filepath.Join(home, "server.lock"), 0, nil)
+	lock, err := serverlock.Acquire(context.Background(), filepath.Join(home, "server.lock"), 0, nil)
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}
@@ -373,7 +374,7 @@ func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) 
 	}
 
 	t.Run("from a normal shell", func(t *testing.T) {
-		home, dir, old, port := portChanged(t)
+		home, dir, old, port := portChanged(t, late)
 		starts := &serverStarts{}
 		cli.SetServerSpawn(t, func(exe string, args ...string) error {
 			starts.record(exe, args...)
@@ -399,7 +400,7 @@ func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) 
 	})
 
 	t.Run("elevated", func(t *testing.T) {
-		_, dir, old, _ := portChanged(t)
+		_, dir, old, _ := portChanged(t, late)
 		cli.SetElevated(t, true)
 		noStarts(t)
 

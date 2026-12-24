@@ -114,28 +114,39 @@ func TestResolve_KnowsABatchFileByItsNameAsWindowsReadsIt(t *testing.T) {
 }
 
 // A browser path named without its extension runs the file that PATHEXT
-// finds for it first, as exec.LookPath and Windows find it, so it is a batch
-// file only when that file is one.
+// finds for it first, as exec.Command finds it, so it is a batch file only
+// when that file is one. A path that ends in an extension PATHEXT names runs
+// that file or none; one that ends in any other is looked for further.
 func TestResolve_KnowsABatchFileByTheFileWindowsRuns(t *testing.T) {
+	const usual = ".COM;.EXE;.BAT;.CMD"
 	for _, tc := range []struct {
-		name  string
-		files []string
-		want  browserKind
+		name string
+		// pathext is PATHEXT, and pref the browser's name in its folder.
+		pathext, pref string
+		files         []string
+		want          browserKind
 	}{
-		{name: "a .cmd beside the name", files: []string{"browser.cmd"}, want: batchFileKind},
-		{name: "a .BAT beside the name", files: []string{"browser.BAT"}, want: batchFileKind},
-		{name: "an .exe, which PATHEXT names before .cmd", files: []string{"browser.cmd", "browser.exe"}, want: chromiumKind},
-		{name: "nothing beside the name", want: chromiumKind},
+		{name: "a .cmd beside the name", pathext: usual, pref: "browser", files: []string{"browser.cmd"}, want: batchFileKind},
+		{name: "a .BAT beside the name", pathext: usual, pref: "browser", files: []string{"browser.BAT"}, want: batchFileKind},
+		{name: "an .exe, which PATHEXT names before .cmd", pathext: usual, pref: "browser", files: []string{"browser.cmd", "browser.exe"}, want: chromiumKind},
+		{name: "nothing beside the name", pathext: usual, pref: "browser", want: chromiumKind},
+		{name: "a missing .exe", pathext: usual, pref: "browser.exe", files: []string{"browser.exe.cmd"}, want: chromiumKind},
+		{name: "a missing .EXE without PATHEXT", pref: "browser.EXE", files: []string{"browser.EXE.cmd"}, want: chromiumKind},
+		{name: "a missing .exe that PATHEXT does not name", pathext: ".BAT;.CMD", pref: "browser.exe", files: []string{"browser.exe.cmd"}, want: batchFileKind},
+		{name: "a missing file of an extension added to PATHEXT", pathext: usual + ";.JS", pref: "browser.js", files: []string{"browser.js.cmd"}, want: chromiumKind},
+		{name: "the same extension added without its dot", pathext: usual + ";JS", pref: "browser.js", files: []string{"browser.js.cmd"}, want: chromiumKind},
+		{name: "an extension that PATHEXT does not name", pathext: usual, pref: "browser.js", files: []string{"browser.js.cmd"}, want: batchFileKind},
+		{name: "a dot in the name", pathext: usual + ";", pref: "browser 1.2", files: []string{"browser 1.2.cmd"}, want: batchFileKind},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+			t.Setenv("PATHEXT", tc.pathext)
 			dir := t.TempDir()
 			for _, file := range tc.files {
 				if err := os.WriteFile(filepath.Join(dir, file), nil, 0o700); err != nil {
 					t.Fatal(err)
 				}
 			}
-			pref := filepath.Join(dir, "browser")
+			pref := filepath.Join(dir, tc.pref)
 
 			program, kind := resolve(Browser{Pref: pref, AppWindow: true}, func(string) (string, bool) { return "", false })
 

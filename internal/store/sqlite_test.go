@@ -169,6 +169,7 @@ func TestSQLite_RoundTripRestored(t *testing.T) {
 	assertEveryFieldSet(t, session)
 	request := domain.APIRequest{
 		At: at(17), Session: s1, Model: opus, Input: 1200, Output: 340, CacheRead: 56_000, CacheWrite: 7800, CostUSD: 0.4275,
+		DurationMS: 42_500,
 	}
 
 	must(t, s.UpsertAccount(ctx, account))
@@ -200,7 +201,7 @@ func TestSQLite_RoundTripRestored(t *testing.T) {
 		t.Errorf("samples\n got %+v\nwant %+v", got.Samples, wantSamples)
 	}
 	wantUsage := []tracker.UsageRow{{
-		Minute: at(0), Dir: dirA, Session: s1, Model: opus,
+		Minute: at(0), BeganAt: at(-26).Add(500 * time.Millisecond), Dir: dirA, Session: s1, Model: opus,
 		Input: 1200, Output: 340, CacheRead: 56_000, CacheWrite: 7800, CostUSD: 0.4275, Requests: 1,
 	}}
 	if !reflect.DeepEqual(got.Usage, wantUsage) {
@@ -255,12 +256,42 @@ func TestSQLite_UsageMinuteUpsertAccumulates(t *testing.T) {
 	must(t, s.AddUsage(ctx, dirA, call(59, sonnet, 1000, 1)))
 
 	want := []tracker.UsageRow{
-		{Minute: at(0), Dir: dirA, Session: s1, Model: opus, Input: 110, Output: 220, CacheRead: 330, CacheWrite: 440, CostUSD: 0.75, Requests: 2},
-		{Minute: at(60), Dir: dirA, Session: s1, Model: opus, Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4, CostUSD: 0.125, Requests: 1},
-		{Minute: at(0), Dir: dirA, Session: s1, Model: sonnet, Input: 1000, Output: 2000, CacheRead: 3000, CacheWrite: 4000, CostUSD: 1, Requests: 1},
+		{Minute: at(0), BeganAt: at(5), Dir: dirA, Session: s1, Model: opus, Input: 110, Output: 220, CacheRead: 330, CacheWrite: 440, CostUSD: 0.75, Requests: 2},
+		{Minute: at(60), BeganAt: at(65), Dir: dirA, Session: s1, Model: opus, Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4, CostUSD: 0.125, Requests: 1},
+		{Minute: at(0), BeganAt: at(59), Dir: dirA, Session: s1, Model: sonnet, Input: 1000, Output: 2000, CacheRead: 3000, CacheWrite: 4000, CostUSD: 1, Requests: 1},
 	}
 	if got := load(t, s, at(-60)).Usage; !reflect.DeepEqual(got, want) {
 		t.Errorf("usage, in the order each minute was first written\n got %+v\nwant %+v", got, want)
+	}
+}
+
+// A minute's usage keeps the earliest start of its calls, whatever order they
+// ended in, and a duration that cannot be one dates its call by its end.
+func TestSQLite_UsageMinuteKeepsItsEarliestStart(t *testing.T) {
+	call := func(sec int, durationMS int64) domain.APIRequest {
+		return domain.APIRequest{At: at(sec), Session: s1, Model: opus, DurationMS: durationMS}
+	}
+	for name, tc := range map[string]struct {
+		calls []domain.APIRequest
+		want  time.Time
+	}{
+		"the earliest ends first":  {[]domain.APIRequest{call(20, 90_000), call(50, 10_000)}, at(-70)},
+		"the earliest ends last":   {[]domain.APIRequest{call(20, 10_000), call(50, 300_000)}, at(-250)},
+		"no duration known":        {[]domain.APIRequest{call(50, 0), call(20, 0)}, at(20)},
+		"one of negative duration": {[]domain.APIRequest{call(20, -60_000), call(50, 10_000)}, at(20)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			for _, r := range tc.calls {
+				must(t, s.AddUsage(t.Context(), dirA, r))
+			}
+
+			got := load(t, s, at(-60)).Usage
+
+			if len(got) != 1 || !got[0].BeganAt.Equal(tc.want) || !got[0].Minute.Equal(at(0)) || got[0].Requests != len(tc.calls) {
+				t.Errorf("usage %+v, want one row of minute %v begun at %v", got, at(0), tc.want)
+			}
+		})
 	}
 }
 
@@ -590,6 +621,7 @@ func TestSQLite_PruneForgetsASpanOnCreditsThatClosedBeforeTheCut(t *testing.T) {
 func TestSQLite_MigrationsIdempotent(t *testing.T) {
 	s, path := openStore(t)
 	must(t, s.UpsertSession(t.Context(), sessionAt(s1, domain.StateWorking, 0)))
+	must(t, s.AddUsage(t.Context(), dirA, domain.APIRequest{At: at(5), Session: s1, Model: opus, CostUSD: 1, DurationMS: 30_000}))
 	must(t, s.Close())
 	first := userVersion(t, rawDB(t, path))
 
@@ -599,8 +631,12 @@ func TestSQLite_MigrationsIdempotent(t *testing.T) {
 	if second := userVersion(t, rawDB(t, path)); first < 1 || second != first {
 		t.Errorf("user_version %d after the first open and %d after the second, want the same version, at least 1", first, second)
 	}
-	if got := load(t, reopen(t, path), at(-60)).Sessions; len(got) != 1 {
-		t.Errorf("sessions %+v after reopening, want s1", got)
+	got := load(t, reopen(t, path), at(-60))
+	if len(got.Sessions) != 1 {
+		t.Errorf("sessions %+v after reopening, want s1", got.Sessions)
+	}
+	if len(got.Usage) != 1 || !got.Usage[0].BeganAt.Equal(at(-25)) {
+		t.Errorf("usage %+v after reopening, want the call begun at %v", got.Usage, at(-25))
 	}
 }
 
@@ -698,7 +734,7 @@ func TestSQLite_UsageSumsStopAtTheLargestCount(t *testing.T) {
 	must(t, s.AddUsage(t.Context(), dirA, huge))
 
 	want := []tracker.UsageRow{{
-		Minute: at(0), Dir: dirA, Session: s1, Model: opus,
+		Minute: at(0), BeganAt: at(5), Dir: dirA, Session: s1, Model: opus,
 		Input: math.MaxInt64, Output: math.MaxInt64, CacheRead: math.MaxInt64, CacheWrite: math.MaxInt64, CostUSD: 2, Requests: 2,
 	}}
 	if got := load(t, s, at(-60)).Usage; !reflect.DeepEqual(got, want) {
