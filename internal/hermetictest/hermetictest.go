@@ -61,13 +61,10 @@ var claudePath string
 // name. The stand-in records how it was called beside itself, says on
 // stderr what it is, and exits with a failure, running no test.
 func StandIn() {
-	exe, err := os.Executable()
-	if err != nil {
-		exe = os.Args[0]
-	}
-	if !isStandIn(exe) {
+	if !AsClaude() {
 		return
 	}
+	exe := executable()
 	// A relative name says nothing of where the record is.
 	if filepath.IsAbs(exe) {
 		record(filepath.Join(filepath.Dir(exe), recordName))
@@ -77,12 +74,24 @@ func StandIn() {
 	os.Exit(standInExit)
 }
 
-func isStandIn(path string) bool {
-	base := filepath.Base(path)
+// AsClaude reports whether this process runs under claude's name, as every
+// copy that CopyAsClaude makes does.
+func AsClaude() bool {
+	base := filepath.Base(executable())
 	if runtime.GOOS == "windows" {
 		base = strings.TrimSuffix(strings.ToLower(base), ".exe")
 	}
 	return base == standInName
+}
+
+// executable returns the path of the executable this process runs, or the
+// name it was started by where the system cannot tell.
+func executable() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return os.Args[0]
+	}
+	return exe
 }
 
 // call is one run of the stand-in.
@@ -184,11 +193,8 @@ func (s *Sealed) seal() error {
 		}
 	}
 
-	standIn := filepath.Join(bin, standInName)
-	if runtime.GOOS == "windows" {
-		standIn += ".exe"
-	}
-	if err := copyTestBinary(standIn); err != nil {
+	standIn, err := CopyAsClaude(bin)
+	if err != nil {
 		return err
 	}
 	port, err := closedPort()
@@ -230,6 +236,19 @@ func (s *Sealed) Defaults() config.Config {
 	defaults := config.Defaults()
 	defaults.Port, defaults.ClaudePath = s.port, s.claude
 	return defaults
+}
+
+// CopyAsClaude copies the running test binary into the folder dir under
+// claude's name, and returns the copy's path. dir must not hold a claude yet.
+func CopyAsClaude(dir string) (string, error) {
+	path := filepath.Join(dir, standInName)
+	if runtime.GOOS == "windows" {
+		path += ".exe"
+	}
+	if err := copyTestBinary(path); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // copyTestBinary copies the running test binary to path, executable.
