@@ -79,7 +79,7 @@ type processAccount struct {
 // call notes a call of the session that ended at at, after durationMS, or
 // after a time unknown when durationMS is not positive.
 func (c *responseClock) call(at time.Time, durationMS int64) {
-	if began := startOf(at, durationMS); began.After(c.unplaced) {
+	if began := domain.StartOf(at, durationMS); began.After(c.unplaced) {
 		c.unplaced = began
 	}
 }
@@ -98,24 +98,12 @@ func (c *responseClock) line(dir domain.ConfigDir, pid int, apiDurationMS int64,
 	}
 	process := processAccount{pid: pid, dir: dir}
 	if grew {
-		c.date(process, startOf(at, growth(previous, apiDurationMS)))
+		c.date(process, domain.StartOf(at, growth(previous, apiDurationMS)))
 	}
 	if first || grew || c.mostAPIDurationMS[pid] == 0 {
 		c.date(process, c.unplaced)
 		c.unplaced = time.Time{}
 	}
-}
-
-// startOf returns when the calls that took durationMS in all, and ended at
-// end, began. A garbled count dates them no later than end, since one that is
-// not positive says nothing of when they began, and no earlier than the
-// longest time.Duration before end.
-func startOf(end time.Time, durationMS int64) time.Time {
-	if durationMS <= 0 {
-		return end
-	}
-	durationMS = min(durationMS, int64(math.MaxInt64/time.Millisecond))
-	return end.Add(-time.Duration(durationMS) * time.Millisecond)
 }
 
 // growth returns how much a count grew from previous to latest, which is

@@ -305,13 +305,8 @@ func (t *Tracker) Restore(s Restored) {
 	}
 	for _, row := range s.Usage {
 		t.usage.add(row.Dir, row.Session, row.Model, row.Minute, usageOfRow(row))
-		// Usage is kept by the minute, so a restored call is dated at the
-		// start of its minute: one made in the minute an account reached its
-		// limit may fall just before the span on credits it was made in, and
-		// one made in the minute a span closed, after it closed, just inside
-		// that span.
 		if entry, ok := t.accounts[row.Dir]; ok {
-			entry.credits.recordCall(row.Minute, row.CostUSD)
+			entry.credits.recordCall(row.began(), row.CostUSD)
 		}
 	}
 
@@ -540,16 +535,18 @@ func (t *Tracker) observeLimits(dir domain.ConfigDir, l domain.Limits, freshAs t
 // not supplied one.
 func (t *Tracker) attach(s *sessionEntry, r domain.APIRequest) {
 	// A call stamped before the clock was set back would date its session
-	// ahead of every response after the step, so it is taken to end at the
-	// step, as a poll is dated there. That still makes it newer than the
-	// responses held from before the step, which is accepted: its session's
-	// next reading is taken once, until another session's next response, and
-	// a call made at the limit in between may go uncounted on credits.
-	s.responses.call(notAhead(r.At, t.newest), r.DurationMS)
+	// ahead of every response after the step, and seem to begin after a limit
+	// that it began before, so it is taken to end at the step, as a poll is
+	// dated there. That still makes it newer than the responses held from
+	// before the step, which is accepted: its session's next reading is taken
+	// once, until another session's next response, and a call made at the
+	// limit in between may go uncounted on credits.
+	ended := notAhead(r.At, t.newest)
+	s.responses.call(ended, r.DurationMS)
 	dir := s.session.Dir
 	entry := t.account(dir)
 	t.usage.add(dir, r.Session, r.Model, r.At, usageOf(r))
-	entry.credits.recordCall(r.At, r.CostUSD)
+	entry.credits.recordCall(domain.StartOf(ended, r.DurationMS), r.CostUSD)
 	t.rec.UsageRecorded(dir, r)
 	if entry.account.Email == "" && r.Email != "" {
 		entry.account.Email = r.Email

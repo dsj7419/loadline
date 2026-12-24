@@ -344,7 +344,7 @@ usage is counted.
 
 A subscription account that reaches a plan limit can keep working on usage credits. Claude Code
 does not report a credit balance, so Loadline estimates the spend: the list-price cost of every call
-the account makes while its 5-hour or weekly window is at 100%, counted from the earliest credits
+the account begins while its 5-hour or weekly window is at 100%, counted from the earliest credits
 you record for it in `config.json`:
 
 ```json
@@ -366,7 +366,9 @@ recorded; the estimate needs recorded credits. Loadline alerts when an account s
 and when it has spent 80% of them. When a status line reports a spend limit, its own figures replace
 the estimate until an hour passes without one. Only subscription accounts show credits. The
 estimate counts the spend of the last 30 days, or of the last `retentionDays` when that is shorter,
-so a restart leaves it as it was; the credits row's tooltip says how many days it covers.
+so a restart leaves it as it was, but for calls that began on either side of the moment a limit was
+reached or reset and ended in the same minute: the history keeps those as one. The credits row's
+tooltip says how many days it covers.
 
 ## Troubleshooting
 

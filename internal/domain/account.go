@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -79,4 +80,16 @@ type APIRequest struct {
 	// DurationMS is how long the call took, zero when unknown, so the call
 	// began DurationMS before At.
 	DurationMS int64
+}
+
+// StartOf returns when the calls that took durationMS in all, and ended at
+// end, began. A garbled count dates them no later than end, since one that is
+// not positive says nothing of when they began, and no earlier than the
+// longest time.Duration before end.
+func StartOf(end time.Time, durationMS int64) time.Time {
+	if durationMS <= 0 {
+		return end
+	}
+	durationMS = min(durationMS, int64(math.MaxInt64/time.Millisecond))
+	return end.Add(-time.Duration(durationMS) * time.Millisecond)
 }
