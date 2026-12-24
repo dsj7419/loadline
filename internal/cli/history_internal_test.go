@@ -3,11 +3,13 @@ package cli
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -44,11 +46,12 @@ func (h heldLoad) Load(ctx context.Context, since time.Time) (restored tracker.R
 
 // failingLoad fails the history's Load with err, once it has called stop,
 // when there is one, as Ctrl+C at that moment does. With no err, the
-// database answers.
+// database answers. It counts its prunes and closes.
 type failingLoad struct {
 	historyDB
-	stop context.CancelFunc
-	err  error
+	stop           context.CancelFunc
+	err            error
+	pruned, closed *int
 }
 
 func (f failingLoad) Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped int, err error) {
@@ -59,6 +62,21 @@ func (f failingLoad) Load(ctx context.Context, since time.Time) (restored tracke
 		return tracker.Restored{}, 0, f.err
 	}
 	return f.historyDB.Load(ctx, since)
+}
+
+// Prune goes through once the server was ready, though the test then stops it
+// at once: a server that goes on has the time for it.
+func (f failingLoad) Prune(ctx context.Context, before time.Time) error {
+	*f.pruned++
+	if f.stop == nil {
+		ctx = context.WithoutCancel(ctx)
+	}
+	return f.historyDB.Prune(ctx, before)
+}
+
+func (f failingLoad) Close() error {
+	*f.closed++
+	return f.historyDB.Close()
 }
 
 // stoppedClaude is a Runner for a server that is stopped before it runs
@@ -108,6 +126,32 @@ func storedSession(t *testing.T, path string, dir domain.ConfigDir) {
 	s = s.WithSubagentIDs(domain.SubagentIDs{Running: []string{"agent-1", "agent-2"}})
 	if err := db.UpsertSession(t.Context(), s); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// storedFigures is what an earlier run kept of the limits of dir's account
+// and of what s1 used: ten minutes ago, and long enough ago to be pruned.
+func storedFigures(t *testing.T, path string, dir domain.ConfigDir) {
+	t.Helper()
+	db, err := store.Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("open the history: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	for _, age := range []time.Duration{60 * day, 10 * time.Minute} {
+		at := restartT0.Add(-age)
+		limits := domain.Limits{
+			FiveHour:   &domain.Window{UsedPct: 12.5, ResetsAt: at.Add(time.Hour)},
+			SevenDay:   &domain.Window{UsedPct: 40, ResetsAt: at.Add(2 * day)},
+			ObservedAt: at,
+		}
+		if err := db.AddLimitSample(t.Context(), dir, limits); err != nil {
+			t.Fatal(err)
+		}
+		call := domain.APIRequest{At: at, Session: "s1", Model: "claude-opus-5-5", Input: 10, Output: 20, CostUSD: 0.25, DurationMS: 900}
+		if err := db.AddUsage(t.Context(), dir, call); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -238,10 +282,63 @@ func newRestoreRun(t *testing.T) restoreRun {
 		t.Fatal(err)
 	}
 	storedSession(t, r.paths.DBFile, r.account)
+	storedFigures(t, r.paths.DBFile, r.account)
 	return r
 }
 
-// kept returns everything the history holds.
+// everyRow returns each table of the history with all its rows, every column
+// of them as the database holds it. Each table has to hold a row: comparing
+// an empty one shows nothing.
+func (r restoreRun) everyRow(t *testing.T) map[string][][]any {
+	t.Helper()
+	db, err := sql.Open("sqlite", r.paths.DBFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	tables := make(map[string][][]any)
+	for _, name := range rowsOf(t, db, `SELECT name FROM sqlite_schema WHERE type = 'table'`) {
+		table := fmt.Sprint(name...)
+		tables[table] = rowsOf(t, db, `SELECT * FROM `+table)
+		if len(tables[table]) == 0 {
+			t.Fatalf("the history holds no row in %s", table)
+		}
+	}
+	if len(tables) == 0 {
+		t.Fatal("the history holds no table")
+	}
+	return tables
+}
+
+func rowsOf(t *testing.T, db *sql.DB, query string) [][]any {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), query)
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	defer func() { _ = rows.Close() }()
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	var all [][]any
+	for rows.Next() {
+		row, into := make([]any, len(columns)), make([]any, len(columns))
+		for i := range row {
+			into[i] = &row[i]
+		}
+		if err := rows.Scan(into...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+		all = append(all, row)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	return all
+}
+
+// kept returns what the history gives a new run back.
 func (r restoreRun) kept(t *testing.T) tracker.Restored {
 	t.Helper()
 	db, err := store.Open(t.Context(), r.paths.DBFile)
@@ -256,11 +353,58 @@ func (r restoreRun) kept(t *testing.T) tracker.Restored {
 	return kept
 }
 
+// use sends the server what a machine at work does: a status line of s1, which
+// the history knows, and the start of a new session s2 and a call it made. It
+// returns what the dashboard then shows.
+func (r restoreRun) use(t *testing.T, client forward.Client, s *instance) tracker.View {
+	t.Helper()
+	statusLine := protocol.Envelope{
+		V: protocol.SchemaVersion, ID: "0000000000000001", Kind: protocol.KindStatus, At: restartT0, ConfigDir: string(r.account), PID: 4242,
+		Payload: fmt.Appendf(nil, `{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},`+
+			`"rate_limits":{"five_hour":{"used_percentage":31,"resets_at":%d}}}`, restartT0.Add(time.Hour).Unix()),
+	}
+	if err := client.Send(t.Context(), forward.StatusPath, statusLine); err != nil {
+		t.Errorf("a status line: %v", err)
+	}
+	start := protocol.Envelope{
+		V: protocol.SchemaVersion, ID: "0000000000000002", Kind: protocol.KindHook, At: restartT0, ConfigDir: string(r.account), PID: 4343,
+		Payload: json.RawMessage(`{"session_id":"s2","hook_event_name":"SessionStart"}`),
+	}
+	if err := client.Send(t.Context(), forward.HookPath, start); err != nil {
+		t.Errorf("a hook's event: %v", err)
+	}
+	call := fmt.Sprintf(`{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"timeUnixNano":"%d","attributes":[`+
+		`{"key":"event.name","value":{"stringValue":"api_request"}},{"key":"session.id","value":{"stringValue":"s2"}},`+
+		`{"key":"model","value":{"stringValue":"claude-opus-5-5"}},{"key":"cost_usd","value":{"doubleValue":1.5}}]}]}]}]}`, restartT0.UnixNano())
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, client.BaseURL+"/v1/logs", strings.NewReader(call))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Loadline-Token", string(r.token))
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("a usage record: %v", err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("a usage record: %s", res.Status)
+	}
+	return s.tracker.Snapshot()
+}
+
+// restoreOutcome is what a run left: its log, and how often it pruned and
+// closed its history.
+type restoreOutcome struct {
+	log            string
+	pruned, closed int
+}
+
 // run runs the server until it is stopped: as Load begins when stopped is
 // set, and otherwise once it is ready. Load fails with loadErr, when there is
-// one. ready, when set, is called with a client of the server once it is
-// ready. run returns what the server logged.
-func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(forward.Client)) (log string) {
+// one. ready, when set, is called with a client of the server, and the server,
+// once it is ready.
+func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(forward.Client, *instance)) restoreOutcome {
 	t.Helper()
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -273,11 +417,12 @@ func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(fo
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()
 	clock := clocktest.New(restartT0)
+	var s *instance
 	o := ServeOptions{
 		Paths: r.paths, Home: r.home, NoOpen: true, Runner: stoppedClaude{t}, Clock: clock.Now, Ticker: clock,
 		Ready: func(string) {
 			if ready != nil {
-				ready(forward.Client{BaseURL: forward.LoopbackURL(addr.Port), Token: r.token})
+				ready(forward.Client{BaseURL: forward.LoopbackURL(addr.Port), Token: r.token}, s)
 			}
 			stop()
 		},
@@ -285,11 +430,12 @@ func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(fo
 	cfg := config.Defaults()
 	cfg.Accounts = []config.AccountSetting{{ConfigDir: string(r.account)}}
 	var logged bytes.Buffer
-	s := newInstance(ctx, o, cfg, addr.Port, r.token, slog.New(slog.NewTextHandler(&logged, nil)))
+	s = newInstance(ctx, o, cfg, addr.Port, r.token, slog.New(slog.NewTextHandler(&logged, nil)))
 	if s.history == nil {
 		t.Fatalf("the history did not open:\n%s", logged.String())
 	}
-	load := failingLoad{historyDB: s.history.db, err: loadErr}
+	var outcome restoreOutcome
+	load := failingLoad{historyDB: s.history.db, err: loadErr, pruned: &outcome.pruned, closed: &outcome.closed}
 	if stopped {
 		load.stop = stop
 	}
@@ -298,7 +444,8 @@ func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(fo
 	if code := s.run(ctx, listener); code != exitOK {
 		t.Errorf("run = %d, want %d", code, exitOK)
 	}
-	return logged.String()
+	outcome.log = logged.String()
+	return outcome
 }
 
 // A server stopped as it restores the history is only leaving. It warns of
@@ -307,20 +454,17 @@ func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(fo
 // what it refuses, for the next server.
 func TestServe_StoppedWhileItRestoresLeavesTheHistoryAsItWas(t *testing.T) {
 	r := newRestoreRun(t)
-	before := r.kept(t)
-	if len(before.Accounts) != 1 || before.Accounts[0].Email == "" || len(before.Sessions) != 1 {
-		t.Fatalf("the history holds %+v, want an account with its e-mail address and a session", before)
-	}
+	before := r.everyRow(t)
 	event := protocol.Envelope{
 		V: protocol.SchemaVersion, ID: "0000000000000001", Kind: protocol.KindHook, At: restartT0, ConfigDir: string(r.account),
 		PID: 4242, Payload: json.RawMessage(`{"session_id":"s1","hook_event_name":"SessionStart"}`),
 	}
 
-	log := r.run(t, true, nil, func(client forward.Client) {
+	log := r.run(t, true, nil, func(client forward.Client, _ *instance) {
 		if err := client.Send(t.Context(), forward.HookPath, event); err == nil || !strings.Contains(err.Error(), "503") {
 			t.Errorf("an event sent to the stopped server: %v, want it refused with 503", err)
 		}
-	})
+	}).log
 
 	if strings.Contains(log, "level=WARN") || strings.Contains(log, "level=ERROR") {
 		t.Errorf("the stopped server logged a problem:\n%s", log)
@@ -328,13 +472,71 @@ func TestServe_StoppedWhileItRestoresLeavesTheHistoryAsItWas(t *testing.T) {
 	if strings.Contains(log, "history restored") || !strings.Contains(log, `msg="loadline stopped"`) {
 		t.Errorf("the log does not show a server that stopped without restoring its history:\n%s", log)
 	}
-	if after := r.kept(t); !reflect.DeepEqual(after, before) {
-		t.Errorf("the history holds\n%+v\nonce the server has stopped, want it as it was:\n%+v", after, before)
+	if after := r.everyRow(t); !reflect.DeepEqual(after, before) {
+		t.Errorf("the history holds\n%v\nonce the server has stopped, want it as it was:\n%v", after, before)
+	}
+}
+
+// A server that could not read its history knows nothing of what an earlier
+// run kept, and would record what it takes for new over it. It works without
+// a history instead, and leaves this one for the next server.
+func TestServe_LeavesAHistoryItCannotReadAsItWas(t *testing.T) {
+	r := newRestoreRun(t)
+	before := r.everyRow(t)
+
+	var view tracker.View
+	got := r.run(t, false, errors.New("disk I/O error"), func(client forward.Client, s *instance) { view = r.use(t, client, s) })
+
+	if len(view.Accounts) != 1 || view.Accounts[0].Email != "" || view.Accounts[0].SpendWeekUSD != 1.5 || view.Accounts[0].FiveHour == nil || len(view.Sessions) != 2 {
+		t.Errorf("the dashboard shows %+v, want the account as this run knows it, and both sessions", view)
+	}
+	if strings.Count(got.log, `msg="history is off: `) != 1 || strings.Count(got.log, "level=WARN") != 1 || strings.Contains(got.log, "level=ERROR") {
+		t.Errorf("the log does not say once, and as its one problem, that the history is off:\n%s", got.log)
+	}
+	if got.pruned != 0 || got.closed != 1 {
+		t.Errorf("the history was pruned %d times and closed %d times, want 0 and 1", got.pruned, got.closed)
+	}
+	if after := r.everyRow(t); !reflect.DeepEqual(after, before) {
+		t.Errorf("the history holds\n%v\nonce the server has stopped, want it as it was:\n%v", after, before)
+	}
+
+	r.run(t, false, nil, func(_ forward.Client, s *instance) { view = s.tracker.Snapshot() })
+
+	if len(view.Accounts) != 1 || view.Accounts[0].Email != "dev@example.com" || view.Accounts[0].Plan != "Max 20x" || view.Accounts[0].SpendWeekUSD != 0.25 {
+		t.Errorf("the next server shows accounts %+v, want the one kept, with its owner and its spend", view.Accounts)
+	}
+	if len(view.Sessions) != 1 || view.Sessions[0].ID != "s1" || view.Sessions[0].Subagents != 2 || len(view.Sessions[0].Timeline) != 2 {
+		t.Errorf("the next server shows sessions %+v, want s1 with its subagents and its timeline", view.Sessions)
+	}
+}
+
+// A server that has read its history adds to it.
+func TestServe_AddsToAHistoryItHasRead(t *testing.T) {
+	r := newRestoreRun(t)
+
+	got := r.run(t, false, nil, func(client forward.Client, s *instance) { r.use(t, client, s) })
+
+	if strings.Contains(got.log, "level=WARN") || got.closed != 1 {
+		t.Errorf("the history was closed %d times, want once; the log, which should hold no warning:\n%s", got.closed, got.log)
+	}
+	kept := r.kept(t)
+	if len(kept.Accounts) != 1 || kept.Accounts[0].Email != "dev@example.com" || kept.Accounts[0].Plan != "Max 20x" || kept.Accounts[0].Limits.FiveHour == nil {
+		t.Errorf("the history keeps accounts %+v, want the one it kept, with the limits just reported", kept.Accounts)
+	}
+	if len(kept.Sessions) != 2 || kept.Sessions[0].Subagents != 2 || kept.Sessions[0].Metrics.Model != "Opus 5.5" || kept.Sessions[1].ID != "s2" {
+		t.Errorf("the history keeps sessions %+v, want s1 with its subagents and its model, and s2", kept.Sessions)
+	}
+	if n := len(kept.Usage); n == 0 || kept.Usage[n-1].Session != "s2" || kept.Usage[n-1].CostUSD != 1.5 {
+		t.Errorf("the history keeps usage %+v, want the call of s2 last", kept.Usage)
+	}
+	if n := len(kept.Samples[r.account].FiveHour); n == 0 || kept.Samples[r.account].FiveHour[n-1].UsedPct != 31 {
+		t.Errorf("the history keeps samples %+v, want the one of 31%% last", kept.Samples)
 	}
 }
 
 // A history that cannot be read is a fault to look into, even when the
-// server is stopped at the same moment.
+// server is stopped at the same moment. The log says so once, as it does of
+// one that cannot be opened.
 func TestServe_WarnsOfAHistoryItCannotRestore(t *testing.T) {
 	for name, tt := range map[string]struct {
 		stopped bool
@@ -345,10 +547,17 @@ func TestServe_WarnsOfAHistoryItCannotRestore(t *testing.T) {
 		"canceled, though the server was never stopped": {err: fmt.Errorf("load history: %w", context.Canceled)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			log := newRestoreRun(t).run(t, tt.stopped, tt.err, nil)
+			r := newRestoreRun(t)
+			before := r.everyRow(t)
 
-			if !strings.Contains(log, "level=WARN") || !strings.Contains(log, "history not restored") || !strings.Contains(log, tt.err.Error()) {
-				t.Errorf("the log does not warn that the history was not restored for %q:\n%s", tt.err, log)
+			log := r.run(t, tt.stopped, tt.err, nil).log
+
+			warning := fmt.Sprintf(`level=WARN msg="history is off: the dashboard forgets what it saw when the server restarts" err=%q`, tt.err)
+			if strings.Count(log, warning) != 1 || strings.Count(log, "level=WARN") != 1 || strings.Contains(log, "level=ERROR") {
+				t.Errorf("the log does not hold, as its one problem,\n%s\nbut:\n%s", warning, log)
+			}
+			if after := r.everyRow(t); !reflect.DeepEqual(after, before) {
+				t.Errorf("the history holds\n%v\nonce the server has stopped, want it as it was:\n%v", after, before)
 			}
 		})
 	}

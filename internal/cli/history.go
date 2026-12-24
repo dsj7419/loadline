@@ -28,10 +28,13 @@ type historyDB interface {
 
 // history keeps what the tracker learns across restarts, for the configured
 // number of days. A nil history keeps nothing: the server runs without one
-// when its database cannot be opened.
+// when its database cannot be opened or read.
 type history struct {
-	path      string
-	db        historyDB
+	path string
+	db   historyDB
+	// record starts the recorder that writes to db. rec is that recorder,
+	// from restore on.
+	record    func() *store.AsyncRecorder
 	rec       *store.AsyncRecorder
 	retention time.Duration
 	clock     func() time.Time
@@ -51,19 +54,23 @@ func (s *instance) openHistory(ctx context.Context, retentionDays int) *history 
 		return nil
 	}
 	if err != nil {
-		s.log.Warn("history is off: the dashboard forgets what it saw when the server restarts", "err", err)
+		warnHistoryOff(s.log, err)
 		return nil
 	}
 	return &history{
 		path:      path,
 		db:        db,
-		rec:       store.NewAsyncRecorder(db, s.log), //nolint:contextcheck // its writer outlives ctx: it writes what is queued after the server stops
+		record:    func() *store.AsyncRecorder { return store.NewAsyncRecorder(db, s.log) }, //nolint:contextcheck // its writer outlives ctx: it writes what is queued after the server stops
 		retention: retentionOf(retentionDays),
 		clock:     s.clock,
 		after:     s.after,
 		log:       s.log,
 		failures:  s.failures,
 	}
+}
+
+func warnHistoryOff(log *slog.Logger, err error) {
+	log.Warn("history is off: the dashboard forgets what it saw when the server restarts", "err", err)
 }
 
 // causedByStop reports whether err says only that ctx, the server's, has
@@ -82,35 +89,38 @@ func retentionOf(days int) time.Duration {
 	return time.Duration(days) * day
 }
 
-// recorder is what the tracker reports its changes to.
-func (h *history) recorder() tracker.Recorder {
-	if h == nil {
-		return tracker.NopRecorder{}
-	}
-	return h.rec
-}
-
 // restore gives the tracker what the history kept from earlier runs, as far
-// back as the retention reaches, which covers every total the view shows. It
-// gives all of that or, when the history cannot be read or the server is
-// stopped meanwhile, nothing.
-func (h *history) restore(ctx context.Context, t *tracker.Tracker) {
+// back as the retention reaches, which covers every total the view shows, and
+// has the tracker record to the history from then on. It returns the history
+// the server goes on with.
+//
+// That is nil when the history cannot be read, or the server is stopped
+// meanwhile. The tracker then takes each account and session it meets for
+// new, and would record it over what an earlier run kept. So nothing can
+// write to a history that was not read: only here does it get a recorder, and
+// one left unread is closed.
+func (h *history) restore(ctx context.Context, t *tracker.Tracker) *history {
 	if h == nil {
-		return
+		return nil
 	}
 	restored, skipped, err := h.db.Load(ctx, h.clock().Add(-h.retention))
-	if causedByStop(ctx, err) {
-		return
-	}
 	if err != nil {
-		h.log.Warn("history not restored", "err", err)
-		return
+		if !causedByStop(ctx, err) {
+			warnHistoryOff(h.log, err)
+		}
+		h.closeDB()
+		return nil
 	}
 	if skipped > 0 {
 		h.log.Warn("history rows skipped: they could not be read", "rows", skipped)
 	}
+	// Recording begins before the restore, which records nothing itself, so
+	// that no change to what it restores goes unrecorded.
+	h.rec = h.record()
+	t.RecordTo(h.rec)
 	t.Restore(restored)
 	h.log.Info("history restored", "accounts", len(restored.Accounts), "sessions", len(restored.Sessions))
+	return h
 }
 
 // pruneEvery forgets what is older than the retention, now and then every
@@ -141,6 +151,10 @@ func (h *history) close(ctx context.Context) {
 	if dropped, failed := h.rec.Dropped(), h.rec.Errors(); dropped > 0 || failed > 0 {
 		h.log.Warn("history missed changes", "dropped", dropped, "failed", failed)
 	}
+	h.closeDB()
+}
+
+func (h *history) closeDB() {
 	if err := h.db.Close(); err != nil {
 		h.log.Warn("history close failed", "err", err)
 	}

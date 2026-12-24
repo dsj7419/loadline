@@ -285,6 +285,16 @@ func (t *Tracker) shownDifferently(a, b domain.Account) bool {
 	return t.label(a) != t.label(b) || a.Email != b.Email || t.plan(a) != t.plan(b) || a.Auth != b.Auth
 }
 
+// RecordTo reports each change from now on to rec, in place of the Recorder
+// the tracker had. It is for a store that has to be read first: until the
+// tracker holds what such a store kept, it takes every account and session it
+// meets for new, and rec would keep that instead.
+func (t *Tracker) RecordTo(rec Recorder) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.rec = rec
+}
+
 // Restore installs the state a store kept from an earlier run. It is meant
 // for startup: an account or session the tracker already knows is newer than
 // the store's copy and stays as it is, and usage is added to what the

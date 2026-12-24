@@ -31,6 +31,10 @@ All notable changes to Loadline are recorded here. The format follows
   the limit was reached, after a restart as well. (#95)
 - A server stopped while it reads its history at the start no longer replaces what it kept of the
   configured accounts, or of a session that reports to it at that moment, with empty entries. (#111)
+- A server that cannot read its history at the start leaves it as it is and runs without one, as it
+  does when the file cannot be opened. `loadline.log` says that history is off and why, and the next
+  start tries again. Before, it went on writing, and replaced the e-mail address, plan and sign-in
+  it kept of each account, and what it kept of the sessions still at work. (#117)
 - On Windows, `loadline install` no longer refuses a data directory in a folder you can list when
   the only right its permissions deny you is reading its attributes. It lets you back in and makes
   the directory private, as the server already did, and `loadline doctor` says that it will. (#90)
