@@ -2003,8 +2003,9 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 		}
 	})
 
-	// Stopped, it has nothing to report when the lock stays held past the
-	// wait: it was not going to start.
+	// The stop counts even with the end of the wait right behind it: the
+	// new one has nothing to report, as it was not going to start, and the
+	// old one goes on to close the history.
 	t.Run("the new one is stopped while the old one holds on", func(t *testing.T) {
 		f, first, second, clock, release, _ := begin(t)
 
@@ -2047,13 +2048,45 @@ func TestServe_StoppedWhileItWaitsForTheLockLeavesAtOnce(t *testing.T) {
 	}
 }
 
+// A server stopped just as its wait for the history's lock runs out, too
+// late for the wait to end early, does not say that it could not start: it
+// was not going to.
+func TestServe_StoppedAsItsWaitForTheLockRunsOutSaysNothing(t *testing.T) {
+	f := newServeFixture(t)
+	holdHistory(t, f.paths.ServerLock, serverlock.Holder{})
+	clock := clocktest.New(t0)
+	var r *running
+	cli.AfterHistoryLock(t, func(err error) {
+		if !errors.Is(err, serverlock.ErrHeld) {
+			t.Errorf("the wait for the lock ended with %v, want ErrHeld", err)
+		}
+		r.cancel()
+	})
+
+	r = f.launch(onClock(clock))
+	clock.WaitForTimers(t, 2)
+	clock.Advance(cli.LockWait)
+
+	if code := r.returned(t); code != 0 || r.stdout.String() != "" || r.stderr.String() != "" {
+		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, r.stdout.String(), r.stderr.String())
+	}
+	if lines := logLines(t, f); len(lines) != 0 {
+		t.Errorf("the stopped server logged %q, want nothing", lines)
+	}
+}
+
 // A server stopped just as it gets the lock leaves the history alone all the
 // same: that is the next server's.
 func TestServe_StoppedAsItTakesTheLockOpensNothing(t *testing.T) {
 	f := newServeFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	cli.WhenHistoryLocked(t, cancel)
+	cli.AfterHistoryLock(t, func(err error) {
+		if err != nil {
+			t.Errorf("the server did not get the lock: %v", err)
+		}
+		cancel()
+	})
 	var stdout, stderr bytes.Buffer
 
 	code := cli.Serve(ctx, f.options(), cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
