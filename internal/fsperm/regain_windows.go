@@ -126,7 +126,9 @@ func passable(string) error { return nil }
 // process cannot list, could be listed once RegainList gave the user its
 // entry: Windows judges the list it would make for this process as it judges
 // a listing, so a denial before the entry that applies to the user keeps it
-// from that. Whether this process may change the list at all is
+// from that. Reading dir's attributes, which a listing asks for too, is
+// judged by the list only when this process cannot read them already
+// (attributesReadable). Whether this process may change the list at all is
 // CanChangeList's question; one whose list it may not read cannot be judged,
 // and reads as false.
 func ListableOnceRegained(dir string) (bool, error) {
@@ -155,11 +157,36 @@ func ListableOnceRegained(dir string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("judge the access list of %s: %w", dir, err)
 	}
-	granted, err := grants(sd, widened, windows.FILE_GENERIC_READ)
+	readable, err := attributesReadable(dir)
+	if err != nil {
+		return false, err
+	}
+	rights := windows.ACCESS_MASK(windows.FILE_GENERIC_READ)
+	if readable {
+		rights &^= windows.FILE_READ_ATTRIBUTES
+	}
+	granted, err := grants(sd, widened, rights)
 	if err != nil {
 		return false, fmt.Errorf("judge the access list of %s: %w", dir, err)
 	}
 	return granted, nil
+}
+
+// attributesReadable reports whether this process may read the attributes of
+// dir. NTFS lets whoever dir's own list gives that right read them, and
+// whoever may list the folder above, even when dir's own list denies them
+// that, which a judgement of that list alone does not see. An allow entry
+// added to the list takes neither away.
+func attributesReadable(dir string) (bool, error) {
+	handle, err := openItself(dir, windows.FILE_READ_ATTRIBUTES)
+	switch {
+	case err == nil:
+		_ = windows.CloseHandle(handle)
+		return true, nil
+	case errors.Is(err, windows.ERROR_ACCESS_DENIED):
+		return false, nil
+	}
+	return false, fmt.Errorf("read the attributes of %s: %w", dir, err)
 }
 
 // presentList returns the access list sd holds. A folder without one, which

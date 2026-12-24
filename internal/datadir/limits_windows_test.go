@@ -199,6 +199,33 @@ func TestCheck_SaysWhetherInstallCanTakeBackALockedDataDirectory(t *testing.T) {
 	}
 }
 
+// A denial of reading the data directory's attributes, and nothing else, does
+// not keep the user out once they are let back in: the folder above, which
+// they may list, gives them those attributes. Install's first check and
+// doctor say so, changing nothing, and Secure then makes the directory
+// private.
+func TestVerifyAndSecure_AgreeOnADenialOfReadAttributesAlone(t *testing.T) {
+	dir, top := lockedDataDir(t, "D:P(D;;LO;;;WD)")
+	before := fspermtest.Descriptor(t, dir)
+
+	if got, err := datadir.Check(dir, top); err != nil || got != takenBack(dir) {
+		t.Errorf("Check = %q, %v; want %q", got, err, takenBack(dir))
+	}
+	if err := datadir.Verify(dir, top); err != nil {
+		t.Errorf("Verify = %v, want nil, as Secure takes the folder", err)
+	}
+	if after := fspermtest.Descriptor(t, dir); !bytes.Equal(after, before) {
+		t.Errorf("Check or Verify changed the list of %s to %s", dir, fspermtest.AccessList(t, dir))
+	}
+
+	if err := datadir.Secure(dir, top); err != nil {
+		t.Fatalf("Secure = %v, want nil", err)
+	}
+	if private, err := fsperm.DirPrivate(dir); err != nil || !private {
+		t.Errorf("after Secure, DirPrivate = %t, %v; want true: %s holds %s", private, err, dir, fspermtest.AccessList(t, dir))
+	}
+}
+
 // Secure lets the user back in before it judges what the data directory
 // holds, and something there can still be refused then. The directory keeps
 // its list as it was, with the one entry for the user that lets them list
