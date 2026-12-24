@@ -402,7 +402,8 @@ type instance struct {
 	dirs       *existingDirs
 	poller     *poll.Poller
 	prober     *accounts.Prober
-	// history is nil in demo mode, and when its database cannot be opened.
+	// history is nil in demo mode, when its database cannot be opened, and
+	// once it could not be restored.
 	history *history
 }
 
@@ -461,7 +462,8 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, port in
 	// is all a restart gives back.
 	trackerCfg.CreditDays = cfg.RetentionDays
 	s.history = s.openHistory(ctx, cfg.RetentionDays)
-	s.tracker = tracker.New(clock, trackerCfg, s.history.recorder())
+	// It records nothing until the history is restored.
+	s.tracker = tracker.New(clock, trackerCfg, tracker.NopRecorder{})
 
 	runner := o.Runner
 	if runner == nil {
@@ -616,10 +618,10 @@ func (s *instance) run(ctx context.Context, listener net.Listener) int {
 	// port finds this one healthy, and ingest waits for it: an event applied
 	// first would replace the session it restores. The hooks spool what is
 	// refused meanwhile, for the drain below.
-	s.history.restore(ctx, s.tracker)
+	s.history = s.history.restore(ctx, s.tracker)
 	// A server stopped by now takes nothing in. Its restore may have been cut
-	// short, and an account or a session it took for new would replace the one
-	// the history keeps.
+	// short, which leaves it without a history to keep an event in. The hooks
+	// spool what it refuses, for the next server.
 	if ctx.Err() == nil {
 		// The configured accounts are listed from the start, not from the
 		// first poll of their dirs, which a missing dir or a failing claude may

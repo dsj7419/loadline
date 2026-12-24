@@ -45,6 +45,9 @@ const (
 	busyTimeout = 5 * time.Second
 	// busyRetryEvery spaces the tries of what SQLite will not wait for.
 	busyRetryEvery = 10 * time.Millisecond
+	// closeWait bounds how long closing the database waits for a
+	// transaction at work. One whose context ended is over long before.
+	closeWait = 2 * time.Second
 )
 
 const useWALSQL = `PRAGMA journal_mode = WAL`
@@ -115,7 +118,7 @@ func open(ctx context.Context, path string) (*SQLite, error) {
 	// never contend with each other for SQLite's single write lock.
 	db.SetMaxOpenConns(1)
 	if err := migrate(ctx, db); err != nil {
-		_ = db.Close()
+		_ = closeDB(ctx, db)
 		return nil, err
 	}
 	return &SQLite{db: db}, nil
@@ -141,12 +144,33 @@ func createPrivate(path string) error {
 	return nil
 }
 
-// Close closes the database.
+// Close closes the database. The file is closed once it returns, unless a
+// transaction goes on for longer than closeWait.
 func (s *SQLite) Close() error {
-	if err := s.db.Close(); err != nil {
+	if err := closeDB(context.Background(), s.db); err != nil {
 		return fmt.Errorf("close history: %w", err)
 	}
 	return nil
+}
+
+// closeDB closes db once its one connection is free. When a transaction's
+// context ends, database/sql rolls it back on a goroutine of its own, which
+// may still be at it when the call that began the transaction has returned.
+// sql.DB.Close does not wait for that: it leaves the connection to be closed
+// later. closeDB waits whether ctx has ended or not.
+func closeDB(ctx context.Context, db *sql.DB) error {
+	// Without a connection there is nothing to wait for, and asking for one
+	// would make it. On a locked database that takes all of busyTimeout: the
+	// driver does not heed the context while it connects.
+	if db.Stats().OpenConnections == 0 {
+		return db.Close()
+	}
+	wait, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeWait)
+	defer cancel()
+	if conn, err := db.Conn(wait); err == nil {
+		_ = conn.Close()
+	}
+	return db.Close()
 }
 
 // UpsertSession stores the session as it now stands, and a state change

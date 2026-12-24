@@ -1218,6 +1218,24 @@ func TestTracker_RecorderCalled(t *testing.T) {
 	}
 }
 
+// A recorder given to a tracker at work hears what changes from then on: not
+// what the tracker knew before, nor what a store gives back.
+func TestTracker_RecordToReportsWhatChangesFromThenOn(t *testing.T) {
+	tr := tracker.New((&fakeClock{now: t0}).Now, tracker.Config{Ticker: &fakeTicker{}}, tracker.NopRecorder{})
+	t.Cleanup(tr.Close)
+	tr.SetAccount(domain.Account{Dir: dirA, Email: "dev@example.com"})
+	rec := &fakeRecorder{}
+
+	tr.RecordTo(rec)
+	tr.Restore(tracker.Restored{Accounts: []domain.Account{{Dir: dirB, Email: "ops@example.com"}}})
+	tr.Apply(hook(0, s1, "SessionStart"))
+
+	sessions, accounts, _, _ := rec.recorded()
+	if len(accounts) != 0 || len(sessions) != 1 || sessions[0].ID != s1 {
+		t.Errorf("recorded accounts %+v and sessions %+v, want s1 alone", accounts, sessions)
+	}
+}
+
 func TestTracker_RecordsASessionOnEachChangeAlone(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	h.tr.Apply(hook(0, s1, "SessionStart"))
