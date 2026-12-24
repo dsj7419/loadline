@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"syscall"
@@ -143,12 +144,9 @@ func TestExitWatch_AProcessThatProcHidesRunsUntilItIsReaped(t *testing.T) {
 // A process that may not be signaled is another user's, and counts as
 // running: /proc is not asked.
 func TestExitWatch_AProcessThatMayNotBeSignaledRuns(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root may signal every process")
-	}
-	const initPID = 1
-	procHolds(t, initPID, processStat("Z", 1), ownEntry(os.Getpid()))
-	watch, err := watchExit(initPID)
+	pid := processThatMayNotBeSignaled(t)
+	procHolds(t, pid, processStat("Z", 1), ownEntry(os.Getpid()))
+	watch, err := watchExit(pid)
 	if err != nil {
 		t.Fatalf("watchExit = %v", err)
 	}
@@ -157,4 +155,24 @@ func TestExitWatch_AProcessThatMayNotBeSignaledRuns(t *testing.T) {
 	if exited, err := watch.exited(); exited || err != nil {
 		t.Errorf("exited = %v, %v; want false", exited, err)
 	}
+}
+
+// processThatMayNotBeSignaled returns the ID of process 1, which is another
+// user's on most systems. Where it may be signaled all the same, as by root,
+// or in a container that runs it as the user of the tests, the test is
+// skipped, except in CI (which sets CI=true), whose runners may not signal
+// it: a skip there would pass unseen.
+func processThatMayNotBeSignaled(t *testing.T) int {
+	t.Helper()
+	const initPID = 1
+
+	err := syscall.Kill(initPID, 0)
+	switch {
+	case errors.Is(err, syscall.EPERM):
+	case os.Getenv("CI") == "true":
+		t.Fatalf("signal 0 to process %d in CI = %v, want %v", initPID, err, syscall.EPERM)
+	default:
+		t.Skipf("process %d may be signaled here, as by root or by the user it runs as (signal 0 to it = %v)", initPID, err)
+	}
+	return initPID
 }
