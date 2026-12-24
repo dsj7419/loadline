@@ -1,0 +1,30 @@
+# Wording that would present Loadline as a way to stretch or get around usage
+# limits, or that points a session at another account. No product copy and no
+# doc may use it: see the package comment in ../doc.go.
+#
+# One case-insensitive RE2 expression per line. Blank lines and lines that
+# start with # are ignored. Each expression needs a sample sentence in
+# ../bites_test.go.
+headroom
+\bstretch(es|ed|ing)?\b
+\bget(s|ting)? around\b
+\bbypass(es|ed|ing)?\b[^.\n]{0,40}\blimits?\b
+\b(extra|more|spare|unused) (capacity|quota)\b
+\bpool(s|ed|ing)?\b[^.\n]{0,40}\b(accounts?|limits?|usage)\b
+\b(load[- ]?)?balanc(e|es|ed|ing)\b[^.\n]{0,40}\b(accounts?|limits?|sessions?|usage)\b
+\brotat\w*\b[^.\n]{0,40}\baccounts?\b
+\boverflow\w*\b[^.\n]{0,40}\b(accounts?|limits?)\b
+\bfail(s|ed|ing)?[- ]?over\b
+\bfall(s|ing)? back to\b[^.\n]{0,30}\baccounts?\b
+\b(double|combin\w*|merg\w*|add(s|ed|ing)? up)\b[^.\n]{0,30}\blimits?\b
+\b(avoid|beat|dodge|escape|outrun|skip)\w*\b[^.\n]{0,20}\b(limits?|caps?|quotas?)\b
+\bkeep(s|ing)? working\b[^.\n]{0,40}\b(another|a different|the other|other|second) account\b
+\b(spread|split|shar|balanc|distribut|resum|continu|carr|work)\w*\b[^.\n]{0,40}\bacross (your |the |two |several |multiple )?accounts\b
+\b(switch|mov|hand(s|ed|ing)? off|rerout|send|carr|transfer)\w*\b[^.\n]{0,40}\bto (another|a different|the other|a second|other) account\b
+\bresum\w*\b[^.\n]{0,40}\b(on|under|in|from|with) (another|a different|the other|a second|other) account\b
+\bclaude-\w+ --(continue|resume)\b
+\bstart next on\b
+\bsuggest(ed|s)? account\b
+\b(least|most)[- ](used|loaded|remaining)\b
+\b(best|better|cheapest|emptiest) account\b
+\bwhen[^.\n]{0,30}\b(runs|is|gets) low\b
