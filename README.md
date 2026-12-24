@@ -94,7 +94,7 @@ Loadline works without a config file. To change a default, create one with just 
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `port` | `8289` | Loopback port of the dashboard and the ingest endpoint, 1024 to 65535. Run `loadline install` again after changing it: it points the settings at the new port, and moves a running server from the old port to the new one. Install leaves a server started with `loadline serve --port` where it is; stop that one with `loadline stop --port` and its port. |
+| `port` | `8289` | Loopback port of the dashboard and the ingest endpoint, 1024 to 65535. Run `loadline install` again after changing it: it points the settings at the new port, and moves a running server from the old port to the new one. Install leaves a server started with `loadline serve --port` where it is; stop that one with `loadline stop --port` and its port, which `loadline doctor` and `loadline stop` name when no server answers on the configured one. |
 | `openOnStart` | `once_per_login` | When a starting server opens the dashboard: `once_per_login` (the first start after the computer boots), `always` or `never`. |
 | `browser` | `auto` | `auto` for the system default, `brave`, `chrome`, `edge`, `firefox`, or the absolute path of a browser, or of a batch file (`.cmd` or `.bat`) that starts one. A batch file, named with its extension or without, opens the dashboard in your normal profile, with `--app=<url>` alone: Windows runs it through cmd.exe, which would cut a profile path at an `&` or `^`. On Windows, a batch file whose own path holds a character that cmd.exe can act on, such as `&` or `%`, is refused: move it to a folder with a plain name, or set `browser` to the browser's own program. |
 | `appWindow` | `true` | Opens a Chromium-family browser as an app window, without tabs or an address bar. Firefox and the system default ignore it. |
@@ -291,8 +291,8 @@ The data directory holds the installed binary, the token, the history (`loadline
 log (`loadline.log`, rotated at 5 MB), the spool, the dashboard's browser profile (`browser`), and
 `server.lock`, which a server holds locked while it has the history open, so that one starting
 while another stops waits for it. The server that holds it records there its port, its process
-ID and whether it was started with `serve --port`, so that a server that cannot start, and
-install, can name it:
+ID and whether it was started with `serve --port`, so that a server that cannot start, install,
+`loadline doctor` and `loadline stop` can name it:
 
 | System | Data directory |
 | --- | --- |
@@ -399,7 +399,9 @@ Run `loadline doctor`. It checks, and marks each line ✔, ! or ✖:
   file it ends up in, and on macOS and Linux when its mode lets group or others read the token, as a
   rewrite by Claude Code can leave it.
 - **binary:** the installed binary exists.
-- **server:** a Loadline server answers on the configured port.
+- **server:** a Loadline server answers on the configured port. When none does and one on another
+  port holds the data directory, which keeps any other from starting, it names that one and says
+  what to run.
 - **feeds:** each of the four feeds has reached the server in the last 10 minutes while sessions
   are active.
 
@@ -418,7 +420,9 @@ It exits 1 when any check fails. Common fixes:
 - **"the Loadline server on port N … holds the data directory".** One server at a time keeps the
   history, and this one serves another port: the one `port` named before you changed it, or one
   you gave `serve --port`. Run `loadline install` again after changing `port`, or stop that server
-  with `loadline stop --port N`.
+  with `loadline stop --port N`. `loadline doctor` says which of the two it is, and `loadline stop`
+  names it too. If `loadline stop --port N` then finds no server there, that one has ended, or is
+  about to, and the next one can start.
 - **"This sign-in link has expired or was already used".** Run `loadline open` for a new one.
 - **A browser extension acts on the dashboard window, or opens more windows like it.** The
   dashboard is in your normal profile, with your extensions: `browser` is `auto` or `firefox`,

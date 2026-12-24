@@ -35,8 +35,10 @@ What it defends against:
   on macOS and Linux with mode 0700. It also holds `server.lock`, which the running server keeps
   locked and in which it records only its port, its process ID and whether `serve --port` gave it
   that port, nothing secret; a server that ends without clearing that record, as one that crashes
-  or is ended does, leaves it behind, so Loadline takes it for the running server's only while the
-  lock is held. Install, the server and the creation of the token make an
+  or is ended does, leaves it behind, so install and the server take it for the running server's
+  only while the lock is held. `loadline doctor` and `loadline stop`, which only read the file, go
+  by whether the recorded process still runs, to name that server and never to stop it. Install,
+  the server and the creation of the token make an
   existing data directory private the same way, and refuse a data directory that is itself a
   symbolic link or junction, naming where it leads, which is the folder to set `LOADLINE_HOME` to:
   making the link private would leave that folder as open as it is. Install and the server also

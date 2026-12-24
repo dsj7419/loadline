@@ -210,7 +210,7 @@ func runStopCommand(ctx context.Context, args []string, stdio IO) int {
 	case stopped:
 		return printStdout(stdio, fmt.Sprintf("Stopped the Loadline server on port %d. A running Claude Code session starts it again within 30 seconds.\n", *port))
 	case noServer:
-		return printStdout(stdio, fmt.Sprintf("No Loadline server is running on port %d.\n", *port))
+		return printStdout(stdio, noServerMessage(*port, paths.ServerLock))
 	case cannotAsk:
 		_, _ = io.WriteString(stdio.Err, oldServerInstruction(runtime.GOOS, *port))
 		return exitFailure
@@ -223,6 +223,20 @@ func runStopCommand(ctx context.Context, args []string, stdio IO) int {
 	default:
 		return fail(stdio, fmt.Errorf("stop the server on port %d: %w; run loadline doctor to check the server", *port, outcome.err))
 	}
+}
+
+// noServerMessage says that no server runs on port, and names the one on
+// another port that holds the data directory, as recorded at lockPath, if
+// any: while it runs, none starts on port. It goes by the record without
+// checking who else the data directory lets in: whoever could plant one there
+// could replace the binary that every hook runs.
+func noServerMessage(port int, lockPath string) string {
+	message := fmt.Sprintf("No Loadline server is running on port %d.\n", port)
+	if holder, runs := recordedHolder(lockPath); runs && holder.Port != port {
+		message += fmt.Sprintf("The Loadline server on port %d holds the data directory; stop it with loadline stop --port %d.\n",
+			holder.Port, holder.Port)
+	}
+	return message
 }
 
 // unwatchedError says that the server on port went silent, but that its

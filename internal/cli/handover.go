@@ -70,7 +70,9 @@ type handoverOptions struct {
 // waits until that server's process is gone, and starts the new one itself:
 // only a session's start starts one, and OpenTelemetry posts sent in the gap
 // would be lost. That server waits for the lock on the history, which covers
-// the old one's last writes.
+// the old one's last writes. A demo on the configured port is stopped as a
+// server there is, since the hooks' server needs that port, and named for
+// what it was.
 //
 // Install elevated, it stops the old server but starts none: a server it
 // started would run elevated for as long as it lived, and it runs the
@@ -101,10 +103,15 @@ func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld 
 			from = holder.Port
 		}
 	}
+	client := forward.Client{BaseURL: forward.LoopbackURL(o.port), Token: o.token, HealthTimeout: serverHealthTimeout}
+	stoppedDemo := false
 	if !stoppedOld && o.replaced {
+		// Asked first: once it has stopped, it says nothing.
+		old, _ := client.ServerInfo(ctx)
 		if stoppedOld, err = stopToHandOver(ctx, out, o, o.port); err != nil {
 			return false, err
 		}
+		stoppedDemo = old.Demo
 	}
 	if !stoppedOld {
 		return false, nil
@@ -113,7 +120,6 @@ func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld 
 		out.printf("Stopped the old server; run loadline open from a normal shell to start the new one.\n")
 		return true, nil
 	}
-	client := forward.Client{BaseURL: forward.LoopbackURL(o.port), Token: o.token, HealthTimeout: serverHealthTimeout}
 	// A session's hook or status line may have started the next server the
 	// moment the port was free, and one started now would find it taken.
 	version, answers := client.ServerVersion(ctx)
@@ -128,12 +134,15 @@ func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld 
 			"run loadline stop, and a running session starts the new one.\n", o.port, versionShown(version), Version)
 		return true, nil
 	}
-	if from != o.port {
+	switch {
+	case from != o.port:
 		out.printf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", from, o.port)
-		return true, nil
+	case stoppedDemo:
+		out.printf("Stopped the demo on port %d and started the Loadline server on %s; run loadline open to see its dashboard.\n", o.port, Version)
+	default:
+		// The page has no reload of its own for a new version.
+		out.printf("Restarted the Loadline server on %s; reload an open dashboard.\n", Version)
 	}
-	// The page has no reload of its own for a new version.
-	out.printf("Restarted the Loadline server on %s; reload an open dashboard.\n", Version)
 	return true, nil
 }
 

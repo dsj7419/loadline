@@ -454,6 +454,7 @@ func TestReadHolder_NamesNoHolderFromAFileWithoutARecord(t *testing.T) {
 		"a port out of range":      `{"port":65536,"pid":4242}`,
 		"a port of zero":           `{"port":0,"pid":4242}`,
 		"a process below one":      `{"port":8289,"pid":-1}`,
+		"a process past 32 bits":   `{"port":8289,"pid":4294971538}`,
 		"a port that is no number": `{"port":"8289","pid":4242}`,
 		"words":                    "8289 4242",
 		"more after the record":    `{"port":8289,"pid":4242}{"port":8290}`,

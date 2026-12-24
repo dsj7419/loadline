@@ -12,6 +12,7 @@ import (
 	"github.com/dsj7419/loadline/internal/doctor"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/serverlock"
 )
 
 // runDoctor checks the setup against the settings.json in each config dir
@@ -37,6 +38,7 @@ func runDoctor(ctx context.Context, args []string, stdio IO) int {
 	// config dir from home, and says so.
 	home, _ := os.UserHomeDir()
 	cfg, checks := doctorConfig(paths.ConfigFile, home)
+	configLoaded := len(checks) == 0
 	// Without a working directory, no relative PATH entry can be resolved,
 	// and the doctor only leaves out its warning about them.
 	workDir, _ := os.Getwd()
@@ -56,6 +58,14 @@ func runDoctor(ctx context.Context, args []string, stdio IO) int {
 		DataDir:   paths.DataDir,
 		CheckDataDir: func(dir string) (string, error) {
 			return datadir.Check(dir, trustFrom)
+		},
+		Holder: func() (serverlock.Holder, bool) {
+			// Without the config, the port checked is a guess: a server on
+			// another may well be on the configured one.
+			if !configLoaded {
+				return serverlock.Holder{}, false
+			}
+			return recordedHolder(paths.ServerLock)
 		},
 		Getenv:  os.Getenv,
 		IsFile:  isFile,
