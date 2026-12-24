@@ -3,6 +3,7 @@
 package serverlock
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -32,7 +33,7 @@ func TestAcquire_ReportsAFileSystemThatTakesNoLock(t *testing.T) {
 	flock = func(int, int) error { return unix.ENOLCK }
 	t.Cleanup(func() { flock = previous })
 
-	lock, err := Acquire(filepath.Join(t.TempDir(), "server.lock"), 0, nil)
+	lock, err := Acquire(context.Background(), filepath.Join(t.TempDir(), "server.lock"), 0, nil)
 
 	if lock != nil || !errors.Is(err, ErrUnsupported) {
 		t.Errorf("Acquire = %v, %v; want ErrUnsupported", lock, err)

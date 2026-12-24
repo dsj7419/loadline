@@ -179,7 +179,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 	if !o.Demo {
 		// A demo holds no history. Released last, once the log has closed
 		// too, so that the next server opens neither while this one has it.
-		lock, err := lockHistory(o, port)
+		lock, err := lockHistory(ctx, o, port)
 		if lock != nil {
 			defer func() { _ = lock.Release() }()
 		}
@@ -234,14 +234,15 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 var acquireLock = serverlock.Acquire
 
 // lockHistory takes the lock that keeps the history to one server, waiting
-// up to lockWait for the server before to let go of it, on o's timers. A
-// lock still held then is named for a server that was to serve port.
-func lockHistory(o ServeOptions, port int) (*serverlock.Lock, error) {
+// up to lockWait for the server before to let go of it, on o's timers, or
+// until ctx ends. A lock still held after lockWait is named for a server
+// that was to serve port.
+func lockHistory(ctx context.Context, o ServeOptions, port int) (*serverlock.Lock, error) {
 	var after timer.AfterFunc
 	if o.Ticker != nil {
 		after = o.Ticker.AfterFunc
 	}
-	lock, err := acquireLock(o.Paths.ServerLock, lockWait, after)
+	lock, err := acquireLock(ctx, o.Paths.ServerLock, lockWait, after)
 	if errors.Is(err, serverlock.ErrHeld) {
 		return nil, historyHeldError(o.Paths.ServerLock, port)
 	}
@@ -320,7 +321,7 @@ func listenRefusal(ctx context.Context, port int, o ServeOptions, err error) err
 		return fmt.Errorf("listen on port %d: %w", port, err)
 	case o.Demo:
 		return fmt.Errorf("port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere", port)
-	case (forward.Client{BaseURL: forward.LoopbackURL(port)}).Healthy(ctx), historyHeldFor(o.Paths.ServerLock, port):
+	case (forward.Client{BaseURL: forward.LoopbackURL(port)}).Healthy(ctx), historyHeldFor(o.Paths.ServerLock, port): //nolint:contextcheck // it asks for the lock without waiting
 		return nil
 	default:
 		return fmt.Errorf("port %d is in use by another program", port)
@@ -340,9 +341,10 @@ func historyHeldFor(lockPath string, port int) bool {
 }
 
 // historyHeld reports whether another server holds the history's lock at
-// lockPath. Taken, the lock is let go of at once.
+// lockPath. Taken, the lock is let go of at once. It takes no context, as it
+// never waits for the lock.
 func historyHeld(lockPath string) bool {
-	lock, err := acquireLock(lockPath, 0, nil)
+	lock, err := acquireLock(context.Background(), lockPath, 0, nil)
 	if err != nil {
 		return errors.Is(err, serverlock.ErrHeld)
 	}

@@ -202,8 +202,24 @@ func LocksUnsupported(t *testing.T) {
 	t.Helper()
 
 	previous := acquireLock
-	acquireLock = func(path string, _ time.Duration, _ timer.AfterFunc) (*serverlock.Lock, error) {
+	acquireLock = func(_ context.Context, path string, _ time.Duration, _ timer.AfterFunc) (*serverlock.Lock, error) {
 		return nil, fmt.Errorf("lock %s: %w", path, serverlock.ErrUnsupported)
+	}
+	t.Cleanup(func() { acquireLock = previous })
+}
+
+// WhenHistoryLocked runs f each time a server has taken the history's lock,
+// before it goes on, for the rest of the test.
+func WhenHistoryLocked(t *testing.T, f func()) {
+	t.Helper()
+
+	previous := acquireLock
+	acquireLock = func(ctx context.Context, path string, wait time.Duration, after timer.AfterFunc) (*serverlock.Lock, error) {
+		lock, err := previous(ctx, path, wait, after)
+		if err == nil {
+			f()
+		}
+		return lock, err
 	}
 	t.Cleanup(func() { acquireLock = previous })
 }

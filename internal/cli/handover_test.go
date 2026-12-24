@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -329,7 +330,7 @@ func holdHistoryGivenPort(t *testing.T, home string, fake *fakeLoadline) {
 // recorded as holder, until fake has stopped.
 func holdHistoryFor(t *testing.T, home string, fake *fakeLoadline, holder serverlock.Holder) {
 	t.Helper()
-	lock, err := serverlock.Acquire(filepath.Join(home, "server.lock"), 0, nil)
+	lock, err := serverlock.Acquire(context.Background(), filepath.Join(home, "server.lock"), 0, nil)
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}

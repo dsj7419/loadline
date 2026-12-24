@@ -87,7 +87,7 @@ type handoverOptions struct {
 // covers whatever it still writes.
 func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld bool, err error) {
 	from := o.port
-	holder, elsewhere := holderElsewhere(o.lockPath, o.port)
+	holder, elsewhere := holderElsewhere(o.lockPath, o.port) //nolint:contextcheck // it asks for the lock without waiting
 	switch {
 	case elsewhere && holder.PortGiven:
 		out.printf("Note: the Loadline server on port %d was started with serve --port, and was left running; "+

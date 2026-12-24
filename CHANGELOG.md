@@ -19,6 +19,8 @@ All notable changes to Loadline are recorded here. The format follows
   the directory private, as the server already did, and `loadline doctor` says that it will. (#90)
 - Install recognises its own status line when its path is quoted with guillemets (`«…»` or `»…«`),
   as a word processor can leave it, and no longer wraps it a second time. (#92)
+- Ctrl+C stops `loadline serve` at once while it waits for another server to let go of the data
+  directory. Before, it exited only once that wait, of up to ten seconds, was over. (#65)
 
 ### Notes
 
