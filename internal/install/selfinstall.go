@@ -43,7 +43,8 @@ func installTarget(dataDir string) string {
 // first makes the bin directory private to the user, and refuses one that
 // is a link, which the copy would follow.
 //
-// The copy is written to a temporary file and renamed over the target.
+// The copy is written to a temporary file and renamed over the target. Unix
+// replaces an executable that is running, so a rename it refuses is an error.
 // Windows will not replace an executable that is running, as the installed
 // one is whenever a hook or the server is, but it will rename one, so then
 // the running binary is moved aside to loadline.exe.old, replacing any older
@@ -184,7 +185,9 @@ const maxRenameDelay = 100 * time.Millisecond
 
 // replaceFile renames temp over target. Windows refuses to replace a binary
 // that is running, for as long as it runs, so a refusal is not worth waiting
-// out: target is moved aside instead, and temp takes its place.
+// out: target is moved aside instead, and temp takes its place. Elsewhere
+// (movesRunningBinaryAside) a refusal has a cause that moving target aside
+// would not cure, so it is returned, and target stays where hooks run it.
 func replaceFile(temp, target string) error {
 	err := rename(temp, target)
 	if err == nil {
@@ -201,6 +204,8 @@ func replaceFile(temp, target string) error {
 		return nil
 	case statErr != nil:
 		return fmt.Errorf("install %s: %w", target, errors.Join(err, statErr))
+	case !movesRunningBinaryAside:
+		return fmt.Errorf("install %s: %w", target, err)
 	}
 
 	deadline := time.Now().Add(renameBudget)
@@ -275,8 +280,9 @@ func renameRetrying(from, to string, deadline time.Time, retryable func(error) b
 
 // AsideBinaries returns the binaries that upgrades moved aside in the bin
 // folder of dataDir, in the order moveAside names them: each regular file
-// named as moveAside names one. It changes nothing. It refuses a bin folder
-// that is a link, since what it leads to is not Loadline's.
+// named as moveAside names one. It looks on every system, since earlier
+// versions could move one aside on any. It changes nothing. It refuses a bin
+// folder that is a link, since what it leads to is not Loadline's.
 func AsideBinaries(dataDir string) ([]string, error) {
 	target := installTarget(dataDir)
 	if err := datadir.CheckLink(filepath.Dir(target)); err != nil {
