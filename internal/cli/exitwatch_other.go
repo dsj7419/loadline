@@ -27,9 +27,9 @@ func (w *exitWatch) exited() (bool, error) {
 	case err != nil:
 		return false, err
 	}
-	// Only a zombie's state says that the process has exited. One that cannot
-	// be read leaves signal 0's answer, that it runs; if it has just been
-	// reaped, signal 0 says so at the next look.
+	// Only a zombie has exited. A state that cannot be read leaves signal 0's
+	// answer, that it runs; if it has just been reaped, signal 0 says so at
+	// the next look.
 	unreaped, err := zombie(w.pid)
 	return err == nil && unreaped, nil
 }

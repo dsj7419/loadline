@@ -11,7 +11,8 @@ import (
 const szomb = 5
 
 // zombie reports whether the process pid has exited but not been reaped, by
-// its state in the kernel's process table. A process that is gone has no
+// its state in the kernel's process table, which it gets once its last thread
+// has ended and its files are closed. A process that is gone has no
 // entry there, which is an error like any other.
 func zombie(pid int) (bool, error) {
 	process, err := unix.SysctlKinfoProc("kern.proc.pid", pid)

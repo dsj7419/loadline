@@ -60,26 +60,35 @@ func procHolds(t *testing.T, pid int, process, self procFile) {
 	t.Cleanup(func() { readProcFile = previous })
 }
 
+// processStat is the stat file of a process whose main thread has state, and
+// that has threads threads left.
+func processStat(state string, threads int) procFile {
+	return procFile{contents: fmt.Sprintf("1 (loadline) %s 0 1 1 0 -1 4194560 100 0 0 0 1 1 0 0 20 0 %d 0 100 0 0\n", state, threads)}
+}
+
 // ownEntry is what /proc/self/stat holds for the process pid, which runs.
 func ownEntry(pid int) procFile {
 	return procFile{contents: fmt.Sprintf("%d (loadline) R 1 1 1 0\n", pid)}
 }
 
 // The process watched is the test's own, which signal 0 always finds, so
-// that what /proc holds decides. Only a zombie's state, in a /proc that is
-// this process's own, says that it has exited. Anything else leaves signal
+// that what /proc holds decides. Only a zombie's state with no other thread
+// left, in a /proc that is this process's own, says that it has exited. Anything else leaves signal
 // 0's answer, which says at the next look if the process has gone meanwhile.
 func TestExitWatch_AsksProcOfAProcessSignal0Finds(t *testing.T) {
 	own, another := ownEntry(os.Getpid()), ownEntry(os.Getpid()+1)
 	absent := procFile{err: syscall.ENOENT}
-	unreaped := procFile{contents: "1 (loadline) Z 0 1 1 0\n"}
+	unreaped := processStat("Z", 1)
 	tests := []struct {
 		name          string
 		process, self procFile
 		want          bool
 	}{
 		{name: "a zombie", process: unreaped, self: own, want: true},
-		{name: "a sleeping process", process: procFile{contents: "1 (loadline) S 0 1 1 0\n"}, self: own},
+		{name: "a sleeping process", process: processStat("S", 9), self: own},
+		{name: "a sleeping process with one thread", process: processStat("S", 1), self: own},
+		{name: "a process whose main thread alone has ended", process: processStat("Z", 2), self: own},
+		{name: "a zombie whose threads are not given", process: procFile{contents: "1 (loadline) Z 0 1 1 0\n"}, self: own},
 		{name: "an entry that /proc hides", process: absent, self: own},
 		{name: "gone while its state was read", process: procFile{err: syscall.ESRCH}, self: own},
 		{name: "a state that may not be read", process: procFile{err: syscall.EACCES}, self: own},
@@ -137,7 +146,7 @@ func TestExitWatch_AProcessThatMayNotBeSignaledRuns(t *testing.T) {
 		t.Skip("root may signal every process")
 	}
 	const initPID = 1
-	procHolds(t, initPID, procFile{contents: "1 (init) Z 0 1 1 0\n"}, ownEntry(os.Getpid()))
+	procHolds(t, initPID, processStat("Z", 1), ownEntry(os.Getpid()))
 	watch, err := watchExit(initPID)
 	if err != nil {
 		t.Fatalf("watchExit = %v", err)

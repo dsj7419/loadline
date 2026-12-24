@@ -79,23 +79,36 @@ func TestExitWatch_AZombieHasExited(t *testing.T) {
 	child := newChild(t)
 	watch := startUnreaped(t, child)
 
+	awaitExited(t, watch)
+	assertUnreaped(t, child)
+}
+
+// awaitExited fails the test unless watch says, before childHangBound has
+// passed, that its child has exited. The child must be about to exit by
+// itself.
+func awaitExited(t *testing.T, watch *exitWatch) {
+	t.Helper()
 	for deadline := time.Now().Add(childHangBound); ; time.Sleep(10 * time.Millisecond) {
 		exited, err := watch.exited()
 		if err != nil {
 			t.Fatalf("exited = %v", err)
 		}
 		if exited {
-			break
+			return
 		}
 		if time.Now().After(deadline) {
-			t.Errorf("a child that exits at once, and that nothing has waited for, still reads as running after %v", childHangBound)
-			break
+			t.Errorf("a child that exits by itself, and that nothing has waited for, still reads as running after %v", childHangBound)
+			return
 		}
 	}
+}
 
-	// Wait succeeds only if the child was a zombie all along: one that still
-	// ran would have been ended by the kill, which does nothing to a zombie,
-	// and one that something else had waited for would be gone.
+// assertUnreaped waits for child, which reads as exited, and fails the test
+// unless it was a zombie until now. Wait succeeds only for one that was: one
+// that still ran would have been ended by the kill, which does nothing to a
+// zombie, and one that something else had waited for would be gone.
+func assertUnreaped(t *testing.T, child *exec.Cmd) {
+	t.Helper()
 	_ = child.Process.Kill()
 	if err := child.Wait(); err != nil {
 		t.Errorf("wait for the child = %v, want it to have exited by itself, with nothing having waited for it", err)
