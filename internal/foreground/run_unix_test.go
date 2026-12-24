@@ -96,6 +96,39 @@ func TestRun_MissingProgramIsNotExist(t *testing.T) {
 	}
 }
 
+// The link is there, but nothing is where it points.
+func TestRun_ALinkToNothingIsNotExist(t *testing.T) {
+	link := filepath.Join(t.TempDir(), "claude")
+	if err := os.Symlink("gone", link); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Run(link, nil, os.Environ())
+
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Run gave %v, want an error that wraps fs.ErrNotExist", err)
+	}
+}
+
+// The system says "no such file" too when only the interpreter or the loader
+// is missing, as for a claude that was built for another C library. That claude
+// is missing would send the user looking for a file that is there.
+func TestRun_AMissingInterpreterIsNotAMissingProgram(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "claude")
+	if err := os.WriteFile(path, []byte("#!/srv/acme/gone/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := Run(path, nil, os.Environ())
+
+	if err == nil || errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("Run gave %v, want an error that wraps neither fs.ErrNotExist nor fs.ErrPermission", err)
+	}
+	if want := "start " + path + ": it is there, but the interpreter or loader it needs is missing"; err.Error() != want {
+		t.Errorf("Run gave %q, want %q", err, want)
+	}
+}
+
 func TestRun_AFileThatMayNotRunIsPermission(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), 0o600); err != nil {

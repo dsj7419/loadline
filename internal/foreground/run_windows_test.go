@@ -11,8 +11,21 @@ import (
 	"syscall"
 	"testing"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 )
+
+// skipOutsideCI skips the test for something this PC lacks. The runners of CI,
+// which sets CI=true, have it, and there a skip would pass unseen, so there the
+// test fails.
+func skipOutsideCI(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv("CI") == "true" {
+		t.Fatalf(format, args...)
+	}
+	t.Skipf(format, args...)
+}
 
 // runClaude runs the program at path, which is or starts the stand-in for
 // claude, with args and with env added to its environment. It returns the exit
@@ -203,16 +216,61 @@ func TestRun_ABatchFileHoweverItIsNamed(t *testing.T) {
 	})
 }
 
-// COMSPEC can name another command interpreter, which Windows would run a batch
-// file with, and which need not read a command line as cmd.exe does.
-func TestRun_ABatchFileRunsInTheSystemsCmdWhateverCOMSPECNames(t *testing.T) {
-	claude := fakeclaude.Install(t, t.TempDir())
+// Windows runs a batch file with the program that COMSPEC names, and a cmd.exe
+// that is looked up can be anyone's. Another program need not read a command
+// line as cmd.exe does, or be one the user wants to run.
+func TestRun_ABatchFileRunsInTheSystemsOwnCmd(t *testing.T) {
 	shim := filepath.Join(t.TempDir(), "claude.cmd")
-	writeShim(t, shim, claude)
-	t.Setenv("COMSPEC", claude)
+	writeShim(t, shim, fakeclaude.Install(t, t.TempDir()))
+	root := os.Getenv("SystemRoot")
+	planted := t.TempDir()
+	plantProgram(t, filepath.Join(planted, "cmd.exe"))
+	plantProgram(t, filepath.Join(planted, "System32", "cmd.exe"))
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		dir  string
+	}{
+		{name: "in the working folder", dir: planted},
+		{name: "first on PATH", env: map[string]string{"PATH": planted + ";" + os.Getenv("PATH")}},
+		{name: "named by COMSPEC", env: map[string]string{"COMSPEC": filepath.Join(planted, "cmd.exe")}},
+		{name: "under a false SystemRoot", env: map[string]string{"SystemRoot": planted, "windir": planted}},
+	} {
+		t.Run("another "+tc.name, func(t *testing.T) {
+			for name, value := range tc.env {
+				t.Setenv(name, value)
+			}
+			if tc.dir != "" {
+				t.Chdir(tc.dir)
+			}
 
-	if _, got := runClaude(t, shim, promptArgs); !slices.Equal(got.Args, promptArgs) {
-		t.Errorf("the program got the arguments %q, want %q", got.Args, promptArgs)
+			_, got := runClaude(t, shim, promptArgs, "SystemRoot="+root, "windir="+root)
+
+			if !slices.Equal(got.Args, promptArgs) {
+				t.Errorf("the program got the arguments %q, want %q", got.Args, promptArgs)
+			}
+		})
+	}
+}
+
+// plantProgram puts a program at path that prints a line and starts nothing. A
+// copy of the test binary would not do: under a name other than claude's it
+// runs all the tests, and so itself, again and again.
+func plantProgram(t *testing.T, path string) {
+	t.Helper()
+	system, err := windows.GetSystemDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	program, err := os.ReadFile(filepath.Join(system, "hostname.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, program, 0o700); err != nil { //nolint:gosec // G703: a file of the test's own
+		t.Fatal(err)
 	}
 }
 
@@ -233,7 +291,7 @@ func forEachFolderWithNoDriveLetter(t *testing.T, test func(t *testing.T, dir st
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := os.Stat(tc.dir); err != nil && strings.Contains(tc.dir, "localhost") {
-				t.Skipf("cannot open this PC's own share: %v", err)
+				skipOutsideCI(t, "cannot open this PC's own share: %v", err)
 			}
 			t.Chdir(tc.dir)
 			test(t, filepath.FromSlash(tc.dir))
