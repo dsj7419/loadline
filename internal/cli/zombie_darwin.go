@@ -12,8 +12,7 @@ const szomb = 5
 
 // zombie reports whether the process pid has exited but not been reaped, by
 // its state in the kernel's process table. A process that is gone has no
-// entry there, for which the error is EIO, as it is for an entry of the wrong
-// size, so the error does not say which.
+// entry there, which is an error like any other.
 func zombie(pid int) (bool, error) {
 	process, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 	if err != nil {

@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"strconv"
-	"syscall"
 )
 
 // readProcFile reads a file in /proc. Tests replace it: no process at hand
@@ -15,15 +13,15 @@ import (
 var readProcFile = os.ReadFile
 
 // zombie reports whether the process pid has exited but not been reaped, by
-// its state in /proc. The error is ESRCH for a process that is gone.
+// its state in /proc. A missing entry is an error like any other, and does
+// not say that the process is gone: a /proc mounted with hidepid hides one
+// that runs, even one of the same user's in another group, which signal 0
+// still finds.
 func zombie(pid int) (bool, error) {
 	if !procIsOwn() {
 		return false, fmt.Errorf("read the state of process %d: /proc is not this process's own", pid)
 	}
 	stat, err := readProcFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if errors.Is(err, fs.ErrNotExist) {
-		err = syscall.ESRCH
-	}
 	if err != nil {
 		return false, fmt.Errorf("read the state of process %d: %w", pid, err)
 	}

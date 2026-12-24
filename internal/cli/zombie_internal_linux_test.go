@@ -66,8 +66,9 @@ func ownEntry(pid int) procFile {
 }
 
 // The process watched is the test's own, which signal 0 always finds, so
-// that what /proc holds decides. A /proc that is not this process's own may
-// show another process under the ID, or none, so it decides nothing.
+// that what /proc holds decides. Only a zombie's state, in a /proc that is
+// this process's own, says that it has exited. Anything else leaves signal
+// 0's answer, which says at the next look if the process has gone meanwhile.
 func TestExitWatch_AsksProcOfAProcessSignal0Finds(t *testing.T) {
 	own, another := ownEntry(os.Getpid()), ownEntry(os.Getpid()+1)
 	absent := procFile{err: syscall.ENOENT}
@@ -79,8 +80,8 @@ func TestExitWatch_AsksProcOfAProcessSignal0Finds(t *testing.T) {
 	}{
 		{name: "a zombie", process: unreaped, self: own, want: true},
 		{name: "a sleeping process", process: procFile{contents: "1 (loadline) S 0 1 1 0\n"}, self: own},
-		{name: "reaped before its state was opened", process: absent, self: own, want: true},
-		{name: "reaped before its state was read", process: procFile{err: syscall.ESRCH}, self: own, want: true},
+		{name: "an entry that /proc hides", process: absent, self: own},
+		{name: "gone while its state was read", process: procFile{err: syscall.ESRCH}, self: own},
 		{name: "a state that may not be read", process: procFile{err: syscall.EACCES}, self: own},
 		{name: "a state that does not parse", process: procFile{contents: "1 loadline\n"}, self: own},
 		{name: "no entry in another PID namespace's /proc", process: absent, self: another},
@@ -106,14 +107,37 @@ func TestExitWatch_AsksProcOfAProcessSignal0Finds(t *testing.T) {
 	}
 }
 
-// A /proc mounted with hidepid shows no other user's process, so that one it
-// does not show may well run.
+// A /proc mounted with hidepid shows no process that this one may not
+// inspect, which can be one of the same user's, as one of another group is.
+// So a missing entry says nothing, and signal 0 tells when the process goes.
+func TestExitWatch_AProcessThatProcHidesRunsUntilItIsReaped(t *testing.T) {
+	child := newChild(t)
+	// Held open by child until the test waits for it.
+	if _, err := child.StdinPipe(); err != nil {
+		t.Fatalf("make the child's stdin: %v", err)
+	}
+	watch := startUnreaped(t, child)
+	procHolds(t, child.Process.Pid, procFile{err: syscall.ENOENT}, ownEntry(os.Getpid()))
+
+	if exited, err := watch.exited(); exited || err != nil {
+		t.Errorf("exited = %v, %v while the child runs; want false", exited, err)
+	}
+
+	_ = child.Process.Kill()
+	_ = child.Wait()
+	if exited, err := watch.exited(); !exited || err != nil {
+		t.Errorf("exited = %v, %v once the child was reaped; want true", exited, err)
+	}
+}
+
+// A process that may not be signaled is another user's, and counts as
+// running: /proc is not asked.
 func TestExitWatch_AProcessThatMayNotBeSignaledRuns(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root may signal every process")
 	}
 	const initPID = 1
-	procHolds(t, initPID, procFile{err: syscall.ENOENT}, ownEntry(os.Getpid()))
+	procHolds(t, initPID, procFile{contents: "1 (init) Z 0 1 1 0\n"}, ownEntry(os.Getpid()))
 	watch, err := watchExit(initPID)
 	if err != nil {
 		t.Fatalf("watchExit = %v", err)
