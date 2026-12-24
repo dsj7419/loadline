@@ -73,8 +73,9 @@ func ownEntry(pid int) procFile {
 
 // The process watched is the test's own, which signal 0 always finds, so
 // that what /proc holds decides. Only a zombie's state with no other thread
-// left, in a /proc that is this process's own, says that it has exited. Anything else leaves signal
-// 0's answer, which says at the next look if the process has gone meanwhile.
+// left, in a /proc that is this process's own, says that it has exited.
+// Anything else leaves signal 0's answer, which says at the next look if the
+// process has gone meanwhile.
 func TestExitWatch_AsksProcOfAProcessSignal0Finds(t *testing.T) {
 	own, another := ownEntry(os.Getpid()), ownEntry(os.Getpid()+1)
 	absent := procFile{err: syscall.ENOENT}
