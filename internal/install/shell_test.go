@@ -577,6 +577,46 @@ func oneSeparatorEach(p string) string {
 	return p[:2] + rest
 }
 
+// noFolderEntries are PATH entries that open as a share does but name no
+// host, or no share on one, so none of them names a folder.
+var noFolderEntries = []string{`\\`, `//`, `\/`, `\\\`, `\\host`, `\\host\`, `//host/`, `\\host\\`, `\\\host\share`}
+
+// asksForNoFile reports whether the Windows path p opens as a share does but
+// names no file on one: the host or the share is missing, and what p goes on
+// with stands in its place. Windows cannot find such a file, and may search
+// the network for the host of \\host\git.exe for seconds before it says so.
+func asksForNoFile(p string) bool {
+	p = strings.ReplaceAll(p, "/", `\`)
+	if !strings.HasPrefix(p, `\\`) {
+		return false
+	}
+	parts := strings.Split(oneSeparatorEach(p)[2:], `\`)
+	return len(parts) < 3 || parts[0] == ""
+}
+
+// No git can be in an entry that names no folder, so the first git on PATH is
+// one in a later entry, and install does not ask Windows for a file in it.
+func TestDetectShell_SkipsAPathEntryThatNamesNoFolder(t *testing.T) {
+	files := []string{`D:\Tools\Git\cmd\git.exe`, `D:\Tools\Git\bin\bash.exe`}
+	for _, entry := range noFolderEntries {
+		t.Run(entry, func(t *testing.T) {
+			getenv := func(key string) string {
+				return map[string]string{"PATH": entry + `;D:\Tools\Git\cmd`}[key]
+			}
+			exists := func(path string) bool {
+				if asksForNoFile(path) {
+					t.Errorf("detectShell looked for %q, want it to skip the entry %q", path, entry)
+				}
+				return slices.Contains(files, path)
+			}
+
+			if got := install.DetectShellOn("windows", getenv, exists); got != install.ShellBash {
+				t.Errorf("detectShell = %d, want %d (Git Bash)", got, install.ShellBash)
+			}
+		})
+	}
+}
+
 func TestDetectShell_ReadsTheSettingsEnvFirst(t *testing.T) {
 	const bash = `E:\git\bin\bash.exe`
 	exists := func(path string) bool { return path == bash }
@@ -628,7 +668,7 @@ func TestDetectShell_ReadsTheSettingsEnvFirst(t *testing.T) {
 
 func TestRelativeGitEntries(t *testing.T) {
 	const workDir = `D:\work\project`
-	tests := []struct {
+	type row struct {
 		name    string
 		workDir string
 		path    string
@@ -636,7 +676,8 @@ func TestRelativeGitEntries(t *testing.T) {
 		msystem string
 		files   []string
 		want    []string
-	}{
+	}
+	tests := []row{
 		{name: "no PATH", workDir: workDir},
 		{
 			name:    "an absolute entry",
@@ -659,6 +700,13 @@ func TestRelativeGitEntries(t *testing.T) {
 			path:    `C:\Windows;\cmd`,
 			files:   []string{`D:\cmd\git.exe`},
 			want:    []string{`\cmd`},
+		},
+		{
+			name:    "a lone separator, the root of the working directory's drive",
+			workDir: workDir,
+			path:    `C:\Windows;\`,
+			files:   []string{`D:\git.exe`},
+			want:    []string{`\`},
 		},
 		{
 			name:    "a relative entry, from the working directory",
@@ -738,12 +786,26 @@ func TestRelativeGitEntries(t *testing.T) {
 			want: []string{`tools`},
 		},
 	}
+	for _, entry := range noFolderEntries {
+		tests = append(tests, row{
+			name:    "an entry that names no folder, " + entry,
+			workDir: workDir,
+			path:    entry + `;tools`,
+			files:   []string{`D:\git.exe`, `D:\work\project\tools\git.exe`},
+			want:    []string{`tools`},
+		})
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			getenv := func(key string) string {
 				return map[string]string{"PATH": tt.path, "MSYSTEM": tt.msystem}[key]
 			}
-			exists := func(path string) bool { return slices.Contains(tt.files, path) }
+			exists := func(path string) bool {
+				if asksForNoFile(path) {
+					t.Errorf("RelativeGitEntries looked for %q, which names no file on a share", path)
+				}
+				return slices.Contains(tt.files, path)
+			}
 
 			got := install.RelativeGitEntries(getenv, exists, tt.workDir)
 

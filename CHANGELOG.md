@@ -6,6 +6,12 @@ All notable changes to Loadline are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, install and `loadline doctor` skip a `PATH` entry that names no folder, such as `\\`
+  or `\\host`, when they look for Git Bash. They looked for a `git.exe` in it, and could wait for
+  seconds while Windows searched the network for that host. (#92)
+
 ## [0.1.1] - 2026-11-24
 
 ### Added
