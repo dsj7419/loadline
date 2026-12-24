@@ -60,8 +60,8 @@ func openFirstSchema(t *testing.T) *SQLite {
 func loadAll(t *testing.T, s *SQLite) tracker.Restored {
 	t.Helper()
 	got, skipped, err := s.Load(t.Context(), crashT0.Add(-time.Hour))
-	if err != nil || skipped != 0 {
-		t.Fatalf("Load skipped %d rows and returned %v, want every row", skipped, err)
+	if err != nil || skipped != (Skipped{}) {
+		t.Fatalf("Load skipped %+v and returned %v, want every row", skipped, err)
 	}
 	return got
 }
