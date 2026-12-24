@@ -286,14 +286,12 @@ func answerAsLoadline(t *testing.T, code string) int {
 	return portOf(t, server.Listener.Addr())
 }
 
-// The login code goes into the URL the browser opens, and a batch file given
-// as the browser gets that URL through cmd.exe, which expands a %NAME% in it,
-// inside quotes too. Whatever answers on the port chooses the code: one whose
-// escapes spell a variable's name, such as U+00AC then CESS_TOKEN%, which
-// escapes to %C2%ACCESS_TOKEN%25, would put that variable's value in the URL
-// the browser then requests from it. So open takes only a code of the form a
-// Loadline server mints, 32 lower-case hex digits, which escapes to itself,
-// and opens nothing for any other.
+// The login code goes into the URL the browser opens, and whatever answers on
+// the port chooses it. So open takes only a code of the form a Loadline
+// server mints, 32 lower-case hex digits, which escapes to itself. For any
+// other it opens nothing, whichever browser is set, and says that the server
+// is not Loadline's. U+00AC then CESS_TOKEN% escapes to %C2%ACCESS_TOKEN%25,
+// which spells a variable's name to the cmd.exe that runs a batch file.
 func TestOpen_OpensNothingForALoginCodeNotOfLoadlinesForm(t *testing.T) {
 	hex := strings.Repeat("0123456789abcdef", 2)
 	for name, code := range map[string]string{
