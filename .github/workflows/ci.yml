@@ -197,6 +197,36 @@ jobs:
         # not decide the build. At 3x, a p95 is the worst of three runs.
         continue-on-error: true
         run: go test -run '^$' -bench . -benchtime 3x ./internal/cli/ ./internal/tracker/ ./internal/domain/
+      - name: Detach the test volumes
+        # Whatever came of the tests. The runner is thrown away after the job,
+        # so a volume that stays attached gets a warning and never fails it.
+        # Its own time limit keeps a command that hangs from failing the job:
+        # at the job's limit, GitHub would cancel it. An error with one volume
+        # must not hide the other, so noerr and -ErrorAction Continue have
+        # diskpart and Get-DiskImage go on to the next one.
+        if: always() && runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $vhds = @('refs.vhdx', 'noletter.vhdx' |
+            ForEach-Object { Join-Path $env:RUNNER_TEMP $_ } |
+            Where-Object { Test-Path -LiteralPath $_ })
+          if (-not $vhds) {
+            'No test volume was made.'
+            exit 0
+          }
+          $script = Join-Path $env:RUNNER_TEMP 'detach.diskpart'
+          Set-Content -LiteralPath $script -Encoding ascii -Value @(
+            foreach ($vhd in $vhds) {
+              "select vdisk file=`"$vhd`" noerr"
+              'detach vdisk noerr'
+            }
+          )
+          diskpart /s $script
+          foreach ($image in Get-DiskImage -ImagePath $vhds -ErrorAction Continue | Where-Object Attached) {
+            "::warning::The test volume $($image.ImagePath) is still attached."
+          }
 
   lint:
     name: lint (${{ matrix.goos }})
