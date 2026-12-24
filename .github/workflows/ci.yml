@@ -361,6 +361,12 @@ jobs:
             exit 0
           fi
 
+          # The messages that a shallow clone leaves out would pass unread.
+          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+            echo '::error::The names were not checked: the history is cut off, so commit messages are missing. The checkout of this job needs fetch-depth: 0.'
+            exit 1
+          fi
+
           # count runs a search and sets total to the sum of the counts it
           # prints. A search exits with 1 when it finds nothing and with 2 or
           # more on an error, whose own message could quote the list.
