@@ -31,18 +31,42 @@ var (
 func TestCLI_LaunchAndSetupCommandsNeverReachUsage(t *testing.T) {
 	files := parseGoFiles(t, filepath.Join(root, "internal", "cli"))
 
-	for _, problem := range cliProblems(files, tainted(packageGraph(t)), exempt, required, notYetBuilt) {
+	for _, problem := range cliProblems(files, ownTaint(t), exempt, required, notYetBuilt) {
 		t.Error(problem)
 	}
 }
 
-// matchedByName ends a problem that rests on a name alone.
-const matchedByName = "matched by name: rename it or move the helper to a clean file"
+func TestProgram_TakesUsageOnlyFromPackageCLI(t *testing.T) {
+	program := parseGoFiles(t, filepath.Join(root, "cmd", "loadline"))
+	commands := parseGoFiles(t, filepath.Join(root, "internal", "cli"))
+
+	for _, problem := range mainProblems(program, commands, ownTaint(t)) {
+		t.Error(problem)
+	}
+}
+
+// ownTaint returns the packages that reach usage on any system.
+func ownTaint(t *testing.T) map[string]bool {
+	t.Helper()
+	taint := map[string]bool{}
+	for _, deps := range packageGraphs(t) {
+		maps.Copy(taint, tainted(deps))
+	}
+	return taint
+}
+
+// How a problem ends: with what to do about a declaration that the code
+// names, and about one that rests on a name alone.
+const (
+	keepUsageOut  = "keep usage out of it; if all it needs is a helper that sits beside usage, move the helper to a file that imports none"
+	matchedByName = "matched by name: rename it or move the helper to a clean file"
+)
 
 // cliProblems reports each command that Run, in the files of package cli,
-// lets reach a file that imports a package in taint, unless it is exempt; each
-// required command that Run lacks, unless it is in notYetBuilt; and each
-// command in notYetBuilt that Run has.
+// lets reach a file that imports a package in taint, unless it is exempt; the
+// same of code that runs before every command; each required command that Run
+// lacks, unless it is in notYetBuilt; and each command in notYetBuilt that Run
+// has.
 func cliProblems(files map[string]*ast.File, taint map[string]bool, exempt, required, notYetBuilt []string) []string {
 	index := indexDecls(files, taint)
 	run, runFile := index.function("Run")
@@ -55,6 +79,16 @@ func cliProblems(files map[string]*ast.File, taint map[string]bool, exempt, requ
 	}
 
 	var problems []string
+	// The walk goes from the names in a case to their files, and says nothing
+	// of what the case takes straight from an import.
+	if runFile.usage != "" {
+		problems = append(problems, fmt.Sprintf(
+			"Run is in %s, which imports %s, so any of its cases could read usage: move what needs the import to another file", runFile.name, short(runFile.usage)))
+	}
+	for _, d := range index.startup {
+		what := fmt.Sprintf("%s in %s, which runs before every command,", d.name, d.file.name)
+		problems = append(problems, index.usageProblems(what, d.node, d.file, nil)...)
+	}
 	inRun := map[string]bool{}
 	// What the walk of the rest of Run leaves out: its cases, which are walked
 	// one by one, and its own name.
@@ -86,6 +120,38 @@ func cliProblems(files map[string]*ast.File, taint map[string]bool, exempt, requ
 		if inRun[name] {
 			problems = append(problems, fmt.Sprintf("the command %s is in Run now: delete it from notYetBuilt", name))
 		}
+	}
+	return problems
+}
+
+// mainProblems reports each package in taint, other than package cli, that
+// the files of cmd/loadline import, and each declaration they use of the files
+// of package cli that leads to usage. Either could hand usage to a command
+// from outside package cli. Run is left to cliProblems.
+func mainProblems(program, commands map[string]*ast.File, taint map[string]bool) []string {
+	index := indexDecls(commands, taint)
+	var problems []string
+	for _, name := range slices.Sorted(maps.Keys(program)) {
+		cli := ""
+		for _, spec := range program[name].Imports {
+			switch pkg := unquoted(spec.Path); {
+			case pkg == module+"internal/cli":
+				cli = importName(spec)
+			case taint[pkg]:
+				problems = append(problems, fmt.Sprintf(
+					"cmd/loadline may reach usage only through package cli, but %s imports %s: use it in a command that shows usage", name, short(pkg)))
+			}
+		}
+		ast.Inspect(program[name], func(n ast.Node) bool {
+			use, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			if of, ok := use.X.(*ast.Ident); ok && of.Name == cli && use.Sel.Name != "Run" {
+				problems = append(problems, index.usageProblems("cmd/loadline", use.Sel, &cliFile{name: name}, nil)...)
+			}
+			return true
+		})
 	}
 	return problems
 }
@@ -137,49 +203,81 @@ type declIndex struct {
 	named     map[string][]*decl // all but the methods
 	methods   map[string][]*decl // by the method's name
 	methodsOf map[string][]*decl // by the receiver's type
+	// startup is what runs before Run in the files that import no usage: init
+	// functions, and variables whose value is worked out by a call.
+	startup []*decl
 }
 
 func indexDecls(files map[string]*ast.File, taint map[string]bool) declIndex {
 	index := declIndex{named: map[string][]*decl{}, methods: map[string][]*decl{}, methodsOf: map[string][]*decl{}}
-	add := func(to map[string][]*decl, key string, d *decl) {
-		// Nothing can refer to either of these.
-		if key != "_" && key != "init" {
-			to[key] = append(to[key], d)
-		}
-	}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
 		file := &cliFile{name: name, imports: map[string]bool{}}
 		for _, spec := range files[name].Imports {
-			pkg := unquoted(spec.Path)
-			as := path.Base(pkg)
-			if spec.Name != nil {
-				as = spec.Name.Name
-			}
-			file.imports[as] = true
-			if taint[pkg] {
+			file.imports[importName(spec)] = true
+			if pkg := unquoted(spec.Path); taint[pkg] {
 				file.usage = pkg
+			}
+		}
+		runsFirst := func(d *decl) {
+			if file.usage == "" {
+				index.startup = append(index.startup, d)
 			}
 		}
 		for _, d := range files[name].Decls {
 			switch d := d.(type) {
 			case *ast.FuncDecl:
-				function := &decl{name: d.Name.Name, node: d, file: file}
-				if d.Recv == nil {
-					add(index.named, d.Name.Name, function)
-					continue
+				name, function := d.Name.Name, &decl{name: d.Name.Name, node: d, file: file}
+				switch {
+				case d.Recv != nil:
+					index.methods[name] = append(index.methods[name], function)
+					index.methodsOf[receiver(d)] = append(index.methodsOf[receiver(d)], function)
+				case name == "init":
+					runsFirst(function)
+				default:
+					index.named[name] = append(index.named[name], function)
 				}
-				add(index.methods, d.Name.Name, function)
-				add(index.methodsOf, receiver(d), function)
 			case *ast.GenDecl:
 				for _, spec := range d.Specs {
-					for _, ident := range declared(spec) {
-						add(index.named, ident.Name, &decl{name: ident.Name, node: spec, file: file})
+					names := declared(spec)
+					for _, ident := range names {
+						// Nothing can refer to a declaration without a name.
+						if ident.Name != "_" {
+							index.named[ident.Name] = append(index.named[ident.Name], &decl{name: ident.Name, node: spec, file: file})
+						}
+					}
+					if d.Tok == token.VAR && makesCall(spec) {
+						runsFirst(&decl{name: names[0].Name, node: spec, file: file})
 					}
 				}
 			}
 		}
 	}
 	return index
+}
+
+// importName is the name an import goes by: its own, or the last part of the
+// path, which this module's packages and the standard library's are named by.
+func importName(spec *ast.ImportSpec) string {
+	if spec.Name != nil {
+		return spec.Name.Name
+	}
+	return path.Base(unquoted(spec.Path))
+}
+
+// makesCall reports whether node calls something, other than in the body of a
+// function it only defines.
+func makesCall(node ast.Node) bool {
+	calls := false
+	ast.Inspect(node, func(n ast.Node) bool {
+		switch n.(type) {
+		case *ast.CallExpr:
+			calls = true
+		case *ast.FuncLit:
+			return false
+		}
+		return !calls
+	})
+	return calls
 }
 
 // receiver names the type that method is declared on.
@@ -357,7 +455,7 @@ func (x declIndex) usageProblems(what string, node ast.Node, file *cliFile, skip
 			follow(at, at.node, at.file, nil)
 			continue
 		}
-		advice := "keep usage out of it"
+		advice := keepUsageOut
 		if at.guessed {
 			advice = matchedByName
 		}

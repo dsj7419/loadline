@@ -17,7 +17,7 @@ import (
 func TestCopy_NeverPitchesLimitStretching(t *testing.T) {
 	phrases, skip := loadPhrases(t), listLines(t, "skip.txt")
 	scanned := map[string]bool{}
-	for _, name := range trackedFiles(t) {
+	for _, name := range repositoryFiles(t) {
 		if skipped(skip, name) {
 			continue
 		}
@@ -42,29 +42,6 @@ func TestCopy_NeverPitchesLimitStretching(t *testing.T) {
 			t.Errorf("%s was not checked", name)
 		}
 	}
-}
-
-// trackedFiles returns the path of every file git tracks, from the root.
-func trackedFiles(t *testing.T) []string {
-	t.Helper()
-	files, err := outputInRoot(t.Context(), "git", "ls-files", "-z")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Looked at for the reason packageGraph opens the folders: the index
-	// changes when a file is added.
-	index, err := outputInRoot(t.Context(), "git", "rev-parse", "--git-path", "index")
-	if err != nil {
-		t.Fatal(err)
-	}
-	index = filepath.FromSlash(strings.TrimSpace(index))
-	if !filepath.IsAbs(index) {
-		index = filepath.Join(root, index)
-	}
-	if _, err := os.Stat(index); err != nil {
-		t.Fatal(err)
-	}
-	return strings.FieldsFunc(files, func(r rune) bool { return r == 0 })
 }
 
 // listLines returns the lines of testdata/name without the blank ones and the
@@ -99,7 +76,7 @@ func loadPhrases(t *testing.T) []*regexp.Regexp {
 }
 
 // skipped reports whether one of the patterns, in the form testdata/skip.txt
-// describes, matches the tracked file name.
+// describes, matches the file name.
 func skipped(patterns []string, name string) bool {
 	return slices.ContainsFunc(patterns, func(pattern string) bool {
 		if folder, ok := strings.CutSuffix(pattern, "**"); ok {
@@ -126,9 +103,10 @@ const (
 	textCopy fileKind = iota
 	// goCopy has copy in its string literals, struct tags aside.
 	goCopy
-	// scriptCopy, TypeScript, and styleCopy, CSS, may have copy anywhere but
-	// in their comments.
+	// scriptCopy, TypeScript, may have copy anywhere but in its comments and
+	// its class attributes.
 	scriptCopy
+	// styleCopy, CSS, has copy in its strings.
 	styleCopy
 )
 
@@ -151,16 +129,16 @@ func copyProblems(name string, text []byte, kind fileKind, phrases []*regexp.Reg
 	var passages []passage
 	switch kind {
 	case textCopy:
-		passages = joinLines(string(text), sameParagraph)
+		passages = textPassages(string(text))
 	case goCopy:
 		var err error
 		if passages, err = goPassages(name, text); err != nil {
 			return []string{err.Error()}
 		}
 	case scriptCopy:
-		passages = joinLines(withoutComments(string(text)), sameSentence)
+		passages = scriptPassages(string(text))
 	case styleCopy:
-		passages = joinLines(withoutComments(string(text)), func(string, string) bool { return false })
+		passages = stylePassages(string(text))
 	}
 
 	var problems []string

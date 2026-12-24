@@ -3,9 +3,9 @@ package guardrail
 import (
 	"context"
 	"fmt"
-	"io/fs"
 	"maps"
-	"path/filepath"
+	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -44,42 +44,60 @@ var mayReachUsage = map[string]bool{
 	module + "internal/tracker":  true,
 }
 
-func TestPackages_OnlyTheAllowedReachUsage(t *testing.T) {
-	deps := packageGraph(t)
+// systems are those Loadline is released for, by their GOOS.
+var systems = []string{"darwin", "linux", "windows"}
 
-	// A package renamed here but not in forbidden would no longer be guarded.
-	for _, pkg := range forbidden {
-		if _, found := deps[pkg]; !found {
-			t.Errorf("the module no longer uses %s: name what took its place in forbidden", pkg)
-		}
-	}
-	for _, problem := range importProblems(deps, mayReachUsage) {
-		t.Error(problem)
+func TestPackages_OnlyTheAllowedReachUsage(t *testing.T) {
+	graphs := packageGraphs(t)
+	for _, system := range systems {
+		t.Run(system, func(t *testing.T) {
+			deps := graphs[system]
+			// A package renamed here but not in forbidden would no longer be guarded.
+			for _, pkg := range forbidden {
+				if _, found := deps[pkg]; !found {
+					t.Errorf("the module no longer uses %s: name what took its place in forbidden", pkg)
+				}
+			}
+			for _, problem := range importProblems(deps, mayReachUsage) {
+				t.Error(problem)
+			}
+		})
 	}
 }
 
-// packageGraph returns what each package of the module, and each package it
-// is built from, depends on, directly or not.
-func packageGraph(t *testing.T) map[string][]string {
+// packageGraphs returns, for each of systems, what every package of the module,
+// and every package it is built from, depends on, directly or not.
+func packageGraphs(t *testing.T) map[string]map[string][]string {
 	t.Helper()
-	deps, err := listPackages()
+	graphs, err := ownGraphs()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The go command repeats a test's last result until something the test
-	// itself has opened changes, and what go list reads does not count. The
-	// folders have to be opened here, or a new package would go unchecked.
-	for _, dir := range []string{"cmd", "internal"} {
-		if err := filepath.WalkDir(filepath.Join(root, dir), func(_ string, _ fs.DirEntry, err error) error { return err }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return deps
+	// Has the go command run these tests again once a package is added.
+	repositoryFiles(t)
+	return graphs
 }
 
-// listPackages asks the go command for the graph once, whichever tests run.
-var listPackages = sync.OnceValues(func() (map[string][]string, error) {
-	list, err := outputInRoot(context.Background(), "go", "list", "-deps", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...")
+// ownGraphs asks the go command for the graphs once, whichever tests run.
+var ownGraphs = sync.OnceValues(func() (map[string]map[string][]string, error) {
+	graphs := map[string]map[string][]string{}
+	for _, system := range systems {
+		deps, err := listPackages(root, system)
+		if err != nil {
+			return nil, err
+		}
+		graphs[system] = deps
+	}
+	return graphs, nil
+})
+
+// listPackages returns the graph of the module in dir as it is built for
+// system.
+func listPackages(dir, system string) (map[string][]string, error) {
+	cmd := exec.CommandContext(context.Background(), "go", "list", "-deps", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOOS="+system)
+	list, err := output(cmd)
 	if err != nil {
 		return nil, err
 	}
@@ -90,14 +108,15 @@ var listPackages = sync.OnceValues(func() (map[string][]string, error) {
 		}
 	}
 	return deps, nil
-})
+}
 
 // importProblems reports each package of the module that reaches a forbidden
 // one without being in allow.
 func importProblems(deps map[string][]string, allow map[string]bool) []string {
 	var problems []string
 	for _, pkg := range slices.Sorted(maps.Keys(deps)) {
-		if !strings.HasPrefix(pkg, module) || allow[pkg] {
+		// The slash lets in a package in the module's root.
+		if !strings.HasPrefix(pkg+"/", module) || allow[pkg] {
 			continue
 		}
 		for _, target := range forbidden {

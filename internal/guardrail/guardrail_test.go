@@ -1,14 +1,18 @@
 package guardrail
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
+	"maps"
+	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,23 +24,67 @@ const (
 	// root is the repository's root, from this package's folder, where its
 	// tests run.
 	root = "../.."
+
+	// theRule ends a problem with a name that speaks of capacity.
+	theRule = "accounts are chosen by purpose, never by capacity"
 )
 
-// outputInRoot runs a command in the repository's root and returns what it
-// prints.
-func outputInRoot(ctx context.Context, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: go or git, with the tests' own arguments
-	cmd.Dir = root
+// output runs cmd and returns what it prints.
+func output(cmd *exec.Cmd) (string, error) {
 	out, err := cmd.Output()
 	var failed *exec.ExitError
 	if errors.As(err, &failed) {
-		return "", fmt.Errorf("%s %s: %w\n%s", name, args[0], err, failed.Stderr)
+		return "", fmt.Errorf("%s: %w\n%s", strings.Join(cmd.Args[:2], " "), err, failed.Stderr)
 	}
 	if err != nil {
-		return "", fmt.Errorf("run %s, which these tests need: %w", name, err)
+		return "", fmt.Errorf("run %s, which these tests need: %w", cmd.Args[0], err)
 	}
 	return string(out), nil
 }
+
+// repositoryFiles returns the path, from the root, of every file git tracks
+// or would add.
+func repositoryFiles(t *testing.T) []string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	cmd.Dir = root
+	list, err := output(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for name := range strings.SplitSeq(list, "\x00") {
+		// A name that ends in a slash is another repository's folder.
+		if name != "" && !strings.HasSuffix(name, "/") {
+			names = append(names, name)
+		}
+	}
+
+	// The go command repeats a test's last result until something the test
+	// itself has opened changes, and what go list and git read does not count.
+	// The folders have to be opened here, or a new file would go unchecked.
+	for _, folder := range foldersOf(names) {
+		if _, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(folder))); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+	}
+	return names
+}
+
+// foldersOf returns every folder on the way to one of names, the root
+// included.
+func foldersOf(names []string) []string {
+	folders := map[string]bool{".": true}
+	for _, name := range names {
+		for folder := path.Dir(name); !folders[folder]; folder = path.Dir(folder) {
+			folders[folder] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(folders))
+}
+
+// positions holds where the code that parseGoFiles returns stands.
+var positions = token.NewFileSet()
 
 // parseGoFiles parses the Go files in dir, for every system, by their names
 // and without their tests.
@@ -52,7 +100,7 @@ func parseGoFiles(t *testing.T, dir string) map[string]*ast.File {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+		file, err := parser.ParseFile(positions, path, nil, parser.SkipObjectResolution)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -10,19 +10,23 @@
 //
 // The package has no code of its own. Its tests check:
 //
-//   - The view. No JSON field of the dashboard's API, and no kind of alert,
-//     has a name that speaks of choosing by capacity, and the accounts are
-//     listed by config directory whatever they have used.
+//   - The view. No field of the dashboard's view, no other JSON name in
+//     package server and no kind of alert speaks of choosing by capacity, and
+//     the accounts are listed by config directory whatever they have used.
 //   - The packages. Only those listed in the tests may reach the packages
 //     that hold usage, or through which a program could ask the running server
-//     for it. A new package is checked without being listed anywhere.
-//   - The commands. From each command in cli.Run, the tests follow every name
-//     through package cli, and fail when one leads to a file that imports a
-//     package that reaches usage. A new command is checked as soon as Run has
-//     it.
+//     for it, on any system Loadline is released for. A new package is checked
+//     without being listed anywhere.
+//   - The commands. From each command in cli.Run, and from the code that runs
+//     before it, the tests follow every name through package cli, and fail
+//     when one leads to a file that imports a package that reaches usage. A
+//     new command is checked as soon as Run has it. cmd/loadline may take
+//     usage from nowhere but package cli's own commands.
 //   - The wording. No text a user reads, in the product or its documents,
-//     matches a phrase in testdata/phrases.txt. testdata/skip.txt names the
-//     files left out, and why.
+//     matches a phrase in testdata/phrases.txt. That is every string in Go and
+//     in a stylesheet, everything but comments and class attributes in
+//     TypeScript, and the whole of any other file, one that git does not track
+//     yet included. testdata/skip.txt names the files left out, and why.
 //
 // # The commands that may reach usage
 //
@@ -43,6 +47,10 @@
 //   - A command or package reaches usage: take the usage out of it. If it only
 //     needs a helper that sits beside code that reads usage, move the helper to
 //     a file that imports none of it, as cli.go, settings.go and text.go do.
+//   - Code that runs before every command reaches usage: this is an init
+//     function, or a variable set by a call, in a file that imports none. If
+//     only a command that shows usage needs it, move the variable and what sets
+//     it, together, to that command's file.
 //   - A failure says "matched by name": the tests read names and not types, so
 //     a method, a field or a local variable can be taken for something else of
 //     the same name. Rename it, or move the helper.
@@ -60,14 +68,25 @@
 //   - A package-level variable declared in a file that imports no usage, but
 //     assigned from one that does, such as a table of functions filled in by
 //     init, is not seen.
-//   - go list describes the system the tests run on, so an import in a file
-//     for another system is seen only there. The files of package cli are read
-//     for every system.
-//   - In text, wrapped lines are read as one within a paragraph or a list item.
-//     In TypeScript they are only where a line ends in a word or a comma and
-//     the next begins with a word. A phrase that wraps beside other
-//     punctuation there, or that markup or a value breaks up in any file, is
-//     missed, and so is one split over two TypeScript strings.
+//   - Usage that comes without an import is not seen: from a file, from the
+//     output of another program, or over a connection made without net/http.
+//   - Packages are read as they are built for the systems Loadline is released
+//     for, so a file under a build tag of its own is left out. The files of
+//     package cli are all read.
+//   - A JSON name is read from a struct's tag or a map's key. One that a type
+//     writes in its own MarshalJSON is not, nor is one of an answer whose type
+//     is declared outside package server, other than the view.
+//   - Lines are read as one within a paragraph, a list item, a quote or a
+//     comment, and in TypeScript only where a line ends in a word or a comma
+//     and the next begins with a word. A phrase that wraps beside other
+//     punctuation there is missed.
+//   - A phrase is missed where a value breaks it up, as in "switch to %s
+//     account", or an element with attributes, unless it is a JSX one with only
+//     a class, or where the program puts it together from separate strings.
+//     Strings added with + are read as one.
+//   - In JSX text, what follows two slashes and a space, or stands between a
+//     slash and a star after a space and the next star and slash, is taken for
+//     a comment.
 //   - Pictures, release notes, pull requests and the repository's own
 //     description are not read at all.
 //

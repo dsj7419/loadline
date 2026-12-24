@@ -1,4 +1,4 @@
-# Tracked files the wording check leaves out, each group with its reason.
+# Files the wording check leaves out, each group with its reason.
 # Binary files are left out as well: those with a NUL byte in their first
 # 8 KiB.
 #

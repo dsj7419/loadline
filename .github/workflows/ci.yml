@@ -363,7 +363,9 @@ jobs:
 
           git -c core.quotePath=false ls-files > "$RUNNER_TEMP/paths"
           git log --all --format=%B > "$RUNNER_TEMP/messages"
-          count git grep -cIiE -f "$names"
+          # -a reads the built dashboard too, which .gitattributes keeps out of
+          # diffs and git therefore takes for binary files.
+          count git grep -caiE -f "$names"
           contents=$total
           count grep -aciE -f "$names" "$RUNNER_TEMP/paths"
           paths=$total
