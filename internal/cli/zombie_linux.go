@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strconv"
 	"syscall"
 )
 
@@ -16,8 +17,11 @@ var readProcFile = os.ReadFile
 // zombie reports whether the process pid has exited but not been reaped, by
 // its state in /proc. The error is ESRCH for a process that is gone.
 func zombie(pid int) (bool, error) {
+	if !procIsOwn() {
+		return false, fmt.Errorf("read the state of process %d: /proc is not this process's own", pid)
+	}
 	stat, err := readProcFile(fmt.Sprintf("/proc/%d/stat", pid))
-	if errors.Is(err, fs.ErrNotExist) && procMounted() {
+	if errors.Is(err, fs.ErrNotExist) {
 		err = syscall.ESRCH
 	}
 	if err != nil {
@@ -30,11 +34,17 @@ func zombie(pid int) (bool, error) {
 	return state == 'Z', nil
 }
 
-// procMounted reports whether /proc shows processes, by this one's own
-// entry. Where it is not mounted, no process has an entry, running or not.
-func procMounted() bool {
-	_, err := readProcFile("/proc/self/stat")
-	return err == nil
+// procIsOwn reports whether /proc shows processes under the IDs this one
+// knows them by: whether it shows this one under its own. It does not where
+// it is not mounted, and in a sandbox with process IDs of its own but the
+// host's /proc, where an ID names another process or none.
+func procIsOwn() bool {
+	stat, err := readProcFile("/proc/self/stat")
+	if err != nil {
+		return false
+	}
+	id, _, _ := bytes.Cut(stat, []byte(" "))
+	return string(id) == strconv.Itoa(os.Getpid())
 }
 
 // parseStatState returns the state in stat, the contents of a process's stat

@@ -60,22 +60,35 @@ func procHolds(t *testing.T, pid int, process, self procFile) {
 	t.Cleanup(func() { readProcFile = previous })
 }
 
+// ownEntry is what /proc/self/stat holds for the process pid, which runs.
+func ownEntry(pid int) procFile {
+	return procFile{contents: fmt.Sprintf("%d (loadline) R 1 1 1 0\n", pid)}
+}
+
 // The process watched is the test's own, which signal 0 always finds, so
-// that what /proc holds decides.
+// that what /proc holds decides. A /proc that is not this process's own may
+// show another process under the ID, or none, so it decides nothing.
 func TestExitWatch_AsksProcOfAProcessSignal0Finds(t *testing.T) {
-	readable := procFile{contents: "1 (loadline) R 0 1 1 0\n"}
+	own, another := ownEntry(os.Getpid()), ownEntry(os.Getpid()+1)
+	absent := procFile{err: syscall.ENOENT}
+	unreaped := procFile{contents: "1 (loadline) Z 0 1 1 0\n"}
 	tests := []struct {
 		name          string
 		process, self procFile
 		want          bool
 	}{
-		{name: "a zombie", process: procFile{contents: "1 (loadline) Z 0 1 1 0\n"}, self: readable, want: true},
-		{name: "a sleeping process", process: procFile{contents: "1 (loadline) S 0 1 1 0\n"}, self: readable},
-		{name: "reaped before its state was opened", process: procFile{err: syscall.ENOENT}, self: readable, want: true},
-		{name: "reaped before its state was read", process: procFile{err: syscall.ESRCH}, self: readable, want: true},
-		{name: "no /proc mounted", process: procFile{err: syscall.ENOENT}, self: procFile{err: syscall.ENOENT}},
-		{name: "a state that may not be read", process: procFile{err: syscall.EACCES}, self: readable},
-		{name: "a state that does not parse", process: procFile{contents: "1 loadline\n"}, self: readable},
+		{name: "a zombie", process: unreaped, self: own, want: true},
+		{name: "a sleeping process", process: procFile{contents: "1 (loadline) S 0 1 1 0\n"}, self: own},
+		{name: "reaped before its state was opened", process: absent, self: own, want: true},
+		{name: "reaped before its state was read", process: procFile{err: syscall.ESRCH}, self: own, want: true},
+		{name: "a state that may not be read", process: procFile{err: syscall.EACCES}, self: own},
+		{name: "a state that does not parse", process: procFile{contents: "1 loadline\n"}, self: own},
+		{name: "no entry in another PID namespace's /proc", process: absent, self: another},
+		{name: "a zombie in another PID namespace's /proc", process: unreaped, self: another},
+		{name: "no /proc mounted", process: absent, self: absent},
+		{name: "a zombie in a /proc without this process", process: unreaped, self: absent},
+		{name: "a zombie in a /proc where this process cannot be read", process: unreaped, self: procFile{err: syscall.ESRCH}},
+		{name: "a zombie in a /proc where this process's entry is empty", process: unreaped},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -100,7 +113,7 @@ func TestExitWatch_AProcessThatMayNotBeSignaledRuns(t *testing.T) {
 		t.Skip("root may signal every process")
 	}
 	const initPID = 1
-	procHolds(t, initPID, procFile{err: syscall.ENOENT}, procFile{contents: "2 (loadline) R 1 2 2 0\n"})
+	procHolds(t, initPID, procFile{err: syscall.ENOENT}, ownEntry(os.Getpid()))
 	watch, err := watchExit(initPID)
 	if err != nil {
 		t.Fatalf("watchExit = %v", err)
