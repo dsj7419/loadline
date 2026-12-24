@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"math"
 	"time"
@@ -41,11 +42,15 @@ type history struct {
 
 // openHistory opens the history database. One that cannot be opened is
 // logged and left out: the dashboard works as well without it, and only
-// forgets what it saw when the server restarts.
+// forgets what it saw when the server restarts. An open canceled during
+// shutdown is not a history failure.
 func (s *instance) openHistory(ctx context.Context, retentionDays int) *history {
 	path := s.opts.Paths.DBFile
 	db, err := store.Open(ctx, path)
 	if err != nil {
+		if ctx.Err() == context.Canceled && errors.Is(err, context.Canceled) {
+			return nil
+		}
 		s.log.Warn("history is off: the dashboard forgets what it saw when the server restarts", "err", err)
 		return nil
 	}

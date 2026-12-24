@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -177,5 +178,47 @@ func TestServe_TakesNoEventUntilTheHistoryIsRestored(t *testing.T) {
 	if kept.Sessions[0].Subagents != 2 || !reflect.DeepEqual(ids.Running, []string{"agent-1", "agent-2"}) || len(kept.Timelines["s1"]) != 2 {
 		t.Errorf("the history keeps s1 with %d subagents, IDs %+v and timeline %+v; want 2, agent-1 and agent-2, and the two changes",
 			kept.Sessions[0].Subagents, ids, kept.Timelines["s1"])
+	}
+}
+
+// A caller stopping the server should not confuse a canceled open with an
+// unusable database. Physical path failures still warn even during shutdown.
+func TestOpenHistory_StartupCancellation(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		cancel   bool
+		deadline bool
+		invalid  bool
+		warn     bool
+	}{
+		{name: "shutdown", cancel: true},
+		{name: "deadline", deadline: true, warn: true},
+		{name: "bad path", invalid: true, warn: true},
+		{name: "bad path during shutdown", cancel: true, invalid: true, warn: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			if tc.deadline {
+				cancel()
+				ctx, cancel = context.WithDeadline(t.Context(), time.Unix(1, 0))
+			}
+			defer cancel()
+			if tc.cancel {
+				cancel()
+			}
+			path := filepath.Join(t.TempDir(), "history.db")
+			if tc.invalid {
+				path += "?invalid"
+			}
+			var logs bytes.Buffer
+			s := &instance{opts: ServeOptions{Paths: config.Paths{DBFile: path}}, log: slog.New(slog.NewTextHandler(&logs, nil))}
+			if h := s.openHistory(ctx, 1); h != nil {
+				h.close(t.Context())
+				t.Fatal("history opened, want no history")
+			}
+			if got := strings.Contains(logs.String(), "history is off"); got != tc.warn {
+				t.Errorf("history warning = %v, want %v; log: %s", got, tc.warn, logs.String())
+			}
+		})
 	}
 }

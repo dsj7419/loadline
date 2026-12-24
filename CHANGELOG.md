@@ -8,6 +8,9 @@ All notable changes to Loadline are recorded here. The format follows
 
 ### Fixed
 
+- Stopping a server while it opens the history database no longer warns that history is off.
+  Other database failures still warn. (#111)
+
 - On Windows, install and `loadline doctor` skip a `PATH` entry that names no folder, such as `\\`
   or `\\host`, when they look for Git Bash. They looked for a `git.exe` in it, and could wait for
   seconds while Windows searched the network for that host. (#92)
