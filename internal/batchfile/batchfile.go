@@ -1,7 +1,7 @@
 // Package batchfile holds what Loadline has to know to start a batch file on
 // Windows, which runs one through cmd.exe: which file a program's name runs,
-// and what cmd.exe acts on in the command line, which it reads by rules of its
-// own.
+// what cmd.exe acts on in the command line, which it reads by rules of its own,
+// and a line that it reads as it is meant.
 package batchfile
 
 import (

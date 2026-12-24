@@ -102,7 +102,7 @@ Loadline works without a config file. To change a default, create one with just 
 | `browserProfile` | `dedicated` | `dedicated` opens a Chromium app window in a profile of its own, `browser` in the data directory, which shares nothing with your browsing and keeps out your own extensions, extensions installed machine-wide and the browser's default apps (see [Privacy and security](#privacy-and-security)). `default` opens it in your normal profile. A tab, Firefox, a batch file and the system default always use your normal profile. A snap or Flatpak browser given by its path cannot write under `~/.local/state`: set `default` for one. |
 | `idleExitMinutes` | `30` | How long the server keeps running with no live session. `0` keeps it running. |
 | `retentionDays` | `30` | How many days of history the server keeps. |
-| `claudePath` | `""` | The `claude` executable to run. Empty means the one on `PATH`. |
+| `claudePath` | `""` | The `claude` executable to run: an absolute path, or a name to look up on `PATH`. Empty means `claude`. Any other path, such as `bin/claude`, is refused. So is a `claude` that Loadline finds through the folder it runs in: in that folder itself, where Windows looks before `PATH`, or behind a `PATH` entry that is not absolute. On Windows, so is a batch file, such as npm's `claude.cmd`, with `&`, `^` or `%` in its path, which `cmd.exe` can act on: set the absolute path of claude's own `claude.exe`, or have claude in a folder without that character. |
 | `alerts.weeklyPct` | `90` | Alert when an account reaches this share of its weekly limit. |
 | `alerts.contextPct` | `85` | Alert when a session's context window is this full. |
 | `alerts.needsYouSeconds` | `20` | Alert when a session has waited on you this long. |

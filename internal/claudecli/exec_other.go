@@ -3,14 +3,23 @@
 package claudecli
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
 	"syscall"
 )
 
-// hideWindow does nothing: only Windows gives a child process a console.
-func hideWindow(*exec.Cmd) {}
+// newCommand returns the command that runs the claude at path with args and env,
+// and that the end of ctx kills. The error is nil: only Windows, which runs
+// batch files in cmd.exe, refuses any.
+func newCommand(ctx context.Context, path string, args, env []string) (*exec.Cmd, error) {
+	// Callers pass fixed arguments and the path comes from Loadline's own
+	// configuration, so nothing here is attacker-controlled.
+	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // G204: see above
+	cmd.Env = env
+	return cmd, nil
+}
 
 // processTree is the process group that the child leads. Killing the child
 // alone leaves the descendants running, and with a launcher script the real
