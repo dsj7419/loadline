@@ -14,6 +14,8 @@ All notable changes to Loadline are recorded here. The format follows
 - On Linux and macOS, `loadline stop` and `loadline install` count a server that has exited as
   stopped even when its parent process never reaped it, as happens in a container whose first
   process reaps nothing. They used to wait out their full time and say that it still ran. (#93)
+- On Linux and macOS, install reports a rename that the system refuses with the binary it could not
+  replace and the reason, instead of trying to move the installed binary aside. (#93)
 - A subscription account that goes on working on usage credits at a plan limit shows ON CREDITS on
   its card, and since when, even when no credits are recorded for it in `config.json`. Its spend is
   estimated only from recorded credits, as before, and the card says that none are recorded. (#95)
