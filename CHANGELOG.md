@@ -6,6 +6,12 @@ All notable changes to Loadline are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On Linux and macOS, `loadline stop` and `loadline install` count a server that has exited as
+  stopped even when its parent process never reaped it, as happens in a container whose first
+  process reaps nothing. They used to wait out their full time and say that it still ran. (#93)
+
 ## [0.1.1] - 2026-11-24
 
 ### Added
