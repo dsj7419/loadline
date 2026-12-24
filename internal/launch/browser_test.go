@@ -3,6 +3,7 @@ package launch_test
 import (
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +16,12 @@ import (
 // refuse to fetch from: a test that opened a real browser by mistake reaches
 // no server, least of all the user's own on the default port.
 const dashboardURL = "http://127.0.0.1:1/login?code=0123abcd&next=/ a"
+
+// batchURL is the URL a batch file given as the browser gets in these tests:
+// a login URL of the shape Loadline opens, its code in hex, on dashboardURL's
+// port. Unlike dashboardURL it holds nothing cmd.exe acts on, so Command
+// gives it to a batch file.
+const batchURL = "http://127.0.0.1:1/login?code=0123456789abcdef"
 
 // installedAt finds each browser named in paths, and no other.
 func installedAt(paths map[string]string) func(string) (string, bool) {
@@ -33,7 +40,12 @@ type command struct {
 
 func commandFor(t *testing.T, b launch.Browser, find func(string) (string, bool)) command {
 	t.Helper()
-	name, args, err := launch.Command(dashboardURL, b, find)
+	return commandOpening(t, dashboardURL, b, find)
+}
+
+func commandOpening(t *testing.T, url string, b launch.Browser, find func(string) (string, bool)) command {
+	t.Helper()
+	name, args, err := launch.Command(url, b, find)
 	if err != nil {
 		t.Fatalf("Command(%+v) failed: %v", b, err)
 	}
@@ -261,17 +273,29 @@ func TestCommand_ProfileDirIsOneArgument(t *testing.T) {
 // Windows runs a batch file through cmd.exe, which reads its command line
 // again, so a batch file given as the browser gets the arguments it got
 // before the dashboard had a profile of its own, whatever the profile folder
-// is: a profile path may hold an & or ^ that cmd.exe would act on. Dots and
-// blanks after the name are dropped, as Windows drops them.
+// is: a profile path may hold an & or ^ that cmd.exe would act on. Windows
+// drops the dots and blanks after its name, and starts it without them.
 func TestCommand_ABatchFileGetsNoProfile(t *testing.T) {
-	for _, name := range []string{"browser.cmd", "Browser.BAT", "launch.Cmd", "browser.cmd.", "browser.bat . "} {
-		path := filepath.Join(t.TempDir(), "launchers", name)
-		t.Run(name, func(t *testing.T) {
-			appWindow := commandFor(t, launch.Browser{Pref: path, AppWindow: true, ProfileDir: dashboardProfile}, nothingInstalled)
-			tab := commandFor(t, launch.Browser{Pref: path, ProfileDir: dashboardProfile}, nothingInstalled)
+	for _, tc := range []struct{ name, onWindows string }{
+		{name: "browser.cmd", onWindows: "browser.cmd"},
+		{name: "Browser.BAT", onWindows: "Browser.BAT"},
+		{name: "launch.Cmd", onWindows: "launch.Cmd"},
+		{name: "browser.cmd.", onWindows: "browser.cmd"},
+		{name: "browser.bat . ", onWindows: "browser.bat"},
+	} {
+		dir := filepath.Join(t.TempDir(), "launchers")
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(dir, tc.name)
+			started := path
+			if runtime.GOOS == "windows" {
+				started = filepath.Join(dir, tc.onWindows)
+			}
 
-			assertCommand(t, appWindow, command{name: path, args: []string{"--app=" + dashboardURL}})
-			assertCommand(t, tab, command{name: path, args: []string{dashboardURL}})
+			appWindow := commandOpening(t, batchURL, launch.Browser{Pref: path, AppWindow: true, ProfileDir: dashboardProfile}, nothingInstalled)
+			tab := commandOpening(t, batchURL, launch.Browser{Pref: path, ProfileDir: dashboardProfile}, nothingInstalled)
+
+			assertCommand(t, appWindow, command{name: started, args: []string{"--app=" + batchURL}})
+			assertCommand(t, tab, command{name: started, args: []string{batchURL}})
 		})
 	}
 }

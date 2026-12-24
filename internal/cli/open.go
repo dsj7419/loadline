@@ -172,12 +172,11 @@ func loginCode(ctx context.Context, client forward.Client, port int) (string, er
 }
 
 // isLoginCode reports whether code has the form a Loadline server mints its
-// login codes in: 16 random bytes in lower-case hex. The code goes into the
-// URL the browser opens, and a batch file given as the browser gets that URL
-// through cmd.exe, which expands a %NAME% in it, inside quotes too. Whatever
-// answers on the port chooses the code, and a code whose escapes spelled a
-// variable's name would put its value in the URL, for the browser to send
-// to whatever answers; a hex code escapes to itself.
+// login codes in: 16 random bytes in lower-case hex, which a URL holds as
+// they are. Whatever answers on the port chooses the code, so one of another
+// form did not come from Loadline. Refusing it here opens nothing in any
+// browser and names the server as the cause. Launch would refuse some of
+// these URLs too, but only for a batch file, and blame the browser setting.
 func isLoginCode(code string) bool {
 	if len(code) != loginCodeLength {
 		return false
