@@ -29,6 +29,8 @@ All notable changes to Loadline are recorded here. The format follows
   made on usage credits. Before, such a call alone could mark the account as on credits until the
   window reset. The card, the alert and the estimated spend now count only the calls that began once
   the limit was reached, after a restart as well. (#95)
+- A server stopped while it reads its history at the start no longer replaces what it kept of the
+  configured accounts, or of a session that reports to it at that moment, with empty entries. (#111)
 - On Windows, `loadline install` no longer refuses a data directory in a folder you can list when
   the only right its permissions deny you is reading its attributes. It lets you back in and makes
   the directory private, as the server already did, and `loadline doctor` says that it will. (#90)

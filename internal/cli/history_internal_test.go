@@ -1,8 +1,10 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -40,6 +42,36 @@ func (h heldLoad) Load(ctx context.Context, since time.Time) (restored tracker.R
 	return h.historyDB.Load(ctx, since)
 }
 
+// failingLoad fails the history's Load with err, once it has called stop,
+// when there is one, as Ctrl+C at that moment does. With no err, the
+// database answers.
+type failingLoad struct {
+	historyDB
+	stop context.CancelFunc
+	err  error
+}
+
+func (f failingLoad) Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped int, err error) {
+	if f.stop != nil {
+		f.stop()
+	}
+	if f.err != nil {
+		return tracker.Restored{}, 0, f.err
+	}
+	return f.historyDB.Load(ctx, since)
+}
+
+// stoppedClaude is a Runner for a server that is stopped before it runs
+// claude. Like the real one, it runs nothing on a context that has ended.
+type stoppedClaude struct{ t *testing.T }
+
+func (c stoppedClaude) Run(ctx context.Context, _ domain.ConfigDir, _ ...string) ([]byte, error) {
+	if ctx.Err() == nil {
+		c.t.Error("ran claude")
+	}
+	return nil, context.Canceled
+}
+
 // listingClaude lists one busy session for every config dir.
 type listingClaude struct{ agents string }
 
@@ -54,8 +86,8 @@ func (c listingClaude) Run(_ context.Context, _ domain.ConfigDir, args ...string
 	}
 }
 
-// storedSession is what an earlier run kept of s1: working, with two
-// subagents told apart by ID, and two state changes.
+// storedSession is what an earlier run kept of dir's account, and of s1:
+// working, with two subagents told apart by ID, and two state changes.
 func storedSession(t *testing.T, path string, dir domain.ConfigDir) {
 	t.Helper()
 	db, err := store.Open(t.Context(), path)
@@ -63,6 +95,10 @@ func storedSession(t *testing.T, path string, dir domain.ConfigDir) {
 		t.Fatalf("open the history: %v", err)
 	}
 	defer func() { _ = db.Close() }()
+	account := domain.Account{Dir: dir, Email: "dev@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription, ProbedAt: restartT0.Add(-time.Hour)}
+	if err := db.UpsertAccount(t.Context(), account); err != nil {
+		t.Fatal(err)
+	}
 	s := domain.NewSession("s1", dir, restartT0.Add(-time.Hour))
 	s.PID = 4242
 	if err := db.UpsertSession(t.Context(), s); err != nil {
@@ -177,5 +213,143 @@ func TestServe_TakesNoEventUntilTheHistoryIsRestored(t *testing.T) {
 	if kept.Sessions[0].Subagents != 2 || !reflect.DeepEqual(ids.Running, []string{"agent-1", "agent-2"}) || len(kept.Timelines["s1"]) != 2 {
 		t.Errorf("the history keeps s1 with %d subagents, IDs %+v and timeline %+v; want 2, agent-1 and agent-2, and the two changes",
 			kept.Sessions[0].Subagents, ids, kept.Timelines["s1"])
+	}
+}
+
+// restoreRun is a server with one configured account, run over the history an
+// earlier run kept, and stopped as it restores it or right after.
+type restoreRun struct {
+	paths   config.Paths
+	home    string
+	account domain.ConfigDir
+	token   []byte
+}
+
+func newRestoreRun(t *testing.T) restoreRun {
+	t.Helper()
+	dir := t.TempDir()
+	r := restoreRun{
+		paths: config.Paths{DataDir: dir, SpoolDir: filepath.Join(dir, "spool"), DBFile: filepath.Join(dir, "loadline.db")},
+		home:  filepath.Join(dir, "home"),
+		token: []byte(strings.Repeat("ab", 32)),
+	}
+	r.account = config.ResolveConfigDir("", r.home)
+	if err := os.MkdirAll(string(r.account), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	storedSession(t, r.paths.DBFile, r.account)
+	return r
+}
+
+// kept returns everything the history holds.
+func (r restoreRun) kept(t *testing.T) tracker.Restored {
+	t.Helper()
+	db, err := store.Open(t.Context(), r.paths.DBFile)
+	if err != nil {
+		t.Fatalf("open the history: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	kept, skipped, err := db.Load(t.Context(), time.Time{})
+	if err != nil || skipped != 0 {
+		t.Fatalf("Load = %d rows skipped, %v", skipped, err)
+	}
+	return kept
+}
+
+// run runs the server until it is stopped: as Load begins when stopped is
+// set, and otherwise once it is ready. Load fails with loadErr, when there is
+// one. ready, when set, is called with a client of the server once it is
+// ready. run returns what the server logged.
+func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(forward.Client)) (log string) {
+	t.Helper()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr, ok := listener.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("listening on %v, want a TCP address", listener.Addr())
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	clock := clocktest.New(restartT0)
+	o := ServeOptions{
+		Paths: r.paths, Home: r.home, NoOpen: true, Runner: stoppedClaude{t}, Clock: clock.Now, Ticker: clock,
+		Ready: func(string) {
+			if ready != nil {
+				ready(forward.Client{BaseURL: forward.LoopbackURL(addr.Port), Token: r.token})
+			}
+			stop()
+		},
+	}
+	cfg := config.Defaults()
+	cfg.Accounts = []config.AccountSetting{{ConfigDir: string(r.account)}}
+	var logged bytes.Buffer
+	s := newInstance(ctx, o, cfg, addr.Port, r.token, slog.New(slog.NewTextHandler(&logged, nil)))
+	if s.history == nil {
+		t.Fatalf("the history did not open:\n%s", logged.String())
+	}
+	load := failingLoad{historyDB: s.history.db, err: loadErr}
+	if stopped {
+		load.stop = stop
+	}
+	s.history.db = load
+
+	if code := s.run(ctx, listener); code != exitOK {
+		t.Errorf("run = %d, want %d", code, exitOK)
+	}
+	return logged.String()
+}
+
+// A server stopped as it restores the history is only leaving. It warns of
+// nothing, and it leaves the history as it was: what it takes for new, not
+// having restored it, would replace what an earlier run kept. The hooks spool
+// what it refuses, for the next server.
+func TestServe_StoppedWhileItRestoresLeavesTheHistoryAsItWas(t *testing.T) {
+	r := newRestoreRun(t)
+	before := r.kept(t)
+	if len(before.Accounts) != 1 || before.Accounts[0].Email == "" || len(before.Sessions) != 1 {
+		t.Fatalf("the history holds %+v, want an account with its e-mail address and a session", before)
+	}
+	event := protocol.Envelope{
+		V: protocol.SchemaVersion, ID: "0000000000000001", Kind: protocol.KindHook, At: restartT0, ConfigDir: string(r.account),
+		PID: 4242, Payload: json.RawMessage(`{"session_id":"s1","hook_event_name":"SessionStart"}`),
+	}
+
+	log := r.run(t, true, nil, func(client forward.Client) {
+		if err := client.Send(t.Context(), forward.HookPath, event); err == nil || !strings.Contains(err.Error(), "503") {
+			t.Errorf("an event sent to the stopped server: %v, want it refused with 503", err)
+		}
+	})
+
+	if strings.Contains(log, "level=WARN") || strings.Contains(log, "level=ERROR") {
+		t.Errorf("the stopped server logged a problem:\n%s", log)
+	}
+	if strings.Contains(log, "history restored") || !strings.Contains(log, `msg="loadline stopped"`) {
+		t.Errorf("the log does not show a server that stopped without restoring its history:\n%s", log)
+	}
+	if after := r.kept(t); !reflect.DeepEqual(after, before) {
+		t.Errorf("the history holds\n%+v\nonce the server has stopped, want it as it was:\n%+v", after, before)
+	}
+}
+
+// A history that cannot be read is a fault to look into, even when the
+// server is stopped at the same moment.
+func TestServe_WarnsOfAHistoryItCannotRestore(t *testing.T) {
+	for name, tt := range map[string]struct {
+		stopped bool
+		err     error
+	}{
+		"in a server that goes on":                      {err: errors.New("disk I/O error")},
+		"in a server stopped meanwhile":                 {stopped: true, err: errors.New("disk I/O error")},
+		"canceled, though the server was never stopped": {err: fmt.Errorf("load history: %w", context.Canceled)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			log := newRestoreRun(t).run(t, tt.stopped, tt.err, nil)
+
+			if !strings.Contains(log, "level=WARN") || !strings.Contains(log, "history not restored") || !strings.Contains(log, tt.err.Error()) {
+				t.Errorf("the log does not warn that the history was not restored for %q:\n%s", tt.err, log)
+			}
+		})
 	}
 }

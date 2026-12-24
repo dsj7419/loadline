@@ -189,7 +189,7 @@ func (r *AsyncRecorder) flush(ctx context.Context, batch []write) {
 		return
 	}
 	writeFailed := false
-	err := r.store.inTx(ctx, func(tx *sql.Tx) error {
+	err := inTx(ctx, r.store.db, func(tx *sql.Tx) error {
 		for _, w := range batch {
 			if err := w(ctx, tx); err != nil {
 				writeFailed = true
@@ -202,7 +202,7 @@ func (r *AsyncRecorder) flush(ctx context.Context, batch []write) {
 	case err == nil:
 	case writeFailed:
 		for _, w := range batch {
-			if err := r.store.inTx(ctx, func(tx *sql.Tx) error { return w(ctx, tx) }); err != nil {
+			if err := inTx(ctx, r.store.db, func(tx *sql.Tx) error { return w(ctx, tx) }); err != nil {
 				r.noteFailure(err, 1)
 			}
 		}

@@ -122,30 +122,27 @@ func migrate(ctx context.Context, db *sql.DB) error {
 }
 
 func applyStep(ctx context.Context, db *sql.DB, step int) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin migration %d: %w", step, err)
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	version, err := schemaVersion(ctx, tx)
-	if err != nil {
-		return err
-	}
-	if version >= step {
+	err := inTx(ctx, db, func(tx *sql.Tx) error {
+		version, err := schemaVersion(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if version >= step {
+			return nil
+		}
+		if _, err := tx.ExecContext(ctx, migrations[step-1]); err != nil {
+			return fmt.Errorf("apply: %w", err)
+		}
+		if version, err = schemaVersion(ctx, tx); err != nil {
+			return err
+		}
+		if version != step {
+			return fmt.Errorf("the schema was left at version %d", version)
+		}
 		return nil
-	}
-	if _, err := tx.ExecContext(ctx, migrations[step-1]); err != nil {
-		return fmt.Errorf("apply migration %d: %w", step, err)
-	}
-	if version, err = schemaVersion(ctx, tx); err != nil {
-		return err
-	}
-	if version != step {
-		return fmt.Errorf("migration %d left the schema at version %d", step, version)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit migration %d: %w", step, err)
+	})
+	if err != nil {
+		return fmt.Errorf("migration %d: %w", step, err)
 	}
 	return nil
 }
