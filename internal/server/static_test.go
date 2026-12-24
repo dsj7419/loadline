@@ -1,12 +1,14 @@
 package server_test
 
 import (
+	"io/fs"
 	"net/http"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/web"
 )
 
 func TestStatic_ServesTheUI(t *testing.T) {
@@ -141,6 +143,69 @@ func TestStatic_TypesNoRedirectOrMissingFile(t *testing.T) {
 			assertStatus(t, rec, http.StatusMovedPermanently)
 			if got := rec.Header().Get("Content-Type"); strings.HasPrefix(got, "text/javascript") {
 				t.Errorf("a redirect carries the script type %q", got)
+			}
+		})
+	}
+}
+
+// The built page leaves room for the version of the server that serves it,
+// which it compares with the version of each server it connects to. The
+// version is the build's, and is escaped like any text put into HTML.
+func TestStatic_IndexNamesTheServersVersion(t *testing.T) {
+	tests := []struct{ name, version, want string }{
+		{name: "a release", version: "0.2.0", want: "0.2.0"},
+		{name: "a build between releases", version: "v0.2.0-3-gabc1234-dirty", want: "v0.2.0-3-gabc1234-dirty"},
+		{name: "markup", version: `"><script src='/x.js'></script>&`, want: "&#34;&gt;&lt;script src=&#39;/x.js&#39;&gt;&lt;/script&gt;&amp;"},
+		{name: "none", version: "", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t, func(d *server.Deps) { d.Static, d.Version = web.FS(), tt.version })
+
+			rec := h.do(request(http.MethodGet, "/", nil))
+
+			assertStatus(t, rec, http.StatusOK)
+			built, err := fs.ReadFile(web.FS(), "index.html")
+			if err != nil {
+				t.Fatalf("read index.html: %v", err)
+			}
+			const element = `<meta name="loadline-version" content="`
+			if n := strings.Count(string(built), element+`">`); n != 1 {
+				t.Fatalf("the built page holds the empty version element %d times, want once:\n%s", n, built)
+			}
+			if want := strings.Replace(string(built), element, element+tt.want, 1); rec.Body.String() != want {
+				t.Errorf("GET / =\n%s\nwant the built page with its version filled in:\n%s", rec.Body.String(), want)
+			}
+			if got := rec.Header().Get("Content-Type"); got != "text/html; charset=utf-8" {
+				t.Errorf("Content-Type = %q, want text/html; charset=utf-8", got)
+			}
+			if got := rec.Header().Get("Content-Security-Policy"); got != contentSecurityPolicy {
+				t.Errorf("Content-Security-Policy = %q, want %q", got, contentSecurityPolicy)
+			}
+		})
+	}
+}
+
+// A reload after an upgrade has to bring the new page. The files keep their
+// names from version to version, so a browser that kept app.js would run the
+// old script in a page that names the new version.
+func TestStatic_AReloadFetchesThePageAnew(t *testing.T) {
+	for _, target := range []string{"/", "/app.js", "/app.css"} {
+		t.Run(target, func(t *testing.T) {
+			h := newHarness(t, func(d *server.Deps) { d.Static = web.FS() })
+			r := request(http.MethodGet, target, nil)
+			// What a browser that kept a copy asks with.
+			r.Header.Set("If-Modified-Since", "Tue, 24 Nov 2026 12:00:00 GMT")
+			r.Header.Set("If-None-Match", `"kept"`)
+
+			rec := h.do(r)
+
+			assertStatus(t, rec, http.StatusOK)
+			if rec.Body.Len() == 0 {
+				t.Error("the answer is empty, want the file")
+			}
+			if got := rec.Header().Get("Cache-Control"); got != "no-cache" {
+				t.Errorf("Cache-Control = %q, want no-cache", got)
 			}
 		})
 	}

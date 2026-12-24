@@ -1,6 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { useId } from 'preact/hooks';
-import type { SessionView } from '../api/types';
+import { unrecognised, type SessionView } from '../api/types';
 import { sessionTitle, shareOfAccount, timeInState } from '../model/describe';
 import { formatUSD } from '../model/format';
 import { modelLabel } from '../model/models';
@@ -73,6 +73,7 @@ export function SessionRow({ session, now, onOpen }: SessionRowProps) {
           </span>
         )}
         {session.kind === 'background' && <span class="meta-item">background</span>}
+        {session.kind === unrecognised && <span class="meta-item">unknown kind</span>}
         {session.lost && <span class="meta-item meta-lost">lost</span>}
       </span>
     </li>

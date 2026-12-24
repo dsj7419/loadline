@@ -30,6 +30,7 @@ const shapes: Readonly<Record<SessionState, () => JSX.Element>> = {
     </>
   ),
   ended: () => <rect x="2" y="2" width="8" height="8" rx="1.4" fill="none" stroke="currentColor" stroke-width="1.6" />,
+  unrecognised: () => <rect x="1.4" y="5" width="9.2" height="2" rx="1" fill="currentColor" />,
 };
 
 /** The icon of a session state, for use beside its name. */

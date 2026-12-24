@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useId, useLayoutEffect, useRef } from 'preact/hooks';
-import type { SessionView } from '../api/types';
+import type { SessionKind, SessionView } from '../api/types';
 import { sessionTitle, timeInState } from '../model/describe';
 import { formatPct, formatRelative, formatTokens, formatUSD, formatWhen } from '../model/format';
 import { modelLabel } from '../model/models';
@@ -10,7 +10,17 @@ import { StateTag } from './StateTag';
 type DetailPanelProps = {
   readonly session: SessionView;
   readonly now: ReadonlySignal<Date>;
+  /** Whether the session is shown as it was, not as it is. */
+  readonly stale: boolean;
+  /** What the page has to say of its link to the server, if anything. */
+  readonly notice: ComponentChildren;
   readonly onClose: () => void;
+};
+
+const kindLabels: Readonly<Record<SessionKind, string>> = {
+  interactive: 'Interactive',
+  background: 'Background',
+  unrecognised: 'Unknown',
 };
 
 // The elements a keyboard can reach. The panel holds no links or fields.
@@ -19,15 +29,24 @@ const focusable = 'button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 /**
  * Everything known about one session, in a modal dialog. Opening moves focus
  * to its close button; Tab and Shift+Tab stay inside it; Escape, the close
- * button and a click outside close it. Whoever opened it puts focus back.
+ * button and a click outside close it. Whoever opened it puts focus back. The
+ * page behind it is inert, so what that would say of its link to the server
+ * is said here.
  */
-export function DetailPanel({ session, now, onClose }: DetailPanelProps) {
+export function DetailPanel({ session, now, stale, notice, onClose }: DetailPanelProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
 
+  // Focus is outside the panel when it opens, and falls out of it when what
+  // held it goes, as the notice's button does when the connection is lost.
   useLayoutEffect(() => {
-    closeButton.current?.focus();
+    if (dialog.current?.contains(document.activeElement) === false) {
+      closeButton.current?.focus();
+    }
+  });
+
+  useLayoutEffect(() => {
     const root = document.documentElement;
     root.classList.add('has-dialog');
     return () => root.classList.remove('has-dialog');
@@ -51,13 +70,14 @@ export function DetailPanel({ session, now, onClose }: DetailPanelProps) {
       {/* tabindex -1: a click on the panel's text keeps focus in the panel. */}
       <div
         ref={dialog}
-        class="sheet"
+        class={stale ? 'sheet is-stale' : 'sheet'}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabindex={-1}
         onKeyDown={onKeyDown}
       >
+        {notice}
         <header class="sheet-head">
           <div class="sheet-heading">
             <StateTag state={session.state} />
@@ -94,7 +114,7 @@ export function DetailPanel({ session, now, onClose }: DetailPanelProps) {
             <time dateTime={session.lastSeenAt}>{formatWhen(session.lastSeenAt, at)}</time>
             <span class="fact-aside"> · {formatRelative(session.lastSeenAt, at)}</span>
           </Fact>
-          <Fact term="Kind">{session.kind === 'background' ? 'Background' : 'Interactive'}</Fact>
+          <Fact term="Kind">{kindLabels[session.kind]}</Fact>
           <Fact term="Process">{session.pid > 0 ? String(session.pid) : '—'}</Fact>
           <Fact term="Session ID" wide>
             <code>{session.id}</code>

@@ -5,12 +5,14 @@ import type { AccountView, SessionView, View } from '../api/types';
 import { alertTitle } from '../model/alerts';
 import { groupSessions } from '../model/group';
 import { createStream, type StreamStatus } from '../model/stream';
+import { pageVersion } from '../model/version';
 import { AccountCard } from './AccountCard';
 import { AlertBanner } from './AlertBanner';
 import { DetailPanel } from './DetailPanel';
 import { drawFavicon as drawTabIcon } from './Favicon';
 import { Header, type LinkStatus } from './Header';
 import { ModelsBar, type Range } from './ModelsBar';
+import { Notice, UpdateNotice } from './Notice';
 import { browserNotifications, browserOptIn, createNotifier, type NotificationApi } from './Notifier';
 import { useKeepRowFocus, useReturnFocus } from './rowFocus';
 import { SessionGroup } from './SessionGroup';
@@ -26,7 +28,34 @@ async function snapshotStatus(): Promise<number> {
 }
 
 const followServer: Connect = (onView, onStatus) =>
-  createStream('/api/events', onView, onStatus, { probe: snapshotStatus });
+  createStream('/api/events', onView, onStatus, { probe: snapshotStatus, pageVersion: pageVersion() });
+
+const reloadPage = (): void => location.reload();
+
+// The statuses under which the page shows what the server holds now, or shows
+// nothing yet.
+const upToDate: ReadonlySet<LinkStatus> = new Set<LinkStatus>(['connecting', 'live', 'updated']);
+
+// The statuses under which a view may still come without the user's doing
+// anything.
+const awaitingView: ReadonlySet<LinkStatus> = new Set<LinkStatus>(['connecting', 'reconnecting']);
+
+// Whether the page has missed a view, given whether it had before status: one
+// it cannot read leaves it behind the server until it reads one again,
+// whatever becomes of the connection meanwhile.
+function missesViews(before: boolean, status: StreamStatus): boolean {
+  switch (status) {
+    case 'outdated':
+    case 'unreadable':
+      return true;
+    case 'live':
+    case 'updated':
+      return false;
+    case 'reconnecting':
+    case 'signed_out':
+      return before;
+  }
+}
 
 const tick = 1_000;
 
@@ -35,6 +64,7 @@ type AppProps = {
   /** The browser's notifications by default; null for none. */
   readonly notifications?: NotificationApi | null;
   readonly drawFavicon?: (alerting: boolean) => void;
+  readonly reload?: () => void;
 };
 
 /**
@@ -42,9 +72,15 @@ type AppProps = {
  * clock, ticking each second, so times in state and countdowns move between
  * views: the server publishes only when something visible changes.
  */
-export function App({ connect = followServer, notifications, drawFavicon = drawTabIcon }: AppProps) {
+export function App({
+  connect = followServer,
+  notifications,
+  drawFavicon = drawTabIcon,
+  reload = reloadPage,
+}: AppProps) {
   const [view, setView] = useState<View | null>(null);
   const [status, setStatus] = useState<LinkStatus>('connecting');
+  const [behind, setBehind] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const [range, setRange] = useState<Range>('today');
   const now = useSignal(new Date());
@@ -53,7 +89,14 @@ export function App({ connect = followServer, notifications, drawFavicon = drawT
     return api === null ? null : createNotifier(api, browserOptIn());
   }, [notifications]);
 
-  useEffect(() => connect(setView, setStatus), [connect]);
+  useEffect(
+    () =>
+      connect(setView, (next) => {
+        setStatus(next);
+        setBehind((before) => missesViews(before, next));
+      }),
+    [connect],
+  );
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -62,8 +105,9 @@ export function App({ connect = followServer, notifications, drawFavicon = drawT
     return () => clearInterval(timer);
   }, [now]);
 
-  const alertCount = view?.alerts.length ?? 0;
-  const alerting = alertCount > 0;
+  // Null while the page is behind: alerts may have come and gone since.
+  const alertCount = behind ? null : (view?.alerts.length ?? 0);
+  const alerting = alertCount !== null && alertCount > 0;
   useEffect(() => {
     document.title = alertTitle(alertCount);
   }, [alertCount]);
@@ -88,18 +132,18 @@ export function App({ connect = followServer, notifications, drawFavicon = drawT
     }
   }, [openId, view, open]);
 
+  const stale = !upToDate.has(status);
+  const notice = <Notice status={status} onReload={reload} />;
   return (
     <>
       <div class="page" inert={open !== null}>
         <Header status={status} alertCount={alertCount} notifier={notifier} />
-        <main class={status === 'reconnecting' || status === 'signed_out' ? 'main is-stale' : 'main'}>
-          {status === 'signed_out' && (
-            <p class="signed-out" role="alert">
-              Signed out — run <code>loadline open</code> to sign in again.
-            </p>
-          )}
+        <main class={stale ? 'main is-stale' : 'main'}>
+          {/* The page behind open details is inert, so they show the notice then. */}
+          {open === null && notice}
+          <UpdateNotice status={status} onReload={reload} />
           {view === null ? (
-            status !== 'signed_out' && <p class="waiting">Waiting for the Loadline server…</p>
+            awaitingView.has(status) && <p class="waiting">Waiting for the Loadline server…</p>
           ) : (
             <>
               <AlertBanner alerts={view.alerts} />
@@ -110,7 +154,7 @@ export function App({ connect = followServer, notifications, drawFavicon = drawT
           )}
         </main>
       </div>
-      {open !== null && <DetailPanel session={open} now={now} onClose={closeDetail} />}
+      {open !== null && <DetailPanel session={open} now={now} stale={stale} notice={notice} onClose={closeDetail} />}
     </>
   );
 }

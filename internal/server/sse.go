@@ -20,11 +20,11 @@ var errSubscriptionClosed = errors.New("the subscription closed")
 // once per process: the cause is the platform's, the same for every stream.
 var noDeadlineWarning sync.Once
 
-// handleEvents streams the view as server-sent events: the whole view once
-// on connect and again each time the state publishes one, with a comment in
-// between often enough to keep the connection open. The stream ends when the
-// request's context does, the subscription closes, or a write fails or takes
-// longer than its deadline.
+// handleEvents streams the view as server-sent events: the server's version
+// first, then the whole view once on connect and again each time the state
+// publishes one, with a comment in between often enough to keep the
+// connection open. The stream ends when the request's context does, the
+// subscription closes, or a write fails or takes longer than its deadline.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	// Subscribing before taking the snapshot means no view published in
 	// between is lost. Such a view then follows the snapshot, which already
@@ -58,10 +58,25 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	s.log.Debug("event stream closed", "reason", ended)
 }
 
-// stream sends first and then each view the state publishes, with heartbeat
-// comments in between, until something ends the stream. It returns what did.
+// serverEvent is what each stream begins with. A page left open while the
+// server was replaced learns from it that it is from another version, and
+// needs it before the first view, which it may not be able to read.
+type serverEvent struct {
+	Version string `json:"version"`
+}
+
+// stream sends the server's version, first and then each view the state
+// publishes, with heartbeat comments in between, until something ends the
+// stream. It returns what did.
 func (s *Server) stream(ctx context.Context, stream eventStream, first []byte, views <-chan tracker.View) error {
-	if err := stream.sendView(first); err != nil {
+	server, err := json.Marshal(serverEvent{Version: s.version})
+	if err != nil {
+		return fmt.Errorf("encode the server's version: %w", err)
+	}
+	if err := stream.sendEvent("server", server); err != nil {
+		return err
+	}
+	if err := stream.sendEvent("view", first); err != nil {
 		return err
 	}
 
@@ -81,7 +96,7 @@ func (s *Server) stream(ctx context.Context, stream eventStream, first []byte, v
 				s.log.Error("encode view", "err", err)
 				continue
 			}
-			if err := stream.sendView(data); err != nil {
+			if err := stream.sendEvent("view", data); err != nil {
 				return err
 			}
 		case <-ping.C:
@@ -111,10 +126,10 @@ type eventStream struct {
 	noDeadline func()
 }
 
-// sendView writes an encoded view as one event. encoding/json escapes
-// newlines inside strings, so the view fits on a single data line.
-func (es eventStream) sendView(data []byte) error {
-	return es.send("event: view\ndata: " + string(data) + "\n\n")
+// sendEvent writes an encoded value as one event. encoding/json escapes
+// newlines inside strings, so the value fits on a single data line.
+func (es eventStream) sendEvent(name string, data []byte) error {
+	return es.send("event: " + name + "\ndata: " + string(data) + "\n\n")
 }
 
 // send writes text and flushes it to the client, within a deadline set

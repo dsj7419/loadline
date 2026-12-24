@@ -1,9 +1,12 @@
 import type { SessionState, SessionView } from '../api/types';
 
-// The groups in the order the page shows them, most urgent first.
+// The groups in the order the page shows them, most urgent first. A state the
+// page does not know may be one that cannot wait, so Other stands above those
+// that can.
 const groups = [
   { key: 'needs_you', label: 'Needs you' },
   { key: 'working', label: 'Working' },
+  { key: 'other', label: 'Other' },
   { key: 'idle', label: 'Idle' },
   { key: 'parked', label: 'Parked' },
   { key: 'ended', label: 'Ended' },
@@ -29,6 +32,7 @@ const groupOf: Readonly<Record<SessionState, GroupKey>> = {
   idle: 'idle',
   parked: 'parked',
   ended: 'ended',
+  unrecognised: 'other',
 };
 
 /**

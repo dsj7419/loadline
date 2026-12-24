@@ -4,15 +4,18 @@ import {
   creditSources,
   sessionKinds,
   sessionStates,
+  unrecognised,
   type AccountView,
   type AlertView,
   type CreditsView,
   type Int,
   type ModelTotal,
   type ProjectionView,
+  type ServerInfo,
   type SessionView,
   type Timestamp,
   type TransitionView,
+  type Unrecognised,
   type View,
   type WindowView,
 } from './types';
@@ -44,7 +47,7 @@ const finite: SchemaOf<number> = { kind: 'finite' };
 const integer: SchemaOf<Int> = { kind: 'integer' };
 const flag: SchemaOf<boolean> = { kind: 'flag' };
 
-function oneOf<const T extends string>(values: readonly T[]): SchemaOf<T> {
+function oneOf<const T extends string>(values: readonly T[]): SchemaOf<T | Unrecognised> {
   return { kind: 'enum', values };
 }
 
@@ -181,6 +184,47 @@ export function isView(x: unknown): x is View {
   return matches(viewSchema, x);
 }
 
+/**
+ * The View in payload, or null when it is not one. A value that was added to
+ * one of the lists in types.ts after this page was built becomes
+ * unrecognised, so that it does not cost the page the whole view.
+ */
+export function readView(payload: unknown): View | null {
+  const view = recognise(viewSchema, payload);
+  return isView(view) ? view : null;
+}
+
+const serverInfo: Schema = shape<ServerInfo>({ version: text });
+
+/** Reports whether x is a ServerInfo. */
+export function isServerInfo(x: unknown): x is ServerInfo {
+  return matches(serverInfo, x);
+}
+
+// A copy of value with unrecognised in place of each string that its enum in
+// schema does not hold. Whatever else does not fit the schema stays as it is,
+// for isView to turn away.
+function recognise(schema: Schema, value: unknown): unknown {
+  switch (schema.kind) {
+    case 'enum':
+      return typeof value === 'string' && !schema.values.includes(value) ? unrecognised : value;
+    case 'nullable':
+    case 'optional':
+      return value === null || value === undefined ? value : recognise(schema.of, value);
+    case 'array':
+      return Array.isArray(value) ? value.map((item: unknown) => recognise(schema.of, item)) : value;
+    case 'object': {
+      if (!isRecord(value)) {
+        return value;
+      }
+      const known = Object.entries(schema.fields).filter(([key]) => Object.hasOwn(value, key));
+      return { ...value, ...Object.fromEntries(known.map(([key, field]) => [key, recognise(field, value[key])])) };
+    }
+    default:
+      return value;
+  }
+}
+
 function matches(schema: Schema, value: unknown): boolean {
   switch (schema.kind) {
     case 'text':
@@ -194,7 +238,7 @@ function matches(schema: Schema, value: unknown): boolean {
     case 'flag':
       return typeof value === 'boolean';
     case 'enum':
-      return typeof value === 'string' && schema.values.includes(value);
+      return typeof value === 'string' && (value === unrecognised || schema.values.includes(value));
     case 'nullable':
       return value === null || matches(schema.of, value);
     case 'optional':

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sessionStates, type SessionState } from '../src/api/types';
+import { sessionStates, unrecognised, type SessionState } from '../src/api/types';
 import { groupSessions, type GroupKey } from '../src/model/group';
 import { sessionOf } from './fixtures';
 
@@ -8,8 +8,11 @@ function summary(groups: ReturnType<typeof groupSessions>): [GroupKey, string, s
 }
 
 describe('groupSessions', () => {
-  it('orders the groups needs you, working, idle, parked, ended', () => {
+  // A state the page does not know may be one that cannot wait, so its group
+  // stands above those that can.
+  it('orders the groups needs you, working, other, idle, parked, ended', () => {
     const sessions = [
+      sessionOf({ id: 'u', state: unrecognised }),
       sessionOf({ id: 'e', state: 'ended' }),
       sessionOf({ id: 'i', state: 'idle' }),
       sessionOf({ id: 'p', state: 'parked' }),
@@ -19,6 +22,7 @@ describe('groupSessions', () => {
     expect(summary(groupSessions(sessions))).toEqual([
       ['needs_you', 'Needs you', ['n']],
       ['working', 'Working', ['w']],
+      ['other', 'Other', ['u']],
       ['idle', 'Idle', ['i']],
       ['parked', 'Parked', ['p']],
       ['ended', 'Ended', ['e']],
@@ -34,6 +38,7 @@ describe('groupSessions', () => {
     ['starting', 'idle'],
     ['parked', 'parked'],
     ['ended', 'ended'],
+    [unrecognised, 'other'],
   ])('puts a %s session under %s', (state, key) => {
     expect(groupSessions([sessionOf({ state })]).map((group) => group.key)).toEqual([key]);
   });

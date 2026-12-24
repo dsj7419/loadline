@@ -1,6 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { useId } from 'preact/hooks';
-import type { AccountView, CreditsView, WindowView } from '../api/types';
+import { unrecognised, type AccountView, type CreditSource, type CreditsView, type WindowView } from '../api/types';
 import { isCurrent, windowNote } from '../model/describe';
 import { formatPace, formatPct, formatUSD, formatUSDBrief, formatWhen, paceCap, roundPace } from '../model/format';
 import { Gauge, type Tone } from './Gauge';
@@ -37,7 +37,7 @@ export function AccountCard({ account, now, range }: AccountCardProps) {
       ) : (
         <Windows account={account} ownerId={titleId} now={now.value} />
       )}
-      {account.auth === 'subscription' && account.credits !== null && (
+      {mayHaveCredits(account) && account.credits !== null && (
         <Credits credits={account.credits} now={now.value} />
       )}
       <div class="account-foot">
@@ -55,12 +55,20 @@ function billedPerToken(account: AccountView): boolean {
   return account.auth === 'api_key' || account.auth === 'third_party';
 }
 
+// Usage credits come with a subscription. An account that signs in a way the
+// page does not know may be one, and hiding its credits would say it has none.
+function mayHaveCredits(account: AccountView): boolean {
+  return account.auth === 'subscription' || account.auth === unrecognised;
+}
+
 function planOf(account: AccountView): string {
   switch (account.auth) {
     case 'api_key':
       return 'API key';
     case 'third_party':
       return account.plan !== '' ? account.plan : 'Cloud provider';
+    case unrecognised:
+      return account.plan !== '' ? account.plan : 'Unknown sign-in';
     case 'subscription':
     case 'unknown':
       return account.plan;
@@ -180,13 +188,23 @@ type CreditsProps = {
   readonly now: Date;
 };
 
+// Why the page shows no figures for credits from a source, or null when it
+// shows them. Those from a source it does not know may mean nothing, as those
+// of unrecorded credits do.
+const noFigures: Readonly<Record<CreditSource, string | null>> = {
+  estimate: null,
+  reported: null,
+  unrecorded: 'No credits are recorded for this account in config.json, so their spend is not estimated.',
+  unrecognised: 'This page does not know where the figures for these credits come from, so it leaves them out.',
+};
+
 // A subscription's usage credits: what they come to, unless there is nothing
 // to take figures from, and whether the account is on them.
 function Credits({ credits, now }: CreditsProps) {
-  const unrecorded = credits.source === 'unrecorded';
+  const why = noFigures[credits.source];
   return (
     <div class="credits">
-      {!unrecorded && <CreditFigures credits={credits} />}
+      {why === null && <CreditFigures credits={credits} />}
       {credits.active && (
         <p class="credits-state">
           <span class="badge badge-bad">
@@ -196,11 +214,7 @@ function Credits({ credits, now }: CreditsProps) {
           {credits.onCreditsSince !== null && ` since ${formatWhen(credits.onCreditsSince, now)}`}
         </p>
       )}
-      {unrecorded && (
-        <p class="fine credits-unrecorded">
-          No credits are recorded for this account in config.json, so their spend is not estimated.
-        </p>
-      )}
+      {why !== null && <p class="fine credits-no-figures">{why}</p>}
     </div>
   );
 }

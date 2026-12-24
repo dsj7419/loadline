@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sessionStates, type SessionState } from '../src/api/types';
+import { sessionStates, unrecognised, type SessionState } from '../src/api/types';
 import { isCurrent, sessionTitle, shareOfAccount, stateLabels, timeInState, windowNote } from '../src/model/describe';
 import { accountOf, sessionOf } from './fixtures';
 
@@ -22,6 +22,7 @@ describe('stateLabels', () => {
       expect(stateLabels[state]).toMatch(/^[A-Z][a-z]+( [a-z]+)?$/);
     }
     expect(stateLabels.needs_you).toBe('Needs you');
+    expect(stateLabels[unrecognised]).toBe('Unknown state');
   });
 });
 
@@ -43,6 +44,7 @@ describe('timeInState', () => {
     ['error', '', 'failed 1m 12s'],
     ['parked', '', 'parked 1m ago'],
     ['ended', '', 'ended 1m ago'],
+    [unrecognised, 'something new', 'in this state 1m 12s'],
   ])('describes a %s session waiting for %j as %s', (state, waitReason, want) => {
     expect(timeInState(sessionOf({ state, waitReason, stateAt: '2026-11-21T17:58:48Z' }), now)).toBe(want);
   });

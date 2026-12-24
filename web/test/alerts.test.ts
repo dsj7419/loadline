@@ -17,6 +17,12 @@ describe('alertTitle', () => {
   });
 });
 
+describe('alertTitle without a current count', () => {
+  it('says the page is not updating, and claims no number', () => {
+    expect(alertTitle(null)).toBe('Not updating · Loadline');
+  });
+});
+
 describe('needsYouSince', () => {
   const now = new Date('2026-11-21T18:00:00Z');
 
