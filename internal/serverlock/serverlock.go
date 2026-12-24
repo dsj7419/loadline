@@ -17,6 +17,7 @@
 package serverlock
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,8 +55,11 @@ type Lock struct {
 // and its folder, private to the user. Another open of the file, in this
 // process or another, holds it off: Acquire tries again every 50 ms while
 // the lock is held, until wait has passed, and then returns ErrHeld. The
-// tries and the wait run on after.
-func Acquire(path string, wait time.Duration, after timer.AfterFunc) (*Lock, error) {
+// tries and the wait run on after. When ctx ends during the wait, Acquire
+// returns its error at once. ctx bounds the wait alone: a free lock is
+// taken, and a held one is ErrHeld to a caller that does not wait, even
+// once ctx has ended.
+func Acquire(ctx context.Context, path string, wait time.Duration, after timer.AfterFunc) (*Lock, error) {
 	file, err := open(path)
 	if err != nil {
 		return nil, err
@@ -72,15 +76,19 @@ func Acquire(path string, wait time.Duration, after timer.AfterFunc) (*Lock, err
 			_ = file.Close()
 			return nil, fmt.Errorf("lock %s: %w", path, err)
 		}
-		if !pause(after, retryEvery, waited) {
+		if !pause(ctx, after, retryEvery, waited) {
 			_ = file.Close()
+			if wait > 0 && ctx.Err() != nil {
+				return nil, fmt.Errorf("wait for %s: %w", path, ctx.Err())
+			}
 			return nil, ErrHeld
 		}
 	}
 }
 
-// pause waits d on after, reporting false when waited closes first.
-func pause(after timer.AfterFunc, d time.Duration, waited <-chan struct{}) bool {
+// pause waits d on after, reporting false when waited closes or ctx ends
+// first.
+func pause(ctx context.Context, after timer.AfterFunc, d time.Duration, waited <-chan struct{}) bool {
 	due := make(chan struct{})
 	stop := after.Start(d, func() { close(due) })
 	defer stop()
@@ -88,6 +96,8 @@ func pause(after timer.AfterFunc, d time.Duration, waited <-chan struct{}) bool 
 	case <-due:
 		return true
 	case <-waited:
+		return false
+	case <-ctx.Done():
 		return false
 	}
 }

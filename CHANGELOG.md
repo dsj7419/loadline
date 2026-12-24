@@ -17,16 +17,30 @@ All notable changes to Loadline are recorded here. The format follows
 - A subscription account that goes on working on usage credits at a plan limit shows ON CREDITS on
   its card, and since when, even when no credits are recorded for it in `config.json`. Its spend is
   estimated only from recorded credits, as before, and the card says that none are recorded. (#95)
+- A model call that was already under way when an account reached its plan limit no longer counts as
+  made on usage credits. Before, such a call alone could mark the account as on credits until the
+  window reset. The card, the alert and the estimated spend now count only the calls that began once
+  the limit was reached, after a restart as well. (#95)
 - On Windows, `loadline install` no longer refuses a data directory in a folder you can list when
   the only right its permissions deny you is reading its attributes. It lets you back in and makes
   the directory private, as the server already did, and `loadline doctor` says that it will. (#90)
 - Install recognises its own status line when its path is quoted with guillemets (`«…»` or `»…«`),
   as a word processor can leave it, and no longer wraps it a second time. (#92)
+- On Windows, a browser given as a batch file is refused when its path holds a character that
+  `cmd.exe`, which runs it, can act on, as a folder named `R&D`, `Tools(x64)` or `100%` does.
+  Before, `cmd.exe` could run another program in its place, or the dashboard did not open and
+  Loadline did not say so. The refusal names the character: move the batch file to a folder with a
+  plain name, or set `browser` to the browser's own program. (#92)
+- Ctrl+C stops `loadline serve` at once while it waits for another server to let go of the data
+  directory. Before, it exited only once that wait, of up to ten seconds, was over. (#65)
 
 ### Notes
 
 - Reload a dashboard that was open during the upgrade: a page from 0.1.1 or earlier stops updating
   while an account is on usage credits that are not recorded in `config.json`. (#95)
+- An ON CREDITS badge or alert that 0.1.1 raised for a call already under way at the limit can stay
+  until that limit's window resets: the history from before the upgrade does not say when a call
+  began. (#95)
 
 ## [0.1.1] - 2026-11-24
 

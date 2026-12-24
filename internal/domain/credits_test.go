@@ -453,13 +453,13 @@ func grant(usd float64, sec int) domain.CreditGrant {
 	return domain.CreditGrant{USD: usd, AddedAt: at(sec)}
 }
 
-func callAt(sec int, costUSD float64) domain.APIRequest {
-	return domain.APIRequest{At: at(sec), CostUSD: costUSD}
+func callAt(sec int, costUSD float64) domain.CreditCall {
+	return domain.CreditCall{BeganAt: at(sec), CostUSD: costUSD}
 }
 
 func TestEstimateCredits_SumsOnlyInsideSpansAfterGrant(t *testing.T) {
 	spans := []domain.OnCreditsSpan{span(0, 1000)}
-	requests := []domain.APIRequest{
+	requests := []domain.CreditCall{
 		callAt(100, 1), // inside the span, before the grant
 		callAt(600, 2), // inside the span, after the grant
 		callAt(1500, 3),
@@ -475,7 +475,7 @@ func TestEstimateCredits_SumsOnlyInsideSpansAfterGrant(t *testing.T) {
 
 func TestEstimateCredits_LaterGrantsOnlyAddToTheBalance(t *testing.T) {
 	spans := []domain.OnCreditsSpan{span(0, 1000), span(2000, 3000)}
-	requests := []domain.APIRequest{callAt(100, 0.5), callAt(600, 2), callAt(2500, 4)}
+	requests := []domain.CreditCall{callAt(100, 0.5), callAt(600, 2), callAt(2500, 4)}
 
 	got := domain.EstimateCredits([]domain.CreditGrant{grant(10, 2200), grant(20, 500)}, spans, requests, creditsNow)
 
@@ -486,7 +486,7 @@ func TestEstimateCredits_LaterGrantsOnlyAddToTheBalance(t *testing.T) {
 
 func TestEstimateCredits_SpanEdges(t *testing.T) {
 	spans := []domain.OnCreditsSpan{span(100, 200)}
-	requests := []domain.APIRequest{callAt(99, 1), callAt(100, 2), callAt(199, 4), callAt(200, 8)}
+	requests := []domain.CreditCall{callAt(99, 1), callAt(100, 2), callAt(199, 4), callAt(200, 8)}
 
 	got := domain.EstimateCredits([]domain.CreditGrant{grant(20, 0)}, spans, requests, creditsNow)
 
@@ -511,7 +511,7 @@ func TestSpanCursor_FindsTheSpanThatHoldsEachTime(t *testing.T) {
 
 func TestEstimateCredits_CountsACallMadeAsTheGrantIsAdded(t *testing.T) {
 	spans := []domain.OnCreditsSpan{span(0, -1)}
-	requests := []domain.APIRequest{callAt(499, 1), callAt(500, 2), callAt(501, 4)}
+	requests := []domain.CreditCall{callAt(499, 1), callAt(500, 2), callAt(501, 4)}
 
 	got := domain.EstimateCredits([]domain.CreditGrant{grant(20, 500)}, spans, requests, creditsNow)
 
@@ -524,38 +524,38 @@ func TestEstimateCredits_ActiveNeedsRequestInsideOpenSpan(t *testing.T) {
 	grants := []domain.CreditGrant{grant(20, 0)}
 	for name, tc := range map[string]struct {
 		spans    []domain.OnCreditsSpan
-		requests []domain.APIRequest
+		requests []domain.CreditCall
 		since    time.Time
 	}{
 		"no span": {
-			requests: []domain.APIRequest{callAt(100, 1)},
+			requests: []domain.CreditCall{callAt(100, 1)},
 		},
 		"an open span with no request in it": {
 			spans:    []domain.OnCreditsSpan{span(500, -1)},
-			requests: []domain.APIRequest{callAt(100, 1)},
+			requests: []domain.CreditCall{callAt(100, 1)},
 		},
 		"a request in a span that has closed": {
 			spans:    []domain.OnCreditsSpan{span(0, 400), span(500, -1)},
-			requests: []domain.APIRequest{callAt(100, 1)},
+			requests: []domain.CreditCall{callAt(100, 1)},
 		},
 		"a request in the open span": {
 			spans:    []domain.OnCreditsSpan{span(0, 400), span(500, -1)},
-			requests: []domain.APIRequest{callAt(100, 1), callAt(700, 1)},
+			requests: []domain.CreditCall{callAt(100, 1), callAt(700, 1)},
 			since:    at(500),
 		},
 		"a request that cost nothing still shows credits are on": {
 			spans:    []domain.OnCreditsSpan{span(500, -1)},
-			requests: []domain.APIRequest{callAt(700, 0)},
+			requests: []domain.CreditCall{callAt(700, 0)},
 			since:    at(500),
 		},
 		"a span that ends after now is open": {
 			spans:    []domain.OnCreditsSpan{span(500, 20_000)},
-			requests: []domain.APIRequest{callAt(700, 1)},
+			requests: []domain.CreditCall{callAt(700, 1)},
 			since:    at(500),
 		},
 		"a span that ended at now is closed": {
 			spans:    []domain.OnCreditsSpan{span(500, 10_000)},
-			requests: []domain.APIRequest{callAt(700, 1)},
+			requests: []domain.CreditCall{callAt(700, 1)},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -569,7 +569,7 @@ func TestEstimateCredits_ActiveNeedsRequestInsideOpenSpan(t *testing.T) {
 }
 
 func TestEstimateCredits_WithoutGrantsCountsNoSpend(t *testing.T) {
-	got := domain.EstimateCredits(nil, []domain.OnCreditsSpan{span(0, -1)}, []domain.APIRequest{callAt(100, 3)}, creditsNow)
+	got := domain.EstimateCredits(nil, []domain.OnCreditsSpan{span(0, -1)}, []domain.CreditCall{callAt(100, 3)}, creditsNow)
 
 	want := domain.CreditEstimate{OnCreditsSince: at(0), Active: true, Source: domain.CreditSourceEstimate}
 	if got != want {
@@ -579,7 +579,7 @@ func TestEstimateCredits_WithoutGrantsCountsNoSpend(t *testing.T) {
 
 func TestEstimateCredits_RemainingNeverBelowZero(t *testing.T) {
 	got := domain.EstimateCredits([]domain.CreditGrant{grant(5, 0)}, []domain.OnCreditsSpan{span(0, -1)},
-		[]domain.APIRequest{callAt(100, 4), callAt(200, 3)}, creditsNow)
+		[]domain.CreditCall{callAt(100, 4), callAt(200, 3)}, creditsNow)
 
 	if got.SpentUSD != 7 || got.RemainingUSD != 0 {
 		t.Errorf("spent %v, remaining %v; want 7 spent and none left", got.SpentUSD, got.RemainingUSD)
@@ -588,7 +588,7 @@ func TestEstimateCredits_RemainingNeverBelowZero(t *testing.T) {
 
 func TestEstimateCredits_FiguresStayFinite(t *testing.T) {
 	grants := []domain.CreditGrant{grant(math.MaxFloat64, 0), grant(math.MaxFloat64, 0), grant(-5, 0), grant(math.NaN(), 0)}
-	requests := []domain.APIRequest{
+	requests := []domain.CreditCall{
 		callAt(100, math.MaxFloat64), callAt(200, math.MaxFloat64),
 		callAt(300, -2), callAt(400, math.NaN()), callAt(500, math.Inf(1)),
 	}
@@ -607,7 +607,7 @@ func TestEstimateCredits_FiguresStayFinite(t *testing.T) {
 
 func TestEstimateCredits_ReportedOverridesEstimate(t *testing.T) {
 	estimate := domain.EstimateCredits([]domain.CreditGrant{grant(20, 0)}, []domain.OnCreditsSpan{span(500, -1)},
-		[]domain.APIRequest{callAt(700, 6.4)}, creditsNow)
+		[]domain.CreditCall{callAt(700, 6.4)}, creditsNow)
 
 	got := estimate.WithReported(domain.SpendLimit{UsedUSD: 314.12, LimitUSD: 500})
 
@@ -678,7 +678,7 @@ func BenchmarkEstimateCredits_ManySpansAndCalls(b *testing.B) {
 // shortStretches returns spanCount stretches on credits 10 s long, one every
 // 20 s from t0, the last still open; a call every 5 s through them; and a
 // time 20 s after the last opened.
-func shortStretches(spanCount int) (spans []domain.OnCreditsSpan, requests []domain.APIRequest, now time.Time) {
+func shortStretches(spanCount int) (spans []domain.OnCreditsSpan, requests []domain.CreditCall, now time.Time) {
 	spans = make([]domain.OnCreditsSpan, spanCount)
 	for i := range spans {
 		spans[i] = span(20*i, 20*i+10)
@@ -693,7 +693,7 @@ func shortStretches(spanCount int) (spans []domain.OnCreditsSpan, requests []dom
 
 // quadraticEstimate is EstimateCredits worked out the simple way, looking
 // through every span for each request, in the order given.
-func quadraticEstimate(grants []domain.CreditGrant, spans []domain.OnCreditsSpan, requests []domain.APIRequest, now time.Time) domain.CreditEstimate {
+func quadraticEstimate(grants []domain.CreditGrant, spans []domain.OnCreditsSpan, requests []domain.CreditCall, now time.Time) domain.CreditEstimate {
 	spendable := func(usd float64) bool { return usd > 0 && !math.IsInf(usd, 1) }
 	add := func(a, b float64) float64 {
 		if sum := a + b; !math.IsInf(sum, 1) {
@@ -715,14 +715,14 @@ func quadraticEstimate(grants []domain.CreditGrant, spans []domain.OnCreditsSpan
 	}
 	current := slices.IndexFunc(spans, func(s domain.OnCreditsSpan) bool { return s.To.IsZero() || s.To.After(now) })
 	for _, r := range requests {
-		inside := slices.IndexFunc(spans, func(s domain.OnCreditsSpan) bool { return s.Holds(r.At) })
+		inside := slices.IndexFunc(spans, func(s domain.OnCreditsSpan) bool { return s.Holds(r.BeganAt) })
 		if inside < 0 {
 			continue
 		}
 		if inside == current {
 			estimate.Active, estimate.OnCreditsSince = true, spans[current].From
 		}
-		if granted && !r.At.Before(earliest) && spendable(r.CostUSD) {
+		if granted && !r.BeganAt.Before(earliest) && spendable(r.CostUSD) {
 			estimate.SpentUSD = add(estimate.SpentUSD, r.CostUSD)
 		}
 	}
@@ -746,12 +746,12 @@ func TestEstimateCredits_AgreesWithLookingThroughEverySpan(t *testing.T) {
 		for range rng.IntN(3) {
 			grants = append(grants, grant(costs[rng.IntN(len(costs))], rng.IntN(end)))
 		}
-		requests := make([]domain.APIRequest, rng.IntN(40))
+		requests := make([]domain.CreditCall, rng.IntN(40))
 		for i := range requests {
 			requests[i] = callAt(rng.IntN(end), costs[rng.IntN(len(costs))])
 		}
 		if rng.IntN(2) == 0 {
-			slices.SortStableFunc(requests, func(a, b domain.APIRequest) int { return a.At.Compare(b.At) })
+			slices.SortStableFunc(requests, func(a, b domain.CreditCall) int { return a.BeganAt.Compare(b.BeganAt) })
 		}
 
 		got := domain.EstimateCredits(grants, spans, requests, now)

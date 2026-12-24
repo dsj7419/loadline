@@ -250,6 +250,7 @@ func TestTracker_CreditsSpanClosesAtTheReset(t *testing.T) {
 	h.tr.RecordAPI(request(at(300), s1, "Opus 5.5", 2))
 	// Once the window resets, Claude Code stops reporting it until the next
 	// call, and the account is back on its plan.
+	h.clock.Set(at(700))
 	h.tr.RecordAPI(request(at(700), s1, "Opus 5.5", 4))
 	h.clock.Set(at(800))
 
@@ -749,7 +750,8 @@ func onCreditsSpans(h *harness, sec int) []domain.OnCreditsSpan {
 // call began at 5 s, when its response headers reported 98%, and its line at
 // 246 s still reports that 98%, after short's calls have reported 100% since
 // 62 s. The reading is older than the crossing, so the stretch on credits that
-// began there goes on: one span, one since, and every call made in it counted.
+// began there goes on: one span, one since, and every call that began in it
+// counted, which leaves out long's four dollars.
 func TestTracker_TwoBusySessionsCrossingTheLimitKeepOneSpan(t *testing.T) {
 	h := newSubscribedHarness(t, tracker.Config{Credits: aThousandDollars, Alerts: defaultAlerts})
 	account := busyAccount{h: h, apiTime: true, calls: true}
@@ -782,11 +784,11 @@ func TestTracker_TwoBusySessionsCrossingTheLimitKeepOneSpan(t *testing.T) {
 		t.Errorf("spans %v of the samples recorded, want one open since %v", spans, at(62))
 	}
 	want := tracker.CreditsView{
-		BalanceUSD: 1000, SpentUSD: 30, RemainingUSD: 970, Days: 30,
+		BalanceUSD: 1000, SpentUSD: 26, RemainingUSD: 974, Days: 30,
 		OnCreditsSince: tracker.Timestamp(at(62)), Active: true, Source: domain.CreditSourceEstimate,
 	}
 	if got := h.account(dirA).Credits; got == nil || *got != want {
-		t.Errorf("credits %+v, want %+v: every call after the crossing was made at the limit", got, want)
+		t.Errorf("credits %+v, want %+v: every call begun after the crossing was made at the limit", got, want)
 	}
 	if len(sinces) != 1 {
 		t.Errorf("credits_active came with %d different since times, want 1: the page notifies afresh for each new since", len(sinces))

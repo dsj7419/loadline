@@ -218,16 +218,17 @@ const (
 
 	insertSampleSQL = `INSERT INTO limit_samples (dir, window, at, used_pct, resets_at) VALUES (?, ?, ?, ?, ?)`
 
-	// A sum of counts too large for its column stops at maxCount, the tenth
-	// parameter: SQLite turns a sum that overflows into a float, which an
-	// INTEGER column refuses.
+	// A sum of counts too large for its column stops at maxCount, the
+	// eleventh parameter: SQLite turns a sum that overflows into a float,
+	// which an INTEGER column refuses. A row whose start is not known keeps
+	// none, as min of a NULL is NULL: the new call may not be its earliest.
 	addUsageSQL = `INSERT INTO usage_minutes (
-		minute, session, model, dir, input, output, cache_read, cache_write, cost_usd, requests
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+		minute, session, model, dir, input, output, cache_read, cache_write, cost_usd, began_at, requests
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
 	ON CONFLICT (minute, session, model) DO UPDATE SET
-		input = min(input + excluded.input, ?10), output = min(output + excluded.output, ?10),
-		cache_read = min(cache_read + excluded.cache_read, ?10), cache_write = min(cache_write + excluded.cache_write, ?10),
-		cost_usd = cost_usd + excluded.cost_usd, requests = requests + 1`
+		input = min(input + excluded.input, ?11), output = min(output + excluded.output, ?11),
+		cache_read = min(cache_read + excluded.cache_read, ?11), cache_write = min(cache_write + excluded.cache_write, ?11),
+		cost_usd = cost_usd + excluded.cost_usd, began_at = min(began_at, excluded.began_at), requests = requests + 1`
 )
 
 func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
@@ -319,7 +320,8 @@ func insertSample(ctx context.Context, tx *sql.Tx, dir domain.ConfigDir, window 
 
 func addUsage(ctx context.Context, tx *sql.Tx, dir domain.ConfigDir, r domain.APIRequest) error {
 	if _, err := tx.ExecContext(ctx, addUsageSQL,
-		minuteOf(r.At), r.Session, r.Model, dir, r.Input, r.Output, r.CacheRead, r.CacheWrite, r.CostUSD, maxCount,
+		minuteOf(r.At), r.Session, r.Model, dir, r.Input, r.Output, r.CacheRead, r.CacheWrite, r.CostUSD,
+		millis(domain.StartOf(r.At, r.DurationMS)), maxCount,
 	); err != nil {
 		return fmt.Errorf("store usage of session %s: %w", r.Session, err)
 	}
@@ -354,7 +356,7 @@ const (
 	loadSamplesSQL       = `SELECT dir, window, at, used_pct, resets_at FROM limit_samples WHERE at >= ? ORDER BY dir, at, rowid`
 	loadSamplesBeforeSQL = `SELECT dir, window, at, used_pct, resets_at FROM limit_samples WHERE at < ? ORDER BY dir, at, rowid`
 
-	loadUsageSQL = `SELECT minute, dir, session, model, input, output, cache_read, cache_write, cost_usd, requests
+	loadUsageSQL = `SELECT minute, dir, session, model, input, output, cache_read, cache_write, cost_usd, began_at, requests
 	FROM usage_minutes WHERE minute >= ? ORDER BY rowid`
 )
 
@@ -588,11 +590,12 @@ func (l *loader) usage(ctx context.Context, cut int64) ([]tracker.UsageRow, erro
 	err := l.each(ctx, "usage", loadUsageSQL, func(rows *sql.Rows) error {
 		var r tracker.UsageRow
 		var minute int64
+		var beganAt sql.NullInt64
 		if err := rows.Scan(&minute, &r.Dir, &r.Session, &r.Model,
-			&r.Input, &r.Output, &r.CacheRead, &r.CacheWrite, &r.CostUSD, &r.Requests); err != nil {
+			&r.Input, &r.Output, &r.CacheRead, &r.CacheWrite, &r.CostUSD, &beganAt, &r.Requests); err != nil {
 			return err
 		}
-		r.Minute = instant(minute)
+		r.Minute, r.BeganAt = instant(minute), fromMillis(beganAt)
 		usage = append(usage, r)
 		return nil
 	}, cut)

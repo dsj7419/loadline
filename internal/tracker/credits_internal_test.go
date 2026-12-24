@@ -66,9 +66,9 @@ func TestAccountCredits_OnePassAgreesWithLookingThroughEverySpan(t *testing.T) {
 	rng := rand.New(rand.NewPCG(243, 2026)) //nolint:gosec // G404: a fixed seed; nothing secret
 	base := time.Date(2026, 11, 21, 18, 0, 0, 0, time.UTC)
 	at := func(sec int) time.Time { return base.Add(time.Duration(sec) * time.Second) }
-	byTime := func(a, b creditCall) int { return a.at.Compare(b.at) }
-	held := func(spans []domain.OnCreditsSpan, call creditCall) bool {
-		return slices.ContainsFunc(spans, func(s domain.OnCreditsSpan) bool { return s.Holds(call.at) })
+	byTime := func(a, b domain.CreditCall) int { return a.BeganAt.Compare(b.BeganAt) }
+	held := func(spans []domain.OnCreditsSpan, call domain.CreditCall) bool {
+		return slices.ContainsFunc(spans, func(s domain.OnCreditsSpan) bool { return s.Holds(call.BeganAt) })
 	}
 	for range 3000 {
 		var spans []domain.OnCreditsSpan
@@ -83,10 +83,10 @@ func TestAccountCredits_OnePassAgreesWithLookingThroughEverySpan(t *testing.T) {
 		}
 		end := sec + 300
 		var credits accountCredits
-		var recorded []creditCall
+		var recorded []domain.CreditCall
 		for range rng.IntN(40) {
-			call := creditCall{at: at(rng.IntN(end)), costUSD: float64(rng.IntN(4))}
-			credits.recordCall(call.at, call.costUSD)
+			call := domain.CreditCall{BeganAt: at(rng.IntN(end)), CostUSD: float64(rng.IntN(4))}
+			credits.recordCall(call.BeganAt, call.CostUSD)
 			recorded = append(recorded, call)
 		}
 		slices.SortStableFunc(recorded, byTime)
@@ -94,10 +94,10 @@ func TestAccountCredits_OnePassAgreesWithLookingThroughEverySpan(t *testing.T) {
 			t.Fatalf("calls held %v, want those recorded in time order %v", credits.calls, recorded)
 		}
 
-		var want []domain.APIRequest
+		var want []domain.CreditCall
 		for _, call := range recorded {
 			if held(spans, call) {
-				want = append(want, domain.APIRequest{At: call.at, CostUSD: call.costUSD})
+				want = append(want, call)
 			}
 		}
 		if got := credits.callsIn(spans); !slices.Equal(got, want) {
@@ -107,8 +107,8 @@ func TestAccountCredits_OnePassAgreesWithLookingThroughEverySpan(t *testing.T) {
 		oldest := at(rng.IntN(end))
 		horizon := oldest.Add(time.Duration(rng.IntN(end)) * time.Second)
 		credits.prune(spans, horizon, oldest)
-		kept := slices.DeleteFunc(slices.Clone(recorded), func(call creditCall) bool {
-			return call.at.Before(oldest) || (call.at.Before(horizon) && !held(spans, call))
+		kept := slices.DeleteFunc(slices.Clone(recorded), func(call domain.CreditCall) bool {
+			return call.BeganAt.Before(oldest) || (call.BeganAt.Before(horizon) && !held(spans, call))
 		})
 		if !slices.Equal(credits.calls, kept) {
 			t.Fatalf("spans %v\ncalls %v\npruned before %v, horizon %v: kept %v, want %v", spans, recorded, oldest, horizon, credits.calls, kept)

@@ -2,6 +2,7 @@ package launch_test
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,15 +20,6 @@ import (
 // wantServerHidden: the server is told to start hidden, so that not even a
 // console window flashes.
 const wantServerHidden = true
-
-// batchURL is the URL a batch file given as the browser gets in these tests:
-// a login URL of the shape Loadline opens, its code in hex, on dashboardURL's
-// port, which browsers refuse to fetch from. Unlike dashboardURL it holds
-// nothing cmd.exe acts on. Go quotes an argument that holds a blank, and
-// cmd.exe strips the first and the last quote of a command line that holds
-// more than two, which leaves the & of dashboardURL bare once the batch
-// file's own name is quoted too.
-const batchURL = "http://127.0.0.1:1/login?code=0123456789abcdef"
 
 var getConsoleProcessList = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleProcessList")
 
@@ -176,16 +168,239 @@ func TestOpen_ABatchFileBrowserGetsTheAppWindowAloneWhateverTheProfilePath(t *te
 	}
 }
 
+// assertBatchRefused checks that Command refused a batch file with want, and
+// gave no program to start.
+func assertBatchRefused(t *testing.T, name string, args []string, err error, want launch.BatchArgError) {
+	t.Helper()
+	var refused *launch.BatchArgError
+	if !errors.As(err, &refused) || *refused != want {
+		t.Errorf("Command failed with %v, want the refusal %v", err, &want)
+	}
+	if name != "" || args != nil {
+		t.Errorf("Command gave %q %q, want no program", name, args)
+	}
+}
+
+// cmd.exe expands a %NAME%, inside quotes too, so a URL that held one would
+// send the variable's value to whatever the browser asks for the page. What
+// counts is the file that Windows runs: a browser taken for Firefox, or the
+// system's own opener, can be a batch file as well.
+func TestCommand_RefusesABatchFileAnArgumentCmdWouldActOn(t *testing.T) {
+	const url = "http://127.0.0.1:1/login?code=%PATH%"
+	for _, tc := range []struct {
+		name string
+		// file is the batch file's name on disk.
+		file string
+		// browser and find name the batch file at path.
+		browser func(path string) launch.Browser
+		find    func(path string) func(string) (string, bool)
+		// arg is the URL's place among the arguments.
+		arg int
+	}{
+		{
+			name: "an app window", file: "browser.cmd",
+			browser: func(path string) launch.Browser { return launch.Browser{Pref: path, AppWindow: true} },
+		},
+		{
+			name: "a tab", file: "browser.bat",
+			browser: func(path string) launch.Browser { return launch.Browser{Pref: path} },
+		},
+		{
+			name: "named without its extension", file: "browser.cmd",
+			browser: func(path string) launch.Browser {
+				return launch.Browser{Pref: withoutExt(path), AppWindow: true}
+			},
+		},
+		{
+			name: "a firefox named without its extension", file: "firefox.cmd",
+			browser: func(path string) launch.Browser {
+				return launch.Browser{Pref: withoutExt(path), AppWindow: true}
+			},
+		},
+		{
+			name: "a firefox installed as a batch file", file: "firefox.cmd",
+			browser: func(string) launch.Browser { return launch.Browser{Pref: "firefox"} },
+			find: func(path string) func(string) (string, bool) {
+				return installedAt(map[string]string{"firefox": path})
+			},
+		},
+		{
+			name: "the system default where PATH leads to a batch file", file: "rundll32.cmd",
+			browser: func(string) launch.Browser { return launch.Browser{Pref: "auto"} },
+			arg:     1,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("PATH", dir)
+			t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+			path := filepath.Join(dir, tc.file)
+			if err := os.WriteFile(path, nil, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			find := nothingInstalled
+			if tc.find != nil {
+				find = tc.find(path)
+			}
+
+			name, args, err := launch.Command(url, tc.browser(path), find)
+
+			assertBatchRefused(t, name, args, err, launch.BatchArgError{Program: path, Arg: tc.arg, Char: '%'})
+		})
+	}
+}
+
+// withoutExt names the file at path without its extension, which PATHEXT
+// then adds.
+func withoutExt(path string) string {
+	return strings.TrimSuffix(path, filepath.Ext(path))
+}
+
+// cmd.exe ends the name of a batch file in a folder such as a&b at the &, and
+// runs the rest as a command of its own.
+func TestCommand_RefusesABatchFileWhosePathCmdWouldActOn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a&b", "browser.cmd")
+	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	name, args, err := launch.Command(batchURL, launch.Browser{Pref: path, AppWindow: true}, nothingInstalled)
+
+	assertBatchRefused(t, name, args, err, launch.BatchArgError{Program: path, Arg: -1, Char: '&'})
+}
+
+// When cmd.exe takes a batch file's name to end early, it runs whatever the
+// first part names, with the login URL among its arguments, or runs nothing
+// and says so to nobody. So Open refuses such a batch file, and any other is
+// what runs. The stand-in is what the first part of the path names.
+func TestOpen_ABatchFileIsRefusedOrIsWhatRuns(t *testing.T) {
+	for _, tc := range []struct {
+		name, folder, standIn, url string
+		// pref names the batch file in the folder as the config does; empty
+		// means by its name on disk, browser.cmd. prefix goes before the
+		// whole path.
+		pref, prefix string
+		// mustRun says that cmd.exe runs the batch file from that folder, so
+		// that a check that refused it as well fails the row.
+		mustRun bool
+	}{
+		{name: "a comma", folder: "a,b", standIn: "a.cmd", url: batchURL},
+		{name: "a semicolon", folder: "a;b", standIn: "a.cmd", url: batchURL},
+		{name: "an equals sign", folder: "a=b", standIn: "a.cmd", url: batchURL},
+		{name: "a bracket", folder: "Tools(x64)", standIn: "Tools.cmd", url: batchURL},
+		{name: "a no-break space", folder: "a\u00a0b", standIn: "a.cmd", url: batchURL},
+		{name: "an ideographic space", folder: "a\u3000b", standIn: "a.cmd", url: batchURL},
+		{name: "a blank and an at sign", folder: "a b@c", standIn: "a.cmd", url: batchURL},
+		{name: "a blank in the path and in the URL", folder: "a b", standIn: "a.cmd", url: batchURL + " x"},
+		{name: "a blank and brackets", folder: "Program Files (x86)", standIn: "Program.cmd", url: batchURL, mustRun: true},
+		{name: "a blank and a comma", folder: "Doe, Jane", standIn: "Doe.cmd", url: batchURL, mustRun: true},
+		{name: "an at sign alone", folder: "a@b", standIn: "a.cmd", url: batchURL, mustRun: true},
+		{name: "a blank in the URL alone", folder: "a", standIn: "a.cmd", url: batchURL + " x", mustRun: true},
+		{name: "a blank with a dot after the name", folder: "a b", standIn: "a.cmd", url: batchURL, pref: "browser.cmd.", mustRun: true},
+		{name: `a blank with \. after the name`, folder: "a b", standIn: "a.cmd", url: batchURL, pref: `browser.cmd\.`, mustRun: true},
+		{name: `a blank with a blank and \. after the name`, folder: "a b", standIn: "a.cmd", url: batchURL, pref: `browser.cmd \.`, mustRun: true},
+		{name: "a dot after the name alone", folder: "a", standIn: "a.cmd", url: batchURL, pref: "browser.cmd.", mustRun: true},
+		{name: `a bracket with a blank and \. after the name`, folder: "a(b", standIn: "a.cmd", url: batchURL, pref: `browser.cmd \.`},
+		{name: `a path through \\?\`, folder: "a", standIn: "a.cmd", url: batchURL, prefix: `\\?\`},
+		{name: `a path with a blank through \\?\`, folder: "a b", standIn: "a.cmd", url: batchURL, prefix: `\\?\`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			ran, other := filepath.Join(dir, "ran.txt"), filepath.Join(dir, "other.txt")
+			batch := filepath.Join(dir, tc.folder, "browser.cmd")
+			if err := os.Mkdir(filepath.Dir(batch), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for path, log := range map[string]string{batch: ran, filepath.Join(dir, tc.standIn): other} {
+				if err := os.WriteFile(path, []byte("@>\""+log+"\" echo %*\r\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			pref := batch
+			if tc.pref != "" {
+				pref = filepath.Dir(batch) + `\` + tc.pref
+			}
+			pref = tc.prefix + pref
+
+			reaped, err := launch.OpenBrowser(tc.url, launch.Browser{Pref: pref, AppWindow: true})
+
+			if errors.Is(err, launch.ErrUnsafeBatchArgument) && !tc.mustRun {
+				return
+			}
+			if err != nil {
+				t.Fatalf("Open(%q): %v", pref, err)
+			}
+			select {
+			case <-reaped:
+			case <-time.After(reapLimit()):
+				t.Fatalf("what Open(%q) started still ran %v later", pref, reapLimit())
+			}
+			if args, err := os.ReadFile(other); err == nil {
+				t.Errorf("cmd.exe ran %s, with %q", tc.standIn, args)
+			}
+			if _, err := os.Stat(ran); err != nil {
+				t.Errorf("the batch file did not run, and Open gave no error: %v", err)
+			}
+		})
+	}
+}
+
+// A browser that is missing is an error, even beside a batch file with its
+// whole name and an extension more: nobody named that one, and it would get
+// the login URL.
+func TestOpen_AMissingBrowserIsAnErrorWhateverIsBesideIt(t *testing.T) {
+	for _, tc := range []struct{ pref, beside string }{
+		{pref: "chrome.exe", beside: "chrome.exe.cmd"},
+		{pref: "firefox.exe", beside: "firefox.exe.bat"},
+		{pref: "browser.cmd", beside: "browser.cmd.bat"},
+		{pref: "browser.cmd", beside: "browser.cmd.cmd"},
+	} {
+		for _, folder := range []string{"ab", "a b"} {
+			t.Run(folder+" "+tc.beside, func(t *testing.T) {
+				t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+				dir := t.TempDir()
+				ran, pref := filepath.Join(dir, "ran.txt"), filepath.Join(dir, folder, tc.pref)
+				if err := os.Mkdir(filepath.Dir(pref), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, folder, tc.beside), []byte("@>\""+ran+"\" echo %*\r\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+
+				reaped, err := launch.OpenBrowser(batchURL, launch.Browser{Pref: pref, AppWindow: true})
+
+				if !errors.Is(err, fs.ErrNotExist) {
+					t.Errorf("Open(%q) = %v, want an error that says the file does not exist", pref, err)
+				}
+				if err != nil {
+					return
+				}
+				select {
+				case <-reaped:
+				case <-time.After(reapLimit()):
+					t.Fatalf("what Open(%q) started still ran %v later", pref, reapLimit())
+				}
+				if args, err := os.ReadFile(ran); err == nil {
+					t.Errorf("%s ran, with %q", tc.beside, args)
+				}
+			})
+		}
+	}
+}
+
 // Windows reads a program's name as it reads any path, without the dots and
 // blanks at its end and without a "." folder after it, so browser.cmd\. runs
 // browser.cmd, through cmd.exe. That cuts a profile path such as
 // C:\Users\R&D\... at the & and runs the rest as a command of its own, from
-// the home directory, even where cmd.exe then cannot find the batch file
-// under the name it was given. So a batch file gets no profile however the
-// config names it. Each row names one batch file another way, with a profile
-// under R&D; a stand-in where the text after the & leads leaves a mark if
-// cmd.exe runs it. Some names start nothing at all, and under others cmd.exe
-// cannot find the batch file; the rows whose batch file runs say so.
+// the home directory. So a batch file gets no profile however the config
+// names it. Each row names one batch file another way, with a profile under
+// R&D; a stand-in where the text after the & leads leaves a mark if cmd.exe
+// runs it. Some names start nothing at all; the rows whose batch file runs
+// say so.
 func TestOpen_ABatchFileHoweverItIsNamedGetsNoProfile(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -199,14 +414,14 @@ func TestOpen_ABatchFileHoweverItIsNamedGetsNoProfile(t *testing.T) {
 		mustRun bool
 	}{
 		{name: "as it is", mustRun: true, pref: func(_ *testing.T, path string) string { return path }},
-		{name: "with a dot after it", pref: func(_ *testing.T, path string) string { return path + "." }},
-		{name: `with \. after it`, pref: func(_ *testing.T, path string) string { return path + `\.` }},
-		{name: `with /. after it`, pref: func(_ *testing.T, path string) string { return path + `/.` }},
-		{name: `with \.\. after it`, pref: func(_ *testing.T, path string) string { return path + `\.\.` }},
-		{name: `with \. and a blank after it`, pref: func(_ *testing.T, path string) string { return path + `\. ` }},
+		{name: "with a dot after it", mustRun: true, pref: func(_ *testing.T, path string) string { return path + "." }},
+		{name: `with \. after it`, mustRun: true, pref: func(_ *testing.T, path string) string { return path + `\.` }},
+		{name: `with /. after it`, mustRun: true, pref: func(_ *testing.T, path string) string { return path + `/.` }},
+		{name: `with \.\. after it`, mustRun: true, pref: func(_ *testing.T, path string) string { return path + `\.\.` }},
+		{name: `with \. and a blank after it`, mustRun: true, pref: func(_ *testing.T, path string) string { return path + `\. ` }},
 		{name: `with a blank and \. after it`, mustRun: true, pref: func(_ *testing.T, path string) string { return path + ` \.` }},
-		{name: `with \... after it`, pref: func(_ *testing.T, path string) string { return path + `\...` }},
-		{name: `with a folder and .. after it`, pref: func(_ *testing.T, path string) string { return path + `\sub\..` }},
+		{name: `with \... after it`, mustRun: true, pref: func(_ *testing.T, path string) string { return path + `\...` }},
+		{name: `with a folder and .. after it`, mustRun: true, pref: func(_ *testing.T, path string) string { return path + `\sub\..` }},
 		{name: "with its data stream named", pref: func(_ *testing.T, path string) string { return path + "::$DATA" }},
 		{name: "with forward slashes", mustRun: true, pref: func(_ *testing.T, path string) string { return filepath.ToSlash(path) }},
 		{name: `through \\?\`, pref: func(_ *testing.T, path string) string { return `\\?\` + path }},
