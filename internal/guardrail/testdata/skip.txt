@@ -1,0 +1,25 @@
+# Tracked files the wording check leaves out, each group with its reason.
+# Binary files are left out as well: those with a NUL byte in their first
+# 8 KiB.
+#
+# A pattern without a slash matches a file's name in any folder, one that ends
+# in /** matches everything below that folder, and any other matches a whole
+# path from the root of the repository.
+
+# Test code is not copy that a user reads.
+*_test.go
+web/test/**
+web/e2e/**
+
+# Checksums and package names, written by tools.
+go.sum
+web/package-lock.json
+
+# The license texts of other projects.
+THIRD_PARTY_NOTICES.md
+
+# Built from web/src, which is checked.
+internal/web/dist/**
+
+# The phrase list itself, and code that breaks the rule on purpose.
+internal/guardrail/testdata/**

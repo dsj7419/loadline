@@ -319,3 +319,59 @@ jobs:
           name: e2e-traces
           path: web/test-results/
           retention-days: 7
+
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Every commit message is checked, not only the newest.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that no private project is named
+        # The secret lists names of private projects that must not be published
+        # here, one extended regular expression a line. This log is public, and
+        # GitHub hides the secret's own text in it but not the text that an
+        # expression matched, so the step prints how many lines matched and
+        # never which. Runs for a fork's or Dependabot's pull request, and for a
+        # release, do not get the secret and have nothing to check.
+        shell: bash
+        env:
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+        run: |
+          names="$RUNNER_TEMP/names"
+          # A blank line would match everything.
+          printf '%s\n' "$PRIVATE_NAMES" | tr -d '\r' | sed '/^[[:space:]]*$/d' > "$names"
+          if [ ! -s "$names" ]; then
+            echo '::notice::This run has no list of private names, so there was nothing to check.'
+            exit 0
+          fi
+
+          # count runs a search and sets total to the sum of the counts it
+          # prints. A search exits with 1 when it finds nothing and with 2 or
+          # more on an error, whose own message could quote the list.
+          count() {
+            local status=0
+            "$@" > "$RUNNER_TEMP/counts" 2> /dev/null || status=$?
+            if [ "$status" -gt 1 ]; then
+              echo "::error::A search failed with exit code $status. Is every line of the list a valid extended regular expression?"
+              exit 1
+            fi
+            total=$(awk -F: '{ sum += $NF } END { print sum + 0 }' "$RUNNER_TEMP/counts")
+          }
+
+          git -c core.quotePath=false ls-files > "$RUNNER_TEMP/paths"
+          git log --all --format=%B > "$RUNNER_TEMP/messages"
+          count git grep -cIiE -f "$names"
+          contents=$total
+          count grep -aciE -f "$names" "$RUNNER_TEMP/paths"
+          paths=$total
+          count grep -aciE -f "$names" "$RUNNER_TEMP/messages"
+          messages=$total
+
+          echo "Lines that match: $contents in files, $paths in paths, $messages in commit messages."
+          if [ $((contents + paths + messages)) -gt 0 ]; then
+            echo '::error::The repository names a private project. Search for the names on the list on your own machine to see where.'
+            exit 1
+          fi

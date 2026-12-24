@@ -52,6 +52,26 @@ func TestStatusTable_PrintsNoFormatCharacters(t *testing.T) {
 	}
 }
 
+// The accounts stay in the view's order, which says nothing of what each has
+// used.
+func TestStatusTable_KeepsTheViewsAccountOrder(t *testing.T) {
+	view := tracker.View{Accounts: []tracker.AccountView{
+		{Dir: "/a", Label: "Main", SevenDay: &tracker.WindowView{UsedPct: 99}},
+		{Dir: "/b", Label: "B", SevenDay: &tracker.WindowView{UsedPct: 5}},
+		{Dir: "/c", Label: "Work", SevenDay: &tracker.WindowView{UsedPct: 50}},
+	}}
+
+	got := statusTable(view, time.UTC)
+
+	want := "ACCOUNT  WEEK  RESETS  SESSION  STATE  MODEL  CTX\n" +
+		"Main     99%   -       -        -      -      -\n" +
+		"B        5%    -       -        -      -      -\n" +
+		"Work     50%   -       -        -      -      -\n"
+	if got != want {
+		t.Errorf("table:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestStatusTable_ShowsAWindowWithoutAResetTime(t *testing.T) {
 	view := tracker.View{
 		Accounts: []tracker.AccountView{{Dir: "/a", Label: "Main", SevenDay: &tracker.WindowView{UsedPct: 41.6}}},
