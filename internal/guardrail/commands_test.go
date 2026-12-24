@@ -1,0 +1,368 @@
+package guardrail
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"maps"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+var (
+	// exempt are the commands that reach usage by design. The package comment
+	// says why each one does.
+	exempt = []string{"serve", "status", "open", "hook", "tap", "doctor", "stop", "install"}
+	// required are the commands that start or set up an account. Run must
+	// have each, so that none escapes the check under another name.
+	required = []string{"start", "shell-init", "accounts"}
+	// notYetBuilt are the commands planned for this release that Run does not
+	// have yet.
+	notYetBuilt = []string{
+		"start",
+		"shell-init",
+		"accounts",
+	}
+)
+
+func TestCLI_LaunchAndSetupCommandsNeverReachUsage(t *testing.T) {
+	files := parseGoFiles(t, filepath.Join(root, "internal", "cli"))
+
+	for _, problem := range cliProblems(files, tainted(packageGraph(t)), exempt, required, notYetBuilt) {
+		t.Error(problem)
+	}
+}
+
+// matchedByName ends a problem that rests on a name alone.
+const matchedByName = "matched by name: rename it or move the helper to a clean file"
+
+// cliProblems reports each command that Run, in the files of package cli,
+// lets reach a file that imports a package in taint, unless it is exempt; each
+// required command that Run lacks, unless it is in notYetBuilt; and each
+// command in notYetBuilt that Run has.
+func cliProblems(files map[string]*ast.File, taint map[string]bool, exempt, required, notYetBuilt []string) []string {
+	index := indexDecls(files, taint)
+	run, runFile := index.function("Run")
+	if run == nil {
+		return []string{"package cli has no function Run, so its commands cannot be checked"}
+	}
+	cases := commandCases(run)
+	if len(cases) == 0 {
+		return []string{"Run has no switch on the command's name, so the commands cannot be checked"}
+	}
+
+	var problems []string
+	inRun := map[string]bool{}
+	// What the walk of the rest of Run leaves out: its cases, which are walked
+	// one by one, and its own name.
+	checked := map[ast.Node]bool{run.Name: true}
+	for _, clause := range cases {
+		checked[clause] = true
+		names, literal := commandNames(clause)
+		for _, name := range names {
+			inRun[name] = true
+		}
+		if literal && !slices.ContainsFunc(names, func(name string) bool { return !slices.Contains(exempt, name) }) {
+			continue
+		}
+		label := "loadline " + strings.Join(names, ", ")
+		if !literal || !index.callsFunction(clause, localNames(run)) {
+			problems = append(problems, fmt.Sprintf("cannot tell what %q runs: give Run a case that names "+
+				"the command as a string and calls a function of package cli", label))
+		}
+		problems = append(problems, index.usageProblems(label, clause, runFile, nil)...)
+	}
+	problems = append(problems, index.usageProblems("Run, outside the cases of its switch,", run, runFile, checked)...)
+
+	for _, name := range required {
+		if !inRun[name] && !slices.Contains(notYetBuilt, name) {
+			problems = append(problems, fmt.Sprintf("the command %s is missing from Run: if it has a new name, change it in required too", name))
+		}
+	}
+	for _, name := range notYetBuilt {
+		if inRun[name] {
+			problems = append(problems, fmt.Sprintf("the command %s is in Run now: delete it from notYetBuilt", name))
+		}
+	}
+	return problems
+}
+
+// commandCases returns the cases of the switch in run, the default one aside.
+func commandCases(run ast.Node) []*ast.CaseClause {
+	var cases []*ast.CaseClause
+	ast.Inspect(run, func(n ast.Node) bool {
+		clause, ok := n.(*ast.CaseClause)
+		if ok && clause.List != nil {
+			cases = append(cases, clause)
+		}
+		return !ok
+	})
+	return cases
+}
+
+// commandNames returns the commands clause names as string literals, and
+// whether it names nothing else.
+func commandNames(clause *ast.CaseClause) (names []string, literal bool) {
+	for _, value := range clause.List {
+		if text, ok := value.(*ast.BasicLit); ok && text.Kind == token.STRING {
+			names = append(names, unquoted(text))
+		}
+	}
+	return names, len(names) == len(clause.List)
+}
+
+// cliFile is a file of package cli.
+type cliFile struct {
+	name string
+	// imports are the names the file's imports go by.
+	imports map[string]bool
+	// usage is a package the file imports that reaches usage, or empty.
+	usage string
+}
+
+// decl is a package-level declaration: a function, a method, a type, or the
+// variables or constants of one line.
+type decl struct {
+	name string
+	node ast.Node
+	file *cliFile
+}
+
+// declIndex finds the declarations of package cli by name. A name can have
+// several, one for each system.
+type declIndex struct {
+	named     map[string][]*decl // all but the methods
+	methods   map[string][]*decl // by the method's name
+	methodsOf map[string][]*decl // by the receiver's type
+}
+
+func indexDecls(files map[string]*ast.File, taint map[string]bool) declIndex {
+	index := declIndex{named: map[string][]*decl{}, methods: map[string][]*decl{}, methodsOf: map[string][]*decl{}}
+	add := func(to map[string][]*decl, key string, d *decl) {
+		// Nothing can refer to either of these.
+		if key != "_" && key != "init" {
+			to[key] = append(to[key], d)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		file := &cliFile{name: name, imports: map[string]bool{}}
+		for _, spec := range files[name].Imports {
+			pkg := unquoted(spec.Path)
+			as := path.Base(pkg)
+			if spec.Name != nil {
+				as = spec.Name.Name
+			}
+			file.imports[as] = true
+			if taint[pkg] {
+				file.usage = pkg
+			}
+		}
+		for _, d := range files[name].Decls {
+			switch d := d.(type) {
+			case *ast.FuncDecl:
+				function := &decl{name: d.Name.Name, node: d, file: file}
+				if d.Recv == nil {
+					add(index.named, d.Name.Name, function)
+					continue
+				}
+				add(index.methods, d.Name.Name, function)
+				add(index.methodsOf, receiver(d), function)
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					for _, ident := range declared(spec) {
+						add(index.named, ident.Name, &decl{name: ident.Name, node: spec, file: file})
+					}
+				}
+			}
+		}
+	}
+	return index
+}
+
+// receiver names the type that method is declared on.
+func receiver(method *ast.FuncDecl) string {
+	name := ""
+	ast.Inspect(method.Recv.List[0].Type, func(n ast.Node) bool {
+		// The type's own name comes before those of its type parameters.
+		if ident, ok := n.(*ast.Ident); ok && name == "" {
+			name = ident.Name
+		}
+		return name == ""
+	})
+	return name
+}
+
+// declared returns the names that n, if it is a declaration, gives.
+func declared(n ast.Node) []*ast.Ident {
+	var defined []ast.Expr
+	switch n := n.(type) {
+	case *ast.TypeSpec:
+		return []*ast.Ident{n.Name}
+	case *ast.ValueSpec:
+		return n.Names
+	case *ast.Field:
+		return n.Names
+	case *ast.AssignStmt:
+		if n.Tok == token.DEFINE {
+			defined = n.Lhs
+		}
+	case *ast.RangeStmt:
+		if n.Tok == token.DEFINE {
+			defined = []ast.Expr{n.Key, n.Value}
+		}
+	}
+	var names []*ast.Ident
+	for _, expr := range defined {
+		if ident, ok := expr.(*ast.Ident); ok {
+			names = append(names, ident)
+		}
+	}
+	return names
+}
+
+// localNames returns the names declared anywhere in node. Where one of them
+// stands for a package-level declaration instead, as the second weekly in
+// "weekly := weekly()" does, only its scope would tell.
+func localNames(node ast.Node) map[string]bool {
+	local := map[string]bool{}
+	ast.Inspect(node, func(n ast.Node) bool {
+		for _, ident := range declared(n) {
+			local[ident.Name] = true
+		}
+		return true
+	})
+	return local
+}
+
+// function returns the function of that name and its file, or nil.
+func (x declIndex) function(name string) (*ast.FuncDecl, *cliFile) {
+	for _, d := range x.named[name] {
+		if function, ok := d.node.(*ast.FuncDecl); ok {
+			return function, d.file
+		}
+	}
+	return nil, nil
+}
+
+// callsFunction reports whether clause calls a function of package cli by
+// name, which none of the names local to Run hides, and does not go on into
+// the next case.
+func (x declIndex) callsFunction(clause *ast.CaseClause, local map[string]bool) bool {
+	calls := false
+	ast.Inspect(clause, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		if name, ok := call.Fun.(*ast.Ident); ok && !local[name.Name] {
+			function, _ := x.function(name.Name)
+			calls = calls || function != nil
+		}
+		return true
+	})
+	last := len(clause.Body) - 1
+	if last < 0 {
+		return false
+	}
+	branch, ok := clause.Body[last].(*ast.BranchStmt)
+	return calls && (!ok || branch.Tok != token.FALLTHROUGH)
+}
+
+// uses returns the declarations node refers to: sure holds those it names,
+// and guessed those that only share a name with a method, a field or a local
+// variable it uses, which the source alone does not tell apart. What is in
+// skip is left out.
+func (x declIndex) uses(node ast.Node, file *cliFile, skip map[ast.Node]bool) (sure, guessed []*decl) {
+	local := localNames(node)
+	var visit func(ast.Node) bool
+	visit = func(n ast.Node) bool {
+		if skip[n] {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.TypeSpec:
+			// Code elsewhere can call a type's methods through an interface.
+			sure = append(sure, x.methodsOf[n.Name.Name]...)
+		case *ast.SelectorExpr:
+			if of, ok := n.X.(*ast.Ident); ok && file.imports[of.Name] && !local[of.Name] {
+				return false // Another package's.
+			}
+			guessed = append(guessed, x.methods[n.Sel.Name]...)
+			ast.Inspect(n.X, visit)
+			return false
+		case *ast.KeyValueExpr:
+			if key, ok := n.Key.(*ast.Ident); ok {
+				guessed = append(guessed, x.named[key.Name]...)
+				ast.Inspect(n.Value, visit)
+				return false
+			}
+		case *ast.Ident:
+			if local[n.Name] {
+				guessed = append(guessed, x.named[n.Name]...)
+			} else {
+				sure = append(sure, x.named[n.Name]...)
+			}
+		}
+		return true
+	}
+	ast.Inspect(node, visit)
+	return sure, guessed
+}
+
+// usageProblems reports each declaration that node, in file, leads to in a
+// file that imports usage. It goes no further than that file. The code in
+// skip is left out, and what names it as the command, or the code, at fault.
+func (x declIndex) usageProblems(what string, node ast.Node, file *cliFile, skip map[ast.Node]bool) []string {
+	type step struct {
+		*decl
+		path    string
+		guessed bool
+	}
+	// What is sure is followed first, so that a declaration counts as a guess
+	// only when nothing leads to it for sure.
+	var certain, guesses []step
+	follow := func(from step, node ast.Node, file *cliFile, skip map[ast.Node]bool) {
+		sure, guessed := x.uses(node, file, skip)
+		for _, d := range sure {
+			next := step{decl: d, path: from.path + " > " + d.name, guessed: from.guessed}
+			if from.guessed {
+				guesses = append(guesses, next)
+			} else {
+				certain = append(certain, next)
+			}
+		}
+		for _, d := range guessed {
+			guesses = append(guesses, step{decl: d, path: from.path + " > " + d.name, guessed: true})
+		}
+	}
+	follow(step{}, node, file, skip)
+
+	var problems []string
+	seen := map[*decl]bool{}
+	for len(certain)+len(guesses) > 0 {
+		from := &certain
+		if len(certain) == 0 {
+			from = &guesses
+		}
+		at := (*from)[0]
+		*from = (*from)[1:]
+		if seen[at.decl] {
+			continue
+		}
+		seen[at.decl] = true
+		if at.file.usage == "" {
+			follow(at, at.node, at.file, nil)
+			continue
+		}
+		advice := "keep usage out of it"
+		if at.guessed {
+			advice = matchedByName
+		}
+		problems = append(problems, fmt.Sprintf("%s may not reach usage, but leads to %s in %s, which imports %s (%s): %s",
+			what, at.name, at.file.name, short(at.file.usage), strings.TrimPrefix(at.path, " > "), advice))
+	}
+	return problems
+}
