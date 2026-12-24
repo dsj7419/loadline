@@ -1,0 +1,12 @@
+# Mutation testing with gremlins (https://gremlins.dev). CONTRIBUTING.md says
+# how to run it. Only what differs from its defaults is set here.
+unleash:
+  # A mutant gets this many times what the package's own tests took, for
+  # compiling as well as testing, beside the other workers' mutants. For quick
+  # tests the default, 3, is too short: many mutants time out untested.
+  timeout-coefficient: 10
+mutants:
+  # Off by default: swaps && and ||, which finds a condition whose tests never
+  # tell its two halves apart.
+  invert-logical:
+    enabled: true
