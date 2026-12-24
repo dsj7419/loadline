@@ -1,5 +1,5 @@
 import { useId } from 'preact/hooks';
-import type { AlertKind, AlertView } from '../api/types';
+import { unrecognised, type AlertKind, type AlertView } from '../api/types';
 import { StateIcon } from './StateTag';
 import { WarningIcon } from './Icons';
 
@@ -11,12 +11,18 @@ const kindLabels: Readonly<Record<AlertKind, string>> = {
   budget: 'Budget',
   weekly_threshold: 'Weekly limit',
   context_high: 'Context',
+  unrecognised: 'Alert',
 };
 
-/** The current alerts, in the server's order: the most urgent first. */
+/**
+ * The current alerts, in the server's order: the most urgent first. One of a
+ * kind the page does not know is told in the server's words, and without any
+ * there is nothing to tell.
+ */
 export function AlertBanner({ alerts }: { readonly alerts: readonly AlertView[] }) {
   const headingId = useId();
-  if (alerts.length === 0) {
+  const told = alerts.filter(({ kind, message }) => kind !== unrecognised || message !== '');
+  if (told.length === 0) {
     return null;
   }
   return (
@@ -25,8 +31,8 @@ export function AlertBanner({ alerts }: { readonly alerts: readonly AlertView[] 
         Alerts
       </h2>
       <ul class="alert-list">
-        {alerts.map((alert) => (
-          <li key={[alert.kind, alert.dir, alert.session].join('\n')} class={`alert alert-${alert.kind}`}>
+        {told.map((alert) => (
+          <li key={keyOf(alert)} class={`alert alert-${alert.kind}`}>
             <span class="alert-kind">
               {alert.kind === 'needs_you' ? <StateIcon state="needs_you" /> : <WarningIcon />}
               {kindLabels[alert.kind]}
@@ -37,4 +43,10 @@ export function AlertBanner({ alerts }: { readonly alerts: readonly AlertView[] 
       </ul>
     </section>
   );
+}
+
+// An account or session has one alert of each kind. Alerts of kinds the page
+// does not know share one kind here, so their words tell them apart.
+function keyOf({ kind, dir, session, message }: AlertView): string {
+  return [kind, dir, session, kind === unrecognised ? message : ''].join('\n');
 }

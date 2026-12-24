@@ -877,8 +877,8 @@ func TestServe_ShutdownWithAnOpenEventStreamIsPrompt(t *testing.T) {
 	resp := f.get("/api/events")
 	defer func() { _ = resp.Body.Close() }()
 	lines := bufio.NewReader(resp.Body)
-	if line, err := lines.ReadString('\n'); err != nil || line != "event: view\n" {
-		t.Fatalf("stream began %q, %v; want a view", line, err)
+	if line, err := lines.ReadString('\n'); err != nil || line != "event: server\n" {
+		t.Fatalf("stream began %q, %v; want the server's version", line, err)
 	}
 
 	code := r.stop(t)

@@ -1,14 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { View } from '../src/api/types';
+import { unrecognised, type View } from '../src/api/types';
 import { createStream, type StreamStatus } from '../src/model/stream';
 import { sessionOf, viewOf } from './fixtures';
 
 const url = '/api/events';
 
 type Listener = ((this: EventSource, event: MessageEvent) => unknown) | EventListenerObject;
+type Added = { readonly listener: Listener; readonly once: boolean };
 
 // Stands in for the browser's EventSource. Each test plays the server and
-// the network through open, send and fail. Every event it fires is a
+// the network through open, greet, send and fail. Every event it fires is a
 // MessageEvent, which serves listeners for plain events too.
 function fakeEventSources() {
   const opened: FakeEventSource[] = [];
@@ -26,26 +27,33 @@ function fakeEventSources() {
     onerror = null;
     onmessage = null;
     onopen = null;
-    readonly #listeners = new Map<string, readonly Listener[]>();
+    readonly #listeners = new Map<string, readonly Added[]>();
 
     constructor(url: string | URL) {
       this.url = String(url);
       opened.push(this);
     }
 
-    readonly addEventListener: EventSource['addEventListener'] = (type: string, listener: Listener | null) => {
+    readonly addEventListener: EventSource['addEventListener'] = (
+      type: string,
+      listener: Listener | null,
+      options?: boolean | AddEventListenerOptions,
+    ) => {
       if (listener !== null) {
-        this.#listeners.set(type, [...this.#listenersFor(type), listener]);
+        const once = typeof options === 'object' && options.once === true;
+        this.#listeners.set(type, [...this.#listenersFor(type), { listener, once }]);
       }
     };
 
     readonly removeEventListener: EventSource['removeEventListener'] = (type: string, listener: Listener | null) => {
-      this.#listeners.set(type, this.#listenersFor(type).filter((added) => added !== listener));
+      this.#listeners.set(type, this.#listenersFor(type).filter((added) => added.listener !== listener));
     };
 
     dispatchEvent(event: Event): boolean {
       const message = event instanceof MessageEvent ? event : new MessageEvent(event.type);
-      for (const listener of this.#listenersFor(message.type)) {
+      const added = this.#listenersFor(message.type);
+      this.#listeners.set(message.type, added.filter(({ once }) => !once));
+      for (const { listener } of added) {
         if (typeof listener === 'function') {
           listener.call(this, message);
         } else {
@@ -64,6 +72,11 @@ function fakeEventSources() {
       this.dispatchEvent(new MessageEvent('open'));
     }
 
+    // Delivers the `event: server` message a connection begins with.
+    greet(data: unknown): void {
+      this.dispatchEvent(new MessageEvent('server', { data }));
+    }
+
     // Delivers an `event: view` message.
     send(data: unknown): void {
       this.dispatchEvent(new MessageEvent('view', { data }));
@@ -75,7 +88,7 @@ function fakeEventSources() {
       this.dispatchEvent(new MessageEvent('error'));
     }
 
-    #listenersFor(type: string): readonly Listener[] {
+    #listenersFor(type: string): readonly Added[] {
       return this.#listeners.get(type) ?? [];
     }
   }
@@ -83,7 +96,7 @@ function fakeEventSources() {
   return { EventSource: FakeEventSource, opened };
 }
 
-function startStream(probe?: () => Promise<number>) {
+function startStream(probe?: () => Promise<number>, pageVersion: string | null = '0.2.0') {
   const sources = fakeEventSources();
   const views: View[] = [];
   const statuses: StreamStatus[] = [];
@@ -91,7 +104,7 @@ function startStream(probe?: () => Promise<number>) {
     url,
     (view) => views.push(view),
     (status) => statuses.push(status),
-    probe === undefined ? { eventSource: sources.EventSource } : { eventSource: sources.EventSource, probe },
+    { eventSource: sources.EventSource, pageVersion, ...(probe === undefined ? {} : { probe }) },
   );
   const latest = () => {
     const source = sources.opened.at(-1);
@@ -118,6 +131,9 @@ function waitForReconnect(): number {
 }
 
 const view = viewOf({ sessions: [sessionOf({ id: 'a' })] });
+const named = (version: unknown) => JSON.stringify({ version });
+// A view as a page from before a change to its shape gets it.
+const unreadable = JSON.stringify({ ...view, sessions: { a: view.sessions[0] } });
 const laterView = viewOf({ generatedAt: '2026-11-21T18:00:05Z', sessions: [sessionOf({ id: 'b' })] });
 
 describe('createStream', () => {
@@ -150,16 +166,119 @@ describe('createStream', () => {
     expect(stream.statuses).toEqual(['live']);
   });
 
-  it('ignores a payload that is not a valid view', () => {
-    const stream = startStream();
-    for (const payload of ['not json', '{}', JSON.stringify({ ...view, sessions: null }), 42]) {
+  it.each([['not json'], ['{}'], [JSON.stringify({ ...view, sessions: null })], [unreadable], [42]])(
+    'passes no view on for %s, and says it cannot read it',
+    (payload) => {
+      const stream = startStream();
+      stream.latest().greet(named('0.2.0'));
       stream.latest().send(payload);
-    }
-    expect(stream.views).toEqual([]);
-    expect(stream.statuses).toEqual([]);
+      expect(stream.views).toEqual([]);
+      expect(stream.statuses).toEqual(['unreadable']);
 
+      stream.latest().send(JSON.stringify(view));
+      expect(stream.views).toEqual([view]);
+      expect(stream.statuses).toEqual(['unreadable', 'live']);
+    },
+  );
+
+  it('reads a view that holds a value added since the page was built', () => {
+    const stream = startStream();
+    stream.latest().send(JSON.stringify({ ...view, sessions: [{ ...view.sessions[0], state: 'asleep' }] }));
+    expect(stream.views.map(({ sessions }) => sessions.map(({ state }) => state))).toEqual([[unrecognised]]);
+    expect(stream.statuses).toEqual(['live']);
+  });
+
+  it('says the page is outdated while it cannot read the views of a server of another version', () => {
+    const stream = startStream();
+    stream.latest().greet(named('0.2.0'));
     stream.latest().send(JSON.stringify(view));
+    stream.latest().fail();
+    waitForReconnect();
+
+    // The server was replaced meanwhile, by one whose views the page cannot read.
+    stream.latest().greet(named('0.3.0'));
+    stream.latest().send(unreadable);
+    stream.latest().send(unreadable);
     expect(stream.views).toEqual([view]);
+    expect(stream.statuses).toEqual(['live', 'reconnecting', 'outdated']);
+
+    stream.latest().send(JSON.stringify(laterView));
+    expect(stream.views).toEqual([view, laterView]);
+    expect(stream.statuses).toEqual(['live', 'reconnecting', 'outdated', 'updated']);
+  });
+
+  it('reports a fault, not an outdated page, for an unreadable view from a server of the same version', () => {
+    const stream = startStream();
+    stream.latest().greet(named('0.2.0'));
+    stream.latest().send(JSON.stringify(view));
+    stream.latest().send(unreadable);
+    expect(stream.views).toEqual([view]);
+    expect(stream.statuses).toEqual(['live', 'unreadable']);
+  });
+
+  it('reports nothing new for a server of the same version whose views it can read', () => {
+    const stream = startStream();
+    stream.latest().greet(named('0.2.0'));
+    expect(stream.statuses).toEqual([]);
+    stream.latest().send(JSON.stringify(view));
+    stream.latest().send(JSON.stringify(laterView));
+    expect(stream.statuses).toEqual(['live']);
+  });
+
+  // Only a server from before 0.2.0 names no version, and a page can meet one
+  // after a downgrade.
+  it('takes a server that names no version for another one only once it cannot read its views', () => {
+    const stream = startStream();
+    stream.latest().send(JSON.stringify(view));
+    expect(stream.statuses).toEqual(['live']);
+    stream.latest().send(unreadable);
+    expect(stream.statuses).toEqual(['live', 'outdated']);
+  });
+
+  it('claims nothing about versions when it does not know its own', () => {
+    const stream = startStream(undefined, null);
+    stream.latest().greet(named('0.3.0'));
+    stream.latest().send(JSON.stringify(view));
+    expect(stream.statuses).toEqual(['live']);
+
+    stream.latest().send(unreadable);
+    expect(stream.statuses).toEqual(['live', 'unreadable']);
+  });
+
+  it("reads the server's version once for each connection", () => {
+    const stream = startStream();
+    stream.latest().greet(named('0.2.0'));
+    stream.latest().greet(named('0.3.0'));
+    stream.latest().send(JSON.stringify(view));
+    expect(stream.statuses).toEqual(['live']);
+
+    stream.latest().fail();
+    waitForReconnect();
+    stream.latest().greet(named('0.3.0'));
+    stream.latest().send(JSON.stringify(view));
+    expect(stream.statuses).toEqual(['live', 'reconnecting', 'updated']);
+
+    // The version of one connection does not carry over to the next.
+    stream.latest().fail();
+    waitForReconnect();
+    stream.latest().send(JSON.stringify(view));
+    expect(stream.statuses).toEqual(['live', 'reconnecting', 'updated', 'reconnecting', 'live']);
+  });
+
+  it.each<[unknown]>([
+    ['not json'],
+    ['{}'],
+    ['null'],
+    [named(3)],
+    [named('')],
+    [named('<b>0.3.0</b>')],
+    [named('0'.repeat(65))],
+    [42],
+  ])('takes the version in %s as unknown', (data) => {
+    const stream = startStream();
+    stream.latest().greet(data);
+    stream.latest().send(JSON.stringify(view));
+    expect(stream.statuses).toEqual(['live']);
   });
 
   // A dashboard left open while the server restarts must be back within the
@@ -348,6 +467,27 @@ describe('createStream', () => {
 
     stream.latest().send(JSON.stringify(view));
     expect(stream.statuses).toEqual(['reconnecting', 'signed_out', 'live']);
+  });
+
+  // A server that sends a view has let the page in, readable or not.
+  it('asks afresh whether the page is signed in after a view it cannot read', async () => {
+    const answers = [503, 401];
+    const probe = vi.fn(async () => answers.shift() ?? 401);
+    const stream = startStream(probe);
+    stream.latest().fail();
+    await settled();
+    waitForReconnect();
+    stream.latest().greet(named('0.3.0'));
+    stream.latest().send(unreadable);
+    stream.latest().fail();
+    await settled();
+    expect(probe).toHaveBeenCalledTimes(2);
+    expect(stream.statuses).toEqual(['reconnecting', 'outdated', 'reconnecting', 'signed_out']);
+
+    waitForReconnect();
+    stream.latest().greet(named('0.3.0'));
+    stream.latest().send(unreadable);
+    expect(stream.statuses.at(-1)).toBe('outdated');
   });
 
   it.each<[string, () => Promise<number>]>([

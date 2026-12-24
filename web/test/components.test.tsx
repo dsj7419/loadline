@@ -3,7 +3,7 @@ import { signal } from '@preact/signals';
 import { act, cleanup, render, screen, within } from '@testing-library/preact';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sessionStates, type View } from '../src/api/types';
+import { sessionStates, unrecognised, type View } from '../src/api/types';
 import { AccountCard } from '../src/components/AccountCard';
 import { App } from '../src/components/App';
 import { Gauge, type Tone } from '../src/components/Gauge';
@@ -106,6 +106,7 @@ function renderApp({ notifications = null }: { notifications?: NotificationApi |
   let onView: (view: View) => void = () => {};
   let onStatus: (status: StreamStatus) => void = () => {};
   const drawFavicon = vi.fn<(alerting: boolean) => void>();
+  const reload = vi.fn<() => void>();
   render(
     <App
       connect={(view, status) => {
@@ -115,10 +116,16 @@ function renderApp({ notifications = null }: { notifications?: NotificationApi |
       }}
       notifications={notifications}
       drawFavicon={drawFavicon}
+      reload={reload}
     />,
   );
   return {
     drawFavicon,
+    reload,
+    // What the stream says of its connection, apart from the views it reads.
+    report: (status: StreamStatus) => {
+      act(() => onStatus(status));
+    },
     send: (view: View) => {
       act(() => {
         onView(view);
@@ -129,6 +136,11 @@ function renderApp({ notifications = null }: { notifications?: NotificationApi |
       act(() => onStatus(status));
     },
   };
+}
+
+// What the header says of the page's link to the server.
+function linkText(): string | null {
+  return within(screen.getByRole('banner')).getByRole('status').textContent;
 }
 
 function sessionsRegion() {
@@ -435,11 +447,11 @@ describe('App', () => {
 
   it('says whether it is live', () => {
     const { send, lose } = renderApp();
-    expect(screen.getByRole('status').textContent).toMatch(/connecting/i);
+    expect(linkText()).toMatch(/connecting/i);
     send(viewOf());
-    expect(screen.getByRole('status').textContent).toMatch(/live/i);
+    expect(linkText()).toMatch(/live/i);
     lose();
-    expect(screen.getByRole('status').textContent).toMatch(/reconnecting/i);
+    expect(linkText()).toMatch(/reconnecting/i);
   });
 
   it('tells a signed-out page how to sign in again, until a view comes', () => {
@@ -447,7 +459,7 @@ describe('App', () => {
     lose('signed_out');
     expect(screen.getByText(/signed out — run/i).textContent).toBe('Signed out — run loadline open to sign in again.');
     expect(screen.queryByText(/waiting for the loadline server/i)).toBeNull();
-    expect(screen.getByRole('status').textContent).toMatch(/signed out/i);
+    expect(linkText()).toMatch(/signed out/i);
 
     send(viewOf());
     expect(screen.queryByText(/signed out — run/i)).toBeNull();
@@ -455,6 +467,303 @@ describe('App', () => {
     lose('signed_out');
     expect(screen.getByText(/signed out — run/i)).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Sessions' })).toBeTruthy();
+  });
+
+  const cannotRead: readonly [StreamStatus, string][] = [
+    ['outdated', 'This page is from another version than the Loadline server. Reload to see live data.'],
+    ['unreadable', 'The Loadline server sent something this page cannot read.'],
+  ];
+
+  it.each(cannotRead)('says so while it is %s, with a button to reload, and keeps the last data as out of date', async (status, text) => {
+    const user = userEvent.setup();
+    const { send, report, reload } = renderApp();
+    send(viewOf({ sessions: [sessionOf({ ...waiting })], alerts: [alertOf()] }));
+    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
+
+    report(status);
+    expect(screen.getByRole('alert').textContent).toBe(text);
+    expect(linkText()).toBe('Not updating');
+    expect(screen.getByRole('main').classList.contains('is-stale')).toBe(true);
+    expect(screen.getByRole('button', { name: /copper-lantern/ })).toBeTruthy();
+
+    expect(reload).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(cannotRead)('shows the notice alone when it is %s and never read a view', (status, text) => {
+    const { report } = renderApp();
+    report(status);
+    expect(screen.getByRole('main').textContent).toBe(`${text}Reload`);
+    expect(screen.queryByText('No alerts')).toBeNull();
+  });
+
+  it.each(cannotRead)('claims no alert count while it is %s, until it reads a view again', (status) => {
+    const { send, report, drawFavicon } = renderApp();
+    const alerting = viewOf({ alerts: [alertOf(), alertOf({ kind: 'runs_out', session: '' })] });
+    send(alerting);
+
+    report(status);
+    expect(document.title).toBe('Not updating · Loadline');
+    expect(drawFavicon).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByText('2 alerts')).toBeNull();
+
+    // The connection drops, as when the server restarts. The page has still
+    // missed what it could not read, but a reload would find no server.
+    report('reconnecting');
+    expect(document.title).toBe('Not updating · Loadline');
+    expect(drawFavicon).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByText('2 alerts')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
+
+    send(alerting);
+    expect(document.title).toBe('(2) Loadline');
+    expect(drawFavicon).toHaveBeenLastCalledWith(true);
+    expect(screen.getByText('2 alerts')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('main').classList.contains('is-stale')).toBe(false);
+  });
+
+  it('keeps the count of a page that lost its connection with every view read', () => {
+    const { send, lose } = renderApp();
+    send(viewOf({ alerts: [alertOf()] }));
+    lose();
+    expect(document.title).toBe('(1) Loadline');
+    expect(screen.getByText('1 alert')).toBeTruthy();
+  });
+
+  it('stays live, with a quiet line and the button, when only the versions differ', async () => {
+    const user = userEvent.setup();
+    const { send, report, reload, drawFavicon } = renderApp();
+    send(viewOf({ alerts: [alertOf()] }));
+    report('updated');
+
+    expect(screen.getByText('Loadline was updated. Reload to use the new page.').getAttribute('role')).toBe('status');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText('Live').getAttribute('role')).toBe('status');
+    expect(screen.getByRole('main').classList.contains('is-stale')).toBe(false);
+    expect(document.title).toBe('(1) Loadline');
+    expect(drawFavicon).toHaveBeenLastCalledWith(true);
+
+    await user.click(screen.getByRole('button', { name: 'Reload' }));
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('has the live region of the quiet line on the page before the line itself', () => {
+    const { send, report } = renderApp();
+    const regions = screen.getAllByRole('status');
+    send(viewOf());
+
+    report('updated');
+    const line = screen.getByText('Loadline was updated. Reload to use the new page.');
+    expect(regions).toContain(line);
+
+    report('live');
+    expect(line.isConnected).toBe(true);
+    expect(line.textContent).toBe('');
+  });
+
+  it('claims no count and marks its data as out of date when it is signed out after a view it could not read', () => {
+    const { send, report } = renderApp();
+    send(viewOf({ alerts: [alertOf()] }));
+    report('outdated');
+    report('reconnecting');
+    report('signed_out');
+    expect(document.title).toBe('Not updating · Loadline');
+    expect(screen.queryByText('1 alert')).toBeNull();
+    expect(screen.getByRole('main').classList.contains('is-stale')).toBe(true);
+  });
+
+  describe('with the details of a session open', () => {
+    // Shows one session and opens its details.
+    async function openDetails() {
+      const user = userEvent.setup();
+      const app = renderApp();
+      app.send(viewOf({ sessions: [sessionOf({ ...waiting, models: [modelOf({ model: 'claude-opus-5-5', costUSD: 1 })] })] }));
+      await user.click(screen.getByRole('button', { name: /copper-lantern/ }));
+      return { ...app, user, dialog: screen.getByRole('dialog', { name: 'copper-lantern' }) };
+    }
+
+    it.each<[StreamStatus, string]>([
+      ['signed_out', 'Signed out — run loadline open to sign in again.'],
+      ...cannotRead,
+    ])('says in them, and only there, that it is %s, and on the page once they close', async (status, text) => {
+      const { report, user, dialog } = await openDetails();
+      report(status);
+      // The one alert there is, so that nothing tells it twice.
+      const alert = screen.getByRole('alert');
+      expect(alert.textContent).toBe(text);
+      expect(dialog.contains(alert)).toBe(true);
+
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('alert').textContent).toBe(text);
+      expect(screen.getByRole('main').contains(screen.getByRole('alert'))).toBe(true);
+    });
+
+    it.each(cannotRead)('reloads from them while it is %s', async (status) => {
+      const { report, reload, user, dialog } = await openDetails();
+      report(status);
+      await user.click(within(dialog).getByRole('button', { name: 'Reload' }));
+      expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('says so in details that open later, with focus on their close button', async () => {
+      const { report, user } = await openDetails();
+      await user.keyboard('{Escape}');
+      report('outdated');
+
+      await user.click(screen.getByRole('button', { name: /copper-lantern/ }));
+      const dialog = screen.getByRole('dialog', { name: 'copper-lantern' });
+      expect(dialog.contains(screen.getByRole('alert'))).toBe(true);
+      expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: /close/i }));
+    });
+
+    it.each<[StreamStatus, boolean]>([
+      ['live', false],
+      ['updated', false],
+      ['reconnecting', true],
+      ['signed_out', true],
+      ['outdated', true],
+      ['unreadable', true],
+    ])('marks them as out of date just as the page: %s, %s', async (status, stale) => {
+      const { report, dialog } = await openDetails();
+      report(status);
+      expect(dialog.classList.contains('is-stale')).toBe(stale);
+      expect(screen.getByRole('main').classList.contains('is-stale')).toBe(stale);
+    });
+
+    it('leaves the quiet line on the page behind them', async () => {
+      const { report, dialog } = await openDetails();
+      report('updated');
+      const line = screen.getByText('Loadline was updated. Reload to use the new page.');
+      expect(dialog.contains(line)).toBe(false);
+      expect(within(dialog).queryByRole('button', { name: 'Reload' })).toBeNull();
+    });
+
+    it('leaves focus where it is when the notice comes, and reaches its button with Tab', async () => {
+      const { report, user, dialog } = await openDetails();
+      const close = within(dialog).getByRole('button', { name: /close/i });
+      const table = within(dialog).getByRole('region', { name: 'Usage by model' });
+      table.focus();
+
+      report('outdated');
+      expect(document.activeElement).toBe(table);
+
+      const button = within(dialog).getByRole('button', { name: 'Reload' });
+      const passed: (Element | null)[] = [];
+      for (let i = 0; i < 4; i++) {
+        await user.tab();
+        passed.push(document.activeElement);
+      }
+      expect(passed).toEqual([button, close, table, button]);
+      await user.tab({ shift: true });
+      expect(document.activeElement).toBe(table);
+      await user.tab({ shift: true });
+      await user.tab({ shift: true });
+      expect(document.activeElement).toBe(button);
+
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('keeps focus in them when the notice goes while its button has focus', async () => {
+      const { report, user, dialog } = await openDetails();
+      report('outdated');
+      within(dialog).getByRole('button', { name: 'Reload' }).focus();
+
+      report('reconnecting');
+      expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: /close/i }));
+      await user.keyboard('{Escape}');
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  it('shows neither notice nor button while it is live, connecting or reconnecting', () => {
+    const { send, lose } = renderApp();
+    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
+    send(viewOf());
+    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
+    lose();
+    expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('does not notify again of the alerts it knew when it stops or starts reading views', async () => {
+    const user = userEvent.setup();
+    const notifications = fakeNotifications('granted');
+    const { send, report } = renderApp({ notifications: notifications.api });
+    await user.click(screen.getByRole('button', { name: /notifications/i }));
+    send(viewOf());
+    send(viewOf({ alerts: [alertOf()] }));
+    expect(notifications.shown).toEqual([alertOf().message]);
+
+    report('outdated');
+    report('reconnecting');
+    report('unreadable');
+    send(viewOf({ alerts: [alertOf()] }));
+    report('updated');
+    expect(notifications.shown).toEqual([alertOf().message]);
+  });
+
+  it('shows a session in a state it does not know without a claim or an alert colour', async () => {
+    const user = userEvent.setup();
+    const { send } = renderApp();
+    send(viewOf({ sessions: [sessionOf({ ...waiting, state: unrecognised, kind: unrecognised })] }));
+
+    const headings = within(sessionsRegion()).getAllByRole('heading', { level: 3 });
+    expect(headings.map((h) => h.textContent)).toEqual(['Other']);
+    const button = screen.getByRole('button', { name: 'Unknown state copper-lantern Main' });
+    const row = rowOf(button);
+    expect(row.textContent).toContain('in this state 1m 12s');
+    expect(row.textContent).toContain('unknown kind');
+    expect(row.querySelector('.state')?.className).toBe('state state-unrecognised');
+
+    await user.click(button);
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('Kind').parentElement?.textContent).toBe('KindUnknown');
+  });
+
+  it("shows an alert of a kind it does not know in the server's own words", () => {
+    const { send } = renderApp();
+    send(
+      viewOf({
+        alerts: [
+          alertOf({ kind: unrecognised, message: 'harbor-api has run for 12 hours' }),
+          alertOf({ kind: unrecognised, message: 'harbor-api changed its model' }),
+        ],
+      }),
+    );
+    const items = within(screen.getByRole('region', { name: /alerts/i })).getAllByRole('listitem');
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Alertharbor-api has run for 12 hours',
+      'Alertharbor-api changed its model',
+    ]);
+  });
+
+  it('keeps the element of an alert of an unknown kind when another of its session clears', () => {
+    const { send } = renderApp();
+    const first = alertOf({ kind: unrecognised, message: 'harbor-api has run for 12 hours' });
+    const second = alertOf({ kind: unrecognised, message: 'harbor-api changed its model' });
+    send(viewOf({ alerts: [first, second] }));
+    const kept = screen.getByText(second.message).closest('li');
+
+    send(viewOf({ alerts: [second] }));
+    expect(screen.queryByText(first.message)).toBeNull();
+    expect(screen.getByText(second.message).closest('li')).toBe(kept);
+  });
+
+  it('counts an alert it can say nothing about, and leaves it out of the list', () => {
+    const { send } = renderApp();
+    const wordless = alertOf({ kind: unrecognised, message: '' });
+    send(viewOf({ alerts: [wordless, alertOf()] }));
+    expect(within(screen.getByRole('region', { name: /alerts/i })).getAllByRole('listitem')).toHaveLength(1);
+    expect(document.title).toBe('(2) Loadline');
+
+    send(viewOf({ alerts: [wordless] }));
+    expect(screen.queryByRole('region', { name: /alerts/i })).toBeNull();
+    expect(screen.getByText('1 alert')).toBeTruthy();
+    expect(document.title).toBe('(1) Loadline');
   });
 
   it('switches the models bar and every account card between today and the last 7 days', async () => {
@@ -864,6 +1173,35 @@ describe('AccountCard', () => {
     expect(card.textContent).not.toMatch(/on credits/i);
   });
 
+  const unknownSource = 'This page does not know where the figures for these credits come from, so it leaves them out.';
+
+  it('leaves out the figures of credits from a source it does not know, and keeps the badge', () => {
+    const credits = { ...onCredits, source: unrecognised };
+    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits })} now={signal(now)} />);
+
+    const card = screen.getByRole('article', { name: 'Main' });
+    expect(within(card).getByText(unknownSource)).toBeTruthy();
+    expect(card.querySelector('.credits')?.textContent).not.toContain('$');
+    expect(within(card).getByText('On credits').closest('p')?.textContent).toBe('On credits since 17:42');
+    expect(screen.queryByText(nothingRecorded)).toBeNull();
+  });
+
+  it('does not say an account is off credits when it does not know their source', () => {
+    const credits = { ...onCredits, active: false, onCreditsSince: null, source: unrecognised };
+    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits })} now={signal(now)} />);
+    expect(screen.getByText(unknownSource)).toBeTruthy();
+  });
+
+  it('shows an account that signs in a way it does not know with what the server reports', () => {
+    const account = accountOf({ auth: unrecognised, plan: '', sevenDay: week, credits: onCredits });
+    render(<AccountCard range="today" account={account} now={signal(now)} />);
+
+    const card = screen.getByRole('article', { name: 'Main' });
+    expect(within(card).getByText('Unknown sign-in')).toBeTruthy();
+    expect(within(card).getByRole('meter', { name: /weekly/i })).toBeTruthy();
+    expect(within(card).getByText('On credits')).toBeTruthy();
+  });
+
   it.each([
     ['Estimated from the last 30 days of usage', 30],
     ['Estimated from the last 7 days of usage', 7],
@@ -1006,6 +1344,15 @@ describe('createNotifier', () => {
 
     notifier.update([needsYou]);
     expect(notifications.shown).toEqual([needsYou.message]);
+  });
+
+  it('never notifies of an alert of a kind the page does not know', async () => {
+    const notifications = fakeNotifications('granted');
+    const notifier = createNotifier(notifications.api, memoryOptIn().store);
+    await notifier.toggle();
+    notifier.update([]);
+    notifier.update([alertOf({ kind: unrecognised, message: 'harbor-api has run for 12 hours' })]);
+    expect(notifications.shown).toEqual([]);
   });
 
   it('reports blocked when permission is refused', async () => {

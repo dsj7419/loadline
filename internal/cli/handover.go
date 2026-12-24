@@ -131,7 +131,7 @@ func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld 
 		}
 	case version != Version:
 		out.printf("Stopped the old server, but the server that now answers on port %d runs %s, not %s; "+
-			"run loadline stop, and a running session starts the new one.\n", o.port, versionShown(version), Version)
+			"run loadline stop, and a running session starts the new one; then reload an open dashboard.\n", o.port, versionShown(version), Version)
 		return true, nil
 	}
 	switch {
@@ -140,7 +140,8 @@ func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld 
 	case stoppedDemo:
 		out.printf("Stopped the demo on port %d and started the Loadline server on %s; run loadline open to see its dashboard.\n", o.port, Version)
 	default:
-		// The page has no reload of its own for a new version.
+		// A page never reloads itself. One left open from 0.2.0 or later says
+		// when it needs to be reloaded, but one from before that does not.
 		out.printf("Restarted the Loadline server on %s; reload an open dashboard.\n", Version)
 	}
 	return true, nil

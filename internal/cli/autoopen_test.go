@@ -134,8 +134,8 @@ func TestServe_AutoOpenSkippedWhenClientReconnects(t *testing.T) {
 		f.start(opening(opens, boot))
 		stream := f.get("/api/events")
 		defer func() { _ = stream.Body.Close() }()
-		if line, err := bufio.NewReader(stream.Body).ReadString('\n'); err != nil || line != "event: view\n" {
-			t.Fatalf("stream began %q, %v; want a view", line, err)
+		if line, err := bufio.NewReader(stream.Body).ReadString('\n'); err != nil || line != "event: server\n" {
+			t.Fatalf("stream began %q, %v; want the server's version", line, err)
 		}
 
 		f.passOpenDelay()

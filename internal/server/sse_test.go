@@ -65,7 +65,23 @@ type sseEvent struct {
 	name, data, comment string
 }
 
+// serverEvent is the event that names the test server's version, as every
+// stream begins with it.
+const serverEvent = "event: server\ndata: {\"version\":\"" + testVersion + "\"}\n\n"
+
+// openStream opens an event stream and reads the server event it begins with,
+// so the next event is the snapshot.
 func openStream(t *testing.T, ts *httptest.Server) *stream {
+	t.Helper()
+	s := dialStream(t, ts)
+	if ev, err := s.next(t); err != nil || ev.name != "server" {
+		t.Fatalf("the stream began with %+v, %v; want the server event", ev, err)
+	}
+	return s
+}
+
+// dialStream opens an event stream and reads nothing of it.
+func dialStream(t *testing.T, ts *httptest.Server) *stream {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/events", nil)
@@ -192,6 +208,27 @@ func assertStreamEnded(t *testing.T, h *harness, s *stream) {
 	eventually(t, "the stream to let go of its subscription", func() bool {
 		return h.srv.Clients() == 0 && h.sink.unsubscribes() == 1
 	})
+}
+
+// The page compares the version with its own, to tell a page from another
+// version than the server's apart from a fault. It needs it before the first
+// view, which it may not be able to read, and again on every connection:
+// another server may answer the next one.
+func TestSSE_BeginsEveryStreamWithTheServersVersion(t *testing.T) {
+	h, ts := newStreamServer(t, nil)
+	h.sink.setView(testView(t0))
+
+	for range 2 {
+		s := dialStream(t, ts)
+
+		ev, err := s.next(t)
+		if want := (sseEvent{name: "server", data: `{"version":"1.2.3"}`}); err != nil || ev != want {
+			t.Errorf("first event = %+v, %v; want %+v", ev, err, want)
+		}
+		if got := s.nextView(t); got != marshalView(t, testView(t0)) {
+			t.Errorf("second event = %s, want the snapshot %s", got, marshalView(t, testView(t0)))
+		}
+	}
 }
 
 func TestSSE_SendsSnapshotThenUpdates(t *testing.T) {
@@ -445,9 +482,10 @@ func TestSSE_EndsWhenAWriteFails(t *testing.T) {
 		ping       time.Duration
 		publish    bool
 	}{
-		{name: "the snapshot", writesLeft: 0, ping: time.Hour},
-		{name: "an update", writesLeft: 1, ping: time.Hour, publish: true},
-		{name: "a heartbeat", writesLeft: 1, ping: time.Millisecond},
+		{name: "the server's version", writesLeft: 0, ping: time.Hour},
+		{name: "the snapshot", writesLeft: 1, ping: time.Hour},
+		{name: "an update", writesLeft: 2, ping: time.Hour, publish: true},
+		{name: "a heartbeat", writesLeft: 2, ping: time.Millisecond},
 		{name: "a flush", writesLeft: 10, flushErr: errors.New("write timeout"), ping: time.Hour},
 	}
 	for _, tt := range tests {
@@ -468,7 +506,7 @@ func TestSSE_EndsWhenAWriteFails(t *testing.T) {
 func TestSSE_SetsAWriteDeadlineBeforeEachWrite(t *testing.T) {
 	h := newHarness(t)
 	server.SetPingInterval(h.srv, time.Millisecond)
-	w := &brokenStream{ResponseRecorder: httptest.NewRecorder(), writesLeft: 3}
+	w := &brokenStream{ResponseRecorder: httptest.NewRecorder(), writesLeft: 4}
 	before := time.Now()
 
 	serveBrokenStream(t, h, w, func() { h.sink.publish(testView(t0)) })
@@ -477,8 +515,8 @@ func TestSSE_SetsAWriteDeadlineBeforeEachWrite(t *testing.T) {
 	if w.unguarded != 0 {
 		t.Errorf("%d writes had no fresh write deadline, want none", w.unguarded)
 	}
-	if len(w.deadlines) != 4 {
-		t.Errorf("set %d write deadlines, want one for each of the 4 writes", len(w.deadlines))
+	if len(w.deadlines) != 5 {
+		t.Errorf("set %d write deadlines, want one for each of the 5 writes", len(w.deadlines))
 	}
 	for _, deadline := range w.deadlines {
 		if deadline.Before(before.Add(30*time.Second)) || deadline.After(after.Add(30*time.Second)) {
@@ -517,8 +555,8 @@ func TestSSE_StreamsToAWriterWithoutDeadlines(t *testing.T) {
 	cancel()
 	<-done
 
-	if want := "event: view\ndata: " + marshalView(t, testView(t0)) + "\n\n"; rec.Body.String() != want {
-		t.Errorf("stream = %q, want the snapshot %q", rec.Body.String(), want)
+	if want := serverEvent + "event: view\ndata: " + marshalView(t, testView(t0)) + "\n\n"; rec.Body.String() != want {
+		t.Errorf("stream = %q, want the server's version and the snapshot, %q", rec.Body.String(), want)
 	}
 }
 
@@ -675,7 +713,7 @@ func TestSSE_WarnsOncePerProcessWhenStreamWritesHaveNoDeadline(t *testing.T) {
 		cancel()
 		rec := httptest.NewRecorder()
 		h.handler.ServeHTTP(rec, cookieRequest("/api/events").WithContext(ctx))
-		if !strings.HasPrefix(rec.Body.String(), "event: view\n") {
+		if !strings.HasPrefix(rec.Body.String(), serverEvent+"event: view\n") {
 			t.Fatalf("stream = %q, want the snapshot", rec.Body.String())
 		}
 	}

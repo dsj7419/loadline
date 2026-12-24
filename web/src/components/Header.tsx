@@ -8,13 +8,17 @@ export type LinkStatus = 'connecting' | StreamStatus;
 const linkText: Readonly<Record<LinkStatus, string>> = {
   connecting: 'Connecting',
   live: 'Live',
+  updated: 'Live',
+  outdated: 'Not updating',
+  unreadable: 'Not updating',
   reconnecting: 'Reconnecting',
   signed_out: 'Signed out',
 };
 
 type HeaderProps = {
   readonly status: LinkStatus;
-  readonly alertCount: number;
+  /** Null when the page cannot tell, which then shows no count. */
+  readonly alertCount: number | null;
   /** Null in a browser without notifications, which then shows no toggle. */
   readonly notifier: Notifier | null;
 };
@@ -32,10 +36,12 @@ export function Header({ status, alertCount, notifier }: HeaderProps) {
           <span class="link-dot" aria-hidden="true" />
           {linkText[status]}
         </p>
-        <p class={alertCount > 0 ? 'alert-count has-alerts' : 'alert-count'} aria-live="polite">
-          {alertCount > 0 && <WarningIcon />}
-          {alertCountText(alertCount)}
-        </p>
+        {alertCount !== null && (
+          <p class={alertCount > 0 ? 'alert-count has-alerts' : 'alert-count'} aria-live="polite">
+            {alertCount > 0 && <WarningIcon />}
+            {alertCountText(alertCount)}
+          </p>
+        )}
         {notifier !== null && <NotifyToggle notifier={notifier} />}
       </div>
     </header>

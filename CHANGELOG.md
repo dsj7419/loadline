@@ -29,6 +29,11 @@ All notable changes to Loadline are recorded here. The format follows
   made on usage credits. Before, such a call alone could mark the account as on credits until the
   window reset. The card, the alert and the estimated spend now count only the calls that began once
   the limit was reached, after a restart as well. (#95)
+- An open dashboard says so when it cannot read what the server sends, as after an upgrade, instead
+  of standing still under "Live": it dims the last data it could read and offers a **Reload**
+  button. When it can read the data but the server's version changed, it stays live and offers the
+  same button. A state, alert, sign-in or credit source it does not know is shown as unknown and no
+  longer stops the page. (#107)
 - A server stopped while it reads its history at the start no longer replaces what it kept of the
   configured accounts, or of a session that reports to it at that moment, with empty entries. (#111)
 - A server that cannot read its history at the start leaves it as it is and runs without one, as it
