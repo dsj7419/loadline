@@ -76,9 +76,9 @@
 //     init, is not seen.
 //   - Usage that comes without an import is not seen: from a file, from the
 //     output of another program, or over a connection made without net/http.
-//   - Packages are read as a release builds them, for each system and
-//     processor, so a file under a build tag of its own is left out. The files
-//     of package cli are all read.
+//   - Packages are read for each system and processor of a release, with cgo
+//     and without it, so a file under a build tag of another kind is left out.
+//     The files of package cli are all read.
 //   - A JSON name is read from a struct's tag or a map's key. One that a type
 //     writes in its own MarshalJSON is not, nor is one of an answer whose type
 //     is declared outside package server, other than the view.

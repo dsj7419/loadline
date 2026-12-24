@@ -183,30 +183,41 @@ func TestImportProblems_GuardsAPackageInTheRoot(t *testing.T) {
 }
 
 // A file for another system than the one the tests run on is read too.
-// Each file here is in some released build, and which of them are read must not
-// depend on the machine: its processor, or how it builds these tests. The go
-// command does not even know every system for a processor such as the 386.
-func TestModuleGraphs_ReadTheFilesOfEveryReleasedBuild(t *testing.T) {
-	systems, processors := []string{"darwin", "linux", "windows"}, []string{"amd64", "arm64"}
-	files := map[string]string{
-		"go.mod":          "module example.com/m\n\ngo 1.26\n",
-		"m.go":            "package m\n",
-		"m_without.go":    "//go:build !cgo\n\npackage m\n\nimport _ \"example.com/m/withoutcgo\"\n",
-		"withoutcgo/x.go": "package withoutcgo\n",
+// Each file here is in some build that a user can have, and which of them are
+// read must not depend on the machine: its processor, or how its settings have
+// Go built. The go command does not even know every system for a processor
+// such as the 386.
+func TestModuleGraphs_ReadTheFilesOfEveryBuild(t *testing.T) {
+	const m = "example.com/m"
+	constraints := map[string]string{
+		"withcgo":           "cgo",
+		"withoutcgo":        "!cgo",
+		"withoutrace":       "!race",
+		"withouttags":       "!netgo",
+		"withoutexperiment": "!goexperiment.fieldtrack",
+		"withoutfips":       "!fips140v1.0",
+		"onanyprocessor":    "!amd64.v2 && !arm64.v8.1",
 	}
+	systems, processors := []string{"darwin", "linux", "windows"}, []string{"amd64", "arm64"}
 	for _, name := range slices.Concat(systems, processors) {
-		files["m_"+name+".go"] = "package m\n\nimport _ \"example.com/m/" + name + "only\"\n"
-		files[name+"only/x.go"] = "package " + name + "only\n"
+		constraints["on"+name] = name
+	}
+	files := map[string]string{"go.mod": "module " + m + "\n\ngo 1.26\n", "m.go": "package m\n"}
+	for name, constraint := range constraints {
+		files["m_"+name+".go"] = "//go:build " + constraint + "\n\npackage m\n\nimport _ \"" + m + "/" + name + "\"\n"
+		files[name+"/x.go"] = "package " + name + "\n"
 	}
 	dir := t.TempDir()
 	writeFiles(t, dir, files)
 
 	for name, env := range map[string]map[string]string{
-		"on amd64":               {"GOARCH": "amd64"},
-		"on arm64":               {"GOARCH": "arm64"},
-		"on 386":                 {"GOARCH": "386"},
-		"with cgo":               {"CGO_ENABLED": "1"},
-		"with the race detector": {"CGO_ENABLED": "1", "GOFLAGS": "-race"},
+		"on amd64": {"GOARCH": "amd64"},
+		"on arm64": {"GOARCH": "arm64"},
+		"on 386":   {"GOARCH": "386", "CGO_ENABLED": "0"},
+		"with settings of its own": {
+			"CGO_ENABLED": "1", "GOFLAGS": "-race -tags=netgo", "GOEXPERIMENT": "fieldtrack",
+			"GOAMD64": "v3", "GOARM64": "v9.0", "GOFIPS140": "v1.0.0",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for key, value := range env {
@@ -220,10 +231,21 @@ func TestModuleGraphs_ReadTheFilesOfEveryReleasedBuild(t *testing.T) {
 
 			for _, system := range systems {
 				for _, processor := range processors {
-					want := []string{"example.com/m/" + processor + "only", "example.com/m/" + system + "only", "example.com/m/withoutcgo"}
-					got := slices.Sorted(slices.Values(graphs[build{system: system, processor: processor}]["example.com/m"]))
-					if !slices.Equal(got, want) {
-						t.Errorf("for %s/%s the package depends on %q, want %q", system, processor, got, want)
+					for cgo, cgoFile := range map[bool]string{true: "withcgo", false: "withoutcgo"} {
+						b := build{system: system, processor: processor, cgo: cgo}
+						want := []string{
+							"on" + system, "on" + processor, cgoFile,
+							"withoutrace", "withouttags", "withoutexperiment", "withoutfips", "onanyprocessor",
+						}
+						slices.Sort(want)
+						var got []string
+						for _, pkg := range graphs[b][m] {
+							got = append(got, strings.TrimPrefix(pkg, m+"/"))
+						}
+						slices.Sort(got)
+						if !slices.Equal(got, want) {
+							t.Errorf("for %s the package depends on %q, want %q", b, got, want)
+						}
 					}
 				}
 			}
