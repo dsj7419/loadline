@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -15,33 +16,88 @@ import (
 )
 
 func TestCopy_NeverPitchesLimitStretching(t *testing.T) {
-	phrases, skip := loadPhrases(t), listLines(t, "skip.txt")
-	scanned := map[string]bool{}
-	for _, name := range repositoryFiles(t) {
-		if skipped(skip, name) {
+	problems, read, err := wordingProblems(root, repositoryFiles(t), listLines(t, "skip.txt"), loadPhrases(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, problem := range problems {
+		t.Error(problem)
+	}
+	for _, name := range []string{"README.md", "CHANGELOG.md", "internal/cli/cli.go", "web/src/components/App.tsx"} {
+		if !read[name] {
+			t.Errorf("%s was not checked", name)
+		}
+	}
+}
+
+// newFileLimit is the size in bytes above which a file that git does not track
+// is not read. The longest text these tests read is under a twentieth of it,
+// so what exceeds it is a log or a dump that somebody left in the folder. A
+// file git tracks is read whatever its size.
+const newFileLimit = 1 << 20
+
+// wordingProblems reports each phrase that the copy in files, by their paths
+// from dir, matches, and the names of those it has read. It leaves out what
+// skip lists, and what is no text.
+func wordingProblems(dir string, files []repositoryFile, skip []string, phrases []*regexp.Regexp) (problems []string, read map[string]bool, err error) {
+	read = map[string]bool{}
+	for _, file := range files {
+		if skipped(skip, file.name) {
 			continue
 		}
-		text, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		text, isText, err := readCopy(filepath.Join(dir, filepath.FromSlash(file.name)), file.tracked)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue // Deleted, and the deletion not yet staged.
 		}
 		if err != nil {
-			t.Fatal(err)
+			return nil, nil, err
 		}
-		if isBinary(text) {
+		if !isText {
 			continue
 		}
-		scanned[name] = true
-		for _, problem := range copyProblems(name, text, kindOf(name), phrases) {
-			t.Error(problem)
+		read[file.name] = true
+		for _, problem := range copyProblems(file.name, text, kindOf(file.name), phrases) {
+			if !file.tracked {
+				problem += ", in a file git does not track"
+			}
+			problems = append(problems, problem)
 		}
 	}
+	return problems, read, nil
+}
 
-	for _, name := range []string{"README.md", "CHANGELOG.md", "internal/cli/cli.go", "web/src/components/App.tsx"} {
-		if !scanned[name] {
-			t.Errorf("%s was not checked", name)
-		}
+// readCopy returns the text of a file, unless it is none that these tests
+// read.
+func readCopy(name string, tracked bool) (text []byte, isText bool, err error) {
+	info, err := os.Stat(name)
+	if err != nil {
+		return nil, false, err
 	}
+	// git lists a link to a folder as it does a file.
+	if !info.Mode().IsRegular() || !tracked && info.Size() > newFileLimit {
+		return nil, false, nil
+	}
+	file, err := os.Open(name)
+	if err != nil {
+		return nil, false, err
+	}
+	defer func() { _ = file.Close() }() // Only read.
+	return readText(file)
+}
+
+// readText returns what r holds, unless that is not text. It goes by the
+// start, and then reads no further: a disk image can be larger than memory.
+func readText(r io.Reader) (text []byte, isText bool, err error) {
+	start, err := io.ReadAll(io.LimitReader(r, 8<<10))
+	if err != nil || bytes.IndexByte(start, 0) >= 0 {
+		return nil, false, err
+	}
+	rest, err := io.ReadAll(r)
+	if err != nil {
+		return nil, false, err
+	}
+	return append(start, rest...), true, nil
 }
 
 // listLines returns the lines of testdata/name without the blank ones and the
@@ -88,11 +144,6 @@ func skipped(patterns []string, name string) bool {
 		}
 		return pattern == name
 	})
-}
-
-// isBinary reports whether text, a file's contents, is not text.
-func isBinary(text []byte) bool {
-	return bytes.IndexByte(text[:min(len(text), 8<<10)], 0) >= 0
 }
 
 // fileKind says which parts of a file are copy that a user may read.

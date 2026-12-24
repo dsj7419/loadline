@@ -42,21 +42,40 @@ func output(cmd *exec.Cmd) (string, error) {
 	return string(out), nil
 }
 
-// repositoryFiles returns the path, from the root, of every file git tracks
-// or would add.
-func repositoryFiles(t *testing.T) []string {
+// repositoryFile is a file git tracks or, when it is not tracked, would add.
+type repositoryFile struct {
+	// name is its path from the root.
+	name    string
+	tracked bool
+}
+
+// repositoryFiles returns every file of the repository. It skips the test in
+// a source archive, where git cannot tell which those are.
+func repositoryFiles(t *testing.T) []repositoryFile {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
-	cmd.Dir = root
-	list, err := output(cmd)
-	if err != nil {
-		t.Fatal(err)
+	if reason := withoutGit(root, os.Getenv("CI")); reason != "" {
+		t.Skip(reason)
 	}
+	var files []repositoryFile
 	var names []string
-	for name := range strings.SplitSeq(list, "\x00") {
-		// A name that ends in a slash is another repository's folder.
-		if name != "" && !strings.HasSuffix(name, "/") {
-			names = append(names, name)
+	for _, list := range []struct {
+		cmd     *exec.Cmd
+		tracked bool
+	}{
+		{cmd: exec.CommandContext(t.Context(), "git", "ls-files", "-z", "--cached"), tracked: true},
+		{cmd: exec.CommandContext(t.Context(), "git", "ls-files", "-z", "--others", "--exclude-standard")},
+	} {
+		list.cmd.Dir = root
+		listed, err := output(list.cmd)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name := range strings.SplitSeq(listed, "\x00") {
+			// A name that ends in a slash is another repository's folder.
+			if name != "" && !strings.HasSuffix(name, "/") {
+				files = append(files, repositoryFile{name: name, tracked: list.tracked})
+				names = append(names, name)
+			}
 		}
 	}
 
@@ -68,7 +87,19 @@ func repositoryFiles(t *testing.T) []string {
 			t.Fatal(err)
 		}
 	}
-	return names
+	return files
+}
+
+// withoutGit returns why the tests that need git cannot run in dir, a
+// repository's root, or "" when they can. They always can in CI, which checks
+// the repository out: there, a missing .git has to fail them. An archive
+// unpacked inside another repository has none either, though git itself would
+// answer there, about that other one.
+func withoutGit(dir, ci string) string {
+	if _, err := os.Stat(filepath.Join(dir, ".git")); ci != "" || !errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+	return "this is a source archive and not a git checkout, and only git can tell which files are the repository's"
 }
 
 // foldersOf returns every folder on the way to one of names, the root

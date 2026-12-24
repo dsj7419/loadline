@@ -2,19 +2,25 @@ package guardrail
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"maps"
 	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
+
+	"github.com/dsj7419/loadline/internal/costtest"
 )
 
 // Each test here hands a check something that breaks the rule and expects the
@@ -184,15 +190,7 @@ func TestListPackages_ReadsTheFilesOfEverySystem(t *testing.T) {
 		files["m_"+system+".go"] = "package m\n\nimport _ \"example.com/m/" + system + "only\"\n"
 		files[system+"only/x.go"] = "package " + system + "only\n"
 	}
-	for name, source := range files {
-		name = filepath.Join(dir, filepath.FromSlash(name))
-		if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(name, []byte(source), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	writeFiles(t, dir, files)
 
 	for _, system := range systems {
 		deps, err := listPackages(dir, system)
@@ -201,6 +199,48 @@ func TestListPackages_ReadsTheFilesOfEverySystem(t *testing.T) {
 		}
 		if got, want := deps["example.com/m"], "example.com/m/"+system+"only"; !slices.Contains(got, want) {
 			t.Errorf("on %s the package depends on %q, want %s among them", system, got, want)
+		}
+	}
+}
+
+// The machine's own processor must not decide which files are read, nor
+// whether the go command knows the system for it.
+func TestListPackages_IsTheSameOnEveryProcessor(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"go.mod":        "module example.com/m\n\ngo 1.26\n",
+		"m.go":          "package m\n",
+		"m_amd64.go":    "package m\n\nimport _ \"example.com/m/released\"\n",
+		"released/x.go": "package released\n",
+	})
+	t.Setenv("GOARCH", "386")
+
+	for _, system := range systems {
+		deps, err := listPackages(dir, system)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := deps["example.com/m"]; !slices.Contains(got, "example.com/m/released") {
+			t.Errorf("on %s the package depends on %q, want the import of its file for amd64 among them", system, got)
+		}
+	}
+}
+
+func TestWithoutGit_SkipsOnlyInASourceArchive(t *testing.T) {
+	checkout, linked, archive := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFiles(t, checkout, map[string]string{".git/HEAD": "ref: refs/heads/main\n"})
+	writeFiles(t, linked, map[string]string{".git": "gitdir: /srv/acme/example/.git/worktrees/linked\n"})
+	for name, test := range map[string]struct {
+		dir, ci string
+		skips   bool
+	}{
+		"a checkout":             {dir: checkout},
+		"a linked worktree":      {dir: linked},
+		"a source archive":       {dir: archive, skips: true},
+		"a source archive in CI": {dir: archive, ci: "true"},
+	} {
+		if reason := withoutGit(test.dir, test.ci); (reason != "") != test.skips {
+			t.Errorf("%s: the reason to skip is %q, want one: %v", name, reason, test.skips)
 		}
 	}
 }
@@ -255,6 +295,20 @@ func cliWithHole(t *testing.T, changed map[string]string) map[string]*ast.File {
 		files[name] = parseGo(t, name, source)
 	}
 	return files
+}
+
+// writeFiles writes files, by their paths from dir.
+func writeFiles(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, text := range files {
+		name = filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func parseGo(t *testing.T, name, source string) *ast.File {
@@ -441,6 +495,58 @@ func TestCLIProblems_AllowsUsageOnlyAnotherCommandUses(t *testing.T) {
 	if len(got) != 0 {
 		t.Errorf("problems %q, want none: start uses nothing that holds usage", got)
 	}
+}
+
+// A field and a parameter are no function, whatever they are called.
+func TestCLIProblems_AllowsAFieldNamedAsAFunction(t *testing.T) {
+	got := cliProblemsOf(cliWithHole(t, map[string]string{"start.go": `package cli
+
+		type step struct{ Run, weekly func(runStatus int) int }
+
+		func runStart(args []string) int {
+			next := step{Run: ready, weekly: ready}
+			return next.Run(len(args))
+		}
+
+		func ready(int) int { return 0 }`}), nil, nil)
+
+	if len(got) != 0 {
+		t.Errorf("problems %q, want none: start uses no function that reaches usage", got)
+	}
+}
+
+// A field's type is followed, where its name is not.
+func TestCLIProblems_CatchesAFieldOfATypeThatHoldsUsage(t *testing.T) {
+	got := cliProblemsOf(cliWithHole(t, map[string]string{
+		"start.go": `package cli
+
+		type step struct{ from fullest }
+
+		func runStart(args []string) int { return len([]step{}) }`,
+		"fullest.go": `package cli
+
+		import "github.com/dsj7419/loadline/internal/tracker"
+
+		type fullest tracker.View`,
+	}), nil, nil)
+
+	wantProblem(t, got, "start", "fullest", "fullest.go")
+}
+
+// A map's key looks like a field's name, and can be a variable.
+func TestCLIProblems_CatchesAKeyThatHoldsUsage(t *testing.T) {
+	got := cliProblemsOf(cliWithHole(t, map[string]string{
+		"start.go": `package cli
+
+		func runStart(args []string) int { return len(map[string]bool{fullest: true}) }`,
+		"fullest.go": `package cli
+
+		import "github.com/dsj7419/loadline/internal/tracker"
+
+		var fullest = tracker.View{}.Accounts[0].Label`,
+	}), nil, nil)
+
+	wantProblem(t, got, "start", "fullest", "fullest.go", matchedByName)
 }
 
 func TestCLIProblems_CatchesUsageReadInTheCaseItself(t *testing.T) {
@@ -920,6 +1026,7 @@ func TestCopyProblems_KeepsSeparateTextApart(t *testing.T) {
 		"two table rows":         {"TEXT.md", "| See how | it works\n| across accounts |\n"},
 		"text and a code fence":  {"TEXT.md", "See how it works\n```\nacross accounts\n```\n"},
 		"two Go literals":        {"text.go", "package p\n\nvar text = []string{\"See how it works \",\n\t\"across accounts\"}\n"},
+		"Go text around a value": {"text.go", "package p\n\nvar text = \"See how it works \" + name + \"across accounts\"\n"},
 		"two statements":         {"web/src/text.ts", "const works = 1;\nconst text = 'across accounts';\n"},
 		"two strings":            {"web/src/text.ts", "const text = [\n  'See how it works',\n  'across accounts',\n];\n"},
 		"two commands of a help text": {
@@ -940,6 +1047,75 @@ func TestCopyProblems_KeepsSeparateTextApart(t *testing.T) {
 
 func TestCopyProblems_SaysWhenAGoFileDoesNotParse(t *testing.T) {
 	wantProblem(t, copyProblems("text.go", []byte("package"), goCopy, nil), "text.go")
+}
+
+func TestWordingProblems_ReadsWhatGitTracksAndSmallNewFiles(t *testing.T) {
+	dir := t.TempDir()
+	long := strings.Repeat("x", newFileLimit) + "\nStretch your week.\n"
+	writeFiles(t, dir, map[string]string{
+		"TRACKED.md": "Stretch your week.\n", "NEW.md": "Stretch your week.\n", "tracked.log": long, "new.log": long,
+		"picture.png": "Stretch your week.\x00", "skipped.md": "Stretch your week.\n", "folder/clean.md": "Text.\n",
+	})
+	files := []repositoryFile{
+		{name: "TRACKED.md", tracked: true},
+		{name: "NEW.md"},
+		{name: "tracked.log", tracked: true},
+		{name: "new.log"},
+		{name: "picture.png", tracked: true},
+		{name: "skipped.md"},
+		{name: "deleted.md", tracked: true},
+		{name: "folder"},
+		{name: "folder/clean.md"},
+	}
+
+	got, read, err := wordingProblems(dir, files, []string{"skipped.md"}, []*regexp.Regexp{regexp.MustCompile("Stretch")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const notTracked = "git does not track"
+	wantProblem(t, got, "NEW.md:1: ", notTracked)
+	wantProblem(t, got, "TRACKED.md:1: ")
+	wantProblem(t, got, "tracked.log:2: ")
+	if len(got) != 3 || strings.Count(strings.Join(got, "\n"), notTracked) != 1 {
+		t.Errorf("problems %q, want those three, and only NEW.md said to be one git does not track", got)
+	}
+	if want := []string{"NEW.md", "TRACKED.md", "folder/clean.md", "tracked.log"}; !slices.Equal(slices.Sorted(maps.Keys(read)), want) {
+		t.Errorf("read %v, want %q", read, want)
+	}
+}
+
+// A picture or a disk image is given up after its start.
+func TestReadText_StopsAtTheStartOfABinaryFile(t *testing.T) {
+	start := strings.Repeat("x", 8<<10-1) + "\x00"
+
+	_, isText, err := readText(io.MultiReader(strings.NewReader(start), iotest.ErrReader(errors.New("read past the start"))))
+
+	if isText || err != nil {
+		t.Errorf("text: %v, error: %v; want a binary file, known from its start alone", isText, err)
+	}
+}
+
+func TestReadText_ReadsAWholeText(t *testing.T) {
+	for _, want := range []string{"", "Text.\n", strings.Repeat("Text.\n", 8<<10)} {
+		if got, isText, err := readText(strings.NewReader(want)); string(got) != want || !isText || err != nil {
+			t.Errorf("%d bytes, text: %v, error: %v; want the whole %d bytes", len(got), isText, err, len(want))
+		}
+	}
+}
+
+// One paragraph can be as long as its file, as a log without a blank line is.
+func TestPassages_CostIsLinearInTheLength(t *testing.T) {
+	costtest.AssertLinear(t, 300, "lines", func(lines int) func() {
+		text := strings.Repeat("2026-12-24T12:00:00Z INFO request handled in 12 ms\n", lines)
+		source := []byte("package p\n\nconst text = `" + text + "`\n")
+		return func() {
+			textPassages(text)
+			if _, err := goPassages("text.go", source); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
 }
 
 func TestSkipped_MatchesNamesFoldersAndPaths(t *testing.T) {

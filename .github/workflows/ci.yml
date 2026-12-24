@@ -326,7 +326,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # Every commit message is checked, not only the newest.
+          # The messages of every commit that led to this one are checked. The
+          # default is a single commit, which for a pull request is the merge
+          # that GitHub makes, without any of the pull request's own.
           fetch-depth: 0
           persist-credentials: false
       - name: Check that no private project is named
@@ -334,8 +336,8 @@ jobs:
         # here, one extended regular expression a line. This log is public, and
         # GitHub hides the secret's own text in it but not the text that an
         # expression matched, so the step prints how many lines matched and
-        # never which. Runs for a fork's or Dependabot's pull request, and for a
-        # release, do not get the secret and have nothing to check.
+        # never which. Some runs do not get the secret. They pass and say that
+        # they checked nothing, but a push to main has to have it.
         shell: bash
         env:
           PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
@@ -344,7 +346,18 @@ jobs:
           # A blank line would match everything.
           printf '%s\n' "$PRIVATE_NAMES" | tr -d '\r' | sed '/^[[:space:]]*$/d' > "$names"
           if [ ! -s "$names" ]; then
-            echo '::notice::This run has no list of private names, so there was nothing to check.'
+            # A release calls this workflow as the push of its tag.
+            case "$GITHUB_REPOSITORY $GITHUB_EVENT_NAME $GITHUB_REF" in
+              'dsj7419/loadline push refs/heads/main')
+                echo '::error::The names were not checked: the secret PRIVATE_NAMES is missing or empty, and a push to main needs it.'
+                exit 1
+                ;;
+              'dsj7419/loadline push refs/tags/'*) reason='a release does not pass the secret PRIVATE_NAMES to its checks. Only a push to main or a pull request from this repository checks them' ;;
+              'dsj7419/loadline pull_request '*) reason='this pull request did not get the secret PRIVATE_NAMES, as none from a fork or from Dependabot does. The push to main after the merge checks them' ;;
+              'dsj7419/loadline '*) reason='the secret PRIVATE_NAMES is missing or empty' ;;
+              *) reason='this is a fork or a copy of dsj7419/loadline, which does not have its secret PRIVATE_NAMES' ;;
+            esac
+            echo "::notice::The names were NOT checked: $reason."
             exit 0
           fi
 
@@ -362,7 +375,8 @@ jobs:
           }
 
           git -c core.quotePath=false ls-files > "$RUNNER_TEMP/paths"
-          git log --all --format=%B > "$RUNNER_TEMP/messages"
+          # Not --all: a message on another branch is for that branch to answer.
+          git log --format=%B HEAD > "$RUNNER_TEMP/messages"
           # -a reads the built dashboard too, which .gitattributes keeps out of
           # diffs and git therefore takes for binary files.
           count git grep -caiE -f "$names"

@@ -69,12 +69,12 @@ func TestPackages_OnlyTheAllowedReachUsage(t *testing.T) {
 // and every package it is built from, depends on, directly or not.
 func packageGraphs(t *testing.T) map[string]map[string][]string {
 	t.Helper()
+	// Has the go command run these tests again once a package is added.
+	repositoryFiles(t)
 	graphs, err := ownGraphs()
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Has the go command run these tests again once a package is added.
-	repositoryFiles(t)
 	return graphs
 }
 
@@ -96,7 +96,9 @@ var ownGraphs = sync.OnceValues(func() (map[string]map[string][]string, error) {
 func listPackages(dir, system string) (map[string][]string, error) {
 	cmd := exec.CommandContext(context.Background(), "go", "list", "-deps", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOOS="+system)
+	// Every one of systems runs on amd64, and not on every processor that these
+	// tests can run on.
+	cmd.Env = append(os.Environ(), "GOOS="+system, "GOARCH=amd64")
 	list, err := output(cmd)
 	if err != nil {
 		return nil, err

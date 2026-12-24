@@ -25,8 +25,9 @@
 //   - The wording. No text a user reads, in the product or its documents,
 //     matches a phrase in testdata/phrases.txt. That is every string in Go and
 //     in a stylesheet, everything but comments and class attributes in
-//     TypeScript, and the whole of any other file, one that git does not track
-//     yet included. testdata/skip.txt names the files left out, and why.
+//     TypeScript, and the whole of any other file. A file that git does not
+//     track yet is read too, up to 1 MiB, and any larger one once git tracks
+//     it. testdata/skip.txt names the files left out, and why.
 //
 // # The commands that may reach usage
 //
@@ -54,6 +55,9 @@
 //   - A failure says "matched by name": the tests read names and not types, so
 //     a method, a field or a local variable can be taken for something else of
 //     the same name. Rename it, or move the helper.
+//   - A failure says "in a file git does not track": the file is not in the
+//     repository yet. Delete it or have git ignore it, unless you mean to add
+//     it.
 //   - A phrase matches: say what the product does in other words. If the
 //     sentence cannot be put another way, the phrase may be too broad; change
 //     the list only where no text that breaks the rule gets through.
@@ -65,6 +69,8 @@
 //
 // They are a tripwire, not a proof.
 //
+//   - In a source archive, which has no .git, the packages, the commands and
+//     the wording are not checked: those tests are skipped, though never in CI.
 //   - A package-level variable declared in a file that imports no usage, but
 //     assigned from one that does, such as a table of functions filled in by
 //     init, is not seen.

@@ -369,6 +369,15 @@ func (x declIndex) callsFunction(clause *ast.CaseClause, local map[string]bool) 
 	return calls && (!ok || branch.Tok != token.FALLTHROUGH)
 }
 
+// keys returns the declarations that a key of that name in a literal may refer
+// to. It is a field's name, or the key of a map, which no function can be.
+func (x declIndex) keys(name string) []*decl {
+	return slices.DeleteFunc(slices.Clone(x.named[name]), func(d *decl) bool {
+		_, isFunction := d.node.(*ast.FuncDecl)
+		return isFunction
+	})
+}
+
 // uses returns the declarations node refers to: sure holds those it names,
 // and guessed those that only share a name with a method, a field or a local
 // variable it uses, which the source alone does not tell apart. What is in
@@ -391,9 +400,13 @@ func (x declIndex) uses(node ast.Node, file *cliFile, skip map[ast.Node]bool) (s
 			guessed = append(guessed, x.methods[n.Sel.Name]...)
 			ast.Inspect(n.X, visit)
 			return false
+		case *ast.Field:
+			// Its names are new ones, and refer to nothing.
+			ast.Inspect(n.Type, visit)
+			return false
 		case *ast.KeyValueExpr:
 			if key, ok := n.Key.(*ast.Ident); ok {
-				guessed = append(guessed, x.named[key.Name]...)
+				guessed = append(guessed, x.keys(key.Name)...)
 				ast.Inspect(n.Value, visit)
 				return false
 			}

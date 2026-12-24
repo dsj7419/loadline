@@ -32,9 +32,20 @@ func wholeText(text string) passage {
 	return p
 }
 
-func (p *passage) add(text string, line int) {
-	p.parts = append(p.parts, part{offset: len(p.text), line: line})
-	p.text += text
+// passageBuilder puts a passage together. A log can be one paragraph of
+// millions of words, too many to copy the text again for each.
+type passageBuilder struct {
+	text  strings.Builder
+	parts []part
+}
+
+func (b *passageBuilder) add(text string, line int) {
+	b.parts = append(b.parts, part{offset: b.text.Len(), line: line})
+	b.text.WriteString(text)
+}
+
+func (b *passageBuilder) passage() passage {
+	return passage{text: b.text.String(), parts: b.parts}
 }
 
 func (p passage) lineAt(offset int) int {
@@ -57,19 +68,23 @@ var (
 // continues says that it goes on from it. Their marks are left out, and there
 // is one space between two words.
 func (p passage) paragraphs(continues func(before, line string) bool) []passage {
-	var paragraphs []passage
+	var built []*passageBuilder
 	before, start := "", 0
 	for line := range strings.Lines(p.text) {
 		if start == 0 || !continues(before, line) {
-			paragraphs = append(paragraphs, passage{})
+			built = append(built, &passageBuilder{})
 		}
-		into := &paragraphs[len(paragraphs)-1]
+		into := built[len(built)-1]
 		text := len(mark.FindString(line))
 		for _, at := range word.FindAllStringIndex(line[text:], -1) {
 			into.add(" "+line[text+at[0]:text+at[1]], p.lineAt(start+text+at[0]))
 		}
 		before = line
 		start += len(line)
+	}
+	var paragraphs []passage
+	for _, b := range built {
+		paragraphs = append(paragraphs, b.passage())
 	}
 	return paragraphs
 }
@@ -155,14 +170,14 @@ var (
 // text. Those with only space between them are one, as a value of content has
 // them.
 func stylePassages(text string) []passage {
-	var values []passage
+	var values []*passageBuilder
 	line, together := 1, false
 	for _, found := range styleToken.FindAllString(text, -1) {
 		switch {
 		case strings.HasPrefix(found, "/*") || strings.TrimSpace(found) == "":
 		case len(found) > 1:
 			if !together {
-				values = append(values, passage{})
+				values = append(values, &passageBuilder{})
 			}
 			values[len(values)-1].add(styleEscape.ReplaceAllString(found[1:len(found)-1], " "), line)
 			together = true
@@ -174,7 +189,7 @@ func stylePassages(text string) []passage {
 
 	var passages []passage
 	for _, value := range values {
-		passages = append(passages, value.paragraphs(sameParagraph)...)
+		passages = append(passages, value.passage().paragraphs(sameParagraph)...)
 	}
 	return passages
 }
@@ -198,23 +213,24 @@ func goPassages(name string, source []byte) ([]passage, error) {
 		if !ok {
 			return true
 		}
-		var p passage
+		together := &passageBuilder{}
 		for _, term := range terms(expr) {
 			literal, ok := term.(*ast.BasicLit)
 			if !ok || literal.Kind != token.STRING || read[literal] {
-				passages, p = append(passages, p.paragraphs(sameHelpText)...), passage{}
+				passages = append(passages, together.passage().paragraphs(sameHelpText)...)
+				together = &passageBuilder{}
 				continue
 			}
 			read[literal] = true
 			line, raw := positions.Position(literal.Pos()).Line, strings.HasPrefix(literal.Value, "`")
 			for text := range strings.Lines(unquoted(literal)) {
-				p.add(text, line)
+				together.add(text, line)
 				if raw {
 					line++
 				}
 			}
 		}
-		passages = append(passages, p.paragraphs(sameHelpText)...)
+		passages = append(passages, together.passage().paragraphs(sameHelpText)...)
 		return true
 	})
 	return passages, nil
