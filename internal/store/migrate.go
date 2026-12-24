@@ -85,6 +85,12 @@ var migrations = []string{
 	) STRICT;
 
 	PRAGMA user_version = 1;`,
+
+	// began_at is when the earliest of the row's calls began. It is NULL
+	// when that is not known, as in the rows written before this step.
+	`ALTER TABLE usage_minutes ADD COLUMN began_at INTEGER;
+
+	PRAGMA user_version = 2;`,
 }
 
 const readVersionSQL = `PRAGMA user_version`

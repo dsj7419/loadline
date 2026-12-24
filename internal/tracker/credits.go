@@ -17,34 +17,29 @@ func (t *Tracker) creditHistory() time.Duration {
 	return time.Duration(t.cfg.CreditDays) * 24 * time.Hour
 }
 
-// creditCall is a model call as a credit estimate reads it.
-type creditCall struct {
-	at      time.Time
-	costUSD float64
-}
-
 // accountCredits is what an account's credit estimate reads beyond its
 // samples.
 type accountCredits struct {
-	// calls are the account's model calls, in time order: every recent one,
-	// since a status line that arrives late can still show it was made at a
-	// limit, and older ones only while a span on credits holds them.
-	calls []creditCall
+	// calls are the account's model calls, in the order they began: every
+	// recent one, since a status line that arrives late can still show it was
+	// made at a limit, and older ones only while a span on credits holds them.
+	calls []domain.CreditCall
 	// held is where callsIn collects the calls a view's spans hold. It is
 	// kept from one view to the next, so that a view does not allocate a
 	// fresh copy of every call it counts.
-	held []domain.APIRequest
+	held []domain.CreditCall
 	// reported is the spend limit of the newest status line that reported
 	// one, at reportedAt.
 	reported   *domain.SpendLimit
 	reportedAt time.Time
 }
 
-// recordCall adds a call in its place in time order. Calls come in nearly in
-// order, so the place is almost always the end.
-func (c *accountCredits) recordCall(at time.Time, costUSD float64) {
-	i := sort.Search(len(c.calls), func(i int) bool { return c.calls[i].at.After(at) })
-	c.calls = slices.Insert(c.calls, i, creditCall{at: at, costUSD: costUSD})
+// recordCall adds a call that began at began in its place in time order.
+// Calls come in as they end, which is nearly the order they began in, so the
+// place is almost always at or near the end.
+func (c *accountCredits) recordCall(began time.Time, costUSD float64) {
+	i := sort.Search(len(c.calls), func(i int) bool { return c.calls[i].BeganAt.After(began) })
+	c.calls = slices.Insert(c.calls, i, domain.CreditCall{BeganAt: began, CostUSD: costUSD})
 }
 
 // observe takes the spend limit a status line at at reported. A line that
@@ -65,14 +60,14 @@ func (c *accountCredits) reportedAsOf(now time.Time) (domain.SpendLimit, bool) {
 	return *c.reported, true
 }
 
-// prune forgets the calls made before oldest, and those made before horizon
-// that no span holds.
+// prune forgets the calls that began before oldest, and those that began
+// before horizon and that no span holds.
 func (c *accountCredits) prune(spans []domain.OnCreditsSpan, horizon, oldest time.Time) {
 	holding := domain.NewSpanCursor(spans)
 	kept := c.calls[:0]
 	for _, call := range c.calls {
-		_, held := holding.Find(call.at)
-		if call.at.Before(oldest) || (call.at.Before(horizon) && !held) {
+		_, held := holding.Find(call.BeganAt)
+		if call.BeganAt.Before(oldest) || (call.BeganAt.Before(horizon) && !held) {
 			continue
 		}
 		kept = append(kept, call)
@@ -84,7 +79,7 @@ func (c *accountCredits) prune(spans []domain.OnCreditsSpan, horizon, oldest tim
 // shift moves the times of the calls and the report by d.
 func (c *accountCredits) shift(d time.Duration) {
 	for i := range c.calls {
-		c.calls[i].at = c.calls[i].at.Add(d)
+		c.calls[i].BeganAt = c.calls[i].BeganAt.Add(d)
 	}
 	c.reportedAt = shifted(c.reportedAt, d)
 }
@@ -108,14 +103,14 @@ func (a *accountEntry) creditEstimate(grants []domain.CreditGrant, now time.Time
 }
 
 // callsIn returns the calls that spans hold, which are all a credit estimate
-// counts, as the requests it reads, in time order. The slice is the
-// account's own, and the next call to callsIn overwrites it.
-func (c *accountCredits) callsIn(spans []domain.OnCreditsSpan) []domain.APIRequest {
+// counts, in time order. The slice is the account's own, and the next call to
+// callsIn overwrites it.
+func (c *accountCredits) callsIn(spans []domain.OnCreditsSpan) []domain.CreditCall {
 	holding := domain.NewSpanCursor(spans)
 	c.held = c.held[:0]
 	for _, call := range c.calls {
-		if _, held := holding.Find(call.at); held {
-			c.held = append(c.held, domain.APIRequest{At: call.at, CostUSD: call.costUSD})
+		if _, held := holding.Find(call.BeganAt); held {
+			c.held = append(c.held, call)
 		}
 	}
 	return c.held

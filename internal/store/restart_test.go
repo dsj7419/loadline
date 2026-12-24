@@ -190,7 +190,7 @@ func TestRestart_RebuildsTheCreditsTheTrackerHeld(t *testing.T) {
 			t.Helper()
 			must(t, s.Prune(t.Context(), since.Add(-24*time.Hour)))
 		},
-		"not pruned since": func(*testing.T, *store.SQLite, time.Time) {},
+		"not pruned since": notPruned,
 	}
 	for name, run := range creditsRuns {
 		for history, prune := range histories {
@@ -221,5 +221,80 @@ func TestRestart_CreditsCountTheDaysTheHistoryKeeps(t *testing.T) {
 	}
 	if got != want {
 		t.Errorf("after the restart\n got %s\nwant %s, as the tracker that ran on has it", got, want)
+	}
+}
+
+// limitReachedAt is when atTheLimitWithOneCall's account reaches its limit,
+// ten seconds into a minute.
+const limitReachedAt = -110
+
+// atTheLimitWithOneCall is an account that reaches its weekly limit, where it
+// stays, and makes one call, which began at beganSec and ended at endedSec,
+// after the limit. It has no credits recorded.
+func atTheLimitWithOneCall(beganSec, endedSec int, check func(t *testing.T, credits *tracker.CreditsView)) creditsRun {
+	return creditsRun{
+		play: func(c *manualClock, tr *tracker.Tracker) {
+			signIn(c, tr, -600)
+			tr.Apply(limitsLine(-600, &domain.Window{UsedPct: 99, ResetsAt: at(5 * days)}))
+			c.Set(at(limitReachedAt))
+			tr.Apply(limitsLine(limitReachedAt, &domain.Window{UsedPct: 100, ResetsAt: at(5 * days)}))
+			c.Set(at(endedSec))
+			call := callAt(endedSec, 2)
+			call.DurationMS = int64(endedSec-beganSec) * 1000
+			tr.RecordAPI(call)
+		},
+		check: check,
+	}
+}
+
+func notPruned(*testing.T, *store.SQLite, time.Time) {}
+
+// assertARestartChangesNothing checks that the tracker that ran on shows what
+// run says, and that one restored from the history shows the same.
+func assertARestartChangesNothing(t *testing.T, run creditsRun) {
+	t.Helper()
+	ranOn, want, got := restart(t, run, 30, notPruned)
+	run.check(t, ranOn)
+	if got != want {
+		t.Errorf("after the restart\n got %s\nwant %s, as the tracker that ran on has it", got, want)
+	}
+}
+
+// The usual end of a day's work at the limit: the last call ends just after
+// it, nobody works on, and the idle server exits. The next one knows from its
+// history alone that the call began before the limit.
+func TestTracker_ACallUnderWayAtTheLimitStaysOffCreditsAfterARestart(t *testing.T) {
+	for name, endedSec := range map[string]int{
+		"ended in the limit's minute": limitReachedAt + 20,
+		"ended in a later minute":     limitReachedAt + 80,
+	} {
+		t.Run(name, func(t *testing.T) {
+			run := atTheLimitWithOneCall(limitReachedAt-240, endedSec, func(t *testing.T, credits *tracker.CreditsView) {
+				t.Helper()
+				if credits != nil {
+					t.Errorf("credits %+v, want none: the call began before the limit", credits)
+				}
+			})
+
+			assertARestartChangesNothing(t, run)
+		})
+	}
+}
+
+func TestTracker_ACallBegunAfterTheLimitStaysOnCreditsAfterARestart(t *testing.T) {
+	for name, endedSec := range map[string]int{
+		"ended in the limit's minute": limitReachedAt + 20,
+		"ended in a later minute":     limitReachedAt + 80,
+	} {
+		t.Run(name, func(t *testing.T) {
+			run := atTheLimitWithOneCall(limitReachedAt+10, endedSec, func(t *testing.T, credits *tracker.CreditsView) {
+				t.Helper()
+				if credits == nil || !credits.Active || !time.Time(credits.OnCreditsSince).Equal(at(limitReachedAt)) {
+					t.Errorf("credits %+v, want on credits since %v", credits, at(limitReachedAt))
+				}
+			})
+
+			assertARestartChangesNothing(t, run)
+		})
 	}
 }

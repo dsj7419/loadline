@@ -23,15 +23,32 @@ const (
 	secondsPerDay = 24 * 60 * 60
 )
 
-// UsageRow is the usage of one session and model within one minute.
+// UsageRow is the usage of one session and model within one minute: that of
+// the calls that ended in Minute. BeganAt is when the earliest of them began,
+// zero when that was not kept.
 type UsageRow struct {
-	Minute                               time.Time
+	Minute, BeganAt                      time.Time
 	Dir                                  domain.ConfigDir
 	Session                              domain.SessionID
 	Model                                string
 	Input, Output, CacheRead, CacheWrite int64
 	CostUSD                              float64
 	Requests                             int
+}
+
+// began is when a credit estimate takes the row's calls to have begun: with
+// the earliest of them, so a row that holds a call under way as the account
+// reached its limit counts none of its calls as made on credits. It can thus
+// leave out one that began after the limit, but never counts one that began
+// before it. Where a span on credits ends, a row whose calls began on either
+// side of the end counts as made inside the span. A row with no start kept is
+// dated at the start of its minute, which may fall just before the span its
+// calls were made in, or inside one that they were not.
+func (r UsageRow) began() time.Time {
+	if r.BeganAt.IsZero() {
+		return r.Minute
+	}
+	return r.BeganAt
 }
 
 // civilDay numbers a calendar day, counting from 1 January 1970.
