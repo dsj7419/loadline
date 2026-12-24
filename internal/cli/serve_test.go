@@ -1984,17 +1984,16 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 		}
 	})
 
-	// A server stopped as it waits, as by Ctrl+C, leaves once the lock is
-	// its own, opening nothing.
+	// A server stopped as it waits, as by Ctrl+C, leaves, and opens nothing
+	// once the old one has closed the history either.
 	t.Run("the new one is stopped while it waits", func(t *testing.T) {
-		f, first, second, clock, release, _ := begin(t)
+		f, first, second, _, release, _ := begin(t)
 
 		second.cancel()
 		close(release)
 		if code := first.returned(t); code != 0 {
 			t.Errorf("the first Serve = %d, want 0", code)
 		}
-		clock.Advance(clock.Pending()[0])
 
 		if code := second.returned(t); code != 0 || second.stderr.String() != "" {
 			t.Errorf("the second Serve = %d, stderr %q; want 0 and nothing", code, second.stderr.String())
@@ -2004,8 +2003,9 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 		}
 	})
 
-	// Stopped, it has nothing to report when the lock stays held past the
-	// wait: it was not going to start.
+	// The stop counts even with the end of the wait right behind it: the
+	// new one has nothing to report, as it was not going to start, and the
+	// old one goes on to close the history.
 	t.Run("the new one is stopped while the old one holds on", func(t *testing.T) {
 		f, first, second, clock, release, _ := begin(t)
 
@@ -2025,13 +2025,92 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 	})
 }
 
+// A server stopped as it waits for the history's lock, as by Ctrl+C on
+// loadline serve, leaves at once, not when the wait runs out: its clock
+// stands still throughout. It says nothing, since it was not going to start.
+func TestServe_StoppedWhileItWaitsForTheLockLeavesAtOnce(t *testing.T) {
+	f := newServeFixture(t)
+	holdHistory(t, f.paths.ServerLock, serverlock.Holder{})
+	clock := clocktest.New(t0)
+
+	r := f.launch(onClock(clock))
+	clock.WaitForTimers(t, 2)
+	r.cancel()
+
+	if code := r.returned(t); code != 0 || r.stderr.String() != "" {
+		t.Errorf("Serve = %d, stderr %q; want 0 and nothing", code, r.stderr.String())
+	}
+	if left := clock.Pending(); len(left) != 0 {
+		t.Errorf("timers %v left pending", left)
+	}
+	if lines := logLines(t, f); len(lines) != 0 {
+		t.Errorf("the stopped server logged %q, want nothing", lines)
+	}
+}
+
+// A server stopped just as its wait for the history's lock runs out, too
+// late for the wait to end early, does not say that it could not start: it
+// was not going to.
+func TestServe_StoppedAsItsWaitForTheLockRunsOutSaysNothing(t *testing.T) {
+	f := newServeFixture(t)
+	holdHistory(t, f.paths.ServerLock, serverlock.Holder{})
+	clock := clocktest.New(t0)
+	var r *running
+	cli.AfterHistoryLock(t, func(err error) {
+		if !errors.Is(err, serverlock.ErrHeld) {
+			t.Errorf("the wait for the lock ended with %v, want ErrHeld", err)
+		}
+		r.cancel()
+	})
+
+	r = f.launch(onClock(clock))
+	clock.WaitForTimers(t, 2)
+	clock.Advance(cli.LockWait)
+
+	if code := r.returned(t); code != 0 || r.stdout.String() != "" || r.stderr.String() != "" {
+		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, r.stdout.String(), r.stderr.String())
+	}
+	if lines := logLines(t, f); len(lines) != 0 {
+		t.Errorf("the stopped server logged %q, want nothing", lines)
+	}
+}
+
+// A server stopped just as it gets the lock leaves the history alone all the
+// same: that is the next server's.
+func TestServe_StoppedAsItTakesTheLockOpensNothing(t *testing.T) {
+	f := newServeFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cli.AfterHistoryLock(t, func(err error) {
+		if err != nil {
+			t.Errorf("the server did not get the lock: %v", err)
+		}
+		cancel()
+	})
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Serve(ctx, f.options(), cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+
+	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
+	}
+	if lines := logLines(t, f); len(lines) != 0 {
+		t.Errorf("the stopped server logged %q, want nothing", lines)
+	}
+	if _, err := os.Stat(f.paths.DBFile); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the stopped server opened the history: stat = %v, want no such file", err)
+	}
+	// It lets go of the lock as it leaves.
+	holdHistory(t, f.paths.ServerLock, serverlock.Holder{})
+}
+
 // A spare server, as a hook starts one, that finds the port taken by a
 // server still starting or stopping, which answers nothing yet or any more,
 // leaves quietly, as it does when that server answers: that server holds the
 // history's lock.
 func TestServe_LeavesQuietlyWhileAnotherServerStartsOrStops(t *testing.T) {
 	f := newServeFixture(t)
-	lock, err := serverlock.Acquire(f.paths.ServerLock, 0, nil)
+	lock, err := serverlock.Acquire(context.Background(), f.paths.ServerLock, 0, nil)
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}
@@ -2055,7 +2134,7 @@ func TestServe_LeavesQuietlyWhileAnotherServerStartsOrStops(t *testing.T) {
 // servers recorded themselves leaves it, and holds it until the test ends.
 func holdHistory(t *testing.T, path string, holder serverlock.Holder) {
 	t.Helper()
-	lock, err := serverlock.Acquire(path, 0, nil)
+	lock, err := serverlock.Acquire(context.Background(), path, 0, nil)
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
 	}
