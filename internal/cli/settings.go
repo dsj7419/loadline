@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/pathkey"
 )
 
 // This file holds what install and uninstall share: both plan an edit of one
@@ -107,10 +107,7 @@ func settingsFiles(dirs []string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolve config dir %s: %w", dir, err)
 		}
-		key := abs
-		if runtime.GOOS == "windows" {
-			key = strings.ToLower(abs)
-		}
+		key := pathkey.Key(abs)
 		if seen[key] {
 			continue
 		}
