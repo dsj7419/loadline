@@ -39,7 +39,8 @@ Loadline needs Claude Code 2.1.300 or later, on Windows, macOS or Linux.
    dashboard afterwards. Run from an administrator's shell, or as root, install stops the old
    server but starts none, so that no server keeps those rights; run `loadline open` from a normal
    shell then. An upgrade on Windows while Loadline runs leaves the old binary as
-   `bin\loadline.exe.old`; install removes it once nothing runs it.
+   `bin\loadline.exe.old`; install removes it once nothing runs it. On macOS and Linux the running
+   binary is replaced in place, and nothing is left beside it.
 
 3. Start a new Claude Code session. Its first hook starts the Loadline server, which opens the
    dashboard. Sessions that were already running show up fully once you restart them.
