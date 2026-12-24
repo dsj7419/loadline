@@ -45,8 +45,8 @@ type AccountView struct {
 	// BudgetUSD is the daily budget, or 0 for none.
 	BudgetUSD float64 `json:"budgetUSD"`
 	// Credits is null unless the account is a subscription, and the owner
-	// recorded usage credits for it or a status line reported its spend limit
-	// within the last hour.
+	// recorded usage credits for it, a status line reported its spend limit
+	// within the last hour, or it is on credits now.
 	Credits    *CreditsView `json:"credits"`
 	Models     []ModelTotal `json:"models"`
 	ModelsWeek []ModelTotal `json:"modelsWeek"`
@@ -63,8 +63,10 @@ type CreditsView struct {
 	OnCreditsSince Timestamp `json:"onCreditsSince"`
 	// Active says the account is at a plan limit and working on credits.
 	Active bool `json:"active"`
-	// Source is "estimate" for figures worked out from the cost of calls, or
-	// "reported" for a spend limit's own figures.
+	// Source is "estimate" for figures worked out from the cost of calls,
+	// "reported" for a spend limit's own figures, or "unrecorded" when there
+	// is neither a grant nor a spend limit to take figures from: they are all
+	// zero then, and say nothing of what was spent.
 	Source domain.CreditSource `json:"source"`
 }
 

@@ -804,6 +804,44 @@ describe('AccountCard', () => {
     expect(screen.getByText(wholeText('Credits $314.12 of $500 used · $185.88 left'))).toBeTruthy();
   });
 
+  // What the server sends for an account on credits that has none recorded.
+  const unrecorded = { ...onCredits, balanceUSD: 0, spentUSD: 0, remainingUSD: 0, source: 'unrecorded' };
+  const nothingRecorded = 'No credits are recorded for this account in config.json, so their spend is not estimated.';
+
+  it('shows On credits on a subscription card with nothing recorded, without figures', () => {
+    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits: unrecorded })} now={signal(now)} />);
+    const card = screen.getByRole('article', { name: 'Main' });
+
+    const badge = within(card).getByText('On credits');
+    expect(badge.querySelector('svg')).not.toBeNull();
+    expect(badge.closest('p')?.textContent).toBe('On credits since 17:42');
+    expect(card.querySelector('.credits-figures')).toBeNull();
+    expect(card.querySelector('.credits')?.textContent).not.toContain('$');
+  });
+
+  it('says no credits are recorded as a plain fact, with nothing to click', () => {
+    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits: unrecorded })} now={signal(now)} />);
+
+    const fact = screen.getByText(nothingRecorded);
+    expect(fact.tagName).toBe('P');
+    expect(fact.closest('.credits')?.querySelectorAll('a, button, [role]')).toHaveLength(0);
+  });
+
+  it('shows the figures as before for estimated and reported credits', () => {
+    for (const [source, figures] of [
+      ['estimate', 'Credits ≈ $6.40 of $20 used · $13.60 left'],
+      ['reported', 'Credits $6.40 of $20 used · $13.60 left'],
+    ] as const) {
+      const credits = { ...onCredits, source };
+      const { unmount } = render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits })} now={signal(now)} />);
+
+      expect(screen.getByText(wholeText(figures))).toBeTruthy();
+      expect(screen.getByText('On credits').closest('p')?.textContent).toBe('On credits since 17:42');
+      expect(screen.queryByText(nothingRecorded)).toBeNull();
+      unmount();
+    }
+  });
+
   it('drops the badge while the account is off credits', () => {
     const off = { ...onCredits, active: false, onCreditsSince: null };
     render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits: off })} now={signal(now)} />);
