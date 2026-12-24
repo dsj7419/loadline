@@ -95,13 +95,13 @@ All notable changes to Loadline are recorded here. The format follows
   naming where it leads and so where install writes the ingest token. A settings file that a
   cloud service keeps in sync is no longer taken for a link. (#9)
 - Building the dashboard's views no longer copies the history each time, so the server uses far
-  less memory: a month's view of an account that spent stretches on usage credits allocates about
+  less memory: a month's view of an account that went on usage credits many times allocates about
   8 MB instead of 135 MB. (#14)
 - When two processes run one session, as after `--resume` while the first still runs, each
   process's rate-limit readings are judged on their own: a reset that keeps the window's reset
   time shows at once, and the other process's older, higher reading no longer comes back. (#15)
 - When several long model calls overlap as an account crosses 100%, its time on usage credits is
-  no longer split into several stretches: each response is dated from when its call began. (#16)
+  no longer split into several spans: each response is dated from when its call began. (#16)
 - On Windows, install looks for Git Bash where Claude Code looks for it: the file
   `CLAUDE_CODE_GIT_BASH_PATH` names, then `C:\Program Files\Git` and `C:\Program Files (x86)\Git`,
   then beside the first `git.exe` in a `PATH` folder given in full. It skips relative `PATH`
