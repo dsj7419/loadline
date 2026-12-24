@@ -1,0 +1,127 @@
+//go:build linux || darwin
+
+package cli
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"testing"
+	"time"
+)
+
+const (
+	// childEnv, when set, has this test binary run as a child of the tests
+	// here: it says childReading, reads its stdin to the end, and exits.
+	childEnv     = "LOADLINE_CLI_READ_STDIN"
+	childReading = "reading\n"
+
+	// childHangBound is how long a child may take to start, or to start and
+	// exit, before it is taken to have hung. It decides nothing else: each
+	// wait ends as soon as what it waits for holds. A race-enabled child on a
+	// loaded machine takes seconds.
+	childHangBound = 30 * time.Second
+)
+
+// init plays the child before TestMain can run any test. The child's stdin
+// ends with the test binary that started it, however that ends, so no child
+// outlives it.
+func init() {
+	if os.Getenv(childEnv) == "" {
+		return
+	}
+	fmt.Print(childReading)
+	if _, err := io.Copy(io.Discard, os.Stdin); err != nil {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// newChild is the child, for the test to start. With no stdin given, it
+// finds the end of its stdin at once.
+func newChild(t *testing.T) *exec.Cmd {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("find the test binary: %v", err)
+	}
+	child := exec.CommandContext(context.Background(), exe, "-test.run=^$") //nolint:gosec // G204: the test binary itself
+	child.Env = append(os.Environ(), childEnv+"=1")
+	return child
+}
+
+// startUnreaped starts child and returns a watch on it. Nothing waits for the
+// child, so once it exits it stays a zombie until the test waits for it. The
+// test's end kills it, if it still runs, and waits for it, if nothing has.
+func startUnreaped(t *testing.T, child *exec.Cmd) *exitWatch {
+	t.Helper()
+	if err := child.Start(); err != nil {
+		t.Fatalf("start the child: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = child.Process.Kill()
+		_ = child.Wait()
+	})
+	watch, err := watchExit(child.Process.Pid)
+	if err != nil {
+		t.Fatalf("watchExit = %v", err)
+	}
+	t.Cleanup(watch.close)
+	return watch
+}
+
+// A process that has exited stays a zombie until its parent waits for it,
+// and a zombie still answers signal 0. A server whose parent never waits for
+// it has stopped all the same.
+func TestExitWatch_AZombieHasExited(t *testing.T) {
+	child := newChild(t)
+	watch := startUnreaped(t, child)
+
+	for deadline := time.Now().Add(childHangBound); ; time.Sleep(10 * time.Millisecond) {
+		exited, err := watch.exited()
+		if err != nil {
+			t.Fatalf("exited = %v", err)
+		}
+		if exited {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("a child that exits at once, and that nothing has waited for, still reads as running after %v", childHangBound)
+			break
+		}
+	}
+
+	// Wait succeeds only if the child was a zombie all along: one that still
+	// ran would have been ended by the kill, which does nothing to a zombie,
+	// and one that something else had waited for would be gone.
+	_ = child.Process.Kill()
+	if err := child.Wait(); err != nil {
+		t.Errorf("wait for the child = %v, want it to have exited by itself, with nothing having waited for it", err)
+	}
+}
+
+func TestExitWatch_ALiveProcessRuns(t *testing.T) {
+	child := newChild(t)
+	// Held open by child until the test's end waits for it.
+	if _, err := child.StdinPipe(); err != nil {
+		t.Fatalf("make the child's stdin: %v", err)
+	}
+	stdout, err := child.StdoutPipe()
+	if err != nil {
+		t.Fatalf("make the child's stdout: %v", err)
+	}
+	watch := startUnreaped(t, child)
+
+	// Killing a child that hangs ends its stdout, and with it the read.
+	hung := time.AfterFunc(childHangBound, func() { _ = child.Process.Kill() })
+	defer hung.Stop()
+	if _, err := io.ReadFull(stdout, make([]byte, len(childReading))); err != nil {
+		t.Fatalf("read that the child reads its stdin: %v", err)
+	}
+
+	if exited, err := watch.exited(); exited || err != nil {
+		t.Errorf("exited = %v, %v for a child that reads its stdin; want false", exited, err)
+	}
+}
