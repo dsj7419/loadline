@@ -34,6 +34,17 @@ func TestDemo_RefusesEveryIngestRoute(t *testing.T) {
 	}
 }
 
+// Install tells by it that the server it stopped was a demo, not the
+// server the hooks start.
+func TestHealthz_SaysWhenItIsADemo(t *testing.T) {
+	h := newHarness(t, demoDeps)
+
+	rec := h.do(request(http.MethodGet, "/healthz", nil))
+
+	assertStatus(t, rec, http.StatusOK)
+	assertJSONBody(t, rec, `{"app":"loadline","version":"1.2.3","demo":true}`)
+}
+
 func TestDemo_IngestStillNeedsTheToken(t *testing.T) {
 	h := newHarness(t, demoDeps)
 	r := hookRequest(hookEnvelope(t, eventID(1)))

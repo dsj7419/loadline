@@ -65,6 +65,18 @@ func TestServe_TakesGroupAndOthersOffTheDataDir(t *testing.T) {
 	assertMode0700(t, data)
 }
 
+// sharedHome points LOADLINE_HOME at a directory that lets group and others
+// in, and returns it. The directory holds only a config, which names a free
+// port and a claude that is not there.
+func sharedHome(t *testing.T) string {
+	t.Helper()
+	home := filepath.Join(t.TempDir(), "loadline")
+	openDir(t, home)
+	t.Setenv("LOADLINE_HOME", home)
+	writeConfigPort(t, home, freePort(t))
+	return home
+}
+
 func TestDoctor_FailsWhileTheDataDirAdmitsOthers(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "loadline")
 	openDir(t, home)

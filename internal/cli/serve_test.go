@@ -30,6 +30,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/hermetictest"
@@ -283,6 +284,9 @@ func (f *serveFixture) options() cli.ServeOptions {
 		Runner: f.claude,
 		Clock:  f.clock.Now,
 		Ticker: f.clock,
+		// Short, as most tests that find the port taken find it silent, and
+		// wait this out.
+		HealthTimeout: 150 * time.Millisecond,
 	}
 }
 
@@ -2161,17 +2165,8 @@ func TestServe_ASpareLeavesQuietlyBesideABusyServerOnItsPort(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newServeFixture(t)
 			holdHistory(t, f.paths.ServerLock, record(f.port))
-			busy, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(f.port)))
-			if err != nil {
-				t.Fatalf("listen: %v", err)
-			}
-			server := &http.Server{
-				// It answers nothing before the client gives up.
-				Handler:           http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }),
-				ReadHeaderTimeout: hangBound,
-			}
-			go func() { _ = server.Serve(busy) }()
-			t.Cleanup(func() { _ = server.Close() })
+			// It answers nothing before the client gives up.
+			serveOnPort(t, f.port, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 
 			code, stderr := serveOnce(t, f.options())
 
@@ -2204,6 +2199,172 @@ func TestServe_PortHeldByAnotherProgramWhileAServerOnAnotherPortHoldsTheHistory(
 	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); code != 1 || stderr != want {
 		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
 	}
+}
+
+// Between a change of port in the config and the install that moves the
+// server, the one on the old port holds the history, and every hook starts a
+// spare on the new port. One of those holds the port while it waits for the
+// history, answering nothing, and the next leaves quietly beside it, as a
+// spare does beside a server on its own port: the port is no other
+// program's.
+func TestServe_ASpareLeavesQuietlyWhileTheServerFromBeforeAPortChangeHoldsTheHistory(t *testing.T) {
+	f := newServeFixture(t)
+	holdHistory(t, f.paths.ServerLock, serverlock.Holder{Port: freePort(t), PID: os.Getpid()})
+	listenSilently(t, f.port)
+	o := f.options()
+	// As a hook starts it, on the port the config names.
+	o.Port = 0
+
+	code, stderr := serveOnce(t, o)
+
+	if code != 0 || stderr != "" {
+		t.Errorf("Serve = %d, stderr %q; want 0 and nothing", code, stderr)
+	}
+	if lines := logLines(t, f); len(lines) != 0 {
+		t.Errorf("the spare server logged %q, want nothing", lines)
+	}
+}
+
+// A spare that waits for the history answers nothing. So a program that
+// answers on the new port, and not as Loadline does, is no spare: a server
+// that finds it there names the cause, on stderr and in the log, though the
+// server from before the port change still holds the history.
+func TestServe_NamesAProgramThatAnswersOnTheNewPortAfterAPortChange(t *testing.T) {
+	f := newServeFixture(t)
+	holdHistory(t, f.paths.ServerLock, serverlock.Holder{Port: freePort(t), PID: os.Getpid()})
+	serveOnPort(t, f.port, http.NotFound)
+	o := f.options()
+	// As a hook starts it, on the port the config names.
+	o.Port = 0
+	o.HealthTimeout = hangBound
+
+	code, stderr := serveOnce(t, o)
+
+	cause := fmt.Sprintf("port %d is in use by another program", f.port)
+	if want := "loadline: " + cause + "\n"; code != 1 || stderr != want {
+		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	}
+	if lines := logLines(t, f); len(lines) != 1 || !strings.Contains(lines[0], startFailureMessage+` err="`+cause+`"`) {
+		t.Errorf("the log holds %q, want one line that names the cause", lines)
+	}
+}
+
+// A program may be slow to answer, as a development server that builds its
+// first page is. It is no spare either, and is named as long as it answers
+// within the server's HealthTimeout, however long a hook would have waited.
+// That timeout is long here, so that a loaded machine cannot make the answer
+// miss it; TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer pins the
+// server's own.
+func TestServe_NamesAProgramThatIsSlowToAnswerOnTheNewPort(t *testing.T) {
+	const pastAHooksWait = 300 * time.Millisecond
+	f := newServeFixture(t)
+	holdHistory(t, f.paths.ServerLock, serverlock.Holder{Port: freePort(t), PID: os.Getpid()})
+	serveOnPort(t, f.port, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(pastAHooksWait):
+			http.NotFound(w, r)
+		case <-r.Context().Done():
+		}
+	})
+	o := f.options()
+	o.Port = 0
+	o.HealthTimeout = hangBound
+
+	code, stderr := serveOnce(t, o)
+
+	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); code != 1 || stderr != want {
+		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	}
+}
+
+// A server that finds its port taken is off the hooks' hot path, and gives
+// what holds the port 2 s to say what it is. The program that holds it times
+// the wait, from the request's arrival until the server gives up
+// (deadlinetest).
+func TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer(t *testing.T) {
+	f := newServeFixture(t)
+	held := make(chan time.Duration, 1)
+	serveOnPort(t, f.port, func(_ http.ResponseWriter, r *http.Request) {
+		arrived := time.Now()
+		<-r.Context().Done()
+		select {
+		case held <- time.Since(arrived):
+		default:
+		}
+	})
+	o := f.options()
+	o.HealthTimeout = 0
+
+	code, stderr := serveOnce(t, o)
+
+	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); code != 1 || stderr != want {
+		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	}
+	select {
+	case d := <-held:
+		deadlinetest.AssertHeldFor(t, "the server's health check", d, 2*time.Second)
+	case <-time.After(hangBound):
+		t.Fatal("the program on the port saw no health check end")
+	}
+}
+
+// serveOnPort serves handler on port of the loopback interface until the
+// test ends.
+func serveOnPort(t *testing.T, port int, handler http.HandlerFunc) {
+	t.Helper()
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: hangBound}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+}
+
+// Install leaves a server started with serve --port where it is, so nothing
+// of Loadline's is on its way to the configured port: a spare that finds it
+// taken says so.
+func TestServe_ASpareSaysItsPortIsTakenWhileAServePortServerHoldsTheHistory(t *testing.T) {
+	f := newServeFixture(t)
+	holdHistory(t, f.paths.ServerLock, serverlock.Holder{Port: freePort(t), PID: os.Getpid(), PortGiven: true})
+	listenSilently(t, f.port)
+	o := f.options()
+	o.Port = 0
+
+	code, stderr := serveOnce(t, o)
+
+	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); code != 1 || stderr != want {
+		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	}
+}
+
+// A server given a port with serve --port is no spare: whoever typed it is
+// told that the port is taken, though the server on the configured port
+// holds the history.
+func TestServe_GivenAPortAnotherProgramHoldsSaysSoBesideTheConfiguredPortsServer(t *testing.T) {
+	f := newServeFixture(t)
+	holdHistory(t, f.paths.ServerLock, serverlock.Holder{Port: f.port, PID: os.Getpid()})
+	taken := freePort(t)
+	listenSilently(t, taken)
+	o := f.options()
+	o.Port = taken
+
+	code, stderr := serveOnce(t, o)
+
+	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", taken); code != 1 || stderr != want {
+		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	}
+}
+
+// listenSilently listens on port of the loopback interface, answering
+// nothing, until the test ends.
+func listenSilently(t *testing.T, port int) {
+	t.Helper()
+	silent, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	t.Cleanup(func() { _ = silent.Close() })
 }
 
 // After the port changes in the config, every hook starts the server on the

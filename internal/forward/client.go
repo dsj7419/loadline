@@ -12,8 +12,10 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -172,9 +174,36 @@ func (c Client) Healthy(ctx context.Context) bool {
 	return ok
 }
 
+// NoteAnswer returns a context for one call of a Client, and a function
+// that reports whether anything has answered that call. A program that says
+// anything at all has, though it may not speak HTTP; the call itself only
+// tells that no Loadline server answered as it should.
+func NoteAnswer(ctx context.Context) (noted context.Context, answered func() bool) {
+	// The transport may still call the hook once the call has given up.
+	var heard atomic.Bool
+	noted = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotFirstResponseByte: func() { heard.Store(true) },
+	})
+	return noted, heard.Load
+}
+
 // ServerVersion returns the version the Loadline server at BaseURL names in
 // its health answer, and whether one answers, as Healthy finds it.
 func (c Client) ServerVersion(ctx context.Context) (string, bool) {
+	info, ok := c.ServerInfo(ctx)
+	return info.Version, ok
+}
+
+// Info is what a Loadline server's health answer says of it.
+type Info struct {
+	Version string
+	// Demo says it serves a made-up machine, as loadline serve --demo does.
+	Demo bool
+}
+
+// ServerInfo returns what the Loadline server at BaseURL says of itself in
+// its health answer, and whether one answers, as Healthy finds it.
+func (c Client) ServerInfo(ctx context.Context) (Info, bool) {
 	timeout := c.HealthTimeout
 	if timeout <= 0 {
 		timeout = defaultHealthTimeout
@@ -183,28 +212,29 @@ func (c Client) ServerVersion(ctx context.Context) (string, bool) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+healthPath, http.NoBody)
 	if err != nil {
-		return "", false
+		return Info{}, false
 	}
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return "", false
+		return Info{}, false
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return "", false
+		return Info{}, false
 	}
 	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
 	if err != nil {
-		return "", false
+		return Info{}, false
 	}
 	var health struct {
 		App     string `json:"app"`
 		Version string `json:"version"`
+		Demo    bool   `json:"demo"`
 	}
 	if err := json.Unmarshal(answer, &health); err != nil || health.App != appName {
-		return "", false
+		return Info{}, false
 	}
-	return health.Version, true
+	return Info{Version: health.Version, Demo: health.Demo}, true
 }
 
 func (c Client) httpClient() *http.Client {

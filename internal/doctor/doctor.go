@@ -26,6 +26,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
@@ -60,7 +61,7 @@ type Check struct {
 }
 
 // Deps is the setup Run checks and the means to reach it. Shell,
-// ClaudeVersion, CheckDataDir, Getenv and IsFile must be set.
+// ClaudeVersion, CheckDataDir, Holder, Getenv and IsFile must be set.
 type Deps struct {
 	// SettingsFiles are the Claude Code settings files Loadline should be
 	// wired into.
@@ -89,6 +90,12 @@ type Deps struct {
 	// is an error that matches fs.ErrNotExist; one it would refuse to make
 	// is reported with why.
 	CheckDataDir func(dir string) (string, error)
+	// Holder returns the running server that the data directory's lock file
+	// records as holding it, or false when it records none. It only reads.
+	// Run asks it when no server answers on Port, and only of a data
+	// directory that passed CheckDataDir: in one that lets others in, the
+	// record may be theirs.
+	Holder func() (serverlock.Holder, bool)
 	// Getenv reads the environment Claude Code starts in, which each settings
 	// file's env overrides, and IsFile reports whether a file exists. Run
 	// looks with them for a git that PATH may lead Claude Code to from some
@@ -154,7 +161,8 @@ func Run(ctx context.Context, d Deps) []Check {
 		now = time.Now
 	}
 	token, tokenCheck := checkToken(d.TokenFile)
-	checks := []Check{checkClaude(ctx, d.ClaudeVersion), checkDataDir(d.DataDir, d.CheckDataDir), tokenCheck}
+	dataDirCheck := checkDataDir(d.DataDir, d.CheckDataDir)
+	checks := []Check{checkClaude(ctx, d.ClaudeVersion), dataDirCheck, tokenCheck}
 
 	target := install.Options{Exe: d.Exe, Port: d.Port, Token: string(token)}
 	if len(token) == 0 {
@@ -168,7 +176,11 @@ func Run(ctx context.Context, d Deps) []Check {
 	client := d.Client
 	client.Token, client.HealthTimeout = token, healthProbe
 	healthy := client.Healthy(ctx)
-	checks = append(checks, serverCheck(client.BaseURL, healthy))
+	if healthy {
+		checks = append(checks, Check{Name: "server", Status: OK, Detail: "running at " + client.BaseURL})
+	} else {
+		checks = append(checks, noServerCheck(client.BaseURL, d.Port, holderElsewhere(d, dataDirCheck)))
+	}
 	switch {
 	case !healthy:
 		// Whatever else answers on the port must not be sent the token.
@@ -512,12 +524,37 @@ func checkBinary(exe string) Check {
 	return Check{Name: name, Status: OK, Detail: path}
 }
 
-func serverCheck(url string, healthy bool) Check {
-	if !healthy {
-		return Check{Name: "server", Status: Fail, Detail: "no Loadline server answers at " + url +
-			"; the next Claude Code session starts it, or run loadline serve"}
+// holderElsewhere returns the server that holds the data directory while it
+// serves another port than the one checked, or nil when none is known to.
+func holderElsewhere(d Deps, dataDir Check) *serverlock.Holder {
+	if dataDir.Status != OK {
+		return nil
 	}
-	return Check{Name: "server", Status: OK, Detail: "running at " + url}
+	holder, runs := d.Holder()
+	if !runs || holder.Port == d.Port {
+		return nil
+	}
+	return &holder
+}
+
+// noServerCheck is the server check when nothing answers as Loadline at url,
+// on port. A server elsewhere that holds the data directory keeps any other
+// from starting, so the check says what makes way for one on port: install
+// moves a server that a port change left behind, but not one that was given
+// its port.
+func noServerCheck(url string, port int, elsewhere *serverlock.Holder) Check {
+	var why string
+	switch {
+	case elsewhere == nil:
+		why = "the next Claude Code session starts it, or run loadline serve"
+	case elsewhere.PortGiven:
+		why = fmt.Sprintf("the server on port %d, started with serve --port, holds the data directory, "+
+			"so none starts on port %d while it runs: run loadline stop --port %d", elsewhere.Port, port, elsewhere.Port)
+	default:
+		why = fmt.Sprintf("the server on port %d, from before the port changed, holds the data directory: "+
+			"run loadline install to move it to port %d", elsewhere.Port, port)
+	}
+	return Check{Name: "server", Status: Fail, Detail: "no Loadline server answers at " + url + "; " + why}
 }
 
 // diag is the part of the server's diagnostics the feed checks read: when

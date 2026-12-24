@@ -6,6 +6,12 @@ All notable changes to Loadline are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- When no server answers on the configured port, but one on another port holds the data directory,
+  `loadline doctor` and `loadline stop` name that one and say how to stop it. For one that a change
+  of `port` left on the old port, the doctor says to run `loadline install`, which moves it. (#91)
+
 ### Fixed
 
 - On Windows, install and `loadline doctor` skip a `PATH` entry that names no folder, such as `\\`
@@ -33,6 +39,13 @@ All notable changes to Loadline are recorded here. The format follows
   Before, `cmd.exe` could run another program in its place, or the dashboard did not open and
   Loadline did not say so. The refusal names the character: move the batch file to a folder with a
   plain name, or set `browser` to the browser's own program. (#92)
+- Between a change of `port` and the next `loadline install`, a server that a hook starts leaves
+  quietly when the new port is taken and nothing answers there, instead of logging that another
+  program has it: as a rule that is another server like it, waiting for the one on the old port. A
+  program that does answer there is named as before. (#91)
+- When install stops a `loadline serve --demo` on the configured port to start the server there, it
+  says so, instead of saying that it restarted the server. A demo's `/healthz` answer now says
+  `"demo": true`. (#91)
 - Ctrl+C stops `loadline serve` at once while it waits for another server to let go of the data
   directory. Before, it exited only once that wait, of up to ten seconds, was over. (#65)
 

@@ -2,10 +2,14 @@ package serverlock
 
 import (
 	"errors"
+	"math"
 	"os"
 
 	"golang.org/x/sys/windows"
 )
+
+// maxPID is the highest process ID that fits Windows' type for one, a DWORD.
+const maxPID = math.MaxUint32
 
 // lockFileEx is windows.LockFileEx. Tests replace it: no file system at
 // hand refuses locks.

@@ -12,8 +12,8 @@
 // wait out.
 //
 // The server that holds the lock records its port and process in the file,
-// so that a server that cannot start, or install, can name it: it may serve
-// another port than the one now configured.
+// so that a server that cannot start, install, the doctor and loadline stop
+// can name it: it may serve another port than the one now configured.
 package serverlock
 
 import (
@@ -151,8 +151,10 @@ func (l *Lock) write(record []byte) error {
 // with Release. A record can outlive its holder: one that ends without
 // Release, as a server that crashes or is ended does, leaves its record
 // behind once the system has let go of its lock. So the record names the
-// server that holds the lock only while the lock is held, and a caller
-// checks that it is before it reads.
+// server that holds the lock only while the lock is held, and a caller that
+// acts on it checks that it is before it reads. One that only names the
+// server, and may not take the lock to find out, goes by whether the
+// recorded process still runs.
 func ReadHolder(path string) (Holder, bool) {
 	file, err := os.Open(filepath.Clean(path))
 	if err != nil {
@@ -164,7 +166,7 @@ func ReadHolder(path string) (Holder, bool) {
 		return Holder{}, false
 	}
 	var h Holder
-	if err := json.Unmarshal(record, &h); err != nil || h.Port < 1 || h.Port > maxPort || h.PID < 1 {
+	if err := json.Unmarshal(record, &h); err != nil || h.Port < 1 || h.Port > maxPort || h.PID < 1 || int64(h.PID) > maxPID {
 		return Holder{}, false
 	}
 	return h, true

@@ -4,10 +4,15 @@ package serverlock
 
 import (
 	"errors"
+	"math"
 	"os"
 
 	"golang.org/x/sys/unix"
 )
+
+// maxPID is the highest process ID that fits the system's type for one, a
+// pid_t of 32 bits.
+const maxPID = math.MaxInt32
 
 // flock is unix.Flock. Tests replace it: no file system at hand refuses
 // locks.

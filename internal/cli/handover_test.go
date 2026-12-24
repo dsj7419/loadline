@@ -285,6 +285,48 @@ func TestInstall_HandsOverWhenTheNextServerAnswersAtOnce(t *testing.T) {
 	}
 }
 
+// A first install may find the demo that the README has a new user try on
+// the configured port. Install stops it, since the hooks' server needs that
+// port, and says so: no server restarted, and the sessions the demo's page
+// showed were made up.
+func TestInstall_SaysItStoppedADemoAndStartedTheServer(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// successor is the version of a server that has the port the moment
+		// the demo is gone, and empty when install starts one.
+		successor string
+	}{
+		{name: "install starts the server"},
+		{name: "a status line has started the server", successor: "0.1.1-test"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setVersion(t, "0.1.1-test")
+			_, dir, fake := handOverHome(t, func(f *fakeLoadline) { f.demo, f.successor = true, tc.successor })
+			if tc.successor != "" {
+				noStarts(t)
+			} else {
+				cli.SetServerSpawn(t, func(string, ...string) error {
+					fakeAt(t, fake.port, func(f *fakeLoadline) { f.version = "0.1.1-test" })
+					return nil
+				})
+			}
+
+			got := run(t, "install", "--config-dir", dir, "--yes")
+
+			want := fmt.Sprintf("Stopped the demo on port %d and started the Loadline server on 0.1.1-test; run loadline open to see its dashboard.\n", fake.port)
+			if got.code != 0 || got.stderr != "" || !strings.HasSuffix(got.stdout, want+restartNotice+"\n") {
+				t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
+			}
+			if strings.Contains(got.stdout, "Restarted") {
+				t.Errorf("stdout says a server restarted:\n%s", got.stdout)
+			}
+			if n := fake.stopsAsked(); n != 1 {
+				t.Errorf("the demo was asked to stop %d times, want once", n)
+			}
+		})
+	}
+}
+
 // What triggers the hand-over is a binary that install replaced, not a
 // version: with the binary as it was, the running server runs it already.
 func TestInstall_DoesNotHandOverWhenTheBinaryIsUnchanged(t *testing.T) {
