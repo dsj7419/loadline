@@ -110,10 +110,18 @@ html.has-dialog {
   display: grid;
   gap: 28px;
   padding-top: 20px;
+}
+
+.main > *,
+.sheet > *,
+.sheet-heading {
   transition: opacity 200ms ease;
 }
 
-.main.is-stale {
+/* The notice says why the rest is dimmed, so it is not. */
+.main.is-stale > :not(.notice),
+.sheet.is-stale > :not(.notice, .sheet-head),
+.sheet.is-stale .sheet-heading {
   opacity: 0.7;
 }
 
@@ -127,17 +135,55 @@ html.has-dialog {
   text-align: center;
 }
 
-.signed-out {
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
   padding: 12px 14px;
-  overflow-wrap: anywhere;
   background: color-mix(in srgb, var(--warn) 9%, var(--panel));
   border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--line));
   border-left: 3px solid var(--warn);
   border-radius: 8px;
 }
 
-.signed-out code {
+.notice p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notice code {
   font-size: 13px;
+}
+
+.notice-quiet {
+  padding: 8px 8px 8px 14px;
+  font-size: 13px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+/* Out of the grid, whose gap an empty line would otherwise double. */
+.notice-idle {
+  position: absolute;
+}
+
+.notice-action {
+  flex: none;
+  padding: 4px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--faint);
+  border-radius: 6px;
+}
+
+.notice-action:hover {
+  background: var(--panel2);
 }
 
 .panel {
@@ -234,11 +280,14 @@ html.has-dialog {
   border-radius: 50%;
 }
 
-.link-live .link-dot {
+.link-live .link-dot,
+.link-updated .link-dot {
   background: var(--ok);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
 }
 
+.link-outdated,
+.link-unreadable,
 .link-reconnecting,
 .link-signed_out {
   color: var(--warn);
@@ -249,6 +298,8 @@ html.has-dialog {
   animation: pulse 1.2s ease-in-out infinite;
 }
 
+.link-outdated .link-dot,
+.link-unreadable .link-dot,
 .link-signed_out .link-dot {
   background: var(--warn);
 }
@@ -571,7 +622,7 @@ button.notify:hover {
 }
 
 /* The grid's gap spaces it from the badge, without the margin fine print brings. */
-.credits-unrecorded {
+.credits-no-figures {
   margin-top: 0;
 }
 
@@ -757,7 +808,8 @@ button.notify:hover {
 .state-idle,
 .state-starting,
 .state-parked,
-.state-ended {
+.state-ended,
+.state-unrecognised {
   color: var(--muted);
 }
 
@@ -1022,6 +1074,18 @@ button.notify:hover {
     transform: translateX(24px);
     opacity: 0;
   }
+}
+
+/* In sight however far the panel is scrolled, and above what is dimmed. The
+   shadow covers what scrolls through the panel's padding above it. */
+.sheet > .notice {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin-bottom: 16px;
+  box-shadow:
+    0 0 0 8px var(--panel),
+    0 -12px 0 8px var(--panel);
 }
 
 /* The panel takes focus only from a click on its text, which needs no ring. */

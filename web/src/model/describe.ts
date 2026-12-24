@@ -15,6 +15,7 @@ export const stateLabels: Readonly<Record<SessionState, string>> = {
   error: 'Error',
   parked: 'Parked',
   ended: 'Ended',
+  unrecognised: 'Unknown state',
 };
 
 // How a session's time in its state reads: a live state counts how long, a
@@ -28,6 +29,7 @@ const timeVerbs: Readonly<Record<SessionState, { readonly verb: string; readonly
   error: { verb: 'failed', finished: false },
   parked: { verb: 'parked', finished: true },
   ended: { verb: 'ended', finished: true },
+  unrecognised: { verb: 'in this state', finished: false },
 };
 
 const idLength = 8;

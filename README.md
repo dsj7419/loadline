@@ -36,7 +36,8 @@ Loadline needs Claude Code 2.1.300 or later, on Windows, macOS or Linux.
    can delete the downloaded copy afterwards. Installing over a running server hands it over to
    the new binary: install asks the server to stop, waits until it has, and starts the new one. A
    server from 0.1.0 cannot be asked, so install prints how to end it once. Reload an open
-   dashboard afterwards. Run from an administrator's shell, or as root, install stops the old
+   dashboard afterwards: it says when it needs that and has a button for it, but one from 0.1.1 or
+   earlier says nothing. Run from an administrator's shell, or as root, install stops the old
    server but starts none, so that no server keeps those rights; run `loadline open` from a normal
    shell then. An upgrade on Windows while Loadline runs leaves the old binary as
    `bin\loadline.exe.old`; install removes it once nothing runs it. On macOS and Linux the running
@@ -424,6 +425,13 @@ It exits 1 when any check fails. Common fixes:
   names it too. If `loadline stop --port N` then finds no server there, that one has ended, or is
   about to, and the next one can start.
 - **"This sign-in link has expired or was already used".** Run `loadline open` for a new one.
+- **"This page is from another version than the Loadline server".** The server was replaced while
+  the dashboard was open, as an upgrade does, and the page cannot read what the new one sends.
+  Press **Reload**. Until then the page shows the last data it could read, dimmed, and leaves out
+  the number of alerts. A page from 0.1.1 or earlier stands still without saying so; reload it too.
+- **"The Loadline server sent something this page cannot read".** The page is not known to be from
+  another version, so this is likely a fault in Loadline. Press **Reload**; if the line comes back,
+  [open an issue](https://github.com/dsj7419/loadline/issues) with what `loadline version` prints.
 - **A browser extension acts on the dashboard window, or opens more windows like it.** The
   dashboard is in your normal profile, with your extensions: `browser` is `auto` or `firefox`,
   names a batch file, or names a browser that is not installed, which gives way to the system

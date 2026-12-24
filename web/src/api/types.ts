@@ -1,6 +1,14 @@
 // The dashboard's API: the JSON form of the server's tracker.View, field for
 // field. Every list is an array, never null, and every time is UTC.
 
+/**
+ * What readView puts in place of a value that the lists below do not hold, as
+ * a server newer than the page may send. It is part of each type, so that the
+ * compiler has every place that shows one say something neutral for it.
+ */
+export const unrecognised = 'unrecognised';
+export type Unrecognised = typeof unrecognised;
+
 export const sessionStates = [
   'starting',
   'working',
@@ -11,13 +19,13 @@ export const sessionStates = [
   'parked',
   'ended',
 ] as const;
-export type SessionState = (typeof sessionStates)[number];
+export type SessionState = (typeof sessionStates)[number] | Unrecognised;
 
 export const sessionKinds = ['interactive', 'background'] as const;
-export type SessionKind = (typeof sessionKinds)[number];
+export type SessionKind = (typeof sessionKinds)[number] | Unrecognised;
 
 export const authKinds = ['unknown', 'subscription', 'api_key', 'third_party'] as const;
-export type AuthKind = (typeof authKinds)[number];
+export type AuthKind = (typeof authKinds)[number] | Unrecognised;
 
 export const alertKinds = [
   'needs_you',
@@ -28,7 +36,7 @@ export const alertKinds = [
   'weekly_threshold',
   'context_high',
 ] as const;
-export type AlertKind = (typeof alertKinds)[number];
+export type AlertKind = (typeof alertKinds)[number] | Unrecognised;
 
 /**
  * Where an account's credit figures come from: worked out, or reported by its
@@ -36,7 +44,7 @@ export type AlertKind = (typeof alertKinds)[number];
  * but none are recorded for it and no spend limit was reported.
  */
 export const creditSources = ['estimate', 'reported', 'unrecorded'] as const;
-export type CreditSource = (typeof creditSources)[number];
+export type CreditSource = (typeof creditSources)[number] | Unrecognised;
 
 declare const brand: unique symbol;
 
@@ -48,6 +56,11 @@ export type Timestamp = string & { readonly [brand]: 'Timestamp' };
 
 /** A whole number: a count, a token total or a pid. Branded like Timestamp. */
 export type Int = number & { readonly [brand]: 'Int' };
+
+/** What the server says of itself as each connection to it begins. */
+export type ServerInfo = {
+  readonly version: string;
+};
 
 /** Everything the dashboard shows, as of generatedAt. */
 export type View = {

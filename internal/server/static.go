@@ -1,10 +1,13 @@
 package server
 
 import (
+	"bytes"
+	"html"
 	"io/fs"
 	"net/http"
 	"path"
 	"strings"
+	"time"
 )
 
 // contentTypes are the types of the files the UI is built from. The server
@@ -21,17 +24,29 @@ var contentTypes = map[string]string{
 	".txt":   "text/plain; charset=utf-8",
 }
 
+// versionMeta is the element of the built index.html that holds the version
+// the page is from, which the page compares with the version of each server
+// it connects to. It is built empty, which the page takes as unknown.
+const versionMeta = `<meta name="loadline-version" content="">`
+
 // staticHandler serves files the way http.FileServerFS does, except that it
 // never lists a directory: a directory without an index.html, like a path
 // that names nothing, is not found. Nil files serve nothing. Files of the
-// UI's types go out under the types in contentTypes.
+// UI's types go out under the types in contentTypes, and the index.html at
+// the root names the server's version.
+//
+// A browser asks for every file again on each load. The files keep their
+// names from version to version, so a script kept from an earlier one would
+// otherwise run in a page that names this one.
 //
 // It answers "not found" itself rather than through the file server, whose
 // error replies drop the Cache-Control header that API paths must keep.
 func (s *Server) staticHandler(files fs.FS) http.Handler {
 	var fileServer http.Handler
+	var index []byte
 	if files != nil {
 		fileServer = http.FileServerFS(files)
+		index = indexNaming(files, s.version)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if fileServer == nil {
@@ -46,8 +61,25 @@ func (s *Server) staticHandler(files fs.FS) http.Handler {
 		if contentType, known := contentTypes[strings.ToLower(path.Ext(name))]; known {
 			w = typedWriter{ResponseWriter: w, contentType: contentType}
 		}
+		w.Header().Set("Cache-Control", "no-cache")
+		if r.URL.Path == "/" && index != nil {
+			http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(index))
+			return
+		}
 		fileServer.ServeHTTP(w, r)
 	})
+}
+
+// indexNaming returns the index.html at the root of files with version in
+// its versionMeta, or nil when it cannot be read, which leaves the answer to
+// the file server.
+func indexNaming(files fs.FS, version string) []byte {
+	index, err := fs.ReadFile(files, "index.html")
+	if err != nil {
+		return nil
+	}
+	named := `<meta name="loadline-version" content="` + html.EscapeString(version) + `">`
+	return bytes.Replace(index, []byte(versionMeta), []byte(named), 1)
 }
 
 // served returns the file in files that urlPath serves, as http.FileServerFS

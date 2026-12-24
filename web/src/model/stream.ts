@@ -1,12 +1,20 @@
-import { isView } from '../api/guard';
+import { isServerInfo, readView } from '../api/guard';
 import type { View } from '../api/types';
+import { knownVersion } from './version';
 
 /**
- * Where the page's link to the server stands: live once a view arrives,
- * reconnecting while the connection fails, and signed out when the server
- * is up but refuses the page.
+ * Where the page's link to the server stands:
+ *
+ * - live: the page reads the server's views.
+ * - updated: it reads them, but the server is of another version, whose own
+ *   page a reload would bring.
+ * - outdated: it cannot read them, as the server is of another version.
+ * - unreadable: it cannot read them, though nothing says that the versions
+ *   differ, so that a reload may not help.
+ * - reconnecting: the connection fails.
+ * - signed_out: the server is up but refuses the page.
  */
-export type StreamStatus = 'live' | 'reconnecting' | 'signed_out';
+export type StreamStatus = 'live' | 'updated' | 'outdated' | 'unreadable' | 'reconnecting' | 'signed_out';
 
 /** What createStream works through, replaceable in tests. */
 export type StreamSeams = {
@@ -18,6 +26,11 @@ export type StreamSeams = {
    * down. Without it, a failure always reads as reconnecting.
    */
   readonly probe?: () => Promise<number>;
+  /**
+   * The version the page is from, or null when it is unknown, as it is
+   * without it. Then nothing is said about versions.
+   */
+  readonly pageVersion?: string | null;
 };
 
 // The waits before the first reconnects in a row. Later ones wait the most,
@@ -32,8 +45,9 @@ const unauthorized = 401;
  * Follows the server's stream of views at url and passes each valid one to
  * onView; a payload that is not a View is dropped. When the connection
  * fails, it closes it and reconnects after 1 s and then every 2 s, starting
- * over once a valid view arrives. onStatus hears each change: live once a
- * valid view arrives (an open connection alone proves nothing),
+ * over once a valid view arrives. onStatus hears each change: live or
+ * updated once a valid view arrives (an open connection alone proves
+ * nothing), outdated or unreadable once one that is not valid does, and
  * reconnecting when the connection fails. An EventSource cannot see why a
  * connection failed, so the first failure of each run asks the probe, and
  * later failures ask again for as long as the server gives no answer at all:
@@ -44,14 +58,15 @@ export function createStream(
   url: string,
   onView: (view: View) => void,
   onStatus: (status: StreamStatus) => void,
-  { eventSource = EventSource, probe }: StreamSeams = {},
+  { eventSource = EventSource, probe, pageVersion = null }: StreamSeams = {},
 ): () => void {
   let source: EventSource | null = null;
   let retry: ReturnType<typeof setTimeout> | null = null;
   let failures = 0;
   let status: StreamStatus | null = null;
   let stopped = false;
-  // Each view starts a new run of failures, which asks afresh.
+  // Each view, readable or not, comes from a server that has let the page in,
+  // so it starts a new run of failures, which asks afresh.
   let run = 0;
   let question: 'none' | 'asking' | 'answered' | 'unanswered' = 'none';
 
@@ -91,20 +106,34 @@ export function createStream(
     retry = null;
     const current = new eventSource(url);
     source = current;
+    // Unknown until the server names it, before its first view. A server from
+    // before 0.2.0 never does: it is of another version than this page, which
+    // only matters once the page cannot read its views.
+    let serverVersion: string | null = null;
+
+    current.addEventListener(
+      'server',
+      (event) => {
+        serverVersion = parseVersion(event.data);
+      },
+      { once: true },
+    );
 
     current.addEventListener('view', (event) => {
       if (current !== source) {
         return;
       }
-      const view = parseView(event.data);
+      run += 1;
+      question = 'none';
+      const view = readView(parseJSON(event.data));
+      const versionsDiffer = pageVersion !== null && serverVersion !== pageVersion;
       if (view === null) {
+        report(versionsDiffer ? 'outdated' : 'unreadable');
         return;
       }
       failures = 0;
-      run += 1;
-      question = 'none';
       onView(view);
-      report('live');
+      report(versionsDiffer && serverVersion !== null ? 'updated' : 'live');
     });
 
     current.addEventListener('error', () => {
@@ -138,16 +167,20 @@ export function createStream(
   };
 }
 
-function parseView(data: unknown): View | null {
+function parseVersion(data: unknown): string | null {
+  const server = parseJSON(data);
+  return isServerInfo(server) ? knownVersion(server.version) : null;
+}
+
+// The value in data, or undefined, which no payload holds, when data is not
+// JSON text.
+function parseJSON(data: unknown): unknown {
   if (typeof data !== 'string') {
-    return null;
+    return undefined;
   }
-  let payload: unknown;
   try {
-    payload = JSON.parse(data);
+    return JSON.parse(data);
   } catch {
-    // Malformed JSON is dropped like any other payload that is not a View.
-    return null;
+    return undefined;
   }
-  return isView(payload) ? payload : null;
 }

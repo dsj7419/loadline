@@ -232,7 +232,7 @@ func TestInstall_HandsOverAServerWhoseProcessCannotBeWatched(t *testing.T) {
 // sequences that retitle the terminal or erase the line, is "another
 // version".
 func TestInstall_HandsOverWhenTheNextServerAnswersAtOnce(t *testing.T) {
-	const stopIt = "run loadline stop, and a running session starts the new one.\n"
+	const stopIt = "run loadline stop, and a running session starts the new one; then reload an open dashboard.\n"
 	longest := "0.2.0-rc.1+" + strings.Repeat("a", 53)
 	for _, tc := range []struct {
 		name, successor, says string

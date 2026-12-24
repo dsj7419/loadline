@@ -1,8 +1,14 @@
 import { isTimestamp } from '../api/guard';
 import type { SessionView } from '../api/types';
 
-/** The page title, led by the number of current alerts when there are any: (2) Loadline. */
-export function alertTitle(count: number): string {
+/**
+ * The page title, led by the number of current alerts when there are any:
+ * (2) Loadline. Null is for a page that cannot tell how many there are.
+ */
+export function alertTitle(count: number | null): string {
+  if (count === null) {
+    return 'Not updating · Loadline';
+  }
   return Number.isInteger(count) && count > 0 ? `(${count}) Loadline` : 'Loadline';
 }
 

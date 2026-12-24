@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isView, viewSchema, type Schema } from '../src/api/guard';
-import { alertKinds, authKinds, creditSources } from '../src/api/types';
+import { isView, readView, viewSchema, type Schema } from '../src/api/guard';
+import { alertKinds, authKinds, creditSources, unrecognised } from '../src/api/types';
 
 // TestView_GoldenJSON in internal/tracker holds this file to the JSON of a
 // View that fills every field, so it is the API exactly as the server sends it.
@@ -261,9 +261,54 @@ describe('the View contract', () => {
     expect(isView(edit(golden, ['sessions', 0, 'addedLater'], 1))).toBe(true);
   });
 
+  it('reads the payload the server sends as it is', () => {
+    expect(readView(golden)).toEqual(golden);
+  });
+
+  it('reads fields it does not know as they are', () => {
+    const extended = edit(golden, ['sessions', 0, 'addedLater'], 'asleep');
+    expect(readView(extended)).toEqual(extended);
+  });
+
+  it.each<[string, Path]>([
+    ['session state', ['sessions', 0, 'state']],
+    ['session kind', ['sessions', 0, 'kind']],
+    ["state in a session's timeline", ['sessions', 0, 'timeline', 0, 'state']],
+    ['auth kind', ['accounts', 0, 'auth']],
+    ['credit source', ['accounts', 0, 'credits', 'source']],
+    ['alert kind', ['alerts', 0, 'kind']],
+  ])('reads an unknown %s as unrecognised, and all else as it is', (_, path) => {
+    expect(readView(edit(golden, path, 'added-later'))).toEqual(edit(golden, path, unrecognised));
+  });
+
+  it('reads no payload in which any one value has the wrong type', () => {
+    const accepted = everyValue
+      .filter(({ path, value }) => readView(edit(golden, path, wrongTypeFor(value))) !== null)
+      .map(({ path }) => show(path));
+    expect(accepted).toEqual([]);
+  });
+
+  it('reads no payload with any one field missing, but for those the server may leave out', () => {
+    const accepted = everyField
+      .filter(({ path }) => readView(edit(golden, path, absent)) !== null)
+      .map(({ path }) => show(path));
+    expect(accepted).toEqual(optionalIn(viewSchema, golden).map(show));
+  });
+
+  it.each<[string, Path, unknown]>([
+    ['a missing session state', ['sessions', 0, 'state'], absent],
+    ['null for a session state', ['sessions', 0, 'state'], null],
+    ['a number for a credit source', ['accounts', 0, 'credits', 'source'], 3],
+    ['NaN for an amount', ['sessions', 0, 'costUSD'], Number.NaN],
+    ['sessions keyed by ID', ['sessions'], { a: {} }],
+  ])('reads no payload with %s', (_, path, replacement) => {
+    expect(readView(edit(golden, path, replacement))).toBeNull();
+  });
+
   // Each row is wrapped because it.each spreads an array row into arguments,
   // which would turn the [] row into a call with no payload at all.
   it.each<[unknown]>([[null], [[]], ['view'], [42]])('rejects %j as a payload', (payload) => {
     expect(isView(payload)).toBe(false);
+    expect(readView(payload)).toBeNull();
   });
 });
