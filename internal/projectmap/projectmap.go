@@ -3,8 +3,11 @@
 package projectmap
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"path/filepath"
+	"slices"
 
 	"github.com/dsj7419/loadline/internal/domain"
 )
@@ -12,7 +15,7 @@ import (
 // Why New refuses a pattern.
 var (
 	ErrEmptyPattern        = errors.New("the pattern is empty")
-	ErrPatternTooLong      = errors.New("the pattern is longer than 1024 characters")
+	ErrPatternTooLong      = fmt.Errorf("the pattern is longer than %d characters", maxPatternRunes)
 	ErrControlCharacter    = errors.New("the pattern holds a control character")
 	ErrDotSegment          = errors.New("the pattern has a . or .. segment")
 	ErrDoubleStarInSegment = errors.New("the pattern has ** beside other characters in a segment")
@@ -57,12 +60,41 @@ type Match struct {
 }
 
 // Map assigns folders to accounts. A nil Map assigns none.
-type Map struct{}
+type Map struct {
+	entries []Entry // in the order given
+	rules   []rule  // the one that wins first
+}
+
+// rule is an entry made ready to match.
+type rule struct {
+	match   Match
+	pattern segments
+}
 
 // New returns the Map of entries, or an *EntryError for the first entry it
 // refuses. A relative pattern is no error here, but it matches nothing, so
 // callers check for one themselves.
-func New([]Entry) (*Map, error) { return &Map{}, nil }
+func New(entries []Entry) (*Map, error) {
+	rules := make([]rule, 0, len(entries))
+	listed := make(map[string]bool, len(entries))
+	for i, entry := range entries {
+		pattern, err := parsePattern(entry.Pattern)
+		if err != nil {
+			return nil, &EntryError{Index: i, Err: err}
+		}
+		if listed[pattern.String()] {
+			return nil, &EntryError{Index: i, Err: ErrDuplicatePattern}
+		}
+		listed[pattern.String()] = true
+		if filepath.IsAbs(entry.Pattern) {
+			rules = append(rules, rule{match: Match{Path: entry.Path, Account: entry.Account}, pattern: pattern})
+		}
+	}
+	// The sort is stable, so of two patterns with as many literal characters
+	// the one listed first stays first.
+	slices.SortStableFunc(rules, func(a, b rule) int { return cmp.Compare(b.pattern.literals(), a.pattern.literals()) })
+	return &Map{entries: slices.Clone(entries), rules: rules}, nil
+}
 
 // Resolve returns the entry that dir belongs to, and whether there is one: of
 // the entries whose pattern matches dir or a folder above it, the one with the
@@ -84,8 +116,33 @@ func (m *Map) Resolve(dir string) (Match, bool) {
 
 // resolve is Resolve, and counts the steps taken, so that tests can hold its
 // cost to a limit without a clock.
-func (*Map) resolve(string) (match Match, found bool, steps int) { return Match{}, false, 0 }
+func (m *Map) resolve(dir string) (match Match, found bool, steps int) {
+	// The key of an empty dir would be a folder named ".".
+	if m == nil || !filepath.IsAbs(dir) {
+		return Match{}, false, 0
+	}
+	path := split(dir)
+	for _, r := range m.rules {
+		covered, taken := r.pattern.covers(path)
+		steps += taken
+		if covered {
+			return r.match, true, steps
+		}
+	}
+	return Match{}, false, steps
+}
 
 // Patterns returns the patterns assigned to account, as the user wrote them
 // and in the order New was given them.
-func (*Map) Patterns(domain.ConfigDir) []string { return nil }
+func (m *Map) Patterns(account domain.ConfigDir) []string {
+	if m == nil {
+		return nil
+	}
+	var paths []string
+	for _, entry := range m.entries {
+		if entry.Account == account {
+			paths = append(paths, entry.Path)
+		}
+	}
+	return paths
+}
