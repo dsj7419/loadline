@@ -102,8 +102,8 @@ func TestSQLite_RestoresWhatWasCommittedBeforeACrash(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load after the crash: %v", err)
 	}
-	if skipped != 0 {
-		t.Errorf("Load after the crash skipped %d rows, want none", skipped)
+	if skipped != (Skipped{}) {
+		t.Errorf("Load after the crash skipped %+v, want none", skipped)
 	}
 	if len(got.Sessions) != 1 || got.Sessions[0] != committedSession() {
 		t.Errorf("sessions %+v, want only the committed %+v", got.Sessions, committedSession())

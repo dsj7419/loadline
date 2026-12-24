@@ -7,13 +7,17 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/store"
+	"github.com/dsj7419/loadline/internal/tracker"
 )
 
 // openHistory opens the server's history database beside the server, as
@@ -231,7 +235,121 @@ func TestServe_RestoresAroundARowItCannotRead(t *testing.T) {
 	if code := r.stop(t); code != 0 {
 		t.Errorf("Serve = %d, want 0", code)
 	}
-	if log := f.logText(); strings.Count(log, "history rows skipped") != 1 || !strings.Contains(log, "rows=1") {
-		t.Errorf("the log does not say once that one row was skipped:\n%s", log)
+	if log := f.logText(); strings.Count(log, "history rows skipped") != 1 || !strings.Contains(log, "accounts=0 sessions=1 others=0") {
+		t.Errorf("the log does not say once that one session was skipped:\n%s", log)
+	}
+}
+
+// execHistory runs statements on the server's history, as another program
+// would.
+func (f *serveFixture) execHistory(statements string) {
+	f.t.Helper()
+	db, err := sql.Open("sqlite", f.paths.DBFile)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.ExecContext(f.t.Context(), statements); err != nil {
+		f.t.Fatalf("%s: %v", statements, err)
+	}
+}
+
+// keepAccountAndSession leaves in the history what an earlier run kept: the
+// default dir's account, its session s1 with two subagents, and a sample of
+// the account's limits and a call of s1, each from an hour ago and from
+// before the retention.
+func (f *serveFixture) keepAccountAndSession() {
+	f.t.Helper()
+	dir, ctx := f.defaultDir(), f.t.Context()
+	history := f.openHistory()
+	session := domain.NewSession("s1", dir, t0.Add(-2*time.Hour))
+	session.State, session.StateAt, session.LastSeenAt, session.Subagents = domain.StateWorking, t0.Add(-time.Hour), t0.Add(-time.Hour), 2
+	session = session.WithSubagentIDs(domain.SubagentIDs{Running: []string{"agent-1", "agent-2"}})
+	errs := []error{
+		history.UpsertAccount(ctx, domain.Account{Dir: dir, Email: "kept@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription}),
+		history.UpsertSession(ctx, session),
+	}
+	for _, age := range []time.Duration{40 * 24 * time.Hour, time.Hour} {
+		at := t0.Add(-age)
+		errs = append(errs,
+			history.AddLimitSample(ctx, dir, domain.Limits{SevenDay: &domain.Window{UsedPct: 40}, ObservedAt: at}),
+			history.AddUsage(ctx, dir, domain.APIRequest{At: at, Session: "s1", Model: "claude-opus-5-5", CostUSD: 0.25}))
+	}
+	if err := errors.Join(append(errs, history.Close())...); err != nil {
+		f.t.Fatalf("keep a history: %v", err)
+	}
+}
+
+// A newer Loadline may leave a word in a row that this one does not know. The
+// server learns the account and the session anew, and what it learns goes
+// anywhere but over their rows, so that a Loadline that can read them finds
+// all they held. What s1 did meanwhile is no part of its timeline, which
+// would no longer fit its row.
+func TestServe_KeepsTheRowsItCannotRead(t *testing.T) {
+	f := newServeFixture(t)
+	f.writeConfig(`{"idleExitMinutes": 0, "accounts": [{"configDir": "~/.claude", "label": "Main"}]}`)
+	dir := f.defaultDir()
+	f.keepAccountAndSession()
+	f.execHistory(`UPDATE accounts SET auth = 'passkey'; UPDATE sessions SET kind = 'remote'`)
+	before := cli.EveryRow(t, f.paths.DBFile)
+	f.claude.setAgents(dir, `[{"sessionId":"s1","kind":"interactive","pid":4242,"status":"busy","cwd":"/work"}]`)
+
+	r := f.start()
+	client := forward.Client{BaseURL: forward.LoopbackURL(f.port), Token: f.token()}
+	f.waitArmed(24 * time.Hour)
+	f.hook(dir, "s1", "Stop")
+	f.send(forward.StatusPath, f.envelope(protocol.KindStatus, dir, t0, `{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"rate_limits":{"seven_day":{"used_percentage":50}}}`))
+	cli.SendCall(t, client, "s1", t0)
+	var account tracker.AccountView
+	waitFor(t, "the account's probe", func() bool {
+		account, _ = accountByDir(f.snapshot(), dir)
+		return account.Email == "dev@example.com"
+	})
+	session, ok := sessionByID(f.snapshot(), "s1")
+	if !ok || session.Model != "Opus 5.5" || session.Subagents != 0 || account.Label != "Main" || account.Plan == "Max 20x" || account.SevenDay == nil {
+		t.Errorf("the dashboard shows %+v and %+v, want the account and s1 as this run knows them", account, session)
+	}
+	f.clock.Advance(24 * time.Hour)
+	f.waitArmed(24 * time.Hour)
+	if code := r.stop(t); code != 0 {
+		t.Errorf("Serve = %d, want 0", code)
+	}
+
+	after := cli.EveryRow(t, f.paths.DBFile)
+	for _, table := range []string{"accounts", "sessions", "state_changes"} {
+		if !reflect.DeepEqual(after[table], before[table]) {
+			t.Errorf("%s hold\n%v\nafter the run, want them as they were:\n%v", table, after[table], before[table])
+		}
+	}
+	// The other tables go on: they lose the row from before the retention,
+	// and gain what the run saw.
+	for table, kept := range map[string][][]any{
+		"limit_samples": before["limit_samples"][1:], "usage_minutes": before["usage_minutes"][1:],
+	} {
+		if n := len(kept); len(after[table]) <= n || !reflect.DeepEqual(after[table][:n], kept) {
+			t.Errorf("%s hold\n%v\nafter the run, want more after\n%v", table, after[table], kept)
+		}
+	}
+	log := f.logText()
+	if strings.Count(log, "level=WARN") != 1 || strings.Contains(log, "level=ERROR") ||
+		!strings.Contains(log, `msg="history rows skipped: this version cannot read them and leaves them as they are; a newer loadline may be able to read them" accounts=1 sessions=1 others=0`) {
+		t.Errorf("the log does not say, as its one problem, that an account and a session were left out and are kept:\n%s", log)
+	}
+
+	// claude answers nothing now, so what the next server shows is what the
+	// history gave it.
+	f.claude.fail = errors.New("locate claude: executable file not found")
+	f.execHistory(`UPDATE accounts SET auth = 'subscription'; UPDATE sessions SET kind = 'interactive'`)
+	f.start()
+
+	account, _ = accountByDir(f.snapshot(), dir)
+	if account.Email != "kept@example.com" || account.Plan != "Max 20x" || account.Auth != domain.AuthSubscription {
+		t.Errorf("a server that can read the account shows %+v, want what its row held", account)
+	}
+	session, ok = sessionByID(f.snapshot(), "s1")
+	timeline := []tracker.TransitionView{{At: t0.Add(-time.Hour), State: domain.StateWorking}}
+	if !ok || session.Subagents != 2 || !session.StartedAt.Equal(t0.Add(-2*time.Hour)) || !session.StateAt.Equal(t0.Add(-time.Hour)) ||
+		session.State != domain.StateWorking || !reflect.DeepEqual(session.Timeline, timeline) {
+		t.Errorf("a server that can read s1 shows %+v, want what its row held and the timeline %+v", session, timeline)
 	}
 }

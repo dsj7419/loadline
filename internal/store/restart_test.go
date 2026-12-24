@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"encoding/json"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -296,5 +297,89 @@ func TestTracker_ACallBegunAfterTheLimitStaysOnCreditsAfterARestart(t *testing.T
 
 			assertARestartChangesNothing(t, run)
 		})
+	}
+}
+
+// run has a new tracker go through one run of the server over s, at sec: it
+// restores what the history kept and records what play does. It returns what
+// the tracker shows at the end.
+func run(t *testing.T, s *store.SQLite, sec int, play func(tr *tracker.Tracker)) tracker.View {
+	t.Helper()
+	clock := &manualClock{}
+	clock.Set(at(sec))
+	restored, _, err := s.Load(t.Context(), at(sec-30*days))
+	must(t, err)
+	rec, _ := newRecorder(t, s)
+	tr := newCreditsTracker(t, clock, nil, 30, rec)
+	tr.Restore(restored)
+	play(tr)
+	v := tr.Snapshot()
+	closeRecorder(t, rec)
+	return v
+}
+
+// A run that cannot read a session's row keeps nothing of what the session
+// does, so the row and its timeline never tell two stories. To the next run
+// that can read the row, it is as if the server had been off meanwhile.
+func TestRestart_ASessionWhoseRowCouldNotBeReadMeanwhile(t *testing.T) {
+	poll := func(status string) []domain.Poll {
+		return []domain.Poll{{At: at(7200), Dir: dirA, Session: s1, PID: 4242, Status: status}}
+	}
+	for name, tt := range map[string]struct {
+		before, meanwhile string
+		shown             domain.State
+		polls             []domain.Poll
+		want              []tracker.TransitionView
+	}{
+		"it ended": {
+			before: "PermissionRequest", meanwhile: "SessionEnd", shown: domain.StateEnded,
+			want: []tracker.TransitionView{
+				{At: at(-3600), State: domain.StateNeedsYou, Reason: "permission prompt"}, {At: at(7200), State: domain.StateEnded, Reason: "lost"},
+			},
+		},
+		"it went idle and is busy again": {
+			before: "UserPromptSubmit", meanwhile: "Stop", shown: domain.StateIdle, polls: poll("busy"),
+			want: []tracker.TransitionView{{At: at(-3600), State: domain.StateWorking}},
+		},
+		"it went idle and still is": {
+			before: "UserPromptSubmit", meanwhile: "Stop", shown: domain.StateIdle, polls: poll("idle"),
+			want: []tracker.TransitionView{{At: at(-3600), State: domain.StateWorking}, {At: at(7200), State: domain.StateIdle}},
+		},
+	} {
+		for _, server := range []string{"on", "off"} {
+			t.Run(name+", server "+server, func(t *testing.T) {
+				s, path := openStore(t)
+				db := rawDB(t, path)
+				hook := func(name string, sec int) func(*tracker.Tracker) {
+					return func(tr *tracker.Tracker) {
+						tr.Apply(domain.Hook{At: at(sec), Dir: dirA, Session: s1, PID: 4242, Name: name})
+					}
+				}
+				run(t, s, -3600, hook(tt.before, -3600))
+				if server == "on" {
+					execDB(t, db, `UPDATE sessions SET kind = 'remote'`)
+					if v := run(t, s, 0, hook(tt.meanwhile, 0)); len(v.Sessions) != 1 || v.Sessions[0].State != tt.shown {
+						t.Errorf("the run that cannot read the row shows %+v, want s1 %v", v.Sessions, tt.shown)
+					}
+					execDB(t, db, `UPDATE sessions SET kind = 'interactive'`)
+				}
+
+				v := run(t, s, 7200, func(tr *tracker.Tracker) { tr.ApplyPoll(dirA, at(7200), tt.polls) })
+
+				if len(v.Sessions) != 1 || !reflect.DeepEqual(v.Sessions[0].Timeline, tt.want) {
+					t.Fatalf("after its first poll the run shows %+v, want s1 with the timeline %+v", v.Sessions, tt.want)
+				}
+				if got, last := v.Sessions[0], tt.want[len(tt.want)-1]; got.State != last.State || !got.StateAt.Equal(last.At) {
+					t.Errorf("s1 is %v since %v, and its timeline ends in %v at %v", got.State, got.StateAt, last.State, last.At)
+				}
+				var kept []tracker.TransitionView
+				for _, change := range load(t, s, at(-3600)).Timelines[s1] {
+					kept = append(kept, tracker.TransitionView{At: change.At, State: change.State, Reason: change.Reason})
+				}
+				if !reflect.DeepEqual(kept, tt.want) {
+					t.Errorf("the history keeps the timeline %+v, want %+v", kept, tt.want)
+				}
+			})
+		}
 	}
 }

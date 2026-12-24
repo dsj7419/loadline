@@ -21,7 +21,7 @@ const (
 // historyDB is what the server asks of the history database beside the
 // recorder's writes. *store.SQLite is one.
 type historyDB interface {
-	Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped int, err error)
+	Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped store.Skipped, err error)
 	Prune(ctx context.Context, before time.Time) error
 	Close() error
 }
@@ -111,8 +111,9 @@ func (h *history) restore(ctx context.Context, t *tracker.Tracker) *history {
 		h.closeDB()
 		return nil
 	}
-	if skipped > 0 {
-		h.log.Warn("history rows skipped: they could not be read", "rows", skipped)
+	if skipped != (store.Skipped{}) {
+		h.log.Warn("history rows skipped: this version cannot read them and leaves them as they are; a newer loadline may be able to read them",
+			"accounts", skipped.Accounts, "sessions", skipped.Sessions, "others", skipped.Others)
 	}
 	// Recording begins before the restore, which records nothing itself, so
 	// that no change to what it restores goes unrecorded.

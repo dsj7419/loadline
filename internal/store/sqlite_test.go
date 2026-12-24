@@ -75,8 +75,8 @@ func load(t *testing.T, s *store.SQLite, since time.Time) tracker.Restored {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	if skipped != 0 {
-		t.Fatalf("Load skipped %d rows, want none", skipped)
+	if skipped != (store.Skipped{}) {
+		t.Fatalf("Load skipped %+v, want none", skipped)
 	}
 	return restored
 }
@@ -410,14 +410,190 @@ func TestSQLite_LoadSkipsTheRowsItCannotRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load = %v, want the readable rows", err)
 	}
-	if skipped != 4 {
-		t.Errorf("skipped %d rows, want the 4 damaged", skipped)
+	if want := (store.Skipped{Accounts: 1, Sessions: 2, Others: 1}); skipped != want {
+		t.Errorf("skipped %+v, want the damaged %+v", skipped, want)
 	}
 	if len(got.Sessions) != 1 || got.Sessions[0].ID != s1 || len(got.Accounts) != 1 || got.Accounts[0].Dir != dirA {
 		t.Errorf("sessions %+v and accounts %+v, want s1 and %s", got.Sessions, got.Accounts, dirA)
 	}
 	if len(got.Timelines[s1]) != 0 {
 		t.Errorf("s1's timeline %+v, want its damaged change left out", got.Timelines[s1])
+	}
+}
+
+// execDB runs a statement on a database opened without the store.
+func execDB(t *testing.T, db *sql.DB, statement string) {
+	t.Helper()
+	if _, err := db.ExecContext(t.Context(), statement); err != nil {
+		t.Fatalf("%s: %v", statement, err)
+	}
+}
+
+// rowOf returns the one row query finds, as the database holds it.
+func rowOf(t *testing.T, db *sql.DB, query string) []any {
+	t.Helper()
+	rows, err := db.QueryContext(t.Context(), query)
+	if err != nil {
+		t.Fatalf("%s: %v", query, err)
+	}
+	defer func() { _ = rows.Close() }()
+	columns, err := rows.Columns()
+	must(t, err)
+	row, into := make([]any, len(columns)), make([]any, len(columns))
+	for i := range row {
+		into[i] = &row[i]
+	}
+	if !rows.Next() {
+		t.Fatalf("%s: no row (%v)", query, rows.Err())
+	}
+	must(t, rows.Scan(into...))
+	return row
+}
+
+// What a write would put in place of a row this version cannot read is only
+// what one run learned. The row stays for a version that can read it.
+func TestSQLite_LeavesASessionItCannotReadAsItIs(t *testing.T) {
+	for column, tt := range map[string]struct{ damage, repair string }{
+		"kind":         {`UPDATE sessions SET kind = 'remote' WHERE id = 's1'`, `UPDATE sessions SET kind = 'interactive' WHERE id = 's1'`},
+		"state":        {`UPDATE sessions SET state = 'asleep' WHERE id = 's1'`, `UPDATE sessions SET state = 'working' WHERE id = 's1'`},
+		"subagent_ids": {`UPDATE sessions SET subagent_ids = '[' WHERE id = 's1'`, `UPDATE sessions SET subagent_ids = '{}' WHERE id = 's1'`},
+		"metrics_json": {`UPDATE sessions SET metrics_json = '{' WHERE id = 's1'`, `UPDATE sessions SET metrics_json = '{}' WHERE id = 's1'`},
+		"state_at":     {`UPDATE sessions SET state_at = NULL WHERE id = 's1'`, `UPDATE sessions SET state_at = 1795283900000 WHERE id = 's1'`},
+		"started_at":   {`UPDATE sessions SET started_at = NULL WHERE id = 's1'`, `UPDATE sessions SET started_at = 1795276800000 WHERE id = 's1'`},
+		"last_seen_at": {`UPDATE sessions SET last_seen_at = NULL WHERE id = 's1'`, `UPDATE sessions SET last_seen_at = 1795283900000 WHERE id = 's1'`},
+	} {
+		t.Run(column, func(t *testing.T) {
+			s, path := openStore(t)
+			ctx := t.Context()
+			must(t, s.UpsertSession(ctx, sessionAt(s1, domain.StateWorking, -100)))
+			must(t, s.UpsertSession(ctx, sessionAt(s2, domain.StateWorking, -100)))
+			db := rawDB(t, path)
+			execDB(t, db, tt.damage)
+			const query = `SELECT * FROM sessions WHERE id = 's1'`
+			before := rowOf(t, db, query)
+			if _, skipped, err := s.Load(ctx, at(-3600)); err != nil || skipped != (store.Skipped{Sessions: 1}) {
+				t.Errorf("Load skipped %+v (%v), want the one session", skipped, err)
+			}
+
+			for _, id := range []domain.SessionID{s1, s2} {
+				must(t, s.UpsertSession(ctx, sessionAt(id, domain.StateIdle, 0)))
+				must(t, s.UpsertSession(ctx, sessionAt(id, domain.StateIdle, 5)))
+				must(t, s.UpsertSession(ctx, sessionAt(id, domain.StateWorking, 10)))
+			}
+
+			if after := rowOf(t, db, query); !reflect.DeepEqual(after, before) {
+				t.Errorf("the row holds\n%v\nwant it as it was\n%v", after, before)
+			}
+			execDB(t, db, tt.repair)
+			got := load(t, s, at(-3600))
+			if len(got.Sessions) != 2 || !got.Sessions[0].LastSeenAt.Equal(at(-100)) || !got.Sessions[1].LastSeenAt.Equal(at(10)) {
+				t.Errorf("sessions %+v, want s1 as it was and s2 as it stands", got.Sessions)
+			}
+			want := []domain.Transition{
+				{At: at(-100), State: domain.StateWorking}, {At: at(0), State: domain.StateIdle}, {At: at(10), State: domain.StateWorking},
+			}
+			if !reflect.DeepEqual(got.Timelines[s1], want[:1]) || !reflect.DeepEqual(got.Timelines[s2], want) {
+				t.Errorf("timelines %+v, want s1's to end where its row does, and s2's to be\n%+v", got.Timelines, want)
+			}
+		})
+	}
+}
+
+func TestSQLite_LeavesAnAccountItCannotReadAsItIs(t *testing.T) {
+	s, path := openStore(t)
+	ctx := t.Context()
+	must(t, s.UpsertAccount(ctx, fullAccount(dirA)))
+	must(t, s.UpsertAccount(ctx, fullAccount(dirB)))
+	db := rawDB(t, path)
+	execDB(t, db, `UPDATE accounts SET auth = 'passkey' WHERE dir = '/home/dev/.claude'`)
+	const query = `SELECT * FROM accounts WHERE auth = 'passkey'`
+	before := rowOf(t, db, query)
+
+	for _, dir := range []domain.ConfigDir{dirA, dirB} {
+		must(t, s.UpsertAccount(ctx, domain.Account{Dir: dir, Email: "new@example.com"}))
+		must(t, s.AddLimitSample(ctx, dir, domain.Limits{SevenDay: &domain.Window{UsedPct: 50}, ObservedAt: at(0)}))
+		must(t, s.AddUsage(ctx, dir, domain.APIRequest{At: at(0), Session: domain.SessionID(dir), Model: opus, CostUSD: 1}))
+	}
+
+	if after := rowOf(t, db, query); !reflect.DeepEqual(after, before) {
+		t.Errorf("the row holds\n%v\nwant it as it was\n%v", after, before)
+	}
+	execDB(t, db, `UPDATE accounts SET auth = 'subscription' WHERE auth = 'passkey'`)
+	got := load(t, s, at(-3600))
+	if len(got.Accounts) != 2 || !reflect.DeepEqual(got.Accounts[0], fullAccount(dirA)) || got.Accounts[1].Email != "new@example.com" {
+		t.Errorf("accounts %+v, want %s as it was and %s as it stands", got.Accounts, dirA, dirB)
+	}
+	if len(got.Samples[dirA].SevenDay) != 1 || len(got.Usage) != 2 {
+		t.Errorf("samples %+v and usage %+v, want those of both accounts", got.Samples, got.Usage)
+	}
+}
+
+// The retention holds for a session that cannot be read as for any other:
+// its times can, and nothing else would ever delete it. A session that goes
+// on after that is recorded like a new one.
+func TestSQLite_PrunesASessionItCannotRead(t *testing.T) {
+	s, path := openStore(t)
+	ctx := t.Context()
+	must(t, s.UpsertSession(ctx, sessionAt(s1, domain.StateWorking, -100)))
+	must(t, s.UpsertSession(ctx, sessionAt(s1, domain.StateWorking, -50)))
+	db := rawDB(t, path)
+	execDB(t, db, `UPDATE sessions SET kind = 'remote'`)
+	const query = `SELECT * FROM sessions`
+	before := rowOf(t, db, query)
+
+	// This takes its only state change, and leaves the session.
+	must(t, s.Prune(ctx, at(-50)))
+	must(t, s.UpsertSession(ctx, sessionAt(s1, domain.StateIdle, 0)))
+
+	if after := rowOf(t, db, query); !reflect.DeepEqual(after, before) {
+		t.Errorf("a prune of what is older left\n%v\nwant it as it was\n%v", after, before)
+	}
+
+	must(t, s.Prune(ctx, at(-49)))
+	must(t, s.UpsertSession(ctx, sessionAt(s1, domain.StateWorking, 10)))
+
+	got := load(t, s, at(-3600))
+	if len(got.Sessions) != 1 || !got.Sessions[0].LastSeenAt.Equal(at(10)) || len(got.Timelines[s1]) != 1 {
+		t.Errorf("sessions %+v with timeline %+v, want s1 recorded anew once its row was pruned", got.Sessions, got.Timelines[s1])
+	}
+}
+
+// Only damage leaves a session without the time it was last seen. The
+// retention then goes by the next best time the row holds, so that a row the
+// log says is kept is not deleted a moment later.
+func TestSQLite_AgesASessionWithoutItsLastSeenTimeByAnother(t *testing.T) {
+	for name, damage := range map[string]string{
+		"the time of its state": `UPDATE sessions SET last_seen_at = NULL, ended_at = NULL`,
+		"its start":             `UPDATE sessions SET last_seen_at = NULL, ended_at = NULL, started_at = state_at, state_at = NULL`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, path := openStore(t)
+			ctx := t.Context()
+			must(t, s.UpsertSession(ctx, sessionAt(s1, domain.StateEnded, -100)))
+			db := rawDB(t, path)
+			execDB(t, db, damage)
+			sessions := func() int {
+				n, ok := rowOf(t, db, `SELECT count(*) FROM sessions`)[0].(int64)
+				if !ok {
+					t.Fatal("the count is no number")
+				}
+				return int(n)
+			}
+
+			for sec, want := range map[int]int{-100: 1, -99: 0} {
+				if _, skipped, err := s.Load(ctx, at(sec)); err != nil || skipped != (store.Skipped{Sessions: want}) {
+					t.Errorf("Load from %d s on skipped %+v (%v), want %d sessions", sec, skipped, err, want)
+				}
+			}
+			must(t, s.Prune(ctx, at(-100)))
+			if n := sessions(); n != 1 {
+				t.Errorf("%d sessions after a prune of what is older, want it kept", n)
+			}
+			must(t, s.Prune(ctx, at(-99)))
+			if n := sessions(); n != 0 {
+				t.Errorf("%d sessions after a prune of what is newer too, want none", n)
+			}
+		})
 	}
 }
 
