@@ -1,6 +1,8 @@
 package cli_test
 
 import (
+	"bytes"
+	"context"
 	"database/sql"
 	"errors"
 	"io/fs"
@@ -116,6 +118,57 @@ func TestServe_RunsWithoutHistoryWhenTheDatabaseIsNewer(t *testing.T) {
 	}
 	if version != 99 || objects != 0 {
 		t.Errorf("the database is at version %d with %d schema objects, want it left at 99 with none", version, objects)
+	}
+}
+
+// stopBeforeHistory returns a context for one Serve call that ends once the
+// server has the history's lock and its log, and is about to open the
+// history: removing the binaries earlier upgrades moved aside comes between.
+func stopBeforeHistory(t *testing.T) context.Context {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	cli.AfterAsideRemoval(t, cancel)
+	return ctx
+}
+
+// A server stopped as it starts, as by Ctrl+C, before it has opened the
+// history is only leaving. Nothing is wrong with the history, and a warning
+// would send the user looking for a fault.
+func TestServe_StoppedBeforeItOpensTheHistoryWarnsOfNothing(t *testing.T) {
+	f := newServeFixture(t)
+	ctx := stopBeforeHistory(t)
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Serve(ctx, f.options(), cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+
+	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
+	}
+	log := f.logText()
+	if strings.Contains(log, "level=WARN") || strings.Contains(log, "level=ERROR") {
+		t.Errorf("the stopped server logged a problem:\n%s", log)
+	}
+	if !strings.Contains(log, `msg="loadline stopped"`) {
+		t.Errorf("the log does not show the server stopping as it always does:\n%s", log)
+	}
+}
+
+// A database that cannot be opened for a reason of its own is a fault to
+// look into, even when the server is stopped at the same moment.
+func TestServe_StoppedAsItsDatabaseCannotBeOpenedStillWarns(t *testing.T) {
+	f := newServeFixture(t)
+	f.paths.DBFile += "?"
+	ctx := stopBeforeHistory(t)
+	var stdout, stderr bytes.Buffer
+
+	code := cli.Serve(ctx, f.options(), cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+
+	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
+		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
+	}
+	if log := f.logText(); !strings.Contains(log, "history is off") || !strings.Contains(log, "the path holds a '?'") {
+		t.Errorf("the log does not say the history is off for a path it cannot use:\n%s", log)
 	}
 }
 

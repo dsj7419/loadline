@@ -152,39 +152,50 @@ func (s *SQLite) Close() error {
 // UpsertSession stores the session as it now stands, and a state change
 // when its state differs from the stored one or the session is new.
 func (s *SQLite) UpsertSession(ctx context.Context, session domain.Session) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error { return upsertSession(ctx, tx, session) })
+	return inTx(ctx, s.db, func(tx *sql.Tx) error { return upsertSession(ctx, tx, session) })
 }
 
 // UpsertAccount stores the account as it now stands.
 func (s *SQLite) UpsertAccount(ctx context.Context, a domain.Account) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error { return upsertAccount(ctx, tx, a) })
+	return inTx(ctx, s.db, func(tx *sql.Tx) error { return upsertAccount(ctx, tx, a) })
 }
 
 // AddLimitSample stores a sample of each window limits holds, as of its
 // ObservedAt.
 func (s *SQLite) AddLimitSample(ctx context.Context, dir domain.ConfigDir, limits domain.Limits) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error { return addLimitSample(ctx, tx, dir, limits) })
+	return inTx(ctx, s.db, func(tx *sql.Tx) error { return addLimitSample(ctx, tx, dir, limits) })
 }
 
 // AddUsage adds a model call to the usage of its minute, session and model.
 func (s *SQLite) AddUsage(ctx context.Context, dir domain.ConfigDir, r domain.APIRequest) error {
-	return s.inTx(ctx, func(tx *sql.Tx) error { return addUsage(ctx, tx, dir, r) })
+	return inTx(ctx, s.db, func(tx *sql.Tx) error { return addUsage(ctx, tx, dir, r) })
 }
 
 // inTx runs write in a transaction, which it commits when write succeeds.
-func (s *SQLite) inTx(ctx context.Context, write func(*sql.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+func inTx(ctx context.Context, db *sql.DB, write func(*sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
 	if err := write(tx); err != nil {
 		_ = tx.Rollback()
-		return err
+		return whyDone(ctx, err)
 	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit: %w", err)
+		return fmt.Errorf("commit: %w", whyDone(ctx, err))
 	}
 	return nil
+}
+
+// whyDone returns err, the error of a transaction begun on ctx, or ctx's own
+// when that is the reason for it. Once ctx ends, database/sql rolls the
+// transaction back, and all that a statement or the commit may then learn is
+// that the transaction is over.
+func whyDone(ctx context.Context, err error) error {
+	if errors.Is(err, sql.ErrTxDone) && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 const (
@@ -620,7 +631,7 @@ const (
 // restart.
 func (s *SQLite) Prune(ctx context.Context, before time.Time) error {
 	cut := before.UnixMilli()
-	return s.inTx(ctx, func(tx *sql.Tx) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
 		// A row that cannot be read is pruned all the same, and stands for
 		// nothing.
 		carried, err := (&loader{tx: tx}).carried(ctx, cut)

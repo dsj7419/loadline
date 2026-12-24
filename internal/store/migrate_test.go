@@ -1,9 +1,12 @@
 package store
 
 import (
+	"context"
 	"database/sql"
+	"errors"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -96,5 +99,104 @@ func TestSQLite_AMinuteWithAnUnknownStartKeepsNone(t *testing.T) {
 
 	if len(got) != 1 || !got[0].BeganAt.IsZero() || got[0].Requests != 7 || got[0].CostUSD != 1.5 {
 		t.Errorf("usage %+v, want the row's seven calls with no start", got)
+	}
+}
+
+// newDB returns a new database, migrated, with its one connection.
+func newDB(t *testing.T) *sql.DB {
+	t.Helper()
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "loadline.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s.db
+}
+
+// finds is how a caller of inTx finds that its transaction is over.
+var finds = map[string]func(context.Context, *sql.Tx) error{
+	"by a statement": func(ctx context.Context, tx *sql.Tx) error {
+		_, err := schemaVersion(ctx, tx)
+		return err
+	},
+	"by the commit": func(context.Context, *sql.Tx) error { return nil },
+}
+
+// A context that ends within a transaction has it rolled back, and a
+// statement or the commit then learns only that it is over. That its context
+// ended is what the caller has to know.
+func TestInTx_SaysThatItsContextEnded(t *testing.T) {
+	for name, find := range finds {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			db := newDB(t)
+
+			err := inTx(ctx, db, func(tx *sql.Tx) error {
+				cancel()
+				// The database's one connection is free again once the
+				// rollback is done.
+				if err := db.PingContext(t.Context()); err != nil {
+					t.Fatalf("wait for the rollback: %v", err)
+				}
+				return find(t.Context(), tx)
+			})
+
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("inTx = %v, want context.Canceled", err)
+			}
+		})
+	}
+}
+
+// A transaction that was over for another reason is a mistake to report as
+// it is.
+func TestInTx_OfAFinishedTransactionSaysSo(t *testing.T) {
+	for name, find := range finds {
+		t.Run(name, func(t *testing.T) {
+			err := inTx(t.Context(), newDB(t), func(tx *sql.Tx) error {
+				if err := tx.Rollback(); err != nil {
+					t.Fatalf("Rollback: %v", err)
+				}
+				return find(t.Context(), tx)
+			})
+
+			if !errors.Is(err, sql.ErrTxDone) {
+				t.Errorf("inTx = %v, want sql.ErrTxDone", err)
+			}
+		})
+	}
+}
+
+// A commit that fails for a reason of its own keeps that reason.
+func TestInTx_KeepsTheReasonItsCommitFailedFor(t *testing.T) {
+	err := inTx(t.Context(), newDB(t), func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(t.Context(), `
+			PRAGMA defer_foreign_keys = ON;
+			INSERT INTO state_changes (session, state, reason) VALUES ('no such session', '', '');`)
+		if err != nil {
+			t.Fatalf("break a foreign key: %v", err)
+		}
+		return nil
+	})
+
+	if err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
+		t.Errorf("inTx over a broken foreign key = %v, want that reason", err)
+	}
+}
+
+// So does a write that fails, even when the context has ended by then.
+func TestInTx_KeepsTheReasonItsWriteFailedFor(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	broken := errors.New("disk I/O error")
+
+	err := inTx(ctx, newDB(t), func(*sql.Tx) error {
+		cancel()
+		return broken
+	})
+
+	if !errors.Is(err, broken) || errors.Is(err, context.Canceled) {
+		t.Errorf("inTx = %v, want %v", err, broken)
 	}
 }

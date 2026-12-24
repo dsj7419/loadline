@@ -152,8 +152,9 @@ func SetElevated(t *testing.T, elevated bool) {
 	t.Cleanup(func() { isElevated = previous })
 }
 
-// AfterAsideRemoval runs after each try install makes at removing the
-// binaries earlier upgrades moved aside, for the rest of the test.
+// AfterAsideRemoval runs after each try install, or a server that starts,
+// makes at removing the binaries earlier upgrades moved aside, for the rest
+// of the test.
 func AfterAsideRemoval(t *testing.T, after func()) {
 	t.Helper()
 
