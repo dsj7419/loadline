@@ -360,8 +360,9 @@ you record for it in `config.json`:
 ```
 
 Add an entry each time you buy credits; `addedAt` is an RFC 3339 time with its offset. The account
-card shows the estimate, marked with ≈ (`Credits ≈ $6.40 of $20 used · $13.60 left`), and an
-ON CREDITS badge while the account is on them. Loadline alerts when an account starts using credits
+card shows the estimate, marked with ≈ (`Credits ≈ $6.40 of $20 used · $13.60 left`). Its ON CREDITS
+badge shows whenever a subscription account at a limit goes on making calls, even with no credits
+recorded; the estimate needs recorded credits. Loadline alerts when an account starts using credits
 and when it has spent 80% of them. When a status line reports a spend limit, its own figures replace
 the estimate until an hour passes without one. Only subscription accounts show credits. The
 estimate counts the spend of the last 30 days, or of the last `retentionDays` when that is shorter,

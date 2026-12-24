@@ -90,18 +90,21 @@ func (c *accountCredits) shift(d time.Duration) {
 }
 
 // creditEstimate returns the account's credits as of now, and whether the
-// view shows them: only when the owner recorded grants or a status line
-// reported a spend limit that still stands. The estimate still says whether
-// the account is on credits when neither holds, which alerts all the same.
-// Only a subscription has usage credits, so the caller asks for no other's.
+// view shows them: when the owner recorded grants, when a status line reported
+// a spend limit that still stands, or, with neither to take figures from,
+// while the account is on credits. Only a subscription has usage credits, so
+// the caller asks for no other's.
 func (a *accountEntry) creditEstimate(grants []domain.CreditGrant, now time.Time) (domain.CreditEstimate, bool) {
 	spans := domain.OnCreditsSpans(a.samples, now)
 	estimate := domain.EstimateCredits(grants, spans, a.credits.callsIn(spans), now)
-	reported, standing := a.credits.reportedAsOf(now)
-	if standing {
-		estimate = estimate.WithReported(reported)
+	if reported, standing := a.credits.reportedAsOf(now); standing {
+		return estimate.WithReported(reported), true
 	}
-	return estimate, len(grants) > 0 || standing
+	if len(grants) > 0 {
+		return estimate, true
+	}
+	estimate.Source = domain.CreditSourceUnrecorded
+	return estimate, estimate.Active
 }
 
 // callsIn returns the calls that spans hold, which are all a credit estimate

@@ -180,22 +180,13 @@ type CreditsProps = {
   readonly now: Date;
 };
 
-// What a subscription's usage credits come to. Worked-out figures are marked
-// as estimates, and say what they are made from; a reported spend limit's are
-// shown as they are.
+// A subscription's usage credits: what they come to, unless there is nothing
+// to take figures from, and whether the account is on them.
 function Credits({ credits, now }: CreditsProps) {
-  const estimate = credits.source === 'estimate';
-  const days = credits.days === 1 ? '1 day' : `${credits.days} days`;
+  const unrecorded = credits.source === 'unrecorded';
   return (
     <div class="credits">
-      <p
-        class="credits-figures"
-        title={estimate ? `Estimated from the last ${days} of usage` : 'As the spend limit reports them'}
-      >
-        Credits {estimate ? '≈ ' : ''}
-        <Amount usd={credits.spentUSD} /> of <Amount usd={credits.balanceUSD} /> used ·{' '}
-        <Amount usd={credits.remainingUSD} /> left
-      </p>
+      {!unrecorded && <CreditFigures credits={credits} />}
       {credits.active && (
         <p class="credits-state">
           <span class="badge badge-bad">
@@ -205,7 +196,29 @@ function Credits({ credits, now }: CreditsProps) {
           {credits.onCreditsSince !== null && ` since ${formatWhen(credits.onCreditsSince, now)}`}
         </p>
       )}
+      {unrecorded && (
+        <p class="fine credits-unrecorded">
+          No credits are recorded for this account in config.json, so their spend is not estimated.
+        </p>
+      )}
     </div>
+  );
+}
+
+// What the credits come to. Worked-out figures are marked as estimates, and
+// say what they are made from; a reported spend limit's are shown as they are.
+function CreditFigures({ credits }: { readonly credits: CreditsView }) {
+  const estimate = credits.source === 'estimate';
+  const days = credits.days === 1 ? '1 day' : `${credits.days} days`;
+  return (
+    <p
+      class="credits-figures"
+      title={estimate ? `Estimated from the last ${days} of usage` : 'As the spend limit reports them'}
+    >
+      Credits {estimate ? '≈ ' : ''}
+      <Amount usd={credits.spentUSD} /> of <Amount usd={credits.balanceUSD} /> used ·{' '}
+      <Amount usd={credits.remainingUSD} /> left
+    </p>
   );
 }
 

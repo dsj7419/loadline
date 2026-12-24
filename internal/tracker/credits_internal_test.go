@@ -9,6 +9,56 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 )
 
+// limitReset is when the weekly window of atWeeklyLimit resets.
+var limitReset = time.Date(2026, 11, 26, 18, 0, 0, 0, time.UTC)
+
+// atWeeklyLimit is an account whose weekly window reached its limit at since,
+// having been one point short of it a minute before.
+func atWeeklyLimit(since time.Time) *accountEntry {
+	return &accountEntry{samples: domain.WindowSamples{SevenDay: []domain.Sample{
+		{At: since.Add(-time.Minute), UsedPct: 99, ResetsAt: limitReset},
+		{At: since, UsedPct: 100, ResetsAt: limitReset},
+	}}}
+}
+
+func TestCreditEstimate_OnCreditsWithNothingRecordedStillShows(t *testing.T) {
+	since := time.Date(2026, 11, 21, 18, 0, 0, 0, time.UTC)
+	entry := atWeeklyLimit(since)
+	entry.credits.recordCall(since.Add(-30*time.Second), 1)
+	entry.credits.recordCall(since.Add(5*time.Minute), 2.5)
+	entry.credits.recordCall(since.Add(8*time.Minute), 4)
+
+	got, show := entry.creditEstimate(nil, since.Add(10*time.Minute))
+
+	want := domain.CreditEstimate{OnCreditsSince: since, Active: true, Source: domain.CreditSourceUnrecorded}
+	if !show || got != want {
+		t.Errorf("creditEstimate() = %+v, shown %v; want %+v, shown", got, show, want)
+	}
+}
+
+func TestCreditEstimate_NothingRecordedAndNotOnCreditsShowsNothing(t *testing.T) {
+	since := time.Date(2026, 11, 21, 18, 0, 0, 0, time.UTC)
+	belowLimit := &accountEntry{samples: domain.WindowSamples{SevenDay: []domain.Sample{
+		{At: since, UsedPct: 99, ResetsAt: limitReset},
+	}}}
+	for name, tc := range map[string]struct {
+		entry       *accountEntry
+		called, now time.Time
+	}{
+		"below the limit":                     {belowLimit, since.Add(time.Minute), since.Add(2 * time.Minute)},
+		"at the limit, no call made since":    {atWeeklyLimit(since), since.Add(-30 * time.Second), since.Add(2 * time.Minute)},
+		"on credits until the window's reset": {atWeeklyLimit(since), since.Add(time.Minute), limitReset},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.entry.credits.recordCall(tc.called, 2.5)
+
+			if got, show := tc.entry.creditEstimate(nil, tc.now); show || got.Active {
+				t.Errorf("creditEstimate() = %+v, shown %v; want it off credits and not shown", got, show)
+			}
+		})
+	}
+}
+
 // The calls an estimate reads, and those pruning keeps, are those found by
 // looking through every span for each call, whatever order the calls were
 // recorded in.

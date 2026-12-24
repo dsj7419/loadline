@@ -30,8 +30,12 @@ export const alertKinds = [
 ] as const;
 export type AlertKind = (typeof alertKinds)[number];
 
-/** Where an account's credit figures come from: worked out, or reported by its spend limit. */
-export const creditSources = ['estimate', 'reported'] as const;
+/**
+ * Where an account's credit figures come from: worked out, or reported by its
+ * spend limit. Unrecorded credits have no figures: the account is on credits,
+ * but none are recorded for it and no spend limit was reported.
+ */
+export const creditSources = ['estimate', 'reported', 'unrecorded'] as const;
 export type CreditSource = (typeof creditSources)[number];
 
 declare const brand: unique symbol;
@@ -75,14 +79,18 @@ export type AccountView = {
   readonly budgetUSD: number;
   /**
    * Null unless the account is a subscription, and usage credits were
-   * recorded for it or its spend limit was reported within the hour.
+   * recorded for it, its spend limit was reported within the hour, or it is
+   * on credits now.
    */
   readonly credits: CreditsView | null;
   readonly models: readonly ModelTotal[];
   readonly modelsWeek: readonly ModelTotal[];
 };
 
-/** Where an account's usage credits stand, in US dollars. */
+/**
+ * Where an account's usage credits stand, in US dollars. The amounts are zero,
+ * and mean nothing, when the source is unrecorded.
+ */
 export type CreditsView = {
   readonly balanceUSD: number;
   readonly spentUSD: number;
