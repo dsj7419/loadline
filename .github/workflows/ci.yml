@@ -116,7 +116,6 @@ jobs:
             throw "the temporary folder is $temp, not on the ReFS volume R:"
           }
           go test -race -count=1 -v -run 'TestInspect_OnReFS$|TestMake_StillRefusesAnotherNameBesideTheTokensTemporaryOne$' ./internal/fsperm/ ./internal/datadir/
-          exit 1
       - name: Test the refusal of a data directory on a volume without a drive letter
         # The test makes its data directory in LOADLINE_TEST_NOLETTER_DIR. The
         # log lists it as run, so it did not pass by being skipped.
