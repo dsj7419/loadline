@@ -6,9 +6,13 @@
 // It is not the stand-in that hermetictest.Seal puts first on PATH. That one
 // answers a run of claude that no test meant, so it does nothing but record
 // the call and fail the test run. Both are copies of the test binary under
-// claude's name, so a copy plays the part of this one only when ReportVar is
-// set, which a stray run does not have. A test therefore sets it in the
-// environment it gives the program, never in its own.
+// claude's name, so a copy plays the part of this one only when Install made
+// it, which a file beside it shows, and ReportVar is set. The variable alone
+// says nothing: a command under test may hand it on, with the rest of its
+// environment, to a claude it was not meant to run.
+//
+// One report is that of one run. A second run with the same ReportVar says so,
+// fails before it does anything it is asked, and leaves the report alone.
 //
 // hermetictest.StandIn ends any process that has claude's name, so the
 // TestMain of a sealed package asks Invoked first:
@@ -25,8 +29,10 @@ package fakeclaude
 import (
 	"bytes"
 	"encoding/gob"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/signal"
 	"strconv"
@@ -38,7 +44,8 @@ import (
 
 // The variables that tell the stand-in what to do.
 const (
-	// ReportVar names the file it writes its Report to, last of all.
+	// ReportVar names the file it writes its Report to, last of all. Each run
+	// needs one of its own.
 	ReportVar = "FAKE_CLAUDE_REPORT"
 	// StdoutVar is what it prints on its standard output.
 	StdoutVar = "FAKE_CLAUDE_STDOUT"
@@ -64,6 +71,10 @@ const (
 	readLimit = 10 * time.Second
 	// pollEvery is how often a file that another process makes is looked for.
 	pollEvery = 10 * time.Millisecond
+	// installedMark ends the name of the file that Install makes beside a copy.
+	installedMark = ".installed"
+	// claimMark ends the name of the file that a run makes beside its report.
+	claimMark = ".claimed"
 )
 
 // Report is what the stand-in was given, and what it saw as it ran.
@@ -84,9 +95,19 @@ type Report struct {
 }
 
 // Invoked reports whether this process is the stand-in: whether it runs under
-// claude's name, in any case on Windows, with ReportVar set.
+// claude's name, in any case on Windows, from a copy that Install made, with
+// ReportVar set. Where it cannot tell, it is not, and hermetictest.StandIn
+// fails the run.
 func Invoked() bool {
-	return hermetictest.AsClaude() && os.Getenv(ReportVar) != ""
+	if !hermetictest.AsClaude() || os.Getenv(ReportVar) == "" {
+		return false
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(exe + installedMark)
+	return err == nil
 }
 
 // Main does what the stand-in's environment asks, writes its report and
@@ -101,6 +122,9 @@ func Main() {
 }
 
 func run() (code int, err error) {
+	if err := claim(os.Getenv(ReportVar)); err != nil {
+		return 0, err
+	}
 	if code, err = exitCode(); err != nil {
 		return 0, err
 	}
@@ -129,6 +153,21 @@ func run() (code int, err error) {
 		return 0, fmt.Errorf("write the report: %w", err)
 	}
 	return code, nil
+}
+
+// claim makes the report at path this run's own, or fails when another run has
+// it. Only one of any number of runs can create the file, whether or not the
+// first has got as far as its report. It is not the report's own file, which a
+// test that waits for the report could then find empty.
+func claim(path string) error {
+	file, err := os.OpenFile(path+claimMark, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // G703: a file of the test's own
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("another run of it has the report %s", path)
+	}
+	if err != nil {
+		return fmt.Errorf("claim the report: %w", err)
+	}
+	return file.Close()
 }
 
 func exitCode() (int, error) {
@@ -201,6 +240,9 @@ func Install(tb testing.TB, dir string) string {
 	tb.Helper()
 	path, err := hermetictest.CopyAsClaude(dir)
 	if err != nil {
+		tb.Fatal(err)
+	}
+	if err := os.WriteFile(path+installedMark, nil, 0o600); err != nil {
 		tb.Fatal(err)
 	}
 	return path
