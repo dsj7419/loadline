@@ -44,14 +44,26 @@ var mayReachUsage = map[string]bool{
 	module + "internal/tracker":  true,
 }
 
-// systems are those Loadline is released for, by their GOOS.
-var systems = []string{"darwin", "linux", "windows"}
+// build is a system and a processor, by their GOOS and GOARCH.
+type build struct{ system, processor string }
+
+func (b build) String() string { return b.system + "/" + b.processor }
+
+// builds are those Loadline is released for, as .goreleaser.yaml lists them.
+var builds = []build{
+	{system: "darwin", processor: "amd64"},
+	{system: "darwin", processor: "arm64"},
+	{system: "linux", processor: "amd64"},
+	{system: "linux", processor: "arm64"},
+	{system: "windows", processor: "amd64"},
+	{system: "windows", processor: "arm64"},
+}
 
 func TestPackages_OnlyTheAllowedReachUsage(t *testing.T) {
 	graphs := packageGraphs(t)
-	for _, system := range systems {
-		t.Run(system, func(t *testing.T) {
-			deps := graphs[system]
+	for _, b := range builds {
+		t.Run(b.String(), func(t *testing.T) {
+			deps := graphs[b]
 			// A package renamed here but not in forbidden would no longer be guarded.
 			for _, pkg := range forbidden {
 				if _, found := deps[pkg]; !found {
@@ -65,9 +77,8 @@ func TestPackages_OnlyTheAllowedReachUsage(t *testing.T) {
 	}
 }
 
-// packageGraphs returns, for each of systems, what every package of the module,
-// and every package it is built from, depends on, directly or not.
-func packageGraphs(t *testing.T) map[string]map[string][]string {
+// packageGraphs returns the graphs of this module.
+func packageGraphs(t *testing.T) map[build]map[string][]string {
 	t.Helper()
 	// Has the go command run these tests again once a package is added.
 	repositoryFiles(t)
@@ -79,26 +90,29 @@ func packageGraphs(t *testing.T) map[string]map[string][]string {
 }
 
 // ownGraphs asks the go command for the graphs once, whichever tests run.
-var ownGraphs = sync.OnceValues(func() (map[string]map[string][]string, error) {
-	graphs := map[string]map[string][]string{}
-	for _, system := range systems {
-		deps, err := listPackages(root, system)
+var ownGraphs = sync.OnceValues(func() (map[build]map[string][]string, error) { return moduleGraphs(root) })
+
+// moduleGraphs returns, for each of builds, what every package of the module
+// in dir, and every package it is built from, depends on, directly or not.
+func moduleGraphs(dir string) (map[build]map[string][]string, error) {
+	graphs := map[build]map[string][]string{}
+	for _, b := range builds {
+		deps, err := listPackages(dir, b)
 		if err != nil {
 			return nil, err
 		}
-		graphs[system] = deps
+		graphs[b] = deps
 	}
 	return graphs, nil
-})
+}
 
-// listPackages returns the graph of the module in dir as it is built for
-// system.
-func listPackages(dir, system string) (map[string][]string, error) {
-	cmd := exec.CommandContext(context.Background(), "go", "list", "-deps", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...")
+// listPackages returns the graph of the module in dir as a release for b is
+// built: without cgo, and without the race detector, which GOFLAGS may ask for
+// and which some of builds do not have.
+func listPackages(dir string, b build) (map[string][]string, error) {
+	cmd := exec.CommandContext(context.Background(), "go", "list", "-race=false", "-deps", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...")
 	cmd.Dir = dir
-	// Every one of systems runs on amd64, and not on every processor that these
-	// tests can run on.
-	cmd.Env = append(os.Environ(), "GOOS="+system, "GOARCH=amd64")
+	cmd.Env = append(os.Environ(), "GOOS="+b.system, "GOARCH="+b.processor, "CGO_ENABLED=0")
 	list, err := output(cmd)
 	if err != nil {
 		return nil, err

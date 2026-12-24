@@ -45,7 +45,7 @@ func TestProgram_TakesUsageOnlyFromPackageCLI(t *testing.T) {
 	}
 }
 
-// ownTaint returns the packages that reach usage on any system.
+// ownTaint returns the packages that reach usage in any of builds.
 func ownTaint(t *testing.T) map[string]bool {
 	t.Helper()
 	taint := map[string]bool{}

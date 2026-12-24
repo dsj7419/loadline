@@ -183,46 +183,51 @@ func TestImportProblems_GuardsAPackageInTheRoot(t *testing.T) {
 }
 
 // A file for another system than the one the tests run on is read too.
-func TestListPackages_ReadsTheFilesOfEverySystem(t *testing.T) {
-	dir := t.TempDir()
-	files := map[string]string{"go.mod": "module example.com/m\n\ngo 1.26\n", "m.go": "package m\n"}
-	for _, system := range systems {
-		files["m_"+system+".go"] = "package m\n\nimport _ \"example.com/m/" + system + "only\"\n"
-		files[system+"only/x.go"] = "package " + system + "only\n"
+// Each file here is in some released build, and which of them are read must not
+// depend on the machine: its processor, or how it builds these tests. The go
+// command does not even know every system for a processor such as the 386.
+func TestModuleGraphs_ReadTheFilesOfEveryReleasedBuild(t *testing.T) {
+	systems, processors := []string{"darwin", "linux", "windows"}, []string{"amd64", "arm64"}
+	files := map[string]string{
+		"go.mod":          "module example.com/m\n\ngo 1.26\n",
+		"m.go":            "package m\n",
+		"m_without.go":    "//go:build !cgo\n\npackage m\n\nimport _ \"example.com/m/withoutcgo\"\n",
+		"withoutcgo/x.go": "package withoutcgo\n",
 	}
+	for _, name := range slices.Concat(systems, processors) {
+		files["m_"+name+".go"] = "package m\n\nimport _ \"example.com/m/" + name + "only\"\n"
+		files[name+"only/x.go"] = "package " + name + "only\n"
+	}
+	dir := t.TempDir()
 	writeFiles(t, dir, files)
 
-	for _, system := range systems {
-		deps, err := listPackages(dir, system)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got, want := deps["example.com/m"], "example.com/m/"+system+"only"; !slices.Contains(got, want) {
-			t.Errorf("on %s the package depends on %q, want %s among them", system, got, want)
-		}
-	}
-}
+	for name, env := range map[string]map[string]string{
+		"on amd64":               {"GOARCH": "amd64"},
+		"on arm64":               {"GOARCH": "arm64"},
+		"on 386":                 {"GOARCH": "386"},
+		"with cgo":               {"CGO_ENABLED": "1"},
+		"with the race detector": {"CGO_ENABLED": "1", "GOFLAGS": "-race"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for key, value := range env {
+				t.Setenv(key, value)
+			}
 
-// The machine's own processor must not decide which files are read, nor
-// whether the go command knows the system for it.
-func TestListPackages_IsTheSameOnEveryProcessor(t *testing.T) {
-	dir := t.TempDir()
-	writeFiles(t, dir, map[string]string{
-		"go.mod":        "module example.com/m\n\ngo 1.26\n",
-		"m.go":          "package m\n",
-		"m_amd64.go":    "package m\n\nimport _ \"example.com/m/released\"\n",
-		"released/x.go": "package released\n",
-	})
-	t.Setenv("GOARCH", "386")
+			graphs, err := moduleGraphs(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	for _, system := range systems {
-		deps, err := listPackages(dir, system)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if got := deps["example.com/m"]; !slices.Contains(got, "example.com/m/released") {
-			t.Errorf("on %s the package depends on %q, want the import of its file for amd64 among them", system, got)
-		}
+			for _, system := range systems {
+				for _, processor := range processors {
+					want := []string{"example.com/m/" + processor + "only", "example.com/m/" + system + "only", "example.com/m/withoutcgo"}
+					got := slices.Sorted(slices.Values(graphs[build{system: system, processor: processor}]["example.com/m"]))
+					if !slices.Equal(got, want) {
+						t.Errorf("for %s/%s the package depends on %q, want %q", system, processor, got, want)
+					}
+				}
+			}
+		})
 	}
 }
 

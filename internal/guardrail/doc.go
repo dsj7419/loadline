@@ -15,8 +15,8 @@
 //     the accounts are listed by config directory whatever they have used.
 //   - The packages. Only those listed in the tests may reach the packages
 //     that hold usage, or through which a program could ask the running server
-//     for it, on any system Loadline is released for. A new package is checked
-//     without being listed anywhere.
+//     for it, on any system and processor Loadline is released for. A new
+//     package is checked without being listed anywhere.
 //   - The commands. From each command in cli.Run, and from the code that runs
 //     before it, the tests follow every name through package cli, and fail
 //     when one leads to a file that imports a package that reaches usage. A
@@ -76,9 +76,9 @@
 //     init, is not seen.
 //   - Usage that comes without an import is not seen: from a file, from the
 //     output of another program, or over a connection made without net/http.
-//   - Packages are read as they are built for the systems Loadline is released
-//     for, so a file under a build tag of its own is left out. The files of
-//     package cli are all read.
+//   - Packages are read as a release builds them, for each system and
+//     processor, so a file under a build tag of its own is left out. The files
+//     of package cli are all read.
 //   - A JSON name is read from a struct's tag or a map's key. One that a type
 //     writes in its own MarshalJSON is not, nor is one of an answer whose type
 //     is declared outside package server, other than the view.
