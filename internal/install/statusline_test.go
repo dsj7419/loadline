@@ -176,6 +176,44 @@ func TestPlanAndRevert_LeaveLoadlineInAnyQuotes(t *testing.T) {
 	}
 }
 
+// No shell takes guillemets for quotes, but a word processor can put them in
+// place of quotes: pointing out, and with a space inside each in French, or
+// pointing in, as German has them. The launcher between them is still
+// Loadline's, changed by hand.
+func TestParseTapCommand_KnowsALauncherInGuillemetsAsEdited(t *testing.T) {
+	for _, tc := range []struct {
+		name, launcher string
+		want           bool
+	}{
+		{name: "pointing out", launcher: `«C:/x/loadline.exe»`, want: true},
+		{name: "pointing in", launcher: `»C:/x/loadline.exe«`, want: true},
+		{name: "around a path with a blank", launcher: `«C:/Users/Ana Example/loadline.exe»`, want: true},
+		{name: "around install's own exe, whatever its name", launcher: `«` + otherNameExe + `»`, want: true},
+		{name: "with no-break spaces inside", launcher: "«\u00a0C:/x/loadline.exe\u00a0»", want: true},
+		{name: "with narrow no-break spaces inside", launcher: "«\u202fC:/x/loadline.exe\u202f»", want: true},
+		{name: "with plain spaces inside", launcher: `« C:/x/loadline.exe »`, want: true},
+		{name: "left open", launcher: `«C:/x/loadline.exe`, want: true},
+		{name: "around part of the path", launcher: `«C:/x»/loadline.exe`, want: true},
+		{name: "around another program", launcher: `«C:/x/my-status.exe»`},
+		{name: "around another program, given a path that ends in loadline", launcher: `«C:/x/my-status.exe» C:/x/loadline`},
+		{name: "around another program and the loadline path it is given", launcher: `«C:/x/my-status.exe» --with «C:/x/loadline.exe»`},
+		{name: "around nothing", launcher: `«»`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, lead := range []string{"", "& ", "&"} {
+				command := lead + tc.launcher + " tap --print"
+
+				if got := install.IsEditedTapCommand(jsonQuote(t, command), otherNameExe); got != tc.want {
+					t.Errorf("%q counts as Loadline's, edited: %v, want %v", command, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+// otherNameExe is a Loadline binary under a name of the user's choosing.
+const otherNameExe = "C:/x/sessions.exe"
+
 // asciiLiteral encodes s as a JSON string literal that writes each character
 // outside ASCII as a \u escape, as some encoders do.
 func asciiLiteral(t *testing.T, s string) string {

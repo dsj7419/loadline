@@ -1374,11 +1374,16 @@ func TestRegainList_ChangesNothingInAFolderTheUserMayList(t *testing.T) {
 
 // Doctor tells beforehand, changing nothing, whether the entry RegainList
 // adds would let the user list the folder: a denial before it keeps it from
-// that when it applies to the user, and only then.
+// that when it applies to the user, and only then. A denial of reading the
+// folder's attributes, and nothing else, does not where the user may list the
+// folder above, which gives them the attributes of all it holds.
 func TestListableOnceRegained_TellsWhetherTheEntryWouldLetTheUserIn(t *testing.T) {
+	const denyReadAttributes = "D:P(D;;LO;;;WD)"
 	for name, tt := range map[string]struct {
 		list string
-		want bool
+		// above is the list of the folder above, private when empty.
+		above string
+		want  bool
 	}{
 		"a list that gives nothing":        {list: "D:P", want: true},
 		"open but not list":                {list: "D:P(A;;" + openOnly + ";;;" + fspermtest.UserSID(t) + ")", want: true},
@@ -1386,12 +1391,29 @@ func TestListableOnceRegained_TellsWhetherTheEntryWouldLetTheUserIn(t *testing.T
 		"listing denied to everyone":       {list: denyListing(t)},
 		"listing denied, then inherited":   {list: "D:AI(D;;CC;;;WD)(A;ID;FA;;;SY)"},
 		"a denial for everyone, inherited": {list: "D:AI(A;ID;FA;;;SY)(D;ID;CC;;;WD)", want: true},
+		"deny read-attributes to everyone, nothing else": {
+			list: denyReadAttributes, want: true,
+		},
+		"the same, in a folder the user cannot list": {
+			list: denyReadAttributes, above: "D:P(A;;" + openOnly + ";;;" + fspermtest.UserSID(t) + ")",
+		},
+		"the same, in a folder that gives the user its listing alone": {
+			list: denyReadAttributes, above: "D:P(A;;CC;;;" + fspermtest.UserSID(t) + ")", want: true,
+		},
+		// The folder above gives nothing else a listing asks for.
+		"deny reading extended attributes to everyone, nothing else": {list: "D:P(D;;SW;;;WD)"},
+		"deny synchronizing to everyone, nothing else":               {list: "D:P(D;;0x100000;;;WD)"},
 		// A folder without an access list admits everyone already, and
 		// RegainList has no entry to add to it.
 		"no access list at all": {list: "D:NO_ACCESS_CONTROL"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := lockedFolder(t, tt.list)
+			if tt.above != "" {
+				above := filepath.Dir(dir)
+				fspermtest.SetAccessListAsIs(t, above, tt.above)
+				t.Cleanup(func() { _ = fsperm.PassDown(above) })
+			}
 			before := fspermtest.Descriptor(t, dir)
 
 			got, err := fsperm.ListableOnceRegained(dir)
@@ -1401,6 +1423,10 @@ func TestListableOnceRegained_TellsWhetherTheEntryWouldLetTheUserIn(t *testing.T
 			}
 			if after := fspermtest.Descriptor(t, dir); !bytes.Equal(after, before) {
 				t.Errorf("ListableOnceRegained changed the list of %s to %x from %x", dir, after, before)
+			}
+			// What it tells is what RegainList, which opens the folder, does.
+			if changed, err := fsperm.RegainList(dir); changed != tt.want || err != nil && !errors.Is(err, fsperm.ErrStillLocked) {
+				t.Errorf("RegainList(%s), whose list is %s = %t, %v; want %t", dir, tt.list, changed, err, tt.want)
 			}
 		})
 	}

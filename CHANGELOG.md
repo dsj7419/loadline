@@ -17,6 +17,11 @@ All notable changes to Loadline are recorded here. The format follows
 - A subscription account that goes on working on usage credits at a plan limit shows ON CREDITS on
   its card, and since when, even when no credits are recorded for it in `config.json`. Its spend is
   estimated only from recorded credits, as before, and the card says that none are recorded. (#95)
+- On Windows, `loadline install` no longer refuses a data directory in a folder you can list when
+  the only right its permissions deny you is reading its attributes. It lets you back in and makes
+  the directory private, as the server already did, and `loadline doctor` says that it will. (#90)
+- Install recognises its own status line when its path is quoted with guillemets (`«…»` or `»…«`),
+  as a word processor can leave it, and no longer wraps it a second time. (#92)
 
 ### Notes
 
