@@ -675,6 +675,52 @@ func TestPlan_SkipsAnEditedLoadlineStatusLine(t *testing.T) {
 	}
 }
 
+// No shell finds a launcher that stands in guillemets, so a status line of
+// Loadline's own that holds one fails, and would go on failing behind a new
+// tap. Install leaves it as it is and warns, however often it runs, and
+// uninstall leaves it too. One that an earlier install wrapped stays wrapped
+// once.
+func TestPlan_LeavesALoadlineStatusLineInGuillemetsAlone(t *testing.T) {
+	for _, launcher := range []string{
+		`«C:/x/loadline.exe»`, `»C:/x/loadline.exe«`, "«\u00a0C:/x/loadline.exe\u00a0»", `«C:/Users/Ana Example/loadline.exe»`,
+	} {
+		for _, command := range []string{launcher + ` tap | my-status`, `& ` + launcher + ` tap --print`} {
+			t.Run(command, func(t *testing.T) {
+				// The file may hold the guillemets as they are or as escapes.
+				for _, literal := range []string{jsonQuote(t, command), asciiLiteral(t, command)} {
+					settings := []byte(`{"statusLine": {"type": "command", "command": ` + literal + `}}`)
+
+					for _, shell := range shells {
+						once, changes, warnings := plan(t, settings, options(shell))
+						twice, again, _ := plan(t, once, options(shell))
+
+						if got := gjson.GetBytes(once, "statusLine.command").Raw; got != literal {
+							t.Errorf("shell %d: install made the status line %s, want it left as %s", shell, got, literal)
+						}
+						if !hasChange(changes, "statusLine.command", install.ActionSkip) || len(warnings) != 1 {
+							t.Errorf("shell %d: changes %+v and warnings %q, want a skip with a warning", shell, changes, warnings)
+						}
+						if !bytes.Equal(twice, once) || install.HasEdits(again) {
+							t.Errorf("shell %d: installing again made changes %+v:\n%s", shell, again, install.Diff("once", once, twice))
+						}
+					}
+					if reverted, changes := revert(t, settings, goldenExe); !bytes.Equal(reverted, settings) ||
+						!hasChange(changes, "statusLine.command", install.ActionSkip) {
+						t.Errorf("uninstall made it %s with changes %+v, want it left alone and reported", reverted, changes)
+					}
+				}
+
+				wrapped := `"` + goldenExe + `" tap | ( ( ` + command + "\n) )"
+				settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, wrapped) + `}}`)
+				out, _, _ := plan(t, settings, options(install.ShellBash))
+				if got := statusCommand(t, out); got != wrapped {
+					t.Errorf("install made the wrapped status line %q, want it left as %q", got, wrapped)
+				}
+			})
+		}
+	}
+}
+
 func TestPlan_SkipsAnOriginalEndingInABackslash(t *testing.T) {
 	// Escaped or not: on Windows a doubled backslash can reach Git Bash as a
 	// single one and join the group's closing line to the command.
