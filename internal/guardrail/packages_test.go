@@ -44,38 +44,65 @@ var mayReachUsage = map[string]bool{
 	module + "internal/tracker":  true,
 }
 
-// build is a system and a processor, by their GOOS and GOARCH.
-type build struct{ system, processor string }
+// build is a system and a processor, by their GOOS and GOARCH, with cgo or
+// without it.
+type build struct {
+	system, processor string
+	cgo               bool
+}
 
-func (b build) String() string { return b.system + "/" + b.processor }
+func (b build) String() string {
+	name := b.system + "/" + b.processor
+	if b.cgo {
+		name += " with cgo"
+	}
+	return name
+}
 
-// builds are those Loadline is released for, as .goreleaser.yaml lists them.
+// builds are those Loadline is released for, as .goreleaser.yaml lists them,
+// and the same with cgo. A release is built without it, but go install turns
+// it on where there is a C compiler.
 var builds = []build{
 	{system: "darwin", processor: "amd64"},
+	{system: "darwin", processor: "amd64", cgo: true},
 	{system: "darwin", processor: "arm64"},
+	{system: "darwin", processor: "arm64", cgo: true},
 	{system: "linux", processor: "amd64"},
+	{system: "linux", processor: "amd64", cgo: true},
 	{system: "linux", processor: "arm64"},
+	{system: "linux", processor: "arm64", cgo: true},
 	{system: "windows", processor: "amd64"},
+	{system: "windows", processor: "amd64", cgo: true},
 	{system: "windows", processor: "arm64"},
+	{system: "windows", processor: "arm64", cgo: true},
 }
 
 func TestPackages_OnlyTheAllowedReachUsage(t *testing.T) {
 	graphs := packageGraphs(t)
+	in := map[string][]string{} // The builds that have each problem.
 	for _, b := range builds {
-		t.Run(b.String(), func(t *testing.T) {
-			deps := graphs[b]
-			// A package renamed here but not in forbidden would no longer be guarded.
-			for _, pkg := range forbidden {
-				if _, found := deps[pkg]; !found {
-					t.Errorf("the module no longer uses %s: name what took its place in forbidden", pkg)
-				}
+		problems := importProblems(graphs[b], mayReachUsage)
+		// A package renamed here but not in forbidden would no longer be guarded.
+		for _, pkg := range forbidden {
+			if _, found := graphs[b][pkg]; !found {
+				problems = append(problems, fmt.Sprintf("the module no longer uses %s: name what took its place in forbidden", pkg))
 			}
-			for _, problem := range importProblems(deps, mayReachUsage) {
-				t.Error(problem)
-			}
-		})
+		}
+		for _, problem := range problems {
+			in[problem] = append(in[problem], b.String())
+		}
+	}
+	for _, problem := range slices.Sorted(maps.Keys(in)) {
+		t.Errorf("%s (%s)", problem, strings.Join(in[problem], ", "))
 	}
 }
+
+// defaultSettings undo what else on a machine can change the build tags, and
+// with them the files that are read. GOFLAGS is replaced as a whole: it can
+// also ask for the race detector, which some of builds do not have. An empty
+// setting gives way to one saved with go env -w, so only GOEXPERIMENT, which
+// has no value that stands for its default, is empty.
+var defaultSettings = []string{"GOFLAGS=-tags=", "GOAMD64=v1", "GOARM64=v8.0", "GOFIPS140=off", "GOEXPERIMENT="}
 
 // packageGraphs returns the graphs of this module.
 func packageGraphs(t *testing.T) map[build]map[string][]string {
@@ -95,24 +122,35 @@ var ownGraphs = sync.OnceValues(func() (map[build]map[string][]string, error) { 
 // moduleGraphs returns, for each of builds, what every package of the module
 // in dir, and every package it is built from, depends on, directly or not.
 func moduleGraphs(dir string) (map[build]map[string][]string, error) {
+	lists, errs := make([]map[string][]string, len(builds)), make([]error, len(builds))
+	// Side by side, since each takes a good part of a second.
+	var listing sync.WaitGroup
+	for i, b := range builds {
+		listing.Go(func() { lists[i], errs[i] = listPackages(dir, b) })
+	}
+	listing.Wait()
+
 	graphs := map[build]map[string][]string{}
-	for _, b := range builds {
-		deps, err := listPackages(dir, b)
-		if err != nil {
-			return nil, err
+	for i, b := range builds {
+		if errs[i] != nil {
+			return nil, fmt.Errorf("read the imports for %s: %w", b, errs[i])
 		}
-		graphs[b] = deps
+		graphs[b] = lists[i]
 	}
 	return graphs, nil
 }
 
-// listPackages returns the graph of the module in dir as a release for b is
-// built: without cgo, and without the race detector, which GOFLAGS may ask for
-// and which some of builds do not have.
+// listPackages returns the graph of the module in dir as it is built for b,
+// which takes no C compiler.
 func listPackages(dir string, b build) (map[string][]string, error) {
-	cmd := exec.CommandContext(context.Background(), "go", "list", "-race=false", "-deps", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...")
+	cmd := exec.CommandContext(context.Background(), "go", "list", "-deps", "-f", `{{.ImportPath}} {{join .Deps " "}}`, "./...")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOOS="+b.system, "GOARCH="+b.processor, "CGO_ENABLED=0")
+	cgo := "0"
+	if b.cgo {
+		cgo = "1"
+	}
+	cmd.Env = append(os.Environ(), "GOOS="+b.system, "GOARCH="+b.processor, "CGO_ENABLED="+cgo)
+	cmd.Env = append(cmd.Env, defaultSettings...)
 	list, err := output(cmd)
 	if err != nil {
 		return nil, err
