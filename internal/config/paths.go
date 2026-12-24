@@ -4,10 +4,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/pathkey"
 )
 
 const (
@@ -75,9 +74,8 @@ func layout(dataDir, configDir string) Paths {
 // ResolveConfigDir turns the value of CLAUDE_CONFIG_DIR into the key that
 // identifies an account. An empty value means Claude Code's default,
 // <home>/.claude. Like Claude Code, it does not expand "~", so a relative
-// value resolves against the working directory. The key is cleaned, and on
-// Windows, where paths ignore case, it is also lower-cased, so that every
-// spelling of one directory maps to the same key.
+// value resolves against the working directory. pathkey.Key makes the key, so
+// that every spelling of one directory maps to the same one.
 func ResolveConfigDir(envValue, home string) domain.ConfigDir {
 	dir := envValue
 	if dir == "" {
@@ -86,12 +84,9 @@ func ResolveConfigDir(envValue, home string) domain.ConfigDir {
 
 	abs, err := filepath.Abs(dir)
 	if err != nil {
-		// The working directory is gone. A cleaned relative path still keys
-		// the account consistently within this process.
-		abs = filepath.Clean(dir)
+		// The working directory is gone. The relative path still keys the
+		// account consistently within this process.
+		abs = dir
 	}
-	if runtime.GOOS == "windows" {
-		abs = strings.ToLower(abs)
-	}
-	return domain.ConfigDir(abs)
+	return domain.ConfigDir(pathkey.Key(abs))
 }
