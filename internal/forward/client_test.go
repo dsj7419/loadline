@@ -323,6 +323,46 @@ func TestClient_Healthy(t *testing.T) {
 	}
 }
 
+func TestClient_ServerInfo(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want forward.Info
+		ok   bool
+	}{
+		{name: "a server", body: `{"app":"loadline","version":"1.2.3"}`, want: forward.Info{Version: "1.2.3"}, ok: true},
+		{name: "a demo", body: `{"app":"loadline","version":"1.2.3","demo":true}`, want: forward.Info{Version: "1.2.3", Demo: true}, ok: true},
+		{name: "a demo that is no boolean", body: `{"app":"loadline","version":"1.2.3","demo":"yes"}`},
+		{name: "another app's demo", body: `{"app":"other","version":"1.2.3","demo":true}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, tt.body) })
+			client := forward.Client{BaseURL: startServer(t, h)}
+
+			if got, ok := client.ServerInfo(t.Context()); got != tt.want || ok != tt.ok {
+				t.Errorf("ServerInfo() = %+v, %v; want %+v, %v", got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
+func TestClient_ServerInfoAgainstTheServer(t *testing.T) {
+	for name, demo := range map[string]bool{"a server": false, "a demo": true} {
+		t.Run(name, func(t *testing.T) {
+			ts, port := unstartedServer(t)
+			ts.Config.Handler = server.New(server.Deps{State: &recordingSink{}, Port: port, Version: "1.2.3", Demo: demo}).Handler()
+			ts.Start()
+
+			got, ok := (forward.Client{BaseURL: forward.LoopbackURL(port)}).ServerInfo(t.Context())
+
+			if want := (forward.Info{Version: "1.2.3", Demo: demo}); !ok || got != want {
+				t.Errorf("ServerInfo() = %+v, %v; want %+v", got, ok, want)
+			}
+		})
+	}
+}
+
 func TestClient_HealthyAgainstTheServer(t *testing.T) {
 	ts, port := unstartedServer(t)
 	ts.Config.Handler = server.New(server.Deps{State: &recordingSink{}, Port: port}).Handler()
@@ -330,6 +370,44 @@ func TestClient_HealthyAgainstTheServer(t *testing.T) {
 
 	if !(forward.Client{BaseURL: forward.LoopbackURL(port)}).Healthy(t.Context()) {
 		t.Error("Healthy() = false against a Loadline server, want true")
+	}
+}
+
+// A Loadline server that waits for the history takes connections and says
+// nothing, so whatever says anything on a port is another program, though it
+// may not speak HTTP.
+func TestNoteAnswer(t *testing.T) {
+	page := func(status int, body string) string {
+		return startServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, body)
+		}))
+	}
+	// Those that answer are given long to, for a loaded machine's sake.
+	const long = 30 * time.Second
+	for name, tt := range map[string]struct {
+		url               string
+		timeout           time.Duration
+		healthy, answered bool
+	}{
+		"a Loadline server":              {url: page(http.StatusOK, `{"app":"loadline"}`), timeout: long, healthy: true, answered: true},
+		"another app":                    {url: page(http.StatusOK, `{"app":"other"}`), timeout: long, answered: true},
+		"a server without a health page": {url: page(http.StatusNotFound, ""), timeout: long, answered: true},
+		"a program that speaks no HTTP":  {url: startRawServer(t, "-ERR unknown command\r\n"), timeout: long, answered: true},
+		"a program that hangs up":        {url: startRawServer(t, ""), timeout: long},
+		"a program that says nothing":    {url: startHungServer(t, long)},
+		"nothing":                        {url: closedPortURL(t)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := forward.Client{BaseURL: tt.url, HealthTimeout: tt.timeout}
+
+			ctx, answered := forward.NoteAnswer(t.Context())
+			healthy := client.Healthy(ctx)
+
+			if healthy != tt.healthy || answered() != tt.answered {
+				t.Errorf("Healthy() = %v and answered() = %v, want %v and %v", healthy, answered(), tt.healthy, tt.answered)
+			}
+		})
 	}
 }
 
@@ -482,6 +560,13 @@ func TestClient_NamesARefusalByItsCodeAlone(t *testing.T) {
 // reason phrase of its own. It returns the base URL.
 func startStatusLineServer(t *testing.T, statusLine string) string {
 	t.Helper()
+	return startRawServer(t, statusLine+"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+}
+
+// startRawServer reads each request on a free loopback port, writes answer
+// as it is, and hangs up. It returns the base URL.
+func startRawServer(t *testing.T, answer string) string {
+	t.Helper()
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
@@ -502,7 +587,7 @@ func startStatusLineServer(t *testing.T, statusLine string) string {
 				// Closed with a body unread, the connection would be reset
 				// before the client has read the answer.
 				_, _ = io.Copy(io.Discard, req.Body)
-				_, _ = io.WriteString(conn, statusLine+"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+				_, _ = io.WriteString(conn, answer)
 			}()
 		}
 	}()

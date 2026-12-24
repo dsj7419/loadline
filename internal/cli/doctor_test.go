@@ -10,11 +10,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/serverlock"
 )
 
 // writeClaude writes a stand-in for claude that prints output, whatever its
@@ -110,6 +112,147 @@ func TestDoctor_FailsBeforeInstallAndChangesNothing(t *testing.T) {
 	}
 	if settings := readSettings(t, unwired); settings != `{"model": "opus"}` {
 		t.Errorf("doctor changed the settings to %q", settings)
+	}
+}
+
+// silentHome is a private Loadline home whose config names a port nothing
+// listens on, and the port it names.
+func silentHome(t *testing.T) (home string, port int) {
+	t.Helper()
+	home, port = stopHome(t), freePort(t)
+	writeConfigPort(t, home, port)
+	if err := fsperm.Private(home); err != nil {
+		t.Fatal(err)
+	}
+	return home, port
+}
+
+// serverLine returns the doctor's line on the server, without its mark.
+func serverLine(t *testing.T, stdout string) string {
+	t.Helper()
+	for line := range strings.Lines(stdout) {
+		if detail, ok := strings.CutPrefix(line, "✖ server: "); ok {
+			return strings.TrimSuffix(detail, "\n")
+		}
+	}
+	t.Fatalf("no failed server check in:\n%s", stdout)
+	return ""
+}
+
+// noServer is the doctor's line for a silent port that no other server
+// accounts for.
+func noServer(port int) string {
+	return "no Loadline server answers at " + forward.LoopbackURL(port) + "; the next Claude Code session starts it, or run loadline serve"
+}
+
+// assertDoctorNamesHolder runs the doctor while nothing listens on the
+// configured port and the lock's file records a server on another, given
+// its port or not. While that server's process runs, the doctor's line on
+// the server is the one want makes of the two ports. Once it has exited,
+// leaving its record behind, the doctor names no server.
+func assertDoctorNamesHolder(t *testing.T, given bool, want func(port, elsewhere int) string) {
+	t.Helper()
+
+	t.Run("while it runs", func(t *testing.T) {
+		home, port := silentHome(t)
+		elsewhere := freePort(t)
+		record := leaveRecord(t, filepath.Join(home, "server.lock"), serverlock.Holder{Port: elsewhere, PID: os.Getpid(), PortGiven: given})
+
+		got := run(t, "doctor", "--config-dir", t.TempDir())
+
+		if line, want := serverLine(t, got.stdout), want(port, elsewhere); got.code != 1 || line != want {
+			t.Errorf("doctor = %d, its line on the server:\n%s\nwant 1 and:\n%s", got.code, line, want)
+		}
+		assertHomeHolds(t, home, record)
+	})
+
+	t.Run("once its process has exited", func(t *testing.T) {
+		home, port := silentHome(t)
+		record := leaveRecord(t, filepath.Join(home, "server.lock"),
+			serverlock.Holder{Port: freePort(t), PID: goneProcess(t), PortGiven: given})
+
+		got := run(t, "doctor", "--config-dir", t.TempDir())
+
+		if line := serverLine(t, got.stdout); got.code != 1 || line != noServer(port) {
+			t.Errorf("doctor = %d, its line on the server:\n%s\nwant 1 and:\n%s", got.code, line, noServer(port))
+		}
+		assertHomeHolds(t, home, record)
+	})
+}
+
+// Install leaves a server started with serve --port where it is, so the
+// doctor says what stops it.
+func TestDoctor_NamesAServePortServerThatHoldsTheDataDirectory(t *testing.T) {
+	assertDoctorNamesHolder(t, true, func(port, elsewhere int) string {
+		return fmt.Sprintf("no Loadline server answers at %s; the server on port %d, started with serve --port, holds the data directory, "+
+			"so none starts on port %d while it runs: run loadline stop --port %d", forward.LoopbackURL(port), elsewhere, port, elsewhere)
+	})
+}
+
+// Install moves a server that a port change in the config left on the old
+// port.
+func TestDoctor_NamesTheOldPortsServerAfterAPortChange(t *testing.T) {
+	assertDoctorNamesHolder(t, false, func(port, elsewhere int) string {
+		return fmt.Sprintf("no Loadline server answers at %s; the server on port %d, from before the port changed, holds the data directory: "+
+			"run loadline install to move it to port %d", forward.LoopbackURL(port), elsewhere, port)
+	})
+}
+
+// Anyone a data directory lets in can write a record that names a port of
+// theirs, and loadline stop --port would send the token there. The doctor
+// takes no server's name from one, and leaves the file as it is.
+func TestDoctor_ReadsNoLockInADataDirectoryThatAdmitsOthers(t *testing.T) {
+	home := sharedHome(t)
+	cfg, err := config.Load(filepath.Join(home, "config.json"), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(home, "server.lock")
+	record := leaveRecord(t, path, serverlock.Holder{Port: freePort(t), PID: os.Getpid(), PortGiven: true})
+	// Long past, so that any write shows.
+	if err := os.Chtimes(path, t0, t0); err != nil {
+		t.Fatal(err)
+	}
+
+	got := run(t, "doctor", "--config-dir", t.TempDir())
+
+	if want := "✖ data directory: " + home + " is not private"; got.code != 1 || !strings.Contains(got.stdout, want) {
+		t.Fatalf("doctor = %d, stdout:\n%s\nwant 1 and %q", got.code, got.stdout, want)
+	}
+	if line := serverLine(t, got.stdout); line != noServer(cfg.Port) {
+		t.Errorf("the doctor's line on the server:\n%s\nwant:\n%s", line, noServer(cfg.Port))
+	}
+	assertHomeHolds(t, home, record)
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.ModTime().Equal(t0) {
+		t.Errorf("the lock's file was written at %v, want it left as it was at %v", info.ModTime(), t0)
+	}
+}
+
+// With a config it cannot load, the doctor checks the default port, which
+// need not be the one the running server took from the config before it
+// broke. No port changed then, and install, which refuses that config, moves
+// nothing.
+func TestDoctor_NamesNoServerOnAnotherPortWithoutTheConfigsOwn(t *testing.T) {
+	home := stopHome(t)
+	fallback := config.Defaults()
+	fallback.Port, fallback.ClaudePath = freePort(t), filepath.Join(home, "no-claude")
+	t.Cleanup(cli.DoctorFallsBackOn(fallback))
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"theme": "dark"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsperm.Private(home); err != nil {
+		t.Fatal(err)
+	}
+	leaveRecord(t, filepath.Join(home, "server.lock"), serverlock.Holder{Port: freePort(t), PID: os.Getpid()})
+
+	got := run(t, "doctor", "--config-dir", t.TempDir())
+
+	if line := serverLine(t, got.stdout); got.code != 1 || line != noServer(fallback.Port) {
+		t.Errorf("doctor = %d, its line on the server:\n%s\nwant 1 and:\n%s", got.code, line, noServer(fallback.Port))
 	}
 }
 

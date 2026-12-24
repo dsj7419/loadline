@@ -26,6 +26,7 @@ import (
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverlock"
 )
 
 // hangBound is how long a wait in these tests lasts before the run is taken
@@ -70,6 +71,9 @@ type fakeLoadline struct {
 	// starts may: the fake answers health as that server from then on, while
 	// its own process ends.
 	successor string
+	// demo, when set, says in the fake's health answers that it is a demo, but
+	// not in its successor's.
+	demo bool
 
 	port     int
 	server   *http.Server
@@ -100,12 +104,15 @@ func newFakeLoadline(t *testing.T, edit ...func(*fakeLoadline)) *fakeLoadline {
 func (f *fakeLoadline) serve(listener net.Listener) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		version := f.version
+		health := map[string]any{"app": "loadline", "version": f.version}
+		if f.demo {
+			health["demo"] = true
+		}
 		if f.successor != "" && f.stopsAsked() > 0 {
-			version = f.successor
+			health = map[string]any{"app": "loadline", "version": f.successor}
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"app": "loadline", "version": version})
+		_ = json.NewEncoder(w).Encode(health)
 	})
 	mux.HandleFunc("POST /api/stop", f.handleStop)
 	f.server = &http.Server{Handler: mux, ReadHeaderTimeout: hangBound}
@@ -665,6 +672,115 @@ func TestRunStop_NeverCreatesAToken(t *testing.T) {
 			t.Error("the server stopped answering, want it left running")
 		}
 	})
+}
+
+// leaveRecord leaves holder's record in the lock's file at path with nobody
+// holding the lock, as a server that crashed or was ended does, and returns
+// what the file holds.
+func leaveRecord(t *testing.T, path string, holder serverlock.Holder) string {
+	t.Helper()
+	record, err := json.Marshal(holder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, record, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return string(record)
+}
+
+// goneProcess returns the ID of a process that has exited.
+func goneProcess(t *testing.T) int {
+	t.Helper()
+	process := exetest.Start(t)
+	process.End()
+	return process.PID()
+}
+
+// assertHomeHolds fails unless home holds a config and a lock's file that
+// still says record, and nothing else.
+func assertHomeHolds(t *testing.T, home, record string) {
+	t.Helper()
+	if names := entries(t, home); !slices.Equal(names, []string{"config.json", "server.lock"}) {
+		t.Errorf("Loadline's home holds %q, want only the config and the lock's file that were there", names)
+	}
+	got, err := os.ReadFile(filepath.Join(home, "server.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != record {
+		t.Errorf("the lock's file holds %q, want it left at %q", got, record)
+	}
+}
+
+// A server on another port that holds the data directory is the one a user
+// whose configured port is silent is after: no other can start while it
+// runs. Stop names it, and what stops it, and does no more than read.
+func TestRunStop_NamesTheServerThatHoldsTheDataDirectoryOnAnotherPort(t *testing.T) {
+	names := func(port, elsewhere int) string {
+		return fmt.Sprintf("No Loadline server is running on port %d.\n"+
+			"The Loadline server on port %d holds the data directory; stop it with loadline stop --port %d.\n", port, elsewhere, elsewhere)
+	}
+	namesNone := func(port, _ int) string { return fmt.Sprintf("No Loadline server is running on port %d.\n", port) }
+	for _, tc := range []struct {
+		name   string
+		holder func(t *testing.T, port, elsewhere int) serverlock.Holder
+		want   func(port, elsewhere int) string
+	}{
+		{
+			name: "started with serve --port",
+			holder: func(_ *testing.T, _, elsewhere int) serverlock.Holder {
+				return serverlock.Holder{Port: elsewhere, PID: os.Getpid(), PortGiven: true}
+			},
+			want: names,
+		},
+		{
+			name: "from before a port change",
+			holder: func(_ *testing.T, _, elsewhere int) serverlock.Holder {
+				return serverlock.Holder{Port: elsewhere, PID: os.Getpid()}
+			},
+			want: names,
+		},
+		{
+			// It runs, as far as can be told.
+			name: "whose process cannot be watched",
+			holder: func(t *testing.T, _, elsewhere int) serverlock.Holder {
+				t.Helper()
+				cli.CannotWatchProcesses(t)
+				return serverlock.Holder{Port: elsewhere, PID: os.Getpid()}
+			},
+			want: names,
+		},
+		{
+			name: "whose process has exited",
+			holder: func(t *testing.T, _, elsewhere int) serverlock.Holder {
+				t.Helper()
+				return serverlock.Holder{Port: elsewhere, PID: goneProcess(t), PortGiven: true}
+			},
+			want: namesNone,
+		},
+		{
+			name: "on the port asked about",
+			holder: func(_ *testing.T, port, _ int) serverlock.Holder {
+				return serverlock.Holder{Port: port, PID: os.Getpid()}
+			},
+			want: namesNone,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := stopHome(t)
+			port, elsewhere := freePort(t), freePort(t)
+			writeConfigPort(t, home, port)
+			record := leaveRecord(t, filepath.Join(home, "server.lock"), tc.holder(t, port, elsewhere))
+
+			got := run(t, "stop")
+
+			if want := tc.want(port, elsewhere); got.code != 0 || got.stdout != want || got.stderr != "" {
+				t.Errorf("stop = %d, stdout %q, stderr %q; want 0 and %q", got.code, got.stdout, got.stderr, want)
+			}
+			assertHomeHolds(t, home, record)
+		})
+	}
 }
 
 // A server from 0.1.0 has no stop route, and a server Windows detached gets

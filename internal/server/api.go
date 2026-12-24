@@ -65,7 +65,8 @@ func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
 	s.writeJSON(w, r, http.StatusOK, struct {
 		App     string `json:"app"`
 		Version string `json:"version"`
-	}{App: appName, Version: s.version})
+		Demo    bool   `json:"demo,omitempty"`
+	}{App: appName, Version: s.version, Demo: s.demo})
 }
 
 func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {

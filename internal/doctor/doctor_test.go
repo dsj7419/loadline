@@ -29,6 +29,7 @@ import (
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
@@ -98,6 +99,11 @@ type world struct {
 	problem    string
 	problemErr error
 	checked    []string
+
+	// holder is the server the doctor learns holds the data directory, nil
+	// for none, and holderAsked how often it asked.
+	holder      *serverlock.Holder
+	holderAsked int
 }
 
 func newWorld(t *testing.T) *world {
@@ -151,6 +157,13 @@ func newWorld(t *testing.T) *world {
 		CheckDataDir: func(dir string) (string, error) {
 			w.checked = append(w.checked, dir)
 			return w.problem, w.problemErr
+		},
+		Holder: func() (serverlock.Holder, bool) {
+			w.holderAsked++
+			if w.holder == nil {
+				return serverlock.Holder{}, false
+			}
+			return *w.holder, true
 		},
 		Getenv:  func(string) string { return "" },
 		IsFile:  func(string) bool { return false },
@@ -813,6 +826,103 @@ func TestDoctor_ServerDownFailsButOtherChecksRun(t *testing.T) {
 		},
 		{Name: "feeds", Status: doctor.Fail, Detail: "cannot be checked while the server is down"},
 	})
+}
+
+// One server at a time holds the data directory. While one on another port
+// does, neither a session nor loadline serve starts one on the configured
+// port, so the doctor names that one, and what makes way for the configured
+// port: install moves a server a port change left behind, and leaves alone
+// one started with serve --port.
+func TestDoctor_NamesTheHolderOfTheDataDirectoryOnAnotherPort(t *testing.T) {
+	const elsewhere = 4242
+	tests := []struct {
+		name   string
+		holder func(w *world) *serverlock.Holder
+		want   func(w *world) string
+	}{
+		{
+			name: "started with serve --port",
+			holder: func(*world) *serverlock.Holder {
+				return &serverlock.Holder{Port: elsewhere, PID: os.Getpid(), PortGiven: true}
+			},
+			want: func(w *world) string {
+				return fmt.Sprintf("the server on port 4242, started with serve --port, holds the data directory, "+
+					"so none starts on port %d while it runs: run loadline stop --port 4242", w.port)
+			},
+		},
+		{
+			name:   "from before a port change",
+			holder: func(*world) *serverlock.Holder { return &serverlock.Holder{Port: elsewhere, PID: os.Getpid()} },
+			want: func(w *world) string {
+				return fmt.Sprintf("the server on port 4242, from before the port changed, holds the data directory: "+
+					"run loadline install to move it to port %d", w.port)
+			},
+		},
+		{
+			// It is starting, stopping or too busy to answer.
+			name:   "on the configured port",
+			holder: func(w *world) *serverlock.Holder { return &serverlock.Holder{Port: w.port, PID: os.Getpid()} },
+			want:   fixed("the next Claude Code session starts it, or run loadline serve"),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newWorld(t)
+			w.listener.Close()
+			w.holder = tt.holder(w)
+
+			got := w.run()
+
+			assertChecks(t, named(got, "server"), []doctor.Check{{
+				Name:   "server",
+				Status: doctor.Fail,
+				Detail: "no Loadline server answers at " + forward.LoopbackURL(w.port) + "; " + tt.want(w),
+			}})
+		})
+	}
+}
+
+// The configured port's server answers, so the doctor has nothing to say of
+// who holds the data directory.
+func TestDoctor_NamesNoHolderWhileTheConfiguredPortsServerAnswers(t *testing.T) {
+	w := newWorld(t)
+	w.holder = &serverlock.Holder{Port: 4242, PID: os.Getpid(), PortGiven: true}
+
+	got := w.run()
+
+	assertChecks(t, named(got, "server"), []doctor.Check{
+		{Name: "server", Status: doctor.OK, Detail: "running at " + forward.LoopbackURL(w.port)},
+	})
+}
+
+// A data directory that lets others in may hold a record they wrote, and the
+// port it names would be one the user is told to send the token to. The
+// doctor doesn't ask who holds one that fails its check.
+func TestDoctor_AsksForNoHolderOfADataDirectoryThatFailsItsCheck(t *testing.T) {
+	for name, fails := range map[string]func(w *world){
+		"it admits others": func(w *world) { w.problem = w.dataDir + " is not private; run loadline install" },
+		"it is missing":    func(w *world) { w.problemErr = fs.ErrNotExist },
+		"it is unreadable": func(w *world) { w.problemErr = errors.New("access is denied") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.listener.Close()
+			w.holder = &serverlock.Holder{Port: 4242, PID: os.Getpid(), PortGiven: true}
+			fails(w)
+
+			got := w.run()
+
+			assertChecks(t, named(got, "server"), []doctor.Check{{
+				Name:   "server",
+				Status: doctor.Fail,
+				Detail: "no Loadline server answers at " + forward.LoopbackURL(w.port) +
+					"; the next Claude Code session starts it, or run loadline serve",
+			}})
+			if w.holderAsked != 0 {
+				t.Errorf("the doctor asked %d times who holds the data directory, want never", w.holderAsked)
+			}
+		})
+	}
 }
 
 // Another program on the port is no Loadline server, so it must never see the

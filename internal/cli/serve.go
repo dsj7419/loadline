@@ -81,6 +81,9 @@ type ServeOptions struct {
 	// drains, idle checks, the wait before opening the dashboard and the
 	// tracker's publishing. Nil means wall-clock timers.
 	Ticker tracker.Ticker
+	// HealthTimeout bounds the check, when the port is taken, that a
+	// Loadline server answers there. Zero means 2 s.
+	HealthTimeout time.Duration
 	// Ready, when set, is called with the address the server listens on
 	// once it is serving.
 	Ready func(addr string)
@@ -312,8 +315,23 @@ func listenAddress(port int) string {
 // start together each start a server, and the one that loses the race
 // leaves quietly. So does one that finds a server that holds the port and
 // the history's lock, but answers nothing, as it starts, stops or is too
-// busy to. A demo is not one of them, and says why it cannot start.
+// busy to. And so does one that takes its port from the config, and finds
+// nothing answering there, while the server from before that port changed
+// holds the history: the port may be another such spare's, which answers
+// nothing while it waits for the history, and none starts until install has
+// moved that server. Another program that says nothing looks the same, and
+// goes unnamed until then. One that answers is no spare, and is named. One
+// given its port, with serve --port, says that another program has it. A
+// demo is not one of them, and says why it cannot start.
+//
+// What holds the port is given serverHealthTimeout to answer, longer than a
+// hook would wait: a development server may take that long over its first
+// page. A Loadline server that runs answers at once, so this holds up no
+// server that finds one there.
 func listenRefusal(ctx context.Context, port int, o ServeOptions, err error) error {
+	client := forward.Client{BaseURL: forward.LoopbackURL(port), HealthTimeout: cmp.Or(o.HealthTimeout, serverHealthTimeout)}
+	// answered tells of client's health check below.
+	ctx, answered := forward.NoteAnswer(ctx)
 	switch {
 	case isAccessDenied(err):
 		return fmt.Errorf("port %d %s; pass --port to use another", port, accessDeniedReason)
@@ -321,11 +339,21 @@ func listenRefusal(ctx context.Context, port int, o ServeOptions, err error) err
 		return fmt.Errorf("listen on port %d: %w", port, err)
 	case o.Demo:
 		return fmt.Errorf("port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere", port)
-	case (forward.Client{BaseURL: forward.LoopbackURL(port)}).Healthy(ctx), historyHeldFor(o.Paths.ServerLock, port): //nolint:contextcheck // it asks for the lock without waiting
+	case client.Healthy(ctx), historyHeldFor(o.Paths.ServerLock, port): //nolint:contextcheck // it asks for the lock without waiting
+		return nil
+	case o.Port == 0 && !answered() && heldSincePortChange(o.Paths.ServerLock, port): //nolint:contextcheck // it asks for the lock without waiting
 		return nil
 	default:
 		return fmt.Errorf("port %d is in use by another program", port)
 	}
+}
+
+// heldSincePortChange reports whether the server that holds the history's
+// lock at lockPath took the port the config named when it started, and port,
+// which it names now, is another.
+func heldSincePortChange(lockPath string, port int) bool {
+	holder, elsewhere := holderElsewhere(lockPath, port)
+	return elsewhere && !holder.PortGiven
 }
 
 // historyHeldFor reports whether another server holds the history's lock at
