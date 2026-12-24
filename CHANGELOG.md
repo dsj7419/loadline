@@ -40,6 +40,12 @@ All notable changes to Loadline are recorded here. The format follows
   does when the file cannot be opened. `loadline.log` says that history is off and why, and the next
   start tries again. Before, it went on writing, and replaced the e-mail address, plan and sign-in
   it kept of each account, and what it kept of the sessions still at work. (#117)
+- An account or session in the history that this version cannot read, because the file is damaged or
+  a newer Loadline wrote it, is left as it is, and a version that can read it restores it. Until
+  then the dashboard shows it from what the server learns in each run. Its usage and an account's
+  limits go on being recorded; a session's changes of state do not. `loadline.log` says how many were
+  left out. Before, the server recorded over them. A session is still deleted after `retentionDays`.
+  (#121)
 - On Windows, `loadline install` no longer refuses a data directory in a folder you can list when
   the only right its permissions deny you is reading its attributes. It lets you back in and makes
   the directory private, as the server already did, and `loadline doctor` says that it will. (#90)

@@ -167,6 +167,33 @@ func TestClose_LetsGoOfTheFileAfterALoadCutShort(t *testing.T) {
 	}
 }
 
+// A read cut short must not pass for one that found all there is, nor the row
+// it was at for one that cannot be read: a write would then be left out and
+// nothing would say so.
+func TestLoader_ReportsAReadCutShort(t *testing.T) {
+	s, err := Open(t.Context(), filepath.Join(t.TempDir(), "loadline.db"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = s.Close() }()
+	err = inTx(t.Context(), s.db, func(tx *sql.Tx) error {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		l := &loader{tx: tx}
+		return l.each(ctx, &l.skipped.Others, "numbers", "SELECT 1 UNION SELECT 2", func(rows *sql.Rows) error {
+			cancel()
+			for rows.Err() == nil {
+				time.Sleep(time.Millisecond)
+			}
+			var n int
+			return rows.Scan(&n)
+		})
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("each = %v, want %v", err, context.Canceled)
+	}
+}
+
 func TestOpen_CutShortLetsGoOfTheFile(t *testing.T) {
 	dir := t.TempDir()
 	cut := 0
