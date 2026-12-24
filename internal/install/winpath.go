@@ -22,6 +22,19 @@ func splitWindowsVolume(p string) (volume, rest string) {
 	return "", p
 }
 
+// namesNoFolder reports whether the Windows path p opens as a share does, with
+// two separators, but names no host after them, as \\ does, or no share on it,
+// as \\host does. Windows finds no file under such a path, and may search the
+// network for the host for seconds before it says so. A lone separator is not
+// one: it names the root of the current drive.
+func namesNoFolder(p string) bool {
+	if len(p) < 2 || !isSeparator(p[0]) || !isSeparator(p[1]) {
+		return false
+	}
+	hostEnd := nextSeparator(p, 2)
+	return hostEnd == 2 || strings.Trim(p[hostEnd:], `\/`) == ""
+}
+
 // isWindowsAbs reports whether the Windows path p names the same folder from
 // any working directory: a drive with a separator after it, or a share.
 // Other paths, such as cmd, \cmd and C:cmd, depend on the working directory

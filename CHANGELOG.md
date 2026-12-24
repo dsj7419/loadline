@@ -8,6 +8,9 @@ All notable changes to Loadline are recorded here. The format follows
 
 ### Fixed
 
+- On Windows, install and `loadline doctor` skip a `PATH` entry that names no folder, such as `\\`
+  or `\\host`, when they look for Git Bash. They looked for a `git.exe` in it, and could wait for
+  seconds while Windows searched the network for that host. (#92)
 - On Linux and macOS, `loadline stop` and `loadline install` count a server that has exited as
   stopped even when its parent process never reaped it, as happens in a container whose first
   process reaps nothing. They used to wait out their full time and say that it still ran. (#93)

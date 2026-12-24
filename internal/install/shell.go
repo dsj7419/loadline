@@ -237,11 +237,12 @@ func holdsGit(exists func(string) bool, volume, rest string) bool {
 }
 
 // pathEntries returns the folders the Windows PATH list names, without their
-// quotes, surrounding spaces or empty entries.
+// quotes and surrounding spaces. It leaves out the entries that name none:
+// empty ones, and those namesNoFolder finds.
 func pathEntries(list string) []string {
 	var entries []string
 	for entry := range strings.SplitSeq(list, ";") {
-		if entry = strings.TrimSpace(strings.Trim(entry, `"`)); entry != "" {
+		if entry = strings.TrimSpace(strings.Trim(entry, `"`)); entry != "" && !namesNoFolder(entry) {
 			entries = append(entries, entry)
 		}
 	}
