@@ -2,7 +2,7 @@ module github.com/dsj7419/loadline
 
 go 1.26.0
 
-toolchain go1.26.11
+toolchain go1.27.5
 
 require (
 	github.com/tidwall/gjson v1.20.7
