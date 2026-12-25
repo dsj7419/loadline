@@ -56,7 +56,7 @@ func CanChangeList(dir string) (bool, error) {
 // explicitly does, it overrides an inherited denial, for the user alone.
 // Whether the list is protected, and whether Windows worked out what it
 // inherits, stays as it was. When dir still cannot be listed then, as when a
-// denial keeps the user out, RegainList puts the list back exactly as it was
+// denial keeps the user out, RegainList puts the entries back as they were
 // and returns ErrStillLocked, as it does for a folder whose list this process
 // may not change (CanChangeList): taking a denial off would let in whoever
 // else it keeps out.
