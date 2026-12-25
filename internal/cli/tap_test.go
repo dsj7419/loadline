@@ -283,7 +283,7 @@ func TestRunTap_GivesUpOnAHungServer(t *testing.T) {
 	deadlinetest.AssertHeldFor(t, "the post", held[0], deadline)
 }
 
-// The spec caps the tap's post at 100 ms: the status line's process lingers
+// The tap's post is capped at 100 ms: the status line's process lingers
 // no longer than that after its echo.
 func TestRunTap_CapsItsPostAt100ms(t *testing.T) {
 	if got := cli.TapSendTimeout(); got != 100*time.Millisecond {
@@ -685,9 +685,9 @@ func BenchmarkRunTap(b *testing.B) {
 
 // BenchmarkRunTap_Echo measures how long a status line waits for the tap's
 // echo: from the start of the tap until its output is complete and closed,
-// against a server that answers at once. The spec's budget for Loadline's
-// own work on anything Claude Code waits on is 30 ms at the 95th
-// percentile; the benchmark reports the mean wait as echo-ms/op and the
+// against a server that answers at once. The budget for Loadline's own
+// work on anything Claude Code waits on is 30 ms at the 95th percentile;
+// the benchmark reports the mean wait as echo-ms/op and the
 // 95th percentile as echo-p95-ms. Go's clock on Windows steps every half
 // millisecond or more, so there a wait within one step reads as 0.
 func BenchmarkRunTap_Echo(b *testing.B) {

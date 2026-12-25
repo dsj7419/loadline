@@ -283,9 +283,9 @@ func TestStopServer_Outcomes(t *testing.T) {
 			clock.Advance(cli.ServerPollEvery)
 		}
 		waitPollArmed(t, clock)
-		if fake.answers() {
-			t.Fatal("the fake still answers, want only its process left")
-		}
+		// The fake closes its listener on a goroutine of its own, which the
+		// clock does not wait for.
+		waitWithin(t, hangBound, "the fake to stop answering, with only its process left", func() bool { return !fake.answers() })
 		fake.process.End()
 		clock.Advance(cli.ServerPollEvery)
 
