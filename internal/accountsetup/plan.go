@@ -87,6 +87,9 @@ type Setup struct {
 	Steps []Step
 	// Warnings say what stays unshared, or is not as the user may expect.
 	Warnings []string
+	// Notes say what Loadline leaves out where nothing is wrong, and what the
+	// user can do instead. A warning says that something may need a look.
+	Notes []string
 	// Conflicts are all that Plan found, not only the first.
 	Conflicts []Conflict
 }

@@ -21,6 +21,7 @@ func TestPlan_NewAccount(t *testing.T) {
 	delete(f.entries, filepath.Join(l.Main, historyFile))
 	for windows, newline := range map[bool]string{true: "\r\n", false: "\n"} {
 		l.Windows = windows
+		f.launchers(l)
 		linked := func(name string) Step {
 			return Step{Op: LinkDir, Path: filepath.Join(l.Folder, name), Target: filepath.Join(l.Main, name)}
 		}
@@ -991,6 +992,8 @@ func TestPlan_ChangesNothing(t *testing.T) {
 }
 
 // Nothing is asked about the sign-in or the settings, and no step names them.
+// Only whether the shared settings are there is asked, because the launchers
+// name that file. Nobody reads it.
 func TestPlan_HasNothingToDoWithTheSignIn(t *testing.T) {
 	for _, unshared := range []bool{true, false} {
 		f, l := fakeHome(t)
@@ -1014,8 +1017,13 @@ func TestPlan_HasNothingToDoWithTheSignIn(t *testing.T) {
 			t.Fatalf("Plan = %+v, and asked about %d paths; want steps", setup, len(f.asked))
 		}
 		for path := range f.asked {
-			if slices.Contains(signInFiles, filepath.Base(path)) {
+			if slices.Contains(signInFiles, filepath.Base(path)) && path != filepath.Join(l.Main, settingsName) {
 				t.Errorf("something was asked about %s", path)
+			}
+		}
+		for path := range f.read {
+			if slices.Contains(signInFiles, filepath.Base(path)) {
+				t.Errorf("%s was read", path)
 			}
 		}
 		for _, step := range setup.Steps {
