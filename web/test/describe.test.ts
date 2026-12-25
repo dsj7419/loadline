@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { sessionStates, unrecognised, type SessionState } from '../src/api/types';
-import { isCurrent, sessionTitle, shareOfAccount, stateLabels, timeInState, windowNote } from '../src/model/describe';
+import {
+  contextLeftText,
+  isCurrent,
+  modelText,
+  sessionTitle,
+  shareOfAccount,
+  stateLabels,
+  timeInState,
+  windowNote,
+} from '../src/model/describe';
 import { accountOf, sessionOf } from './fixtures';
 
 // A Saturday. Tests run in UTC, so local times read as written.
@@ -30,6 +39,30 @@ describe('sessionTitle', () => {
   it('is the name, or the start of the ID for a session without one', () => {
     expect(sessionTitle(sessionOf({ name: 'harbor-api' }))).toBe('harbor-api');
     expect(sessionTitle(sessionOf({ name: '', id: '6d1f0c2a-41b7-4e5d' }))).toBe('6d1f0c2a');
+  });
+});
+
+describe('modelText', () => {
+  it.each<[string, string, string, string | null]>([
+    ['Opus 5.5', 'xhigh', 'Opus 5.5', '· xhigh'],
+    ['claude-opus-5-5', 'high', 'Opus 5.5', '· high'],
+    ['Opus 5.5', '', 'Opus 5.5', null],
+    ['', 'high', '—', '· high'],
+    ['', '', '—', null],
+  ])('words model "%s" with effort "%s" as %s and %s', (model, effort, wantModel, wantEffort) => {
+    expect(modelText(sessionOf({ model, effort }))).toEqual({ model: wantModel, effort: wantEffort });
+  });
+});
+
+describe('contextLeftText', () => {
+  it.each<[number, string | null]>([
+    [138_000, '· 138k left'],
+    [999, '· 999 left'],
+    [1, '· 1 left'],
+    [0, null],
+    [-1, null],
+  ])('words %s tokens left as %s', (left, want) => {
+    expect(contextLeftText(left)).toBe(want);
   });
 });
 
