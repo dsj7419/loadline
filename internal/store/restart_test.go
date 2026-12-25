@@ -387,6 +387,71 @@ func TestRestart_ASessionWhoseRowCouldNotBeReadMeanwhile(t *testing.T) {
 	}
 }
 
+// The history does not keep the tool a session waits on, neither for itself nor
+// within a reason. A session that still waits after a restart shows none until
+// it asks again.
+func TestRestart_ForgetsWhatASessionWaitsOnUntilItAsksAgain(t *testing.T) {
+	s, _ := openStore(t)
+	ask := func(sec int, tool string) func(*tracker.Tracker) {
+		return func(tr *tracker.Tracker) {
+			tr.Apply(domain.Hook{At: at(sec), Dir: dirA, Session: s1, PID: 4242, Name: "PermissionRequest", ToolName: tool})
+		}
+	}
+	poll := func(tr *tracker.Tracker) {
+		tr.ApplyPoll(dirA, at(60), []domain.Poll{{
+			At: at(60), Dir: dirA, Session: s1, PID: 4242, Status: "waiting", WaitingFor: "permission prompt",
+		}})
+	}
+	for _, step := range []struct {
+		name  string
+		sec   int
+		play  func(*tracker.Tracker)
+		tool  string
+		since time.Time
+	}{
+		{"when it asks", 0, ask(0, "Bash"), "Bash", at(0)},
+		{"after a restart, listed as waiting", 60, poll, "", time.Time{}},
+		{"after another, when it asks again", 120, ask(120, "Edit"), "Edit", at(120)},
+	} {
+		v := run(t, s, step.sec, step.play)
+		if len(v.Sessions) != 1 {
+			t.Fatalf("%s: %d sessions, want s1", step.name, len(v.Sessions))
+		}
+		got := v.Sessions[0]
+		wantTimeline := []tracker.TransitionView{{At: at(0), State: domain.StateNeedsYou, Reason: "permission prompt"}}
+		if got.WaitReason != "permission prompt" || !reflect.DeepEqual(got.Timeline, wantTimeline) {
+			t.Errorf("%s: wait reason %q, timeline %+v; want %q, %+v", step.name, got.WaitReason, got.Timeline, "permission prompt", wantTimeline)
+		}
+		kept := load(t, s, at(-3600))
+		if len(kept.Sessions) != 1 || kept.Sessions[0].WaitReason != "permission prompt" ||
+			!reflect.DeepEqual(kept.Timelines[s1], []domain.Transition{{At: at(0), State: domain.StateNeedsYou, Reason: "permission prompt"}}) {
+			t.Errorf("%s: the history keeps %+v with the timeline %+v, want the reason alone", step.name, kept.Sessions, kept.Timelines[s1])
+		}
+		if got.State != domain.StateNeedsYou || !got.StateAt.Equal(at(0)) {
+			t.Errorf("%s: %v since %v, want needs_you since %v", step.name, got.State, got.StateAt, at(0))
+		}
+		if got.WaitTool != step.tool || !time.Time(got.WaitSince).Equal(step.since) {
+			t.Errorf("%s: waiting on %q since %v, want %q since %v", step.name, got.WaitTool, time.Time(got.WaitSince), step.tool, step.since)
+		}
+	}
+}
+
+// A prompt's hook that the server took but answered too late was spooled as
+// well, and a server started since does not know that it has had it.
+func TestRestart_AnOlderPromptThatComesInAgainNamesNothing(t *testing.T) {
+	s, _ := openStore(t)
+	ask := func(sec int, tool string) domain.Hook {
+		return domain.Hook{At: at(sec), Dir: dirA, Session: s1, PID: 4242, Name: "PermissionRequest", ToolName: tool}
+	}
+	run(t, s, 6, func(tr *tracker.Tracker) { tr.Apply(ask(0, "Bash")); tr.Apply(ask(5, "Edit")) })
+
+	v := run(t, s, 9, func(tr *tracker.Tracker) { tr.Apply(ask(0, "Bash")) })
+
+	if len(v.Sessions) != 1 || v.Sessions[0].State != domain.StateNeedsYou || v.Sessions[0].WaitTool != "" || !time.Time(v.Sessions[0].WaitSince).IsZero() {
+		t.Errorf("sessions %+v, want s1 in needs_you, waiting on nothing known", v.Sessions)
+	}
+}
+
 // The history keeps no time of the last activity. A run that restores a session
 // dates it by what the session itself did, however long it was listed after.
 func TestTracker_RestoredSessionsTakeTheirLastActivityFromTheirOwnEvents(t *testing.T) {

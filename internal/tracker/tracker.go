@@ -533,7 +533,7 @@ func (t *Tracker) applyToSession(e domain.Event, id domain.SessionID, dir domain
 			At: after.StateAt, State: after.State, Reason: cmp.Or(after.WaitReason, after.EndReason),
 		})
 	}
-	if !known || after != before {
+	if !known || after.WithoutWait() != before.WithoutWait() {
 		t.rec.SessionChanged(after)
 	}
 	if after.State == domain.StateEnded && before.State != domain.StateEnded {

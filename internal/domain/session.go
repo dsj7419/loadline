@@ -62,6 +62,11 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //   - An absence changes nothing on a session that has exited. Where that is
 //     only presumed (see PresumeExited), an absence past HeartbeatGrace
 //     confirms it.
+//   - WaitTool and WaitSince name the session's own newest prompt for as long
+//     as nothing speaks against its being the one the user is asked. Whatever
+//     does, an event that is otherwise stale included, clears both: naming
+//     nothing is always allowed, naming the wrong tool never is. Neither has
+//     any effect on the rest of the session.
 //   - An error lasts until a new turn: Stop, idle_prompt and an idle poll
 //     leave it in place.
 func Apply(s Session, e Event) Session {
@@ -87,7 +92,7 @@ type hookRule func(Session, Hook) Session
 // any hook added after this was written.
 var hookRules = map[string]hookRule{
 	"UserPromptSubmit":  enter(StateWorking, ""),
-	"PermissionRequest": enter(StateNeedsYou, reasonPermission),
+	"PermissionRequest": onPermissionRequest,
 	"Notification":      onNotification,
 	"PreToolUse":        onPreToolUse,
 	"PostToolUse":       onPostToolUse,
@@ -105,22 +110,48 @@ func applyHook(s Session, h Hook) Session {
 	}
 	s = countSubagents(s, h)
 	if s.staleAt(h.At) {
-		return s
+		return applyOvertaken(s, h)
 	}
 	// Subagent hooks run in the session's own process, so they record it too.
 	s = noteHook(s, h)
 	if h.AgentID != "" {
+		s = s.noteSubagentPrompt(h)
 		// A subagent's events say nothing about the session's own state. Its
 		// prompts still show as the session needing you: the poll sees the
 		// process waiting.
 		return s
 	}
-	s.observedAt = h.At
+	s = s.observed(h.At)
 	rule, ok := hookRules[h.Name]
 	if !ok {
 		return s
 	}
 	return rule(s, h)
+}
+
+// applyOvertaken applies a hook that came in after a newer observation. That
+// one knows better where the session stands, but a hook newer than the prompt
+// known can still tell that this prompt was answered, or be the next one.
+func applyOvertaken(s Session, h Hook) Session {
+	if h.AgentID != "" {
+		s = s.noteSubagentPrompt(h)
+	}
+	if s.WaitSince.IsZero() || !h.At.After(s.WaitSince) {
+		return s
+	}
+	if h.StartsProcess() || s.runsElsewhere(h.PID) {
+		return s.forgetWait()
+	}
+	if h.AgentID != "" {
+		return s
+	}
+	rule, ok := hookRules[h.Name]
+	if !ok {
+		return s
+	}
+	then := rule(s, h)
+	s.WaitTool, s.WaitSince = then.WaitTool, then.WaitSince
+	return s
 }
 
 // reopenOnStart applies a hook to an ended session. Only the session's own
@@ -130,16 +161,20 @@ func reopenOnStart(s Session, h Hook) Session {
 	if h.Name != "SessionStart" || h.AgentID != "" || s.endedBy(h.At) || s.staleAt(h.At) {
 		return s
 	}
-	s = noteHook(s, h)
-	s.observedAt = h.At
+	s = noteHook(s, h).observed(h.At)
 	return moveTo(s, StateStarting, "", h.At)
 }
 
 // noteHook records the account and process a current hook comes from.
 func noteHook(s Session, h Hook) Session {
+	if h.StartsProcess() {
+		// The process known until now is another one, even with the same ID.
+		// Its ID stays all the same until the new one is named.
+		s = s.forgetWait()
+		s.startedUnnamed = true
+	}
 	if h.PID > 0 {
-		s.PID = h.PID
-		s = s.settleExited(false)
+		s = s.runIn(h.PID).settleExited(false)
 	}
 	s.Dir = h.Dir
 	return s
@@ -159,6 +194,41 @@ func enter(state State, reason string) hookRule {
 	return func(s Session, h Hook) Session { return moveTo(s, state, reason, h.At) }
 }
 
+func onPermissionRequest(s Session, h Hook) Session { return askUser(s, reasonPermission, h) }
+
+// askUser has the session wait for reason on what h, a prompt of its own, asks
+// the user about. Unlike StateAt, WaitSince moves with every new prompt.
+func askUser(s Session, reason string, h Hook) Session {
+	s = moveTo(s, StateNeedsYou, reason, h.At)
+	if h.At.Before(s.unclearUntil) {
+		return s.forgetWait()
+	}
+	s.WaitTool, s.WaitSince = h.ToolName, h.At
+	return s
+}
+
+// noteSubagentPrompt notes that h, a subagent's hook, asks the user, if it
+// does. Nothing tells which of several open prompts the user has answered, so
+// one of the session's own that is no newer may be gone while the session goes
+// on waiting.
+func (s Session) noteSubagentPrompt(h Hook) Session {
+	if h.Name != "PermissionRequest" && (h.Name != "PreToolUse" || !slices.Contains(AskingTools(), h.ToolName)) {
+		return s
+	}
+	s.unclearUntil = latest(s.unclearUntil, h.At)
+	if !h.At.Before(s.WaitSince) {
+		return s.forgetWait()
+	}
+	return s
+}
+
+// canWaitFor reports whether the prompt that s waits on can be what a wait
+// for reason is about. Claude Code may call a question a permission too.
+func (s Session) canWaitFor(reason string) bool {
+	return reason == "" || reason == reasonPermission ||
+		reason == reasonInput && slices.Contains(AskingTools(), s.WaitTool)
+}
+
 func onNotification(s Session, h Hook) Session {
 	switch h.NotificationType {
 	case NotificationPermissionPrompt:
@@ -176,7 +246,7 @@ func onPreToolUse(s Session, h Hook) Session {
 	if !slices.Contains(AskingTools(), h.ToolName) {
 		return s
 	}
-	return moveTo(s, StateNeedsYou, reasonInput, h.At)
+	return askUser(s, reasonInput, h)
 }
 
 func onPostToolUse(s Session, h Hook) Session {
@@ -215,7 +285,7 @@ func onSessionEnd(s Session, h Hook) Session {
 
 func applyPoll(s Session, p Poll) Session {
 	s.LastSeenAt = latest(s.LastSeenAt, p.At)
-	if s.endedBy(p.At) || s.staleAt(p.At) {
+	if s.endedBy(p.At) {
 		return s
 	}
 	if p.PID == 0 && p.Dir != s.Dir {
@@ -223,7 +293,13 @@ func applyPoll(s Session, p Poll) Session {
 		// to run: the record an account keeps after a resume under another.
 		return s
 	}
-	s.observedAt = p.At
+	if !p.At.Before(s.WaitSince) && s.promptGone(p) {
+		s = s.forgetWait()
+	}
+	if s.staleAt(p.At) {
+		return s
+	}
+	s = s.observed(p.At)
 	// Decide before filling: whether an ended session reopens depends on the
 	// process ID known until now.
 	state, reason, ok := pollState(s, p)
@@ -236,6 +312,17 @@ func applyPoll(s Session, p Poll) Session {
 		s = moveTo(s, state, reason, p.At)
 	}
 	return noteExit(s, p)
+}
+
+// promptGone reports whether p, no older than the prompt that s waits on, no
+// longer found it: in p the session does or waits for something else, or the
+// process that asked does not run it.
+func (s Session) promptGone(p Poll) bool {
+	if p.PID == 0 || s.runsElsewhere(p.PID) || p.StartedAt.After(s.WaitSince) {
+		return true
+	}
+	state, reason, ok := reportedState(s.State, p)
+	return ok && (state != StateNeedsYou || !s.canWaitFor(reason))
 }
 
 // noteExit records whether the poll found the session's process gone. An
@@ -259,7 +346,7 @@ func noteExit(s Session, p Poll) Session {
 func fillFromPoll(s Session, p Poll) Session {
 	s.Kind = p.Kind
 	if p.PID > 0 {
-		s.PID = p.PID
+		s = s.runIn(p.PID)
 	}
 	if p.Name != "" {
 		s.Name = p.Name
@@ -354,7 +441,7 @@ func applyAbsent(s Session, a Absent) Session {
 	if a.Dir != s.Dir || s.staleAt(a.At) || s.State == StateParked || s.Exited && !s.exitPresumed {
 		return s
 	}
-	s.observedAt = a.At
+	s = s.observed(a.At)
 	// Until its first status line, a session is measured from its start, so
 	// a new one gets the full grace.
 	if a.At.Sub(latest(s.LastStatusAt, s.StartedAt)) <= HeartbeatGrace {
@@ -398,7 +485,9 @@ func applyStatus(s Session, st Status) Session {
 
 // moveTo puts the session in state, waiting for reason, as of at. StateAt
 // and the previous state change only when the state does, so a repeated
-// signal never resets the time in state. Leaving StateEnded reopens the
+// signal never resets the time in state. What the session waits on is
+// forgotten on that change as well, and on a repeated signal only when that
+// gives a reason the prompt known cannot have. Leaving StateEnded reopens the
 // session; entering it records the end and clears the subagent count, since
 // no subagent outlives its session. Entering it is also the one change of
 // state that leaves the session without a process: any other is taken to come
@@ -406,6 +495,9 @@ func applyStatus(s Session, st Status) Session {
 func moveTo(s Session, state State, reason string, at time.Time) Session {
 	s.WaitReason = reason
 	if state == s.State {
+		if !s.canWaitFor(reason) {
+			return s.forgetWait()
+		}
 		return s
 	}
 	if s.State == StateEnded {
@@ -415,7 +507,48 @@ func moveTo(s Session, state State, reason string, at time.Time) Session {
 		s.EndedAt, s.Subagents, s.running, s.stopped = at, 0, agentIDs{}, agentIDs{}
 	}
 	s.prev, s.State, s.StateAt = s.State, state, at
-	return s.settleExited(state == StateEnded)
+	return s.forgetWait().settleExited(state == StateEnded)
+}
+
+// runIn returns s as run by the process pid. If that is another than the one
+// known, what the session waited on went with the old one.
+func (s Session) runIn(pid int) Session {
+	if s.runsElsewhere(pid) {
+		s = s.forgetWait()
+	}
+	s.PID, s.startedUnnamed = pid, false
+	return s
+}
+
+// runsElsewhere reports whether pid names another process than the one that
+// runs s. While that one has yet to be named, no ID can tell.
+func (s Session) runsElsewhere(pid int) bool {
+	return pid > 0 && s.PID > 0 && pid != s.PID && !s.startedUnnamed
+}
+
+// observed returns s with at as its newest observation. Before the first one, a
+// session that a store kept may have asked something newer than what comes in
+// now, up to when it was last seen.
+func (s Session) observed(at time.Time) Session {
+	if s.observedAt.IsZero() {
+		s.unclearUntil = latest(s.unclearUntil, s.LastSeenAt)
+	}
+	s.observedAt = at
+	return s
+}
+
+// forgetWait returns s with nothing known of what it waits on.
+func (s Session) forgetWait() Session {
+	s.WaitTool, s.WaitSince = "", time.Time{}
+	return s
+}
+
+// WithoutWait returns s without what it waits on, nor what was noted to tell
+// that: the part of it that no history keeps.
+func (s Session) WithoutWait() Session {
+	s = s.forgetWait()
+	s.unclearUntil, s.startedUnnamed = time.Time{}, false
+	return s
 }
 
 // settleExited returns s with its process known to have gone, or to live.
@@ -442,6 +575,7 @@ func (s Session) ExitPresumed() bool { return s.exitPresumed }
 func (s Session) Shifted(d time.Duration) Session {
 	for _, t := range []*time.Time{
 		&s.StateAt, &s.observedAt, &s.StartedAt, &s.LastSeenAt, &s.LastActivityAt, &s.LastStatusAt, &s.EndedAt,
+		&s.WaitSince, &s.unclearUntil,
 	} {
 		if !t.IsZero() {
 			*t = t.Add(d)

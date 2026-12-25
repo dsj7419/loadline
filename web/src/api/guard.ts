@@ -143,6 +143,8 @@ const sessionView = shape<SessionView>({
   kind: oneOf(sessionKinds),
   state: oneOf(sessionStates),
   waitReason: text,
+  waitTool: text,
+  waitSince: nullable(timestamp),
   name: text,
   project: text,
   assignedAccount: text,

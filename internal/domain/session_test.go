@@ -3,6 +3,7 @@ package domain_test
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -1141,12 +1142,16 @@ var (
 	fuzzNotifications = []string{
 		"permission_prompt", "elicitation_dialog", "agent_needs_input", "idle_prompt", "auth_success", "",
 	}
+	fuzzSources    = []string{"startup", "resume", "clear", "compact", ""}
 	fuzzTools      = []string{"AskUserQuestion", "Bash", ""}
 	fuzzStatuses   = []string{"busy", "waiting", "idle", "paused", ""}
 	fuzzBgStates   = []string{"working", "blocked", "done", "failed", "stopped", "queued", ""}
 	fuzzWaitingFor = []string{"permission prompt", "input needed", ""}
 	fuzzReasons    = []string{"clear", "resume", "logout", "prompt_input_exit", "other", ""}
 	fuzzAgents     = []string{"agent-7", "agent-8", "agent-9"}
+
+	// fuzzAnswers are the hooks after which no earlier prompt is open.
+	fuzzAnswers = []string{"UserPromptSubmit", "Stop", "StopFailure", "PreCompact", "SessionEnd"}
 )
 
 type timedEvent struct {
@@ -1183,6 +1188,7 @@ func fuzzEvents(data []byte) []timedEvent {
 		case 0:
 			h := domain.Hook{
 				At: when, Dir: dir, Session: sid, PID: processID, Name: pick(fuzzHooks, first),
+				Source:           pick(fuzzSources, second),
 				Reason:           pick(fuzzReasons, second),
 				NotificationType: pick(fuzzNotifications, second),
 				ToolName:         pick(fuzzTools, second>>4),
@@ -1216,13 +1222,19 @@ func fuzzEvents(data []byte) []timedEvent {
 
 func FuzzApply(f *testing.F) {
 	// Seeds: a prompt answered and a late PostToolUse after SessionEnd; a
-	// compaction with subagents; a lost session that a live poll brings back.
+	// compaction with subagents; a permission prompt and a question, a late
+	// prompt between them, and the session in another process; a lost session
+	// that a live poll brings back.
 	f.Add([]byte{
 		0, 70, 1, 0, 0, 0, 0, 80, 2, 0, 0, 0, 0, 100, 12, 4, 0, 0, 0, 90, 5, 0, 0, 0, 1, 100, 0, 0, fuzzLiveProcess, 0,
 	})
 	f.Add([]byte{
 		0, 70, 10, 0, 0, 0, 0, 72, 10, 0, fuzzSubagent, 0, 0, 75, 8, 0, 0, 0,
 		1, 76, 0, 0, fuzzLiveProcess, 30, 0, 80, 9, 0, 0, 0, 0, 82, 11, 0, fuzzSubagent, 0,
+	})
+	f.Add([]byte{
+		0, 70, 2, 16, fuzzLiveProcess, 0, 0, 80, 4, 0, fuzzLiveProcess, 0, 0, 75, 2, 16, fuzzLiveProcess, 0,
+		1, 85, 1, 0, fuzzLiveProcess, 0, 1, 90, 1, 0, fuzzLiveProcess | fuzzNewProcess, 0, 0, 95, 2, 16, fuzzSubagent, 0,
 	})
 	f.Add([]byte{3, 64, 0, 0, 0, 0, 2, 90, 0, 0, 0, 0, 2, 120, 0, 0, 0, 0, 1, 130, 2, 0, fuzzLiveProcess | fuzzOnB, 0})
 
@@ -1271,10 +1283,75 @@ func checkInvariants(t *testing.T, before domain.Session, te timedEvent, after d
 	if after.WaitReason != "" && after.State != domain.StateNeedsYou {
 		t.Fatalf("%#v left state %v with wait reason %q", te.event, after.State, after.WaitReason)
 	}
+	checkWait(t, before, te, after)
 	checkActivity(t, before, te, after)
 	checkExited(t, before, te, after)
 	if after.Subagents < 0 || (after.State == domain.StateEnded && after.Subagents != 0) {
 		t.Fatalf("%#v left %d subagents in state %v", te.event, after.Subagents, after.State)
+	}
+}
+
+// checkWait holds what a session waits on to a session that needs its user and
+// runs, and the time to one from which it has needed them. Only the session's
+// own prompts set either, to the prompt's tool and time.
+func checkWait(t *testing.T, before domain.Session, te timedEvent, after domain.Session) {
+	t.Helper()
+	h, isHook := te.event.(domain.Hook)
+	if isHook && h.AgentID == "" && h.At.After(before.WaitSince) && !after.WaitSince.IsZero() &&
+		(h.StartsProcess() || slices.Contains(fuzzAnswers, h.Name)) {
+		t.Fatalf("%#v, after the prompt at %s, left the session waiting on %q", te.event, sinceT0(before.WaitSince), after.WaitTool)
+	}
+	if after.WaitTool == "" && after.WaitSince.IsZero() {
+		return
+	}
+	if contradicts(te.event, before) {
+		t.Fatalf("%#v left the session waiting on %q since %s", te.event, after.WaitTool, sinceT0(after.WaitSince))
+	}
+	if after.WaitSince.Before(domain.UnclearUntil(after)) {
+		t.Fatalf("%#v left the session waiting on %q since %s, while another prompt may be the open one until %s", te.event,
+			after.WaitTool, sinceT0(after.WaitSince), sinceT0(domain.UnclearUntil(after)))
+	}
+	if after.State != domain.StateNeedsYou || after.Exited {
+		t.Fatalf("%#v left a session in state %v, exited %t, waiting on %q since %s", te.event,
+			after.State, after.Exited, after.WaitTool, sinceT0(after.WaitSince))
+	}
+	if after.WaitSince.Before(after.StateAt) {
+		t.Fatalf("%#v left a session waiting on %q since %s, before it needed its user at %s", te.event,
+			after.WaitTool, sinceT0(after.WaitSince), sinceT0(after.StateAt))
+	}
+	if after.WaitTool == before.WaitTool && after.WaitSince.Equal(before.WaitSince) {
+		if before.PID > 0 && after.PID != before.PID && !domain.StartedUnnamed(before) && !te.at.Equal(before.WaitSince) {
+			t.Fatalf("%#v left the session waiting on %q, which process %d asked and not %d", te.event,
+				after.WaitTool, before.PID, after.PID)
+		}
+		return
+	}
+	asks := isHook && h.AgentID == "" &&
+		(h.Name == "PermissionRequest" || h.Name == "PreToolUse" && h.ToolName == "AskUserQuestion")
+	if !asks || after.WaitTool != h.ToolName || !after.WaitSince.Equal(h.At) || h.At.Before(before.WaitSince) {
+		t.Fatalf("%#v changed what the session waits on from %q since %s to %q since %s", te.event,
+			before.WaitTool, sinceT0(before.WaitSince), after.WaitTool, sinceT0(after.WaitSince))
+	}
+}
+
+// contradicts reports whether e, dated no earlier than the prompt that s waits
+// on, says that this prompt is not, or may not be, the one that is open.
+func contradicts(e domain.Event, s domain.Session) bool {
+	if s.WaitSince.IsZero() {
+		return false
+	}
+	switch e := e.(type) {
+	case domain.Hook:
+		return e.AgentID != "" && !e.At.Before(s.WaitSince) &&
+			(e.Name == "PermissionRequest" || e.Name == "PreToolUse" && e.ToolName == "AskUserQuestion")
+	case domain.Poll:
+		if e.At.Before(s.WaitSince) || e.PID == 0 && e.Dir != s.Dir {
+			return false
+		}
+		return e.PID == 0 || e.StartedAt.After(s.WaitSince) || e.Status == "busy" || e.Status == "idle" ||
+			e.Status == "waiting" && e.WaitingFor == "input needed" && s.WaitTool != "AskUserQuestion"
+	default:
+		return false
 	}
 }
 

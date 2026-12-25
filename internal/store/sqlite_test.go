@@ -117,9 +117,10 @@ func fullAccount(dir domain.ConfigDir) domain.Account {
 	}
 }
 
-// notKept are the fields of a session that the history leaves out, since the
-// tracker works them out from the others when it restores the session.
-var notKept = []string{"Session.LastActivityAt", "Session.Exited"}
+// notKept are the fields of a session that the history leaves out. The tracker
+// works out the last activity and the exit from the others when it restores the
+// session; what the session waits on stays unknown until it asks again.
+var notKept = []string{"Session.LastActivityAt", "Session.Exited", "Session.WaitTool", "Session.WaitSince"}
 
 // fullSession is a session with every exported field set but those notKept
 // names, and running and stopped subagent IDs.

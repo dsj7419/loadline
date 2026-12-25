@@ -260,6 +260,9 @@ func TestSession_AResumeThatNamesNoProcessForgetsTheOldOne(t *testing.T) {
 		{"an ended session resumed", knownPID(endedAt(20)), hookFrom(0, sessionStart(30, "resume")), 0},
 		{"a prompt in a parked session", parkedAt20(), hookFrom(0, hook(30, "UserPromptSubmit")), 0},
 		{"a prompt in a failed session", failedAt20(), hookFrom(0, hook(30, "UserPromptSubmit")), 0},
+		{"a session that nothing has seen end, resumed", knownPID(working()), hookFrom(0, sessionStart(30, "resume")), pid},
+		{"a session that nothing has seen end, begun anew", knownPID(working()), hookFrom(0, sessionStart(30, "startup")), pid},
+		{"a compaction, in the same process", knownPID(working()), hookFrom(0, sessionStart(30, "compact")), pid},
 		{"an ended session resumed, its new process named", knownPID(endedAt(20)), hookFrom(newPID, sessionStart(30, "resume")), newPID},
 		{"a prompt in a failed session, its new process named", failedAt20(), hookFrom(newPID, hook(30, "UserPromptSubmit")), newPID},
 		{"a hook that shows nothing running", failedAt20(), hookFrom(0, hook(30, "Stop")), pid},
@@ -274,6 +277,17 @@ func TestSession_AResumeThatNamesNoProcessForgetsTheOldOne(t *testing.T) {
 }
 
 // Its record can be removed, and then no poll lists it.
+// Claude Code can list a process before the hook of its start has run, and still
+// list it as it ends.
+func TestSession_AStartThatNamesNoProcessKeepsTheOneListed(t *testing.T) {
+	s := applyAll(fresh(), poll(10, "idle"), hookFrom(0, sessionStart(11, "startup")), hookFrom(0, sessionEnd(12, "prompt_input_exit")),
+		poll(13, "idle"))
+
+	if got, want := outcomeOf(s), wantEnded(12, "prompt_input_exit"); !got.equal(want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
 func TestSession_AnAbsenceChangesNothingOnceExited(t *testing.T) {
 	for name, start := range map[string]domain.Session{
 		"failed": failedAt20(),
