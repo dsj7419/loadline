@@ -37,6 +37,7 @@ Commands:
   install    Wire Loadline into Claude Code's settings
   uninstall  Remove Loadline from Claude Code's settings
   doctor     Check the setup, the server and the feeds that reach it
+  shell-init Print a claude wrapper for bash or zsh to add to a shell profile
   version    Print the version
   help       Show this help
 `
@@ -71,6 +72,8 @@ func Run(ctx context.Context, args []string, stdio IO) int {
 		return runUninstall(args[1:], stdio)
 	case "doctor":
 		return runDoctor(ctx, args[1:], stdio)
+	case "shell-init":
+		return runShellInit(args[1:], stdio)
 	case "version":
 		return runVersionCommand(args[1:], stdio)
 	case "help", "-h", "--help":
