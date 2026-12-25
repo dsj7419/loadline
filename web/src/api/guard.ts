@@ -13,6 +13,7 @@ import {
   type ProjectionView,
   type ServerInfo,
   type SessionView,
+  type ThresholdsView,
   type Timestamp,
   type TransitionView,
   type Unrecognised,
@@ -168,6 +169,11 @@ const alertView = shape<AlertView>({
   message: text,
 });
 
+const thresholdsView: Schema = shape<ThresholdsView>({
+  weeklyPct: finite,
+  contextPct: finite,
+});
+
 /** The shape of the whole payload. */
 export const viewSchema: Schema = shape<View>({
   generatedAt: timestamp,
@@ -176,6 +182,7 @@ export const viewSchema: Schema = shape<View>({
   models: listOf(modelTotal),
   modelsWeek: listOf(modelTotal),
   alerts: listOf(alertView),
+  thresholds: thresholdsView,
 });
 
 /**

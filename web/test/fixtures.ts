@@ -13,6 +13,7 @@ const viewDefaults = {
   models: [],
   modelsWeek: [],
   alerts: [],
+  thresholds: { weeklyPct: 90, contextPct: 85 },
 };
 
 const sessionDefaults = {

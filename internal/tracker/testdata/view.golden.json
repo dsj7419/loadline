@@ -824,5 +824,9 @@
       "since": "2026-11-21T18:00:00Z",
       "message": "harbor-api is at 88% of its context window"
     }
-  ]
+  ],
+  "thresholds": {
+    "weeklyPct": 90,
+    "contextPct": 85
+  }
 }

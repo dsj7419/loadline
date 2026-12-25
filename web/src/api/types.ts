@@ -62,6 +62,12 @@ export type ServerInfo = {
   readonly version: string;
 };
 
+/** Alert percentages used by both server alerts and dashboard colours. */
+export type ThresholdsView = {
+  readonly weeklyPct: number;
+  readonly contextPct: number;
+};
+
 /** Everything the dashboard shows, as of generatedAt. */
 export type View = {
   readonly generatedAt: Timestamp;
@@ -72,6 +78,7 @@ export type View = {
   /** Usage over the last seven local days, today included. */
   readonly modelsWeek: readonly ModelTotal[];
   readonly alerts: readonly AlertView[];
+  readonly thresholds: ThresholdsView;
 };
 
 /** One account, its rate limits and its spend. */

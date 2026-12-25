@@ -436,7 +436,7 @@ func TestView_EmptyTrackerEncodesEmptyLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"generatedAt":"2026-11-21T18:00:00Z","accounts":[],"sessions":[],"models":[],"modelsWeek":[],"alerts":[]}`
+	const want = `{"generatedAt":"2026-11-21T18:00:00Z","accounts":[],"sessions":[],"models":[],"modelsWeek":[],"alerts":[],"thresholds":{"weeklyPct":0,"contextPct":0}}`
 	if string(got) != want {
 		t.Errorf("empty view\n got %s\nwant %s", got, want)
 	}

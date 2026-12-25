@@ -79,6 +79,15 @@ describe('contextTone', () => {
   ])('shows a context window %s% full as %s', (pct, want) => {
     expect(contextTone(pct)).toBe(want);
   });
+
+  it('follows a configured alert threshold', () => {
+    expect(contextTone(44.9, 60)).toBe('ok');
+    expect(contextTone(45, 60)).toBe('warn');
+    expect(contextTone(60, 60)).toBe('bad');
+    expect(usageTone(54.9, 70)).toBe('ok');
+    expect(usageTone(55, 70)).toBe('warn');
+    expect(usageTone(70, 70)).toBe('bad');
+  });
 });
 
 describe('paceTone', () => {

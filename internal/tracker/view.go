@@ -24,7 +24,15 @@ type View struct {
 	// seven local days, today included.
 	Models     []ModelTotal `json:"models"`
 	ModelsWeek []ModelTotal `json:"modelsWeek"`
-	Alerts     []AlertView  `json:"alerts"`
+	Alerts     []AlertView    `json:"alerts"`
+	Thresholds ThresholdsView `json:"thresholds"`
+}
+
+// ThresholdsView carries the configured alert percentages so dashboard colours
+// agree with alerts.
+type ThresholdsView struct {
+	WeeklyPct  float64 `json:"weeklyPct"`
+	ContextPct float64 `json:"contextPct"`
 }
 
 // AccountView is one account, its rate limits and its spend.
@@ -288,7 +296,8 @@ func (t *Tracker) buildView(now time.Time) View {
 		Sessions:    sessions,
 		Models:      usage.today.totals(),
 		ModelsWeek:  usage.week.totals(),
-		Alerts:      alertViews(t.alerts.date(domain.Evaluate(alerting, t.cfg.Alerts, now))),
+		Alerts:     alertViews(t.alerts.date(domain.Evaluate(alerting, t.cfg.Alerts, now))),
+		Thresholds: ThresholdsView{WeeklyPct: t.cfg.Alerts.WeeklyPct, ContextPct: t.cfg.Alerts.ContextPct},
 	}
 }
 

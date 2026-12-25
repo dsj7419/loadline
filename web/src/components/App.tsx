@@ -147,8 +147,8 @@ export function App({
           ) : (
             <>
               <AlertBanner alerts={view.alerts} />
-              <Accounts accounts={view.accounts} now={now} range={range} />
-              <Sessions sessions={view.sessions} now={now} onOpen={setOpenId} heading={sessionsHeading} />
+              <Accounts accounts={view.accounts} now={now} range={range} weeklyAlertPct={view.thresholds.weeklyPct} />
+              <Sessions sessions={view.sessions} now={now} contextAlertPct={view.thresholds.contextPct} onOpen={setOpenId} heading={sessionsHeading} />
               <ModelsBar today={view.models} week={view.modelsWeek} range={range} onRange={setRange} />
             </>
           )}
@@ -163,9 +163,10 @@ type AccountsProps = {
   readonly accounts: readonly AccountView[];
   readonly now: ReadonlySignal<Date>;
   readonly range: Range;
+  readonly weeklyAlertPct: number;
 };
 
-function Accounts({ accounts, now, range }: AccountsProps) {
+function Accounts({ accounts, now, range, weeklyAlertPct }: AccountsProps) {
   const headingId = useId();
   return (
     <section class="accounts" aria-labelledby={headingId}>
@@ -177,7 +178,7 @@ function Accounts({ accounts, now, range }: AccountsProps) {
       ) : (
         <div class="account-grid">
           {accounts.map((account) => (
-            <AccountCard key={account.dir} account={account} now={now} range={range} />
+            <AccountCard key={account.dir} account={account} now={now} range={range} weeklyAlertPct={weeklyAlertPct} />
           ))}
         </div>
       )}
@@ -188,12 +189,13 @@ function Accounts({ accounts, now, range }: AccountsProps) {
 type SessionsProps = {
   readonly sessions: readonly SessionView[];
   readonly now: ReadonlySignal<Date>;
+  readonly contextAlertPct: number;
   readonly onOpen: (id: string) => void;
   /** The list's heading, which takes focus when nothing better can. */
   readonly heading: Ref<HTMLHeadingElement>;
 };
 
-function Sessions({ sessions, now, onOpen, heading }: SessionsProps) {
+function Sessions({ sessions, now, contextAlertPct, onOpen, heading }: SessionsProps) {
   const headingId = useId();
   return (
     <section class="sessions" aria-labelledby={headingId}>
@@ -207,7 +209,7 @@ function Sessions({ sessions, now, onOpen, heading }: SessionsProps) {
         <p class="empty">No sessions right now. Start Claude Code and its sessions appear here.</p>
       ) : (
         groupSessions(sessions).map((group) => (
-          <SessionGroup key={group.key} group={group} now={now} onOpen={onOpen} />
+          <SessionGroup key={group.key} group={group} now={now} contextAlertPct={contextAlertPct} onOpen={onOpen} />
         ))
       )}
     </section>
