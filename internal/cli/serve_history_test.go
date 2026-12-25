@@ -19,6 +19,7 @@ import (
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // openHistory opens the server's history database beside the server, as
@@ -299,10 +300,10 @@ func TestServe_KeepsTheRowsItCannotRead(t *testing.T) {
 	f.claude.setAgents(dir, `[{"sessionId":"s1","kind":"interactive","pid":4242,"status":"busy","cwd":"/work"}]`)
 
 	r := f.start()
-	client := forward.Client{BaseURL: forward.LoopbackURL(f.port), Token: f.token()}
+	client := forward.Client{BaseURL: wire.BaseURL(f.port), Token: f.token()}
 	f.waitArmed(24 * time.Hour)
 	f.hook(dir, "s1", "Stop")
-	f.send(forward.StatusPath, f.envelope(protocol.KindStatus, dir, t0, `{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"rate_limits":{"seven_day":{"used_percentage":50}}}`))
+	f.send(wire.StatusPath, f.envelope(protocol.KindStatus, dir, t0, `{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"rate_limits":{"seven_day":{"used_percentage":50}}}`))
 	cli.SendCall(t, client, "s1", t0)
 	var account tracker.AccountView
 	waitFor(t, "the account's probe", func() bool {

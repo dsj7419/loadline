@@ -26,6 +26,7 @@ import (
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // hangBound is how long a wait in these tests lasts before the run is taken
@@ -228,7 +229,7 @@ func (f *fakeLoadline) stopAnswering(ctx context.Context) {
 func (f *fakeLoadline) stopsAsked() int { return int(f.stops.Load()) }
 
 func (f *fakeLoadline) client(token []byte) forward.Client {
-	return forward.Client{BaseURL: forward.LoopbackURL(f.port), Token: token, HealthTimeout: probeWindow}
+	return forward.Client{BaseURL: wire.BaseURL(f.port), Token: token, HealthTimeout: probeWindow}
 }
 
 // answers reports whether the fake answers health.

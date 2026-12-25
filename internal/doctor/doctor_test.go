@@ -33,6 +33,7 @@ import (
 	"github.com/dsj7419/loadline/internal/server"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
@@ -160,7 +161,7 @@ func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 		Exe:           w.exe,
 		Port:          w.port,
 		Shell:         func([]byte) install.Shell { return install.ShellBash },
-		Client:        forward.Client{BaseURL: forward.LoopbackURL(w.port), HTTP: w.http},
+		Client:        forward.Client{BaseURL: wire.BaseURL(w.port), HTTP: w.http},
 		ClaudeVersion: func(context.Context) (string, error) { return "2.1.330 (Claude Code)\n", nil },
 		TokenFile:     w.tokenFile,
 		DataDir:       w.dataDir,
@@ -228,18 +229,18 @@ func (w *world) run() []doctor.Check {
 
 func (w *world) hearHook() {
 	w.t.Helper()
-	w.send(forward.HookPath, protocol.KindHook, `{"session_id":"s0","hook_event_name":"Stop"}`)
+	w.send(wire.HookPath, protocol.KindHook, `{"session_id":"s0","hook_event_name":"Stop"}`)
 }
 
 func (w *world) hearStatus() {
 	w.t.Helper()
-	w.send(forward.StatusPath, protocol.KindStatus, `{"session_id":"s0"}`)
+	w.send(wire.StatusPath, protocol.KindStatus, `{"session_id":"s0"}`)
 }
 
 func (w *world) hearOTLP() {
 	w.t.Helper()
 	req, err := http.NewRequestWithContext(w.t.Context(), http.MethodPost,
-		forward.LoopbackURL(w.port)+"/v1/logs", strings.NewReader(`{}`))
+		wire.BaseURL(w.port)+"/v1/logs", strings.NewReader(`{}`))
 	if err != nil {
 		w.t.Fatal(err)
 	}
@@ -275,7 +276,7 @@ func (w *world) send(path string, kind protocol.Kind, payload string) {
 		V: protocol.SchemaVersion, ID: id, Kind: kind, At: w.clock.Now(),
 		ConfigDir: filepath.Dir(w.settings), Payload: json.RawMessage(payload),
 	}
-	client := forward.Client{BaseURL: forward.LoopbackURL(w.port), Token: []byte(token), HTTP: w.http}
+	client := forward.Client{BaseURL: wire.BaseURL(w.port), Token: []byte(token), HTTP: w.http}
 	if err := client.Send(w.t.Context(), path, env); err != nil {
 		w.t.Fatalf("send %s: %v", path, err)
 	}
@@ -334,7 +335,7 @@ func TestDoctor_AllGreen(t *testing.T) {
 		{Name: "token", Status: doctor.OK, Detail: w.tokenFile},
 		{Name: "settings " + w.settings, Status: doctor.OK, Detail: "wired"},
 		{Name: "binary", Status: doctor.OK, Detail: filepath.FromSlash(w.exe)},
-		{Name: "server", Status: doctor.OK, Detail: "running at " + forward.LoopbackURL(w.port)},
+		{Name: "server", Status: doctor.OK, Detail: "running at " + wire.BaseURL(w.port)},
 		{Name: "hook feed", Status: doctor.OK, Detail: "last seen 1m0s ago"},
 		{Name: "status line feed", Status: doctor.OK, Detail: "last seen 1m0s ago"},
 		{Name: "OpenTelemetry feed", Status: doctor.OK, Detail: "last seen 1m0s ago"},
@@ -847,7 +848,7 @@ func TestDoctor_WaitsForASlowServer(t *testing.T) {
 	got := w.run()
 
 	assertChecks(t, named(got, "server"), []doctor.Check{
-		{Name: "server", Status: doctor.OK, Detail: "running at " + forward.LoopbackURL(w.port)},
+		{Name: "server", Status: doctor.OK, Detail: "running at " + wire.BaseURL(w.port)},
 	})
 }
 
@@ -873,7 +874,7 @@ func TestDoctor_WarnsWhenTheServerRunsAnotherVersion(t *testing.T) {
 				{
 					Name:   "server",
 					Status: doctor.Warn,
-					Detail: "running at " + forward.LoopbackURL(w.port) + ", on 0.1.1, not this loadline's 0.2.0: run loadline install to hand the server over",
+					Detail: "running at " + wire.BaseURL(w.port) + ", on 0.1.1, not this loadline's 0.2.0: run loadline install to hand the server over",
 				},
 				{Name: "poll feed", Status: doctor.OK, Detail: "no active sessions"},
 			})
@@ -934,7 +935,7 @@ func TestDoctor_SaysWhenInstallLeavesAServerOfAnotherVersionRunning(t *testing.T
 			assertChecks(t, named(got, "server"), []doctor.Check{{
 				Name:   "server",
 				Status: doctor.Warn,
-				Detail: "running at " + forward.LoopbackURL(w.port) + ", on 0.1.1, not this loadline's 0.2.0: loadline install leaves it running, " +
+				Detail: "running at " + wire.BaseURL(w.port) + ", on 0.1.1, not this loadline's 0.2.0: loadline install leaves it running, " +
 					"as it may be a demo, or belong to another installation; to replace it, " + tt.says(w) + orAnotherPort,
 			}})
 		})
@@ -959,7 +960,7 @@ func TestDoctor_SendsTheUserToInstallWhenItWouldReplaceTheBinary(t *testing.T) {
 				Status: doctor.Warn,
 				Detail: fmt.Sprintf("running at %s, on %s, not this loadline's 0.2.0: "+
 					"run loadline install, which hands the server over or says what to do instead",
-					forward.LoopbackURL(w.port), forward.ShownVersion(version)),
+					wire.BaseURL(w.port), forward.ShownVersion(version)),
 			}})
 		})
 	}
@@ -981,7 +982,7 @@ func TestDoctor_SaysThatInstallLeavesAServerRunningThoughItWouldReplaceTheBinary
 		Detail: fmt.Sprintf("running at %s, on 0.1.1, not this loadline's 0.2.0: loadline install leaves it running, "+
 			"as it may be a demo, or belong to another installation; to replace it, "+stopOrEnd+"; the server on port 4242, "+
 			"from before the port changed, holds the data directory: run loadline install, which moves it to port %d or says what to do instead"+orAnotherPort,
-			forward.LoopbackURL(w.port), w.port),
+			wire.BaseURL(w.port), w.port),
 	}})
 }
 
@@ -1042,7 +1043,7 @@ func TestDoctor_SaysThatAServerWithAnotherTokenIsLeftRunning(t *testing.T) {
 			got := w.run()
 
 			assertChecks(t, named(got, "server", "feeds"), []doctor.Check{
-				{Name: "server", Status: doctor.Warn, Detail: fmt.Sprintf(tt.found, forward.LoopbackURL(w.port)) + left + tt.way(w)},
+				{Name: "server", Status: doctor.Warn, Detail: fmt.Sprintf(tt.found, wire.BaseURL(w.port)) + left + tt.way(w)},
 				{
 					Name:   "feeds",
 					Status: doctor.Fail,
@@ -1108,7 +1109,7 @@ func TestDoctor_DoesNotSayWhatInstallDoesWhileTheDataDirectoryFailsItsCheck(t *t
 	assertChecks(t, named(got, "server"), []doctor.Check{{
 		Name:   "server",
 		Status: doctor.Warn,
-		Detail: "running at " + forward.LoopbackURL(w.port) + ", on 0.1.1, not this loadline's 0.2.0: fix the data directory first, then run loadline doctor again",
+		Detail: "running at " + wire.BaseURL(w.port) + ", on 0.1.1, not this loadline's 0.2.0: fix the data directory first, then run loadline doctor again",
 	}})
 	if w.holderAsked != 0 {
 		t.Errorf("the doctor asked %d times who holds the data directory, want never", w.holderAsked)
@@ -1122,7 +1123,7 @@ func TestDoctor_PassesAServerOfItsOwnVersion(t *testing.T) {
 	got := w.run()
 
 	assertChecks(t, named(got, "server"), []doctor.Check{
-		{Name: "server", Status: doctor.OK, Detail: "running at " + forward.LoopbackURL(w.port)},
+		{Name: "server", Status: doctor.OK, Detail: "running at " + wire.BaseURL(w.port)},
 	})
 }
 
@@ -1139,7 +1140,7 @@ func TestDoctor_ShowsAnOddVersionAsAnotherVersion(t *testing.T) {
 	assertChecks(t, named(got, "server"), []doctor.Check{{
 		Name:   "server",
 		Status: doctor.Warn,
-		Detail: "running at " + forward.LoopbackURL(w.port) + ", on another version, not this loadline's 0.2.0: loadline install leaves it running, " +
+		Detail: "running at " + wire.BaseURL(w.port) + ", on another version, not this loadline's 0.2.0: loadline install leaves it running, " +
 			"as it may be a demo, or belong to another installation; to replace it, " + stopOrEnd + ", and a running session starts the new one" + orAnotherPort,
 	}})
 }
@@ -1159,7 +1160,7 @@ func TestDoctor_WarnsOfADemoOnTheConfiguredPort(t *testing.T) {
 				assertChecks(t, named(got, "server"), []doctor.Check{{
 					Name:   "server",
 					Status: doctor.Warn,
-					Detail: "a demo answers at " + forward.LoopbackURL(w.port) + ", so no server can start there: " + tt.says(w),
+					Detail: "a demo answers at " + wire.BaseURL(w.port) + ", so no server can start there: " + tt.says(w),
 				}})
 			})
 		}
@@ -1172,7 +1173,7 @@ func TestDoctor_ServerDownFailsButOtherChecksRun(t *testing.T) {
 
 	got := w.run()
 
-	url := forward.LoopbackURL(w.port)
+	url := wire.BaseURL(w.port)
 	assertChecks(t, got, []doctor.Check{
 		{Name: "claude", Status: doctor.OK, Detail: "2.1.330"},
 		{Name: "data directory", Status: doctor.OK, Detail: w.dataDir},
@@ -1236,7 +1237,7 @@ func TestDoctor_NamesTheHolderOfTheDataDirectoryOnAnotherPort(t *testing.T) {
 			assertChecks(t, named(got, "server"), []doctor.Check{{
 				Name:   "server",
 				Status: doctor.Fail,
-				Detail: "no Loadline server answers at " + forward.LoopbackURL(w.port) + "; " + tt.want(w),
+				Detail: "no Loadline server answers at " + wire.BaseURL(w.port) + "; " + tt.want(w),
 			}})
 		})
 	}
@@ -1315,7 +1316,7 @@ func TestDoctor_NamesNoHolderWhileTheConfiguredPortsServerAnswers(t *testing.T) 
 	got := w.run()
 
 	assertChecks(t, named(got, "server"), []doctor.Check{
-		{Name: "server", Status: doctor.OK, Detail: "running at " + forward.LoopbackURL(w.port)},
+		{Name: "server", Status: doctor.OK, Detail: "running at " + wire.BaseURL(w.port)},
 	})
 }
 
@@ -1339,7 +1340,7 @@ func TestDoctor_AsksForNoHolderOfADataDirectoryThatFailsItsCheck(t *testing.T) {
 			assertChecks(t, named(got, "server"), []doctor.Check{{
 				Name:   "server",
 				Status: doctor.Fail,
-				Detail: "no Loadline server answers at " + forward.LoopbackURL(w.port) +
+				Detail: "no Loadline server answers at " + wire.BaseURL(w.port) +
 					"; the next Claude Code session starts it, or run loadline serve",
 			}})
 			if w.holderAsked != 0 {

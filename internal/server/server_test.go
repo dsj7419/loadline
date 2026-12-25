@@ -475,7 +475,18 @@ func TestHost_RejectsForeignHost(t *testing.T) {
 		"localhost",
 		"127.0.0.1.evil.example:8289",
 		"[::1]:8289",
+		"[::1]",
 		"0.0.0.0:8289",
+		"LOCALHOST:8289",
+		"Localhost:8289",
+		"localhost.:8289",
+		"127.0.0.1.:8289",
+		"localhost:",
+		"localhost:08289",
+		" localhost:8289",
+		"http://localhost:8289",
+		"127.1:8289",
+		"127.0.0.2:8289",
 		"",
 	}
 	for _, host := range hosts {
@@ -534,6 +545,16 @@ func TestOrigin_RejectsForeignOriginOnPost(t *testing.T) {
 		"http://127.0.0.1:9999",
 		"http://127.0.0.1:8289/",
 		"http://127.0.0.1",
+		"http://localhost:9999",
+		"http://localhost",
+		"https://localhost:8289",
+		"http://LOCALHOST:8289",
+		"HTTP://localhost:8289",
+		"http://localhost.:8289",
+		"http://127.0.0.1.:8289",
+		"http://[::1]:8289",
+		"http://0.0.0.0:8289",
+		"localhost:8289",
 		"null",
 		"",
 	}
@@ -593,6 +614,34 @@ func TestOrigin_RejectsForeignOriginOnPost(t *testing.T) {
 			assertStatus(t, h.do(r), http.StatusOK)
 		}
 	})
+}
+
+// The hosts and origins let through are those of the server's own port,
+// whichever it is.
+func TestHostAndOrigin_NameTheServersOwnPort(t *testing.T) {
+	const port = 9123
+	h := newHarness(t, func(d *server.Deps) { d.Port = port })
+	tests := []struct {
+		host, origin string
+		want         int
+	}{
+		{host: "127.0.0.1:9123", origin: "http://127.0.0.1:9123", want: http.StatusOK},
+		{host: "127.0.0.1:9123", origin: "http://localhost:9123", want: http.StatusOK},
+		{host: "localhost:9123", origin: "http://127.0.0.1:9123", want: http.StatusOK},
+		{host: "localhost:9123", origin: "http://localhost:9123", want: http.StatusOK},
+		{host: "127.0.0.1:8289", origin: "http://127.0.0.1:9123", want: http.StatusMisdirectedRequest},
+		{host: "localhost:8289", origin: "http://localhost:9123", want: http.StatusMisdirectedRequest},
+		{host: "127.0.0.1:9123", origin: "http://127.0.0.1:8289", want: http.StatusForbidden},
+		{host: "localhost:9123", origin: "http://localhost:8289", want: http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		r := tokenRequest(http.MethodPost, "/api/login-code", nil)
+		r.Host = tt.host
+		r.Header.Set("Origin", tt.origin)
+		if rec := h.do(r); rec.Code != tt.want {
+			t.Errorf("host %q, origin %q: status %d, want %d", tt.host, tt.origin, rec.Code, tt.want)
+		}
+	}
 }
 
 func TestAuth_EmptyTokenAdmitsNobody(t *testing.T) {

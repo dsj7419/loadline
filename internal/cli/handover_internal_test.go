@@ -18,6 +18,7 @@ import (
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // When no connection to the configured port comes about, install tries the
@@ -46,7 +47,7 @@ func TestServerToStop_TriesAPortThatNoConnectionComesAboutTo(t *testing.T) {
 			if err := lock.Record(serverlock.Holder{Port: holderPort, PID: os.Getpid()}); err != nil {
 				t.Fatalf("Record: %v", err)
 			}
-			client := forward.Client{BaseURL: forward.LoopbackURL(port), HTTP: connectsNever(t), HealthTimeout: time.Millisecond}
+			client := forward.Client{BaseURL: wire.BaseURL(port), HTTP: connectsNever(t), HealthTimeout: time.Millisecond}
 
 			target, found, err := serverToStop(t.Context(), &printer{w: io.Discard}, handoverOptions{port: port, lockPath: lockPath},
 				client, forward.PortAnswer{IsUnclear: true})

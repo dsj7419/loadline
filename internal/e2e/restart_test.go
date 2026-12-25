@@ -10,9 +10,9 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // A server that stops and starts again shows what the first one saw: the
@@ -42,9 +42,9 @@ func TestServe_RestoresAfterRestart(t *testing.T) {
 	}
 
 	first := serve(t, options())
-	first.send(forward.HookPath, protocol.KindHook, dirA, clock.Now(),
+	first.send(wire.HookPath, protocol.KindHook, dirA, clock.Now(),
 		`{"session_id":"`+string(s1)+`","hook_event_name":"SessionStart","source":"startup","cwd":"/work/demo"}`)
-	first.send(forward.StatusPath, protocol.KindStatus, dirA, clock.Now(),
+	first.send(wire.StatusPath, protocol.KindStatus, dirA, clock.Now(),
 		`{"session_id":"`+string(s1)+`","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},`+
 			`"context_window":{"used_percentage":31},"rate_limits":{"seven_day":{"used_percentage":42,"resets_at":1795400000}}}`)
 	first.postLogs(logs)

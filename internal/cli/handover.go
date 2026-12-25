@@ -11,6 +11,7 @@ import (
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/timer"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // handoverStartWait bounds the wait for the server a hand-over starts to
@@ -81,7 +82,7 @@ type handoverOptions struct {
 // once it is silent: the new server's wait for the lock on the history
 // covers whatever it still writes.
 func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld bool, err error) {
-	client := forward.Client{BaseURL: forward.LoopbackURL(o.port), Token: o.token, HealthTimeout: serverHealthTimeout}
+	client := forward.Client{BaseURL: wire.BaseURL(o.port), Token: o.token, HealthTimeout: serverHealthTimeout}
 	// Asked before anything stops: once it has stopped, a server says nothing,
 	// and once the old one has, a program that keeps the new one from the port
 	// leaves none running.
@@ -266,7 +267,7 @@ func serverToStop(ctx context.Context, out *printer, o handoverOptions, client f
 // saying what to run.
 func stopToHandOver(ctx context.Context, out *printer, o handoverOptions, target stopTarget) (bool, error) {
 	port := target.port
-	client := forward.Client{BaseURL: forward.LoopbackURL(port), Token: o.token, HealthTimeout: serverHealthTimeout}
+	client := forward.Client{BaseURL: wire.BaseURL(port), Token: o.token, HealthTimeout: serverHealthTimeout}
 	if o.cannotStart != nil {
 		if !client.Healthy(ctx) {
 			return false, silentTargetError(ctx, o, target)
@@ -388,7 +389,7 @@ func startAdvice(ctx context.Context, client forward.Client, o handoverOptions) 
 // finds the port taken and leaves quietly (listenRefusal), as the history is
 // still held.
 func tryPort(ctx context.Context, port int) error {
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listenAddress(port))
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", wire.ListenAddress(port))
 	if err != nil {
 		return err
 	}

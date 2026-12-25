@@ -2,19 +2,22 @@ package install
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
 	// headersKey carries the ingest token, and its value is how Loadline
 	// tells its OpenTelemetry settings from anyone else's.
-	headersKey   = "OTEL_EXPORTER_OTLP_LOGS_HEADERS"
-	headerPrefix = "x-loadline-token="
-	maskedToken  = "****"
+	headersKey  = "OTEL_EXPORTER_OTLP_LOGS_HEADERS"
+	maskedToken = "****"
 )
+
+// headerPrefix stands before the token in the value of headersKey.
+var headerPrefix = wire.OTLPHeaderPrefix()
 
 // envVar is an environment variable install sets in the env object.
 type envVar struct {
@@ -31,7 +34,7 @@ func telemetryEnv(port int, token string) []envVar {
 		{key: "CLAUDE_CODE_ENABLE_TELEMETRY", value: "1"},
 		{key: "OTEL_LOGS_EXPORTER", value: "otlp"},
 		{key: "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL", value: "http/json"},
-		{key: "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", value: "http://127.0.0.1:" + strconv.Itoa(port) + "/v1/logs"},
+		{key: "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", value: wire.BaseURL(port) + wire.LogsPath},
 		{key: headersKey, value: headerPrefix + token},
 		{key: "OTEL_LOGS_EXPORT_INTERVAL", value: "5000"},
 		{key: "OTEL_METRICS_EXPORTER", value: "none"},
@@ -63,7 +66,7 @@ func telemetryKeys(env gjson.Result) []string {
 // tokenPattern matches a header's whole value, up to the comma before the
 // next header, the end of the JSON string or the end of the line, taking
 // JSON escapes with it, whatever characters the value holds.
-var tokenPattern = regexp.MustCompile(`x-loadline-token=(?:[^",\\\r\n]|\\.)*`)
+var tokenPattern = regexp.MustCompile(regexp.QuoteMeta(headerPrefix) + `(?:[^",\\\r\n]|\\.)*`)
 
 // MaskToken replaces the value of every ingest token header in text with
 // ****, so that settings and diffs can be shown without revealing it.

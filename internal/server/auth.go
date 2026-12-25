@@ -4,12 +4,11 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"slices"
+
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
-const (
-	tokenHeader  = "X-Loadline-Token" //nolint:gosec // G101: the name of the header, not a credential
-	uiCookieName = "loadline_ui"
-)
+const uiCookieName = "loadline_ui"
 
 // checkHost refuses a request that names any host but the server's loopback
 // address and port. A page on another site that rebinds its DNS name to
@@ -67,7 +66,7 @@ func (s *Server) requireUI(next http.Handler) http.Handler {
 // hasToken and hasUICookie refuse an empty credential first: two empty
 // values compare equal, and the server's own is empty when it has no token.
 func (s *Server) hasToken(r *http.Request) bool {
-	got := r.Header.Get(tokenHeader)
+	got := r.Header.Get(wire.TokenHeader)
 	return got != "" && subtle.ConstantTimeCompare([]byte(got), s.token) == 1
 }
 

@@ -11,7 +11,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -21,6 +20,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
@@ -118,23 +118,17 @@ type Server struct {
 // New returns a server for d.
 func New(d Deps) *Server {
 	s := &Server{
-		state:   d.State,
-		kick:    d.Kick,
-		onDir:   d.OnDir,
-		stop:    d.Stop,
-		token:   d.Token,
-		version: d.Version,
-		demo:    d.Demo,
-		clock:   d.Clock,
-		log:     d.Log,
-		hosts: []string{
-			fmt.Sprintf("127.0.0.1:%d", d.Port),
-			fmt.Sprintf("localhost:%d", d.Port),
-		},
-		origins: []string{
-			fmt.Sprintf("http://127.0.0.1:%d", d.Port),
-			fmt.Sprintf("http://localhost:%d", d.Port),
-		},
+		state:              d.State,
+		kick:               d.Kick,
+		onDir:              d.OnDir,
+		stop:               d.Stop,
+		token:              d.Token,
+		version:            d.Version,
+		demo:               d.Demo,
+		clock:              d.Clock,
+		log:                d.Log,
+		hosts:              wire.AllowedHosts(d.Port),
+		origins:            wire.AllowedOrigins(d.Port),
 		pingEvery:          defaultPingInterval,
 		streamWriteTimeout: defaultStreamWriteTimeout,
 	}
@@ -178,13 +172,13 @@ func (s *Server) OpenIngest() { s.ingestOpen.Store(true) }
 
 func (s *Server) routes(static http.Handler) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", s.handleHealthz)
-	mux.Handle("POST /ingest/hook", s.ingest(s.handleHook))
-	mux.Handle("POST /ingest/status", s.ingest(s.handleStatus))
-	mux.Handle("POST /v1/logs", s.ingest(s.handleLogs))
-	mux.Handle("GET /api/snapshot", s.requireUI(http.HandlerFunc(s.handleSnapshot)))
-	mux.Handle("GET /api/diag", s.requireToken(http.HandlerFunc(s.handleDiag)))
-	mux.Handle("POST /api/login-code", s.requireToken(http.HandlerFunc(s.handleLoginCode)))
+	mux.HandleFunc("GET "+wire.HealthPath, s.handleHealthz)
+	mux.Handle("POST "+wire.HookPath, s.ingest(s.handleHook))
+	mux.Handle("POST "+wire.StatusPath, s.ingest(s.handleStatus))
+	mux.Handle("POST "+wire.LogsPath, s.ingest(s.handleLogs))
+	mux.Handle("GET "+wire.SnapshotPath, s.requireUI(http.HandlerFunc(s.handleSnapshot)))
+	mux.Handle("GET "+wire.DiagPath, s.requireToken(http.HandlerFunc(s.handleDiag)))
+	mux.Handle("POST "+wire.LoginCodePath, s.requireToken(http.HandlerFunc(s.handleLoginCode)))
 	// The one method each of these routes takes, which a 405 for any other
 	// lists alone in Allow.
 	onlyMethod := map[string]string{}
@@ -193,19 +187,19 @@ func (s *Server) routes(static http.Handler) http.Handler {
 		// every port on 127.0.0.1, while a page of another origin cannot
 		// send the token's header without a preflight the server never
 		// grants.
-		mux.Handle("POST /api/stop", s.requireToken(http.HandlerFunc(s.handleStop)))
+		mux.Handle("POST "+wire.StopPath, s.requireToken(http.HandlerFunc(s.handleStop)))
 		// Otherwise the UI's files would answer a GET or HEAD of the path,
 		// with "not found".
-		mux.Handle("GET /api/stop", s.refuseAllBut(http.MethodPost))
-		onlyMethod["/api/stop"] = http.MethodPost
+		mux.Handle("GET "+wire.StopPath, s.refuseAllBut(http.MethodPost))
+		onlyMethod[wire.StopPath] = http.MethodPost
 	}
 	// These routes take GET alone. The mux routes HEAD to a GET route too,
 	// but a HEAD from a link checker or a preview must not spend a login
 	// code, and a HEAD must not hold an event stream whose output is thrown
 	// away.
 	getOnly := map[string]http.Handler{
-		"/api/events": s.requireUI(http.HandlerFunc(s.handleEvents)),
-		"/login":      http.HandlerFunc(s.handleLogin),
+		wire.EventsPath: s.requireUI(http.HandlerFunc(s.handleEvents)),
+		wire.LoginPath:  http.HandlerFunc(s.handleLogin),
 	}
 	for path, h := range getOnly {
 		mux.Handle("GET "+path, s.refuseHead(h))
@@ -326,7 +320,7 @@ func secureHeaders(next http.Handler) http.Handler {
 
 func uncacheable(path string) bool {
 	return strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/ingest/") ||
-		path == "/login" || path == "/v1/logs"
+		path == wire.LoginPath || path == wire.LogsPath
 }
 
 // uiCookieValue is the hex HMAC-SHA256 of "ui" under the token: the UI cookie

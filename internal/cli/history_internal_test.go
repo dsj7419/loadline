@@ -24,6 +24,7 @@ import (
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 var restartT0 = time.Date(2026, time.November, 21, 18, 0, 0, 0, time.UTC)
@@ -217,7 +218,7 @@ func TestServe_TakesNoEventUntilTheHistoryIsRestored(t *testing.T) {
 	go func() { done <- s.run(ctx, listener) }()
 	<-held.loading
 
-	client := forward.Client{BaseURL: forward.LoopbackURL(port), Token: token}
+	client := forward.Client{BaseURL: wire.BaseURL(port), Token: token}
 	if !client.Healthy(t.Context()) {
 		t.Error("the server is not healthy while it restores")
 	}
@@ -225,14 +226,14 @@ func TestServe_TakesNoEventUntilTheHistoryIsRestored(t *testing.T) {
 		V: protocol.SchemaVersion, ID: "0000000000000001", Kind: protocol.KindStatus, At: restartT0, ConfigDir: string(account),
 		PID: 4242, Payload: json.RawMessage(`{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"}}`),
 	}
-	if err := client.Send(t.Context(), forward.StatusPath, statusLine); err == nil || !strings.Contains(err.Error(), "503") {
+	if err := client.Send(t.Context(), wire.StatusPath, statusLine); err == nil || !strings.Contains(err.Error(), "503") {
 		t.Errorf("a status line during the restore: %v, want it refused with 503", err)
 	}
 
 	close(held.release)
 	deadline := time.Now().Add(5 * time.Second)
 	statusLine.ID = "0000000000000002"
-	for client.Send(t.Context(), forward.StatusPath, statusLine) != nil {
+	for client.Send(t.Context(), wire.StatusPath, statusLine) != nil {
 		if time.Now().After(deadline) {
 			t.Fatal("ingest did not open once the history was restored")
 		}
@@ -384,14 +385,14 @@ func (r restoreRun) use(t *testing.T, client forward.Client, s *instance) tracke
 		Payload: fmt.Appendf(nil, `{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},`+
 			`"rate_limits":{"five_hour":{"used_percentage":31,"resets_at":%d}}}`, restartT0.Add(time.Hour).Unix()),
 	}
-	if err := client.Send(t.Context(), forward.StatusPath, statusLine); err != nil {
+	if err := client.Send(t.Context(), wire.StatusPath, statusLine); err != nil {
 		t.Errorf("a status line: %v", err)
 	}
 	start := protocol.Envelope{
 		V: protocol.SchemaVersion, ID: "0000000000000002", Kind: protocol.KindHook, At: restartT0, ConfigDir: string(r.account), PID: 4343,
 		Payload: json.RawMessage(`{"session_id":"s2","hook_event_name":"SessionStart"}`),
 	}
-	if err := client.Send(t.Context(), forward.HookPath, start); err != nil {
+	if err := client.Send(t.Context(), wire.HookPath, start); err != nil {
 		t.Errorf("a hook's event: %v", err)
 	}
 	sendCall(t, client, "s2", restartT0)
@@ -450,7 +451,7 @@ func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(fo
 		Paths: r.paths, Home: r.home, NoOpen: true, Runner: stoppedClaude{t}, Clock: clock.Now, Ticker: clock,
 		Ready: func(string) {
 			if ready != nil {
-				ready(forward.Client{BaseURL: forward.LoopbackURL(addr.Port), Token: r.token}, s)
+				ready(forward.Client{BaseURL: wire.BaseURL(addr.Port), Token: r.token}, s)
 			}
 			stop()
 		},
@@ -489,7 +490,7 @@ func TestServe_StoppedWhileItRestoresLeavesTheHistoryAsItWas(t *testing.T) {
 	}
 
 	log := r.run(t, true, nil, func(client forward.Client, _ *instance) {
-		if err := client.Send(t.Context(), forward.HookPath, event); err == nil || !strings.Contains(err.Error(), "503") {
+		if err := client.Send(t.Context(), wire.HookPath, event); err == nil || !strings.Contains(err.Error(), "503") {
 			t.Errorf("an event sent to the stopped server: %v, want it refused with 503", err)
 		}
 	}).log

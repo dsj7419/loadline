@@ -20,17 +20,11 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
-	// HookPath is the server's ingest route for hook envelopes.
-	HookPath = "/ingest/hook"
-	// StatusPath is the server's ingest route for status-line envelopes.
-	StatusPath = "/ingest/status"
-
-	tokenHeader = "X-Loadline-Token" //nolint:gosec // G101: the name of the header, not a credential
-	healthPath  = "/healthz"
-	appName     = "loadline"
+	appName = "loadline"
 
 	// maxAnswer is as much of an answer as the client reads. The server's
 	// answers to it are a few dozen bytes.
@@ -58,7 +52,7 @@ var direct = &http.Client{
 
 // Client posts envelopes to a Loadline server.
 type Client struct {
-	// BaseURL is the server's address, such as LoopbackURL(port).
+	// BaseURL is the server's address, such as wire.BaseURL(port).
 	BaseURL string
 	// Token is the ingest token. Healthy does not need it.
 	Token []byte
@@ -96,12 +90,6 @@ func statusText(code int) string {
 	return strconv.Itoa(code)
 }
 
-// LoopbackURL returns the base URL of a server listening on port of the
-// loopback interface.
-func LoopbackURL(port int) string {
-	return "http://127.0.0.1:" + strconv.Itoa(port)
-}
-
 // Send posts env to the ingest route at path and reports an error unless the
 // server takes it with a 2xx answer. The context bounds the whole exchange.
 func (c Client) Send(ctx context.Context, path string, env protocol.Envelope) error {
@@ -114,7 +102,7 @@ func (c Client) Send(ctx context.Context, path string, env protocol.Envelope) er
 		return fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set(tokenHeader, string(c.Token))
+	req.Header.Set(wire.TokenHeader, string(c.Token))
 
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
@@ -147,7 +135,7 @@ func (c Client) call(ctx context.Context, method, path string, limit int64) ([]b
 	if err != nil {
 		return nil, fmt.Errorf("build request: %w", err)
 	}
-	req.Header.Set(tokenHeader, string(c.Token))
+	req.Header.Set(wire.TokenHeader, string(c.Token))
 
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
@@ -212,7 +200,7 @@ func (c Client) ServerInfo(ctx context.Context) (Info, bool) {
 
 // serverInfo is ServerInfo, bounded by ctx alone.
 func (c Client) serverInfo(ctx context.Context) (Info, bool) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+healthPath, http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+wire.HealthPath, http.NoBody)
 	if err != nil {
 		return Info{}, false
 	}

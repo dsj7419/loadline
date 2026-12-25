@@ -9,6 +9,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // hookSendTimeout bounds the hook's post to the server. Hooks run
@@ -57,7 +58,7 @@ func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg
 		return exitOK
 	}
 
-	client := forward.Client{BaseURL: forward.LoopbackURL(cfg.Port), HealthTimeout: env.HealthTimeout}
+	client := forward.Client{BaseURL: wire.BaseURL(cfg.Port), HealthTimeout: env.HealthTimeout}
 	if input.HookEventName == sessionStart && !client.Healthy(ctx) {
 		_ = env.Spawn(env.Exe, "serve")
 	}
@@ -71,7 +72,7 @@ func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg
 	client.Token = token
 	ctx, cancel := context.WithTimeout(ctx, hookSendTimeout)
 	defer cancel()
-	if err := client.Send(ctx, forward.HookPath, envelope); err != nil {
+	if err := client.Send(ctx, wire.HookPath, envelope); err != nil {
 		_ = spool.Put(envelope)
 	}
 	return exitOK

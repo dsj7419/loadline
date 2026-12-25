@@ -16,6 +16,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/procwatch"
 	"github.com/dsj7419/loadline/internal/serverctl"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // stopKindNames name what can come of asking a server to stop.
@@ -49,7 +50,7 @@ func TestStopServer_Outcomes(t *testing.T) {
 	}
 
 	t.Run("nothing answers", func(t *testing.T) {
-		client := forward.Client{BaseURL: forward.LoopbackURL(freePort(t)), Token: token, HealthTimeout: hangBound}
+		client := forward.Client{BaseURL: wire.BaseURL(freePort(t)), Token: token, HealthTimeout: hangBound}
 		if got, err := ask(t, client); got != "no server" || err != nil {
 			t.Errorf("StopServer = %s, %v; want no server", got, err)
 		}

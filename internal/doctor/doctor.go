@@ -31,6 +31,7 @@ import (
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // Level is how a check came out.
@@ -124,8 +125,6 @@ type Deps struct {
 }
 
 const (
-	diagPath     = "/api/diag"
-	snapshotPath = "/api/snapshot"
 	// maxDiag and maxSnapshot cap the answers read: a few hundred bytes of
 	// diagnostics, and far more sessions than any machine runs.
 	maxDiag     = 64 << 10
@@ -743,14 +742,14 @@ const (
 func checkFeeds(ctx context.Context, client forward.Client, now time.Time, tokenFile string) ([]Check, tokenAnswer) {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
-	d, err := getJSON[diag](ctx, client, diagPath, maxDiag)
+	d, err := getJSON[diag](ctx, client, wire.DiagPath, maxDiag)
 	switch {
 	case refusedToken(err):
 		return []Check{unreadable("diagnostics", err, tokenFile)}, tokenRefused
 	case err != nil:
 		return []Check{unreadable("diagnostics", err, tokenFile)}, tokenUnknown
 	}
-	s, err := getJSON[snapshot](ctx, client, snapshotPath, maxSnapshot)
+	s, err := getJSON[snapshot](ctx, client, wire.SnapshotPath, maxSnapshot)
 	if err != nil {
 		return []Check{unreadable("sessions", err, tokenFile)}, tokenTaken
 	}

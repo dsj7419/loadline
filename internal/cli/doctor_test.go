@@ -15,10 +15,10 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // writeClaude writes a stand-in for claude that prints output, whatever its
@@ -64,7 +64,7 @@ func TestDoctor_PassesEveryCheckOnceInstalled(t *testing.T) {
 		"✔ token: " + paths.TokenFile + "\n" +
 		"✔ settings " + filepath.Join(dir, "settings.json") + ": wired\n" +
 		"✔ binary: " + filepath.FromSlash(install.InstalledPath(paths.DataDir)) + "\n" +
-		"✔ server: running at " + forward.LoopbackURL(f.port) + "\n" +
+		"✔ server: running at " + wire.BaseURL(f.port) + "\n" +
 		"✔ hook feed: no active sessions\n" +
 		"✔ status line feed: no active sessions\n" +
 		"✔ OpenTelemetry feed: no active sessions\n" +
@@ -100,7 +100,7 @@ func TestDoctor_FailsBeforeInstallAndChangesNothing(t *testing.T) {
 		"✖ settings " + filepath.Join(unwired, "settings.json") + ": not wired: install would change " +
 		"hooks.SessionStart, hooks.SessionEnd, hooks.UserPromptSubmit and 18 more; run loadline install\n" +
 		"✖ binary: " + filepath.FromSlash(install.InstalledPath(home)) + " does not exist; run loadline install\n" +
-		"✖ server: no Loadline server answers at " + forward.LoopbackURL(port) +
+		"✖ server: no Loadline server answers at " + wire.BaseURL(port) +
 		"; the next Claude Code session starts it, or run loadline serve\n" +
 		"✖ feeds: cannot be checked while the server is down\n"
 	if got.code != 1 || got.stdout != want || got.stderr != "" {
@@ -146,7 +146,7 @@ func serverLine(t *testing.T, stdout string) string {
 // noServer is the doctor's line for a silent port that no other server
 // accounts for.
 func noServer(port int) string {
-	return "no Loadline server answers at " + forward.LoopbackURL(port) + "; the next Claude Code session starts it, or run loadline serve"
+	return "no Loadline server answers at " + wire.BaseURL(port) + "; the next Claude Code session starts it, or run loadline serve"
 }
 
 // assertDoctorNamesHolder runs the doctor while nothing listens on the
@@ -189,7 +189,7 @@ func assertDoctorNamesHolder(t *testing.T, given bool, want func(port, elsewhere
 func TestDoctor_NamesAServePortServerThatHoldsTheDataDirectory(t *testing.T) {
 	assertDoctorNamesHolder(t, true, func(port, elsewhere int) string {
 		return fmt.Sprintf("no Loadline server answers at %s; the server on port %d, started with serve --port, holds the data directory, "+
-			"so none starts on port %d while it runs: run loadline stop --port %d", forward.LoopbackURL(port), elsewhere, port, elsewhere)
+			"so none starts on port %d while it runs: run loadline stop --port %d", wire.BaseURL(port), elsewhere, port, elsewhere)
 	})
 }
 
@@ -198,7 +198,7 @@ func TestDoctor_NamesAServePortServerThatHoldsTheDataDirectory(t *testing.T) {
 func TestDoctor_NamesTheOldPortsServerAfterAPortChange(t *testing.T) {
 	assertDoctorNamesHolder(t, false, func(port, elsewhere int) string {
 		return fmt.Sprintf("no Loadline server answers at %s; the server on port %d, from before the port changed, holds the data directory: "+
-			"run loadline install, which moves it to port %d or says what to do instead", forward.LoopbackURL(port), elsewhere, port)
+			"run loadline install, which moves it to port %d or says what to do instead", wire.BaseURL(port), elsewhere, port)
 	})
 }
 
@@ -438,7 +438,7 @@ func TestDoctor_SaysWhatInstallDoesWithAServerOfAnotherVersion(t *testing.T) {
 			checked := run(t, "doctor", "--config-dir", dir)
 			installed := run(t, "install", "--config-dir", dir, "--yes")
 
-			want := fmt.Sprintf("! server: running at %s, on %s, not this loadline's 0.2.0-test: %s\n", forward.LoopbackURL(fake.port), tc.shown, tc.says)
+			want := fmt.Sprintf("! server: running at %s, on %s, not this loadline's 0.2.0-test: %s\n", wire.BaseURL(fake.port), tc.shown, tc.says)
 			if !strings.Contains(checked.stdout, want) {
 				t.Errorf("doctor's stdout lacks %q:\n%s", want, checked.stdout)
 			}
@@ -464,7 +464,7 @@ func TestDoctor_NamesAnotherProgramOnTheNewPortAsInstallDoes(t *testing.T) {
 	taken := fmt.Sprintf("another program has the configured port %d, so no server can start there, and the ", port)
 	const makeWay = "stop that program or set another port in the config, then run loadline install again\n"
 	want := fmt.Sprintf("✖ server: no Loadline server answers at %s; %sserver on port %d, from before the port changed, holds the data directory: %s",
-		forward.LoopbackURL(port), taken, old.port, makeWay)
+		wire.BaseURL(port), taken, old.port, makeWay)
 	if checked.code != 1 || !strings.Contains(checked.stdout, want) {
 		t.Errorf("doctor = %d, stdout lacks %q:\n%s", checked.code, want, checked.stdout)
 	}
@@ -538,7 +538,7 @@ func TestDoctor_CallsAPortItGuessedTheDefault(t *testing.T) {
 	got := run(t, "doctor", "--config-dir", dir)
 
 	want := fmt.Sprintf("no Loadline server answers at %s; another program has the default port %d, and the config, which cannot be read, may name another: "+
-		"fix the config first, then run loadline doctor again", forward.LoopbackURL(fallback.Port), fallback.Port)
+		"fix the config first, then run loadline doctor again", wire.BaseURL(fallback.Port), fallback.Port)
 	if line := serverLine(t, got.stdout); got.code != 1 || line != want {
 		t.Errorf("doctor = %d, its line on the server:\n%s\nwant 1 and:\n%s", got.code, line, want)
 	}

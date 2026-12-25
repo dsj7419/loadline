@@ -15,8 +15,8 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 func runStatus(t *testing.T) result {
@@ -53,13 +53,13 @@ func TestStatus_PrintsOneRowPerSessionAndPerAccountWithout(t *testing.T) {
 	})
 
 	resets := time.Date(2026, time.November, 23, 9, 0, 0, 0, time.Local)
-	f.send(forward.StatusPath, f.envelope(protocol.KindStatus, f.defaultDir(), t0, fmt.Sprintf(
+	f.send(wire.StatusPath, f.envelope(protocol.KindStatus, f.defaultDir(), t0, fmt.Sprintf(
 		`{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},`+
 			`"context_window":{"used_percentage":31},"rate_limits":{"seven_day":{"used_percentage":93,"resets_at":%d}}}`,
 		resets.Unix())))
 	f.hook(f.defaultDir(), "s2", "SessionStart")
 	f.hook(f.defaultDir(), "s2", "SessionEnd")
-	f.send(forward.StatusPath, f.envelope(protocol.KindStatus, f.dir(".claude-work"), t0,
+	f.send(wire.StatusPath, f.envelope(protocol.KindStatus, f.dir(".claude-work"), t0,
 		`{"session_id":"aaaaaaaa-0000-4000-8000-000000000003","model":{"id":"claude-sonnet-5-5","display_name":"Sonnet 5.5"},`+
 			`"context_window":{"used_percentage":8}}`))
 

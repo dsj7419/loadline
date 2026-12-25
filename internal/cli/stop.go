@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/serverctl"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // serverHealthTimeout bounds each check that a server answers, off the
@@ -64,7 +65,7 @@ func runStopCommand(ctx context.Context, args []string, stdio IO) int {
 		return fail(stdio, err)
 	}
 
-	client := forward.Client{BaseURL: forward.LoopbackURL(*port), Token: token, HealthTimeout: serverHealthTimeout}
+	client := forward.Client{BaseURL: wire.BaseURL(*port), Token: token, HealthTimeout: serverHealthTimeout}
 	outcome := stopServer(ctx, client, nil)
 	switch outcome.Kind {
 	case serverctl.Stopped:

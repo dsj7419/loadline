@@ -20,6 +20,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // The run is sealed, so that a test that loses its port or its server, as a
@@ -214,7 +215,7 @@ func (f *fakeLoadline) stopsAsked() int { return int(f.stops.Load()) }
 // client gives the fake far longer to answer than it takes: these tests are not
 // about that bound.
 func (f *fakeLoadline) client(token []byte) forward.Client {
-	return forward.Client{BaseURL: forward.LoopbackURL(f.port), Token: token, HealthTimeout: hangBound}
+	return forward.Client{BaseURL: wire.BaseURL(f.port), Token: token, HealthTimeout: hangBound}
 }
 
 // answers reports whether the fake answers health.

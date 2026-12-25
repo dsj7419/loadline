@@ -15,10 +15,10 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/termtext"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
-	snapshotPath = "/api/snapshot"
 	// statusTimeout bounds the status command's request for the snapshot.
 	statusTimeout = 5 * time.Second
 	// maxSnapshot is the largest snapshot status reads, far more than the
@@ -57,7 +57,7 @@ func RunStatus(ctx context.Context, stdio IO) int {
 		return fail(stdio, err)
 	}
 
-	client := forward.Client{BaseURL: forward.LoopbackURL(cfg.Port), HTTP: serverHTTP, HealthTimeout: serverHealthTimeout}
+	client := forward.Client{BaseURL: wire.BaseURL(cfg.Port), HTTP: serverHTTP, HealthTimeout: serverHealthTimeout}
 	found := client.AskPort(ctx)
 	// Interrupted, the question tells nothing of the port.
 	if err := ctx.Err(); err != nil {
@@ -80,7 +80,7 @@ func RunStatus(ctx context.Context, stdio IO) int {
 	}
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
-	body, err := client.Get(ctx, snapshotPath, maxSnapshot)
+	body, err := client.Get(ctx, wire.SnapshotPath, maxSnapshot)
 	if err != nil {
 		return fail(stdio, err)
 	}
