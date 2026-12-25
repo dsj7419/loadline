@@ -40,7 +40,15 @@ const (
 // the error says which.
 var ErrNotStarted = errors.New("claude did not start")
 
-// Exec is a Runner that runs the claude binary.
+// notStartedError is the reason why claude never ran, with a text of its own.
+type notStartedError struct{ error }
+
+func (e notStartedError) Unwrap() error { return e.error }
+
+// Is reports whether target is ErrNotStarted.
+func (notStartedError) Is(target error) bool { return target == ErrNotStarted }
+
+// Exec is a Runner and an InputRunner that runs the claude binary.
 type Exec struct {
 	// Path is the claude executable, as Locate takes it. A name, or claude when
 	// it is empty, is looked up each time Run is called, so an install or
@@ -66,7 +74,8 @@ type Exec struct {
 // When Run gives up on the child, because of the timeout, a canceled context
 // or too much output, it stops the child's descendants as well: an npm-installed
 // claude is a script that runs the real program as a child of its own. A child
-// that exits by itself is not followed: what it left running stays.
+// that exits by itself is not followed: what it left running stays. Its exit
+// code counts, even when the timeout passes before the pipes are closed.
 //
 // A claude that Locate refuses is not run. Nor is a batch file, such as npm's
 // claude.cmd, when cmd.exe, which runs it, would act on a character in its path
@@ -78,9 +87,20 @@ type Exec struct {
 // that failed, a timeout, a canceled context, output beyond four MiB) it
 // returns no output.
 func (e Exec) Run(ctx context.Context, dir domain.ConfigDir, args ...string) ([]byte, error) {
+	return e.RunWithInput(ctx, dir, nil, args...)
+}
+
+// RunWithInput is Run with input on the child's stdin. A child may exit without
+// reading all of it, and what counts then is its exit code. One that neither
+// reads nor exits is stopped at the timeout. With a nil input the child's stdin
+// is the null device, as it is for Run, and not a pipe.
+//
+// Nothing here repeats input. But claude may, in what it prints, and the error
+// quotes its stderr: a caller with a secret in input must not pass the error on.
+func (e Exec) RunWithInput(ctx context.Context, dir domain.ConfigDir, input []byte, args ...string) ([]byte, error) {
 	path, err := Locate(e.Path)
 	if err != nil {
-		return nil, err
+		return nil, notStartedError{err}
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, e.timeout())
@@ -92,10 +112,13 @@ func (e Exec) Run(ctx context.Context, dir domain.ConfigDir, args ...string) ([]
 	command := describe(args)
 	cmd, err := newCommand(ctx, path, args, ExecEnv(os.Environ(), dir, e.DefaultDir))
 	if refused, ok := errors.AsType[*batchfile.UnsafeError](err); ok {
-		return nil, adviseOn(refused)
+		return nil, notStartedError{adviseOn(refused)}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", command, err)
+		return nil, notStartedError{fmt.Errorf("%s: %w", command, err)}
+	}
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
 	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -103,8 +126,17 @@ func (e Exec) Run(ctx context.Context, dir domain.ConfigDir, args ...string) ([]
 	tree := newProcessTree(cmd)
 	defer tree.close()
 
+	// Cancel is called when ctx ends before claude has exited, and not when it
+	// ends after that, while something that claude left running holds the pipes.
+	gaveUp, stop := false, cmd.Cancel
+	cmd.Cancel = func() error {
+		gaveUp = true
+		return stop()
+	}
+
 	runErr := cmd.Start()
-	if runErr == nil {
+	started := runErr == nil
+	if started {
 		tree.adopt(cmd.Process)
 		runErr = cmd.Wait()
 	}
@@ -114,8 +146,10 @@ func (e Exec) Run(ctx context.Context, dir domain.ConfigDir, args ...string) ([]
 		return nil, fmt.Errorf("%s: output exceeds %d bytes", command, maxOutputBytes)
 	case runErr == nil:
 		return stdout.Bytes(), nil
-	case ctx.Err() != nil:
+	case ctx.Err() != nil && (gaveUp || !started):
 		return nil, fmt.Errorf("%s: %w", command, ctx.Err())
+	case !started:
+		return nil, notStartedError{fmt.Errorf("%s: %w", command, runErr)}
 	case errors.Is(runErr, exec.ErrWaitDelay):
 		// claude exited cleanly and what it printed is complete; something it
 		// started is still holding the pipes.
@@ -123,17 +157,6 @@ func (e Exec) Run(ctx context.Context, dir domain.ConfigDir, args ...string) ([]
 	default:
 		return stdout.Bytes(), fmt.Errorf("%s: %w%s", command, runErr, stderr.quote())
 	}
-}
-
-// RunWithInput is Run with input on the child's stdin. A child may exit without
-// reading all of it, and what counts then is its exit code. One that neither
-// reads nor exits is stopped at the timeout. With a nil input the child's stdin
-// is the null device, as it is for Run, and not a pipe.
-//
-// Nothing here repeats input. But claude may, in what it prints, and the error
-// quotes its stderr: a caller with a secret in input must not pass the error on.
-func (Exec) RunWithInput(context.Context, domain.ConfigDir, []byte, ...string) ([]byte, error) {
-	return nil, errors.ErrUnsupported
 }
 
 // adviseOn adds to the refusal of a batch file what to do about it.

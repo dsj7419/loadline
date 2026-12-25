@@ -68,6 +68,8 @@ func (s Step) String() string {
 			return "created  " + name + " (imports " + strings.TrimPrefix(memoryImport, "@") + ")"
 		}
 		return "created  " + s.Path
+	case CopyMCP:
+		return "mcp      " + s.Path
 	}
 	return fmt.Sprintf("unknown step %d", s.Op)
 }

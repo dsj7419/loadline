@@ -1,12 +1,16 @@
 package claudecli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/termtext"
 )
 
 // InputRunner runs claude as Runner does, with input on its stdin. Its error
@@ -18,6 +22,17 @@ type InputRunner interface {
 
 // MCPAddTimeout is how long claude may take to add one MCP server.
 const MCPAddTimeout = 30 * time.Second
+
+// noExitCode is the Code of an MCPAddError without an exit code.
+const noExitCode = -1
+
+// mcpServerName is what claude takes for the name of an MCP server: letters,
+// digits, hyphens and underscores. A hyphen in front would read as an option of
+// claude's own.
+var mcpServerName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
+
+// IsMCPServerName reports whether AddMCPServer takes name.
+func IsMCPServerName(name string) bool { return mcpServerName.MatchString(name) }
 
 // MCPAddFailure is how it came that claude did not add an MCP server.
 type MCPAddFailure uint8
@@ -49,7 +64,20 @@ type MCPAddError struct {
 	Code int
 }
 
-func (*MCPAddError) Error() string { return "" }
+func (e *MCPAddError) Error() string {
+	switch e.Failure {
+	case MCPAddNotAsked:
+		return "claude was not asked to add MCP server " + e.Name + ", because its name or its definition is missing or not valid"
+	case MCPAddNotStarted:
+		return "claude could not be started to add MCP server " + e.Name
+	case MCPAddTimedOut:
+		return fmt.Sprintf("claude took longer than %d seconds to add MCP server %s, and was stopped", MCPAddTimeout/time.Second, e.Name)
+	case MCPAddExited:
+		return fmt.Sprintf("claude exited %d adding MCP server %s", e.Code, e.Name)
+	default:
+		return "claude did not finish adding MCP server " + e.Name
+	}
+}
 
 // AddMCPServer has claude add the MCP server name, for every project, to the
 // account in dir. config is the server's JSON object, and claude gets it with
@@ -64,6 +92,29 @@ func (*MCPAddError) Error() string { return "" }
 //
 // claude has MCPAddTimeout. A shorter limit of r's own ends it sooner: that of
 // an Exec has to be set to MCPAddTimeout, as it is ten seconds otherwise.
-func AddMCPServer(context.Context, InputRunner, domain.ConfigDir, string, json.RawMessage) error {
-	return errors.ErrUnsupported
+func AddMCPServer(ctx context.Context, r InputRunner, dir domain.ConfigDir, name string, config json.RawMessage) error {
+	failed := &MCPAddError{Name: termtext.Cell(name), Failure: MCPAddUnfinished, Code: noExitCode}
+	// Not json.Marshal, which would write <, > and & as escapes.
+	var compact bytes.Buffer
+	if !IsMCPServerName(name) || json.Compact(&compact, config) != nil {
+		failed.Failure = MCPAddNotAsked
+		return failed
+	}
+
+	limited, cancel := context.WithTimeout(ctx, MCPAddTimeout)
+	defer cancel()
+	_, err := r.RunWithInput(limited, dir, compact.Bytes(), "mcp", "add-json", "--scope", "user", name, "-")
+
+	var exit exitCoder
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrNotStarted):
+		failed.Failure = MCPAddNotStarted
+	case errors.As(err, &exit) && exit.ExitCode() > 0:
+		failed.Failure, failed.Code = MCPAddExited, exit.ExitCode()
+	case ctx.Err() == nil && limited.Err() != nil:
+		failed.Failure = MCPAddTimedOut
+	}
+	return failed
 }
