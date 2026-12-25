@@ -54,8 +54,8 @@ All notable changes to Loadline are recorded here. The format follows
 - On Windows, a browser given as a batch file is refused when its path holds a character that
   `cmd.exe`, which runs it, can act on, as a folder named `R&D`, `Tools(x64)` or `100%` does.
   Before, `cmd.exe` could run another program in its place, or the dashboard did not open and
-  Loadline did not say so. The refusal names the character: move the batch file to a folder with a
-  plain name, or set `browser` to the browser's own program. (#92)
+  Loadline did not say so. The refusal names the character and says to set `browser` to the
+  browser's own program; moving the batch file to a folder with a plain name works too. (#92)
 - Between a change of `port` and the next `loadline install`, a server that a hook starts leaves
   quietly when the new port is taken and nothing answers there, instead of logging that another
   program has it: as a rule that is another server like it, waiting for the one on the old port. A
@@ -65,6 +65,12 @@ All notable changes to Loadline are recorded here. The format follows
   `"demo": true`. (#91)
 - Ctrl+C stops `loadline serve` at once while it waits for another server to let go of the data
   directory. Before, it exited only once that wait, of up to ten seconds, was over. (#65)
+
+### Security
+
+- Loadline is built with Go 1.27.5, which fixes two faults in Go's `net/http`, GO-2026-7051 and
+  GO-2026-7052. The hooks, the status line and the commands use that package to reach the server.
+  (#105)
 
 ### Notes
 
