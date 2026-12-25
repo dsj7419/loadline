@@ -141,6 +141,16 @@ func SetStopWait(t *testing.T, wait time.Duration) {
 	t.Cleanup(func() { stopWait = previous })
 }
 
+// SetServerHealthTimeout replaces how long a command gives a server to
+// answer a health check, for the rest of the test.
+func SetServerHealthTimeout(t *testing.T, timeout time.Duration) {
+	t.Helper()
+
+	previous := serverHealthTimeout
+	serverHealthTimeout = timeout
+	t.Cleanup(func() { serverHealthTimeout = previous })
+}
+
 // stopKindNames name what can come of asking a server to stop.
 var stopKindNames = map[stopKind]string{
 	noServer:     "no server",

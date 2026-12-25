@@ -89,6 +89,10 @@ All notable changes to Loadline are recorded here. The format follows
   `"demo": true`. (#91)
 - Ctrl+C stops `loadline serve` at once while it waits for another server to let go of the data
   directory. Before, it exited only once that wait, of up to ten seconds, was over. (#65)
+- `loadline status` and `loadline open` give a server two seconds to answer, as the other commands
+  do. On a busy computer, `status` could say "loadline is not running" while the server ran, and
+  `open` could start a second one. When something has the port but does not answer in time, or is
+  another program, both now say so, and `open` starts no server beside it. (#154)
 
 ### Security
 
