@@ -29,6 +29,9 @@ const (
 	MoveAside
 	// WriteNew makes the file Path, which holds Content.
 	WriteNew
+	// CopyMCP gives the account the main account's MCP server that is called
+	// Path. CopyMCPServers takes such a step, and Apply does not.
+	CopyMCP
 )
 
 // Step is one change to the accounts' folders, or to that of the launchers. What
@@ -65,6 +68,8 @@ func (s Step) String() string {
 			return "created  " + name + " (imports " + strings.TrimPrefix(memoryImport, "@") + ")"
 		}
 		return "created  " + s.Path
+	case CopyMCP:
+		return "mcp      " + s.Path
 	}
 	return fmt.Sprintf("unknown step %d", s.Op)
 }

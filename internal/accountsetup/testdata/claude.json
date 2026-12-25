@@ -1,0 +1,41 @@
+{
+  "numStartups": 17,
+  "oauthAccount": {
+    "accountUuid": "s3cret-account",
+    "emailAddress": "pilot@example.com",
+    "organizationName": "Example Harbor",
+    "organizationUuid": "s3cret-organization"
+  },
+  "primaryApiKey": "s3cret-primary-key",
+  "MCPServers": {
+    "decoy": { "command": "s3cret-decoy", "env": { "DECOY_TOKEN": "s3cret-decoy-env" } }
+  },
+  "mcpservers": { "decoy": { "command": "s3cret-decoy" } },
+  "projects": {
+    "/srv/acme/harbor-api": {
+      "allowedTools": ["Bash(make s3cret-tool)"],
+      "mcpServers": {
+        "local": { "type": "stdio", "command": "s3cret-local", "env": { "LOCAL_TOKEN": "s3cret-local-env" } }
+      }
+    }
+  },
+  "mcpServers": {
+    "tide": {
+      "type": "http",
+      "url": "https://mcp.example.com/tide?key=s3cret-query&unit=<m>",
+      "headers": { "Authorization": "Bearer s3cret-header" },
+      "headersHelper": "tide-headers --key s3cret-helper",
+      "oauth": { "clientId": "s3cret-client", "callbackPort": 41001 },
+      "timeout": 3.0e4
+    },
+    "old.entry": { "command": "s3cret-old" },
+    "harbor": {
+      "type": "stdio",
+      "command": "harbor-mcp",
+      "args": [ "--token", "s3cret-argument", "--größe", "\u003cXL\u003e" ],
+      "env": { "HARBOR_TOKEN": "s3cret-env" }
+    }
+  },
+  "tipsHistory": { "s3cret-tip": [ 1, 2.50, -1e999, true, null, "s3cret-history" ] },
+  "userID": "s3cret-user"
+}

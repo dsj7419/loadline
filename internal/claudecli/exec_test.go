@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -124,10 +126,15 @@ const (
 	helperReleaseEnv = "LOADLINE_CLAUDECLI_RELEASE"
 	helperDoneEnv    = "LOADLINE_CLAUDECLI_DONE"
 	helperPIDEnv     = "LOADLINE_CLAUDECLI_PIDFILE"
+	helperParentEnv  = "LOADLINE_CLAUDECLI_PARENT"
+	// helperExeEnv names the executable that a shim runs: the test binary.
+	helperExeEnv = "LOADLINE_CLAUDECLI_EXE"
 
 	// helperPatience bounds how long a helper waits for the test to release
 	// it, so that one that is never released cannot outlive the test run.
 	helperPatience = 30 * time.Second
+	// helperLateBy is longer than an Exec without a Timeout waits.
+	helperLateBy = 11 * time.Second
 )
 
 // The tests' own run is sealed: an Exec that loses the path a test gives it
@@ -162,6 +169,23 @@ func runHelper(mode string) int {
 			return 2
 		}
 		return 0
+	case "cat":
+		return catStdin()
+	case "late":
+		time.Sleep(helperLateBy)
+		return catStdin()
+	case "stdin":
+		if err := json.NewEncoder(os.Stdout).Encode(lookAtStdin()); err != nil {
+			return 2
+		}
+		return 0
+	case "killed":
+		self, err := os.FindProcess(os.Getpid())
+		if err != nil || self.Kill() != nil {
+			return 2
+		}
+		time.Sleep(helperPatience)
+		return 2
 	case "echo":
 		_, set := os.LookupEnv("CLAUDE_CONFIG_DIR")
 		echo := helperEcho{Args: os.Args[1:], ConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), ConfigDirSet: set}
@@ -193,7 +217,7 @@ func runHelper(mode string) int {
 		// Hand the grandchild our stdout and exit, so that the pipe stays open
 		// after claude itself is gone.
 		child := exec.CommandContext(context.Background(), os.Args[0]) //nolint:gosec // G204: re-executes the test binary as a stand-in for claude
-		child.Env = append(os.Environ(), helperModeEnv+"=linger")
+		child.Env = append(os.Environ(), helperModeEnv+"=linger", helperParentEnv+"="+strconv.Itoa(os.Getpid()))
 		child.Stdout = os.Stdout
 		if err := child.Start(); err != nil {
 			return 2
@@ -201,8 +225,13 @@ func runHelper(mode string) int {
 		if err := printTo(os.Stdout, `["claude"]`); err != nil {
 			return 2
 		}
-		return 0
+		code, _ := strconv.Atoi(os.Getenv(helperExitEnv))
+		return code
 	case "linger":
+		// Say so once claude has exited, and is not just about to.
+		if parent, err := strconv.Atoi(os.Getenv(helperParentEnv)); err != nil || !waitForExit(parent) {
+			return 2
+		}
 		if err := touch(os.Getenv(helperStartedEnv)); err != nil {
 			return 2
 		}
@@ -239,6 +268,34 @@ func runHelper(mode string) int {
 	default:
 		return 3
 	}
+}
+
+// catStdin prints what is on stdin, and returns the helper's exit code.
+func catStdin() int {
+	if _, err := io.Copy(os.Stdout, os.Stdin); err != nil {
+		return 2
+	}
+	return 0
+}
+
+// helperStdin is what a helper has for its stdin.
+type helperStdin struct {
+	// Pipe and Device say which of the two it is.
+	Pipe, Device bool
+	// Bytes is how much there was to read until it ended.
+	Bytes int64
+}
+
+func lookAtStdin() helperStdin {
+	info, err := os.Stdin.Stat()
+	if err != nil {
+		return helperStdin{Bytes: -1}
+	}
+	count, err := io.Copy(io.Discard, os.Stdin)
+	if err != nil {
+		count = -1
+	}
+	return helperStdin{Pipe: info.Mode()&fs.ModeNamedPipe != 0, Device: info.Mode()&fs.ModeCharDevice != 0, Bytes: count}
 }
 
 type helperEcho struct {
@@ -296,6 +353,17 @@ func waitForFile(path string) bool {
 	return exists(path)
 }
 
+// waitForExit polls until the process pid is gone or helperPatience runs out, and
+// reports whether it is.
+func waitForExit(pid int) bool {
+	for deadline := time.Now().Add(helperPatience); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if !processAlive(pid) {
+			return true
+		}
+	}
+	return false
+}
+
 // readPublished waits for the file a helper renames into place at path, as
 // writePIDFile does, and reads it. For a moment after the new name appears,
 // the rename that put it there still holds the file, as a virus scanner may
@@ -330,6 +398,16 @@ func helperExec(t *testing.T, mode string) Exec {
 	}
 	t.Setenv(helperModeEnv, mode)
 	return Exec{Path: exe, DefaultDir: defaultDir, Timeout: 30 * time.Second}
+}
+
+// helperExecs returns helperExec, and one that runs the same through a script, as
+// an npm install does on Windows and a version manager anywhere.
+func helperExecs(t *testing.T, mode string) map[string]Exec {
+	t.Helper()
+	program := helperExec(t, mode)
+	script := program
+	script.Path = writeHelperShim(t, t.TempDir(), mode)
+	return map[string]Exec{"a program": program, "a script": script}
 }
 
 func TestExec_RunPassesArgsAndEnvironment(t *testing.T) {
@@ -579,6 +657,48 @@ func TestExec_RunDoesNotWaitForAGrandchildHoldingThePipes(t *testing.T) {
 	}
 }
 
+// The caller can give up, or the time can run out, once claude has exited but
+// something it left running still holds the pipes. claude did what it was asked
+// for, or said that it did not.
+func TestExec_RunCountsTheExitOfAClaudeWhosePipesStayOpen(t *testing.T) {
+	for name, code := range map[string]int{"it succeeded": 0, "it failed": 7} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			exited, release, done := filepath.Join(dir, "exited"), filepath.Join(dir, "release"), filepath.Join(dir, "done")
+			t.Setenv(helperStartedEnv, exited)
+			t.Setenv(helperReleaseEnv, release)
+			t.Setenv(helperDoneEnv, done)
+			t.Setenv(helperExitEnv, strconv.Itoa(code))
+			e := helperExec(t, "grandchild")
+			e.waitDelay = time.Second
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			go func() {
+				waitForFile(exited)
+				// Run learns of the exit at the same moment, from the system.
+				time.Sleep(100 * time.Millisecond)
+				cancel()
+			}()
+
+			out, err := e.Run(ctx, account, "agents")
+
+			if err := touch(release); err != nil {
+				t.Fatalf("release the grandchild: %v", err)
+			}
+			if !waitForFile(done) {
+				t.Error("the grandchild did not finish")
+			}
+			got := 0
+			if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+				got = exit.ExitCode()
+			}
+			if string(out) != `["claude"]` || got != code || (err != nil) != (code != 0) {
+				t.Errorf("Run = %q, %v; want what claude printed and exit code %d", out, err, code)
+			}
+		})
+	}
+}
+
 // descendantPID returns the process ID that the descendant recorded in
 // pidFile, and makes sure that no helper outlives the test, whatever the
 // outcome.
@@ -740,5 +860,163 @@ func TestExec_RunDefaultsToTenSecondTimeout(t *testing.T) {
 	}
 	if got := (Exec{Timeout: time.Second}).timeout(); got != time.Second {
 		t.Errorf("timeout = %v, want the configured 1s", got)
+	}
+}
+
+// oneMiB is more than any system's pipe holds, so that whoever writes it has to
+// wait for the child to read.
+var oneMiB = []byte(strings.Repeat("0123456789abcde\n", 1<<16))
+
+func TestExec_RunWithInputFeedsStdin(t *testing.T) {
+	for kind, e := range helperExecs(t, "cat") {
+		for name, input := range map[string][]byte{
+			"a line":       []byte(`{"command":"harbor-mcp"}`),
+			"every byte":   allBytes(),
+			"one MiB":      oneMiB,
+			"no byte":      {},
+			"no input":     nil,
+			"a line end":   []byte("one\r\ntwo\n\x1athree"),
+			"a byte order": []byte("\xef\xbb\xbf{}"),
+		} {
+			t.Run(kind+", "+name, func(t *testing.T) {
+				out, err := e.RunWithInput(context.Background(), account, input, "mcp", "add-json")
+				if err != nil || string(out) != string(input) {
+					t.Errorf("claude read %d bytes, %v; want the %d it was given", len(out), err, len(input))
+				}
+			})
+		}
+	}
+}
+
+func allBytes() []byte {
+	all := make([]byte, 256)
+	for i := range all {
+		all[i] = byte(i)
+	}
+	return all
+}
+
+// The pipe breaks when claude exits, and that says nothing. Its exit code does.
+func TestExec_RunWithInputGivesTheExitCodeOfAClaudeThatDoesNotRead(t *testing.T) {
+	t.Setenv(helperStdoutEnv, "done")
+	for kind, e := range helperExecs(t, "print") {
+		t.Run(kind+" that fails", func(t *testing.T) {
+			t.Setenv(helperExitEnv, "7")
+
+			out, err := e.RunWithInput(context.Background(), account, oneMiB, "mcp")
+
+			var exit exitCoder
+			if !errors.As(err, &exit) || exit.ExitCode() != 7 || err.Error() != "claude mcp: exit status 7" || string(out) != "done" {
+				t.Errorf("RunWithInput = %q, %v; want what claude printed and exit code 7", out, err)
+			}
+		})
+		t.Run(kind+" that succeeds", func(t *testing.T) {
+			t.Setenv(helperExitEnv, "0")
+
+			if out, err := e.RunWithInput(context.Background(), account, oneMiB, "mcp"); err != nil || string(out) != "done" {
+				t.Errorf("RunWithInput = %q, %v; want what claude printed", out, err)
+			}
+		})
+	}
+}
+
+func TestExec_RunWithInputStopsAClaudeThatNeverReads(t *testing.T) {
+	for kind, e := range helperExecs(t, "hang") {
+		t.Run(kind, func(t *testing.T) {
+			e.Timeout = 300 * time.Millisecond
+
+			if out, err := e.RunWithInput(context.Background(), account, oneMiB, "mcp"); out != nil || !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("RunWithInput = %q, %v; want no output and context.DeadlineExceeded", out, err)
+			}
+		})
+	}
+}
+
+// A poll has nothing to say to claude. The null device tells it so at once, on
+// every system.
+func TestExec_RunLeavesStdinNil(t *testing.T) {
+	stdin := func(run func(e Exec) ([]byte, error)) helperStdin {
+		t.Helper()
+		out, err := run(helperExec(t, "stdin"))
+		var seen helperStdin
+		if err := errors.Join(err, json.Unmarshal(out, &seen)); err != nil {
+			t.Fatalf("Run = %q, %v", out, err)
+		}
+		return seen
+	}
+
+	got := stdin(func(e Exec) ([]byte, error) { return e.Run(context.Background(), account, "agents") })
+	if want := (helperStdin{Device: true}); got != want {
+		t.Errorf("Run gives claude the stdin %+v; want the null device, %+v", got, want)
+	}
+	for _, input := range []string{"", "abc"} {
+		got := stdin(func(e Exec) ([]byte, error) {
+			return e.RunWithInput(context.Background(), account, []byte(input), "agents")
+		})
+		if want := (helperStdin{Pipe: true, Bytes: int64(len(input))}); got != want {
+			t.Errorf("with the input %q, claude has the stdin %+v; want %+v", input, got, want)
+		}
+	}
+}
+
+func TestExec_RunSaysWhetherClaudeStarted(t *testing.T) {
+	noProgram := filepath.Join(t.TempDir(), "claude.exe")
+	if err := os.WriteFile(noProgram, []byte("no program"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for name, tt := range map[string]struct {
+		run     func(t *testing.T) error
+		started bool
+	}{
+		"no file": {run: func(t *testing.T) error {
+			t.Helper()
+			_, err := Exec{Path: filepath.Join(t.TempDir(), "claude.exe")}.Run(context.Background(), account, "agents")
+			return err
+		}},
+		"no program": {run: func(*testing.T) error {
+			_, err := Exec{Path: noProgram}.Run(context.Background(), account, "agents")
+			return err
+		}},
+		"a relative path": {run: func(*testing.T) error {
+			_, err := Exec{Path: "bin/claude"}.Run(context.Background(), account, "agents")
+			return err
+		}},
+		"an exit code": {started: true, run: func(t *testing.T) error {
+			t.Helper()
+			t.Setenv(helperExitEnv, "3")
+			_, err := helperExec(t, "print").Run(context.Background(), account, "agents")
+			return err
+		}},
+		"too much output": {started: true, run: func(t *testing.T) error {
+			t.Helper()
+			t.Setenv(helperBytesEnv, strconv.Itoa(maxOutputBytes+1))
+			_, err := helperExec(t, "flood").Run(context.Background(), account, "agents")
+			return err
+		}},
+		// Nobody can say of these how far claude got.
+		"a timeout": {started: true, run: func(t *testing.T) error {
+			t.Helper()
+			e := helperExec(t, "hang")
+			e.Timeout = 300 * time.Millisecond
+			_, err := e.Run(context.Background(), account, "agents")
+			return err
+		}},
+		"a context that has ended": {started: true, run: func(t *testing.T) error {
+			t.Helper()
+			_, err := helperExec(t, "print").Run(canceled, account, "agents")
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := tt.run(t)
+			if err == nil || errors.Is(err, ErrNotStarted) == tt.started {
+				t.Errorf("Run: %v; it wraps ErrNotStarted: %v, want %v", err, errors.Is(err, ErrNotStarted), !tt.started)
+			}
+			if !tt.started && (strings.Contains(err.Error(), ErrNotStarted.Error()) || errors.Is(err, context.Canceled)) {
+				t.Errorf("Run: %v; want the reason alone, and no other error found in it", err)
+			}
+		})
 	}
 }

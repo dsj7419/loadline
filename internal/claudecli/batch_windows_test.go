@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -32,8 +33,9 @@ func writeBatch(t *testing.T, dir, name, command string) {
 }
 
 // writeHelperShim makes claude.cmd in dir, which hands its arguments on to the
-// test binary in the given helper mode, as npm's claude.cmd does to claude.
-func writeHelperShim(t *testing.T, dir, mode string) {
+// test binary in the given helper mode, as npm's claude.cmd does to claude, and
+// returns its path.
+func writeHelperShim(t *testing.T, dir, mode string) string {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -42,6 +44,7 @@ func writeHelperShim(t *testing.T, dir, mode string) {
 	t.Setenv(helperExeEnv, exe)
 	t.Setenv(helperModeEnv, mode)
 	writeBatch(t, dir, "claude.cmd", `"%`+helperExeEnv+`%" %*`)
+	return filepath.Join(dir, "claude.cmd")
 }
 
 // plant writes a batch file that nothing may run, and fails the test if
@@ -426,9 +429,7 @@ func TestNewCommand_HasNoWindow(t *testing.T) {
 func TestExec_RunBoundsABatchFileAsAnyClaude(t *testing.T) {
 	batch := func(t *testing.T, mode string) Exec {
 		t.Helper()
-		dir := t.TempDir()
-		writeHelperShim(t, dir, mode)
-		return Exec{Path: filepath.Join(dir, "claude.cmd"), DefaultDir: defaultDir, Timeout: helperPatience}
+		return Exec{Path: writeHelperShim(t, t.TempDir(), mode), DefaultDir: defaultDir, Timeout: helperPatience}
 	}
 
 	t.Run("the exit code and both outputs", func(t *testing.T) {
@@ -467,4 +468,25 @@ func TestExec_RunBoundsABatchFileAsAnyClaude(t *testing.T) {
 			t.Errorf("Run = %d bytes, %v; want none and an error saying the output exceeds the cap", len(out), err)
 		}
 	})
+}
+
+// Loadline starts cmd.exe, and not the batch file. One that cmd.exe would never
+// get to run is found out before that.
+func TestExec_RunSaysThatABatchFileDidNotStart(t *testing.T) {
+	dir := t.TempDir()
+	plant(t, dir, "claude.cmd")
+	for _, tt := range []struct {
+		file, arg string
+		want      error
+	}{
+		{"claude.cmd", "a&loadline-planted", batchfile.ErrUnsafe},
+		{"claude.cmd", strings.Repeat("a", 8192), syscall.E2BIG},
+		{"missing.cmd", "agents", fs.ErrNotExist},
+	} {
+		_, err := Exec{Path: filepath.Join(dir, tt.file), DefaultDir: defaultDir}.RunWithInput(context.Background(), account, oneMiB, tt.arg)
+
+		if !errors.Is(err, ErrNotStarted) || !errors.Is(err, tt.want) {
+			t.Errorf("RunWithInput of %s with %.20s = %.200v; want both ErrNotStarted and %v", tt.file, tt.arg, err, tt.want)
+		}
+	}
 }
