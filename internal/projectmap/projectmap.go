@@ -63,12 +63,14 @@ type Match struct {
 type Map struct {
 	entries []Entry // in the order given
 	rules   []rule  // the one that wins first
+	home    *linkedHome
 }
 
 // rule is an entry made ready to match.
 type rule struct {
 	match   Match
 	pattern segments
+	place   int // the entry's, in the order given
 }
 
 // New returns the Map of entries, or an *EntryError for the first entry it
@@ -87,13 +89,20 @@ func New(entries []Entry) (*Map, error) {
 		}
 		listed[pattern.String()] = true
 		if filepath.IsAbs(entry.Pattern) {
-			rules = append(rules, rule{match: Match{Path: entry.Path, Account: entry.Account}, pattern: pattern})
+			rules = append(rules, rule{match: Match{Path: entry.Path, Account: entry.Account}, pattern: pattern, place: i})
 		}
 	}
-	// The sort is stable, so of two patterns with as many literal characters
-	// the one listed first stays first.
-	slices.SortStableFunc(rules, func(a, b rule) int { return cmp.Compare(b.pattern.literals(), a.pattern.literals()) })
+	sortRules(rules, nil)
 	return &Map{entries: slices.Clone(entries), rules: rules}, nil
+}
+
+// sortRules puts the rule that wins first: the one whose pattern has the most
+// literal characters, counted as home does, and of those with as many, the one
+// listed first.
+func sortRules(rules []rule, home *linkedHome) {
+	slices.SortFunc(rules, func(a, b rule) int {
+		return cmp.Or(cmp.Compare(home.literals(b.pattern), home.literals(a.pattern)), cmp.Compare(a.place, b.place))
+	})
 }
 
 // Resolve returns the entry that dir belongs to, and whether there is one: of
@@ -104,11 +113,12 @@ func New(entries []Entry) (*Map, error) {
 // It compares names and nothing else. It does not touch the file system, so
 // it takes a dir that does not exist, and it follows no link: a folder that
 // can be reached by two paths may belong to two accounts, and callers choose
-// which path to ask about, as filepath.Abs writes it. Letter case and the kind
-// of separator are ignored on Windows alone, as pathkey.Key ignores them.
+// which path to ask about, as filepath.Abs writes it. A home directory that
+// WithLinkedHome was told of is the one exception. Letter case and the kind of
+// separator are ignored on Windows alone, as pathkey.Key ignores them.
 //
 // Its cost for each entry grows with the length of the pattern times that of
-// dir at the most, whatever they hold.
+// dir at the most, whatever they hold, and once more for a second path.
 func (m *Map) Resolve(dir string) (Match, bool) {
 	match, found, _ := m.resolve(dir)
 	return match, found
@@ -134,12 +144,14 @@ func (m *Map) resolve(dir string) (match Match, found bool, steps int) {
 	if m == nil || !filepath.IsAbs(dir) {
 		return Match{}, false, 0
 	}
-	path := split(dir)
+	paths := m.home.pathsOf(split(dir))
 	for _, r := range m.rules {
-		covered, taken := r.pattern.covers(path)
-		steps += taken
-		if covered {
-			return r.match, true, steps
+		for _, path := range paths {
+			covered, taken := r.pattern.covers(path)
+			steps += taken
+			if covered {
+				return r.match, true, steps
+			}
 		}
 	}
 	return Match{}, false, steps

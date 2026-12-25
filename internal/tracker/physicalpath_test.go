@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/pathkey"
@@ -626,6 +627,47 @@ func testAgreementThrough(t *testing.T, link link) {
 				}
 				h.assertAssigned("reported as "+tc.reported, s1, want)
 			})
+		})
+	}
+}
+
+// Claude Code reports a folder in a home directory that is a link by its real
+// path. A pattern in the home directory assigns it, however it names that
+// directory, and one that names it by its real path assigns a folder that is
+// reported by the link.
+func TestTracker_AFolderInAHomeThatIsALink(t *testing.T) {
+	for _, link := range links {
+		t.Run(link.name, func(t *testing.T) {
+			top, err := fsperm.FinalPath(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			home := filepath.Join(top, "really")
+			folder := filepath.Join(home, "work", "harbor-api")
+			if err := os.MkdirAll(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			linked := link.to(t, home, top)
+			cfg := config.Defaults()
+			cfg.Accounts = []config.AccountSetting{{ConfigDir: "~/.claude", Label: "Main"}}
+			dir := cfg.Accounts[0].Dir(linked)
+
+			for _, pattern := range []string{"~/work/**", filepath.Join(linked, "work"), filepath.Join(home, "work")} {
+				cfg.Projects = []config.ProjectSetting{{Path: pattern, Account: "Main"}}
+				m, err := cfg.ProjectMap(linked)
+				if err != nil {
+					t.Fatal(err)
+				}
+				synctest.Test(t, func(t *testing.T) {
+					h := newHarness(t, tracker.Config{Labels: map[domain.ConfigDir]string{dir: "Main"}, Projects: m, PhysicalPath: fsperm.FinalPath})
+					h.tr.Apply(inFolder(statusLine(0, s1), dir, folder))
+					h.tr.Apply(inFolder(statusLine(0, s2), dir, filepath.Join(linked, "work", "harbor-api")))
+					synctest.Wait()
+					want := assignment{account: "Main", by: pattern}
+					h.assertAssigned("reported by its real path", s1, want)
+					h.assertAssigned("reported by the path through the link", s2, want)
+				})
+			}
 		})
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/projectmap"
 )
 
@@ -80,13 +81,35 @@ var joinersAsTheyAre = strings.NewReplacer(`\\`, `\\`, `\u200c`, "\u200c", `\u20
 // QuoteLabel quotes label for an error as %q does, but shows the joiners in it as they are.
 func QuoteLabel(label string) string { return joinersAsTheyAre.Replace(strconv.Quote(label)) }
 
+// finalPath is fsperm.FinalPath. Tests replace it: no file system at hand fails
+// to say where a folder is, or says how often it was asked.
+var finalPath = fsperm.FinalPath
+
 // ProjectMap returns the map of Projects, which says which account a folder
 // belongs to. home is the user's home directory, which a project's path may
 // start from. An error names the key it is about, as projects[2].path. A path
 // that can match no folder on this system is an error too: the folder it was
 // meant for would belong to no account, or to another, and nothing would say
 // so.
+//
+// When home is a link, Claude Code, and a shell opened there, know the folders
+// in it by their real path, so the map takes them by either. ProjectMap asks the
+// system where home leads to, once, and only if there are projects. If the
+// system cannot say, the map takes them by the path below home alone.
 func (c Config) ProjectMap(home string) (*projectmap.Map, error) {
+	projects, err := c.projectMap(home)
+	if err != nil || len(c.Projects) == 0 {
+		return projects, err
+	}
+	if physical, err := finalPath(home); err == nil {
+		projects = projects.WithLinkedHome(home, physical)
+	}
+	return projects, nil
+}
+
+// projectMap is ProjectMap without a look at the file system, for a check of
+// the config: every hook loads it.
+func (c Config) projectMap(home string) (*projectmap.Map, error) {
 	entries := make([]projectmap.Entry, len(c.Projects))
 	for i, project := range c.Projects {
 		pattern, err := project.pattern(home)

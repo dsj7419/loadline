@@ -151,12 +151,14 @@ func Defaults() Config {
 	}
 }
 
-// Load reads the config file at path. A missing file gives Defaults. Keys the
-// file sets override the defaults and every other key keeps its default value.
-// Of a list that is there twice, the last one counts. A file with unknown keys
-// or invalid values is an error, and so is one whose projects make no map (see
-// ProjectMap). home is the user's home directory, which an account's configDir
-// (see AccountSetting.Dir) and a project's path may start from.
+// Load reads the config file at path. A missing file gives Defaults, but a
+// link on the way to it that leads nowhere, or a missing drive, is an error.
+// Keys the file sets override the defaults and every other key keeps its
+// default value. Of a list that is there twice, the last one counts. A file
+// with unknown keys or invalid values is an error, and so is one whose projects
+// make no map (see ProjectMap). home is the user's home directory, which an
+// account's configDir (see AccountSetting.Dir) and a project's path may start
+// from.
 func Load(path, home string) (Config, error) {
 	data, found, err := readConfig(path)
 	if err != nil {
@@ -177,12 +179,37 @@ func Load(path, home string) (Config, error) {
 func readConfig(path string) (data []byte, found bool, err error) {
 	data, err = os.ReadFile(filepath.Clean(path))
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, nil
+		err = checkAbsent(path)
+		if err == nil {
+			return nil, false, nil
+		}
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("read config %s: %w", path, err)
 	}
 	return data, true, nil
+}
+
+// checkAbsent returns an error when the config file at path, where the system
+// finds nothing, may well be there: behind a link whose target is gone, or on a
+// drive that is. Going on without it could start Claude Code in the wrong
+// account. The errors do not match fs.ErrNotExist, as they stand for no
+// missing config.
+func checkAbsent(path string) error {
+	for {
+		if _, err := os.Lstat(path); err == nil {
+			// The first name on the way up that is there.
+			if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("%s is a link, and its target is not there", path)
+			}
+			return nil
+		}
+		folder := filepath.Dir(path)
+		if folder == path {
+			return fmt.Errorf("%s is not there", path)
+		}
+		path = folder
+	}
 }
 
 func invalidConfig(path string, err error) error {
@@ -270,7 +297,7 @@ func (c Config) validateAccountMap(home string) error {
 		}
 		first[dir] = i
 	}
-	_, err := c.ProjectMap(home)
+	_, err := c.projectMap(home)
 	return err
 }
 
