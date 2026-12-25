@@ -63,8 +63,9 @@ What it defends against:
   is refused then. Two of them doing so at once may leave that entry there twice, which lets in
   nobody else either. When you still cannot list it, as when a denial given to it keeps you out,
   which taking off would let in whoever else it keeps out, or when you may not change its
-  permissions, they put them back exactly as they were and refuse it, naming its owner and what an
-  administrator can do; `loadline doctor` says beforehand, changing nothing, which it will be.
+  permissions, they put back the ones it had, on Windows the same entries in the same order, so
+  that it lets in whom it let in before, and refuse it, naming its owner and what an administrator
+  can do; `loadline doctor` says beforehand, changing nothing, which it will be.
   When two of them both find you still kept out, the one that puts back what it read after the
   other's change can leave that entry there, or on macOS and Linux your rights on it: that too
   lets in you alone, after every denial given to it, and you still cannot list it. One you may
