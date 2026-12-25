@@ -12,8 +12,10 @@ agrees to the [Code of Conduct](CODE_OF_CONDUCT.md).
 - GNU make. On Windows, run it from Git Bash.
 - A C compiler, for the race detector the tests run under: GCC or Clang, or on Windows a MinGW-w64
   GCC. Without one, run `make test RACE=` to test without the race detector; CI always uses it.
-- [golangci-lint](https://golangci-lint.run) v2 and
-  [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) on your `PATH`.
+- [golangci-lint](https://golangci-lint.run) v2.15.0 or later on your `PATH`, from its release
+  binaries or built with the Go toolchain `go.mod` pins: one built with an older Go refuses to run
+  here.
+- [govulncheck](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) on your `PATH`.
 
 ## Checks
 
