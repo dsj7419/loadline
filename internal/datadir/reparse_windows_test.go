@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,17 +17,6 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
-
-// junctionAt makes link a directory junction to target, as any user may in a
-// folder they can create directories in.
-func junctionAt(t *testing.T, link, target string) {
-	t.Helper()
-	//nolint:gosec // G204: the paths are the test's own temporary folders
-	if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-		t.Skipf("mklink /J: %v %s", err, out)
-	}
-	t.Cleanup(func() { _ = os.Remove(link) })
-}
 
 // entryAt makes path an ordinary file, holding a byte, or when folder is set,
 // a folder.
@@ -138,7 +126,7 @@ func TestEveryLinkCheck_RefusesEachReparseKindButDeduplicated(t *testing.T) {
 			name: "a junction",
 			make: func(t *testing.T, top, path string, _, _ bool) {
 				t.Helper()
-				junctionAt(t, path, linkTarget(t, top, true))
+				fspermtest.Junction(t, path, linkTarget(t, top, true))
 			},
 			refusal: linkRefusal,
 		},

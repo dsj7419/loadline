@@ -96,7 +96,7 @@ func TestSecure_ReportsWhereADataDirectoryGivenThroughAShortNameReallyIs(t *test
 		}
 	}
 	local := filepath.Join(profile, "Local")
-	junction(t, local, target)
+	fspermtest.Junction(t, local, target)
 	home := filepath.Join(local, "loadline")
 
 	err := datadir.Secure(home, top)
@@ -136,7 +136,7 @@ func TestSecure_RefusesALinkInADataDirectoryGivenThroughAShortName(t *testing.T)
 		}
 	}
 	bin := filepath.Join(home, "bin")
-	junction(t, bin, theirs)
+	fspermtest.Junction(t, bin, theirs)
 
 	err := datadir.Secure(home, top)
 

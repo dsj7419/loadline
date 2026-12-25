@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -270,17 +269,6 @@ func TestDoctor_ReportsADataDirOthersCanMoveAside(t *testing.T) {
 	}
 }
 
-// junction makes link a directory junction to target, as any user may in a
-// folder they can create directories in.
-func junction(t *testing.T, link, target string) {
-	t.Helper()
-	//nolint:gosec // G204: the paths are the test's own temporary folders
-	if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-		t.Skipf("mklink /J: %v %s", err, out)
-	}
-	t.Cleanup(func() { _ = os.Remove(link) })
-}
-
 // linkedHome points LOADLINE_HOME at a junction, in a private folder, to a
 // folder made in what stands for the root of a second drive, which lets
 // every signed-in user modify what it holds, and returns both.
@@ -299,7 +287,7 @@ func linkedHome(t *testing.T) (home, target string) {
 		t.Fatal(err)
 	}
 	home = filepath.Join(root, "profile", "loadline")
-	junction(t, home, target)
+	fspermtest.Junction(t, home, target)
 	t.Setenv("LOADLINE_HOME", home)
 	writeConfigPort(t, home, freePort(t))
 	return home, target
@@ -336,7 +324,7 @@ func TestServe_DemoRefusesADataDirThatIsALink(t *testing.T) {
 	// finds the link, not the token's creation.
 	writeAll(t, map[string]string{filepath.Join(target, "token"): knownToken})
 	data := filepath.Join(filepath.Dir(f.paths.DataDir), "linked")
-	junction(t, data, target)
+	fspermtest.Junction(t, data, target)
 	f.paths = config.Paths{
 		DataDir:    data,
 		ConfigFile: f.paths.ConfigFile,
