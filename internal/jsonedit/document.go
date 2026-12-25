@@ -1,4 +1,12 @@
-package install
+// Package jsonedit changes a JSON file that a person also edits, and leaves the
+// rest of it as it was.
+//
+// A Document is edited in place: formatting, line endings, a byte-order mark,
+// key order and every value an edit does not name stay as they were. Removing
+// what was added gives back the original bytes, except that an empty object or
+// array loses any space inside it. Only Apply touches the file system, so a
+// change can be shown with Diff before it is written.
+package jsonedit
 
 import (
 	"bytes"
@@ -12,29 +20,56 @@ import (
 	"github.com/tidwall/sjson"
 )
 
-// ErrInvalidSettings means a settings file is not valid JSON, or holds a value
-// of the wrong type where Loadline has to add its entries. The file is left as
-// it is.
-var ErrInvalidSettings = errors.New("unusable settings file")
+// ErrInvalid means a file cannot be edited: it is not valid JSON, or not in a
+// form that can be edited safely. The errors that wrap it give the reason and
+// leave this text out, so that a caller can put the reason in its own words.
+var ErrInvalid = errors.New("unusable JSON file")
+
+// invalidError is the reason Parse refuses a file. It is an ErrInvalid.
+type invalidError string
+
+func (e invalidError) Error() string { return string(e) }
+
+func (e invalidError) Unwrap() error { return ErrInvalid }
+
+// DuplicateKeyError means an object holds a key more than once. It is an
+// ErrInvalid.
+type DuplicateKeyError struct {
+	// Path leads to the object, as in servers[0].env. It is empty for the
+	// top level.
+	Path string
+	Key  string
+}
+
+func (e *DuplicateKeyError) Error() string {
+	where := e.Path
+	if where == "" {
+		where = "the top level"
+	}
+	return fmt.Sprintf("%s has the key %q more than once", where, e.Key)
+}
+
+func (e *DuplicateKeyError) Unwrap() error { return ErrInvalid }
 
 const (
-	utf8BOM = "\xef\xbb\xbf"
+	// UTF8BOM is the byte-order mark a file may start with, which is not part
+	// of its JSON text.
+	UTF8BOM = "\xef\xbb\xbf"
 	// jsonSpace is the whitespace JSON allows between tokens.
 	jsonSpace = " \t\r\n"
-	// defaultIndent is what Claude Code writes, used when a file has no
-	// indentation of its own to copy.
+	// defaultIndent is used when a file has no indentation of its own to
+	// copy.
 	defaultIndent = "  "
-	// maxDepth bounds how deeply a settings file may nest objects and
-	// arrays. Real settings nest a handful of levels; far deeper input would
-	// only make the duplicate-key check slow.
+	// maxDepth bounds how deeply a file may nest objects and arrays. Real
+	// files nest a handful of levels; far deeper input would only make the
+	// duplicate-key check slow.
 	maxDepth = 512
 )
 
-// document is a settings file being edited in place. Every edit splices text
+// Document is a JSON file being edited in place. Every edit splices text
 // between the bytes already there and lays it out like its neighbors, so the
-// file's formatting, key order, escapes and unrelated values all survive, and
-// undoing an edit restores the original bytes.
-type document struct {
+// file's formatting, key order, escapes and unrelated values all survive.
+type Document struct {
 	bom     bool
 	body    []byte // the JSON text after the byte-order mark
 	newline string // "\n" or "\r\n", whichever the file uses
@@ -56,23 +91,26 @@ type item struct {
 	key   string // the member's key; empty for elements
 }
 
-func parseDocument(data []byte) (*document, error) {
-	body, bom := bytes.CutPrefix(data, []byte(utf8BOM))
+// Parse returns the file that holds data as a document. A file that is not
+// valid JSON, nests too deeply, does not hold an object, or has an object with
+// a key twice, which is a *DuplicateKeyError, is ErrInvalid.
+func Parse(data []byte) (*Document, error) {
+	body, bom := bytes.CutPrefix(data, []byte(UTF8BOM))
 	if !gjson.ValidBytes(body) {
-		return nil, fmt.Errorf("%w: it is not valid JSON", ErrInvalidSettings)
+		return nil, invalidError("it is not valid JSON")
 	}
 	if nestsDeeperThan(body, maxDepth) {
-		return nil, fmt.Errorf("%w: it nests more than %d levels deep", ErrInvalidSettings, maxDepth)
+		return nil, invalidError(fmt.Sprintf("it nests more than %d levels deep", maxDepth))
 	}
 	root := gjson.ParseBytes(body)
 	if !root.IsObject() {
-		return nil, fmt.Errorf("%w: it must hold a JSON object", ErrInvalidSettings)
+		return nil, invalidError("it must hold a JSON object")
 	}
 	if err := checkUniqueKeys(root, ""); err != nil {
 		return nil, err
 	}
 
-	d := &document{
+	d := &Document{
 		bom:     bom,
 		body:    slices.Clone(body),
 		newline: detectNewline(body),
@@ -82,8 +120,8 @@ func parseDocument(data []byte) (*document, error) {
 	if err != nil {
 		return nil, err
 	}
-	// An empty object gives no layout to follow, so it is formatted the way
-	// Claude Code would format it.
+	// An empty object gives no layout to follow, so what is added to it goes
+	// on lines of its own.
 	d.oneLine = len(top.items) > 0 && !bytes.ContainsRune(d.body[top.open:top.end], '\n')
 	return d, nil
 }
@@ -114,9 +152,9 @@ func nestsDeeperThan(body []byte, limit int) bool {
 }
 
 // checkUniqueKeys refuses an object anywhere in value that has a key twice.
-// Claude Code would read the last one, but a JSON path finds the first, so an
-// edit would change the copy Claude Code ignores, and an uninstall could
-// remove the hooks it runs.
+// Most programs read the last one, but a JSON path finds the first, so an edit
+// would change the copy they ignore, and a removal could take out the one they
+// use.
 func checkUniqueKeys(value gjson.Result, path string) error {
 	var err error
 	switch {
@@ -124,12 +162,7 @@ func checkUniqueKeys(value gjson.Result, path string) error {
 		seen := map[string]bool{}
 		value.ForEach(func(key, member gjson.Result) bool {
 			if seen[key.Str] {
-				where := path
-				if where == "" {
-					where = "the top level"
-				}
-				err = fmt.Errorf("%w: %s has the key %q more than once, and Claude Code reads only the last",
-					ErrInvalidSettings, where, key.Str)
+				err = &DuplicateKeyError{Path: path, Key: key.Str}
 				return false
 			}
 			seen[key.Str] = true
@@ -172,20 +205,22 @@ func detectIndent(body []byte) string {
 	return defaultIndent
 }
 
-func (d *document) bytes() []byte {
+// Bytes returns the file as edited so far.
+func (d *Document) Bytes() []byte {
 	if d.bom {
-		return slices.Concat([]byte(utf8BOM), d.body)
+		return slices.Concat([]byte(UTF8BOM), d.body)
 	}
 	return d.body
 }
 
-func (d *document) get(path string) gjson.Result {
+// Get returns the value at path, written as gjson writes paths.
+func (d *Document) Get(path string) gjson.Result {
 	return gjson.GetBytes(d.body, path)
 }
 
-// set replaces the value at path, which must exist, with raw.
-func (d *document) set(path string, raw []byte) error {
-	if !d.get(path).Exists() {
+// Set replaces the value at path, which must exist, with raw.
+func (d *Document) Set(path string, raw []byte) error {
+	if !d.Get(path).Exists() {
 		return fmt.Errorf("set %s: there is no value there", path)
 	}
 	body, err := sjson.SetRawBytes(d.body, path, raw)
@@ -198,21 +233,21 @@ func (d *document) set(path string, raw []byte) error {
 
 // container locates the object or array at path; the empty path is the top
 // level.
-func (d *document) container(path string) (container, error) {
+func (d *Document) container(path string) (container, error) {
 	var open int
 	var raw string
 	if path == "" {
 		open = len(d.body) - len(bytes.TrimLeft(d.body, jsonSpace))
 		raw = string(d.body[open:len(bytes.TrimRight(d.body, jsonSpace))])
 	} else {
-		value := d.get(path)
+		value := d.Get(path)
 		if !value.IsObject() && !value.IsArray() {
 			return container{}, fmt.Errorf("%s is not an object or an array", path)
 		}
 		open, raw = value.Index, value.Raw
 	}
 	if open+len(raw) > len(d.body) || string(d.body[open:open+len(raw)]) != raw {
-		return container{}, fmt.Errorf("locate %s in the settings file", path)
+		return container{}, fmt.Errorf("locate %s in the file", path)
 	}
 
 	c := container{open: open, end: open + len(raw)}
@@ -229,28 +264,30 @@ func (d *document) container(path string) (container, error) {
 	return c, nil
 }
 
-func (d *document) isEmpty(path string) bool {
+// IsEmpty reports whether the object or array at path holds nothing. The empty
+// path is the top level.
+func (d *Document) IsEmpty(path string) bool {
 	c, err := d.container(path)
 	return err == nil && len(c.items) == 0
 }
 
-// appendMember adds "key": value, value being compact JSON, as the last
+// AppendMember adds "key": value, value being compact JSON, as the last
 // member of the object at path.
-func (d *document) appendMember(path, key string, value []byte) error {
+func (d *Document) AppendMember(path, key string, value []byte) error {
 	colon := ": "
 	if d.oneLine {
 		colon = ":"
 	}
-	member := jsonString(key) + colon
+	member := Quote(key) + colon
 	return d.appendItem(path, func(indent string, inline bool) ([]byte, error) {
 		laidOut, err := d.layOut(value, indent, inline)
 		return slices.Concat([]byte(member), laidOut), err
 	})
 }
 
-// appendElement adds value, compact JSON, as the last element of the array at
+// AppendElement adds value, compact JSON, as the last element of the array at
 // path.
-func (d *document) appendElement(path string, value []byte) error {
+func (d *Document) AppendElement(path string, value []byte) error {
 	return d.appendItem(path, func(indent string, inline bool) ([]byte, error) {
 		return d.layOut(value, indent, inline)
 	})
@@ -263,7 +300,7 @@ type render func(indent string, inline bool) ([]byte, error)
 // appendItem adds an item after the last one in the container at path: on a
 // line of its own when the items are on lines of their own, otherwise on the
 // same line.
-func (d *document) appendItem(path string, item render) error {
+func (d *Document) appendItem(path string, item render) error {
 	c, err := d.container(path)
 	if err != nil {
 		return err
@@ -296,7 +333,7 @@ func (d *document) appendItem(path string, item render) error {
 }
 
 // fill gives the empty container c its first item.
-func (d *document) fill(c container, item render) error {
+func (d *Document) fill(c container, item render) error {
 	open, closing := d.body[c.open], d.body[c.end-1]
 	if d.oneLine {
 		text, err := item("", true)
@@ -320,7 +357,7 @@ func (d *document) fill(c container, item render) error {
 
 // layOut formats compact JSON to continue a line that starts with indent,
 // indenting nested lines as the file does, or keeps it compact inline.
-func (d *document) layOut(value []byte, indent string, inline bool) ([]byte, error) {
+func (d *Document) layOut(value []byte, indent string, inline bool) ([]byte, error) {
 	if inline {
 		return value, nil
 	}
@@ -335,7 +372,7 @@ func (d *document) layOut(value []byte, indent string, inline bool) ([]byte, err
 }
 
 // lineIndent returns the spaces and tabs that start the line holding offset.
-func (d *document) lineIndent(offset int) string {
+func (d *Document) lineIndent(offset int) string {
 	start := bytes.LastIndexByte(d.body[:offset], '\n') + 1
 	end := start
 	for end < offset && (d.body[end] == ' ' || d.body[end] == '\t') {
@@ -344,9 +381,9 @@ func (d *document) lineIndent(offset int) string {
 	return string(d.body[start:end])
 }
 
-// removeMember deletes the member named key from the object at path. Keys
-// are unique, as parseDocument checks.
-func (d *document) removeMember(path, key string) error {
+// RemoveMember deletes the member named key from the object at path. Keys
+// are unique, as Parse checks.
+func (d *Document) RemoveMember(path, key string) error {
 	c, err := d.container(path)
 	if err != nil {
 		return err
@@ -359,8 +396,8 @@ func (d *document) removeMember(path, key string) error {
 	return nil
 }
 
-// removeElement deletes the element at index from the array at path.
-func (d *document) removeElement(path string, index int) error {
+// RemoveElement deletes the element at index from the array at path.
+func (d *Document) RemoveElement(path string, index int) error {
 	c, err := d.container(path)
 	if err != nil {
 		return err
@@ -375,7 +412,7 @@ func (d *document) removeElement(path string, index int) error {
 // removeAt deletes item i of c together with the separator that joined it to
 // a neighbor, which is exactly the text appendItem adds, so the two undo each
 // other. A container left empty becomes {} or [].
-func (d *document) removeAt(c container, i int) {
+func (d *Document) removeAt(c container, i int) {
 	switch {
 	case len(c.items) == 1:
 		d.splice(c.open, c.end, []byte{d.body[c.open], d.body[c.end-1]})
@@ -386,13 +423,13 @@ func (d *document) removeAt(c container, i int) {
 	}
 }
 
-func (d *document) splice(start, end int, text []byte) {
+func (d *Document) splice(start, end int, text []byte) {
 	d.body = slices.Concat(d.body[:start], text, d.body[end:])
 }
 
-// encodeJSON returns the compact JSON for v. Unlike json.Marshal it leaves <,
-// > and & alone, as Claude Code does, so the settings file reads naturally.
-func encodeJSON(v any) ([]byte, error) {
+// Encode returns the compact JSON for v. Unlike json.Marshal it leaves <, >
+// and & alone, as JSON.stringify does, so the file reads naturally.
+func Encode(v any) ([]byte, error) {
 	var buf bytes.Buffer
 	encoder := json.NewEncoder(&buf)
 	encoder.SetEscapeHTML(false)
@@ -402,18 +439,18 @@ func encodeJSON(v any) ([]byte, error) {
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
-// jsonString returns the JSON string literal for s, which must be valid
-// UTF-8, encoded as JSON.stringify encodes it, which is how Claude Code
-// writes the file.
-func jsonString(s string) string {
-	return `"` + escapeJSON(s) + `"`
+// Quote returns the JSON string literal for s, which must be valid UTF-8,
+// encoded as JSON.stringify encodes it.
+func Quote(s string) string {
+	return `"` + Escape(s) + `"`
 }
 
 var shortEscapes = map[rune]string{
 	'"': `\"`, '\\': `\\`, '\b': `\b`, '\f': `\f`, '\n': `\n`, '\r': `\r`, '\t': `\t`,
 }
 
-func escapeJSON(s string) string {
+// Escape returns what stands between the quotes of Quote(s).
+func Escape(s string) string {
 	var b strings.Builder
 	for _, r := range s {
 		escape, short := shortEscapes[r]
@@ -429,8 +466,8 @@ func escapeJSON(s string) string {
 	return b.String()
 }
 
-// elements returns the elements of an array, and nothing for any other value.
-func elements(r gjson.Result) []gjson.Result {
+// Elements returns the elements of an array, and nothing for any other value.
+func Elements(r gjson.Result) []gjson.Result {
 	if !r.IsArray() {
 		return nil
 	}

@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 // Shell is the shell Claude Code runs the status-line command with, which
@@ -35,7 +37,7 @@ func DetectShell(getenv func(string) string, exists func(string) bool) Shell {
 // do on Windows, where the shell depends on them.
 func SettingsEnv(settings []byte, getenv func(string) string) func(string) string {
 	var env gjson.Result
-	if body := bytes.TrimPrefix(settings, []byte(utf8BOM)); gjson.ValidBytes(body) {
+	if body := bytes.TrimPrefix(settings, []byte(jsonedit.UTF8BOM)); gjson.ValidBytes(body) {
 		env = gjson.GetBytes(body, "env")
 	}
 	return func(name string) string {

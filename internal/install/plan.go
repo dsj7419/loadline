@@ -18,6 +18,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 // Options describe the Loadline installation the settings should point at.
@@ -81,7 +83,7 @@ func Plan(settings []byte, o Options) ([]byte, []Change, []string, error) {
 	if err := o.validate(); err != nil {
 		return nil, nil, nil, err
 	}
-	doc, err := parseDocument(settings)
+	doc, err := parseSettings(settings)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -92,7 +94,7 @@ func Plan(settings []byte, o Options) ([]byte, []Change, []string, error) {
 			return nil, nil, nil, err
 		}
 	}
-	return doc.bytes(), p.changes, p.warnings, nil
+	return doc.Bytes(), p.changes, p.warnings, nil
 }
 
 func (o Options) validate() error {
@@ -141,7 +143,7 @@ func unquotable(r rune) bool {
 }
 
 type planner struct {
-	doc      *document
+	doc      *jsonedit.Document
 	opts     Options
 	changes  []Change
 	warnings []string
@@ -158,9 +160,9 @@ func (p *planner) skip(path, reason, warning string) {
 }
 
 func (p *planner) hooks() error {
-	hooks := p.doc.get("hooks")
+	hooks := p.doc.Get("hooks")
 	if !hooks.Exists() {
-		if err := p.doc.appendMember("", "hooks", []byte("{}")); err != nil {
+		if err := p.doc.AppendMember("", "hooks", []byte("{}")); err != nil {
 			return err
 		}
 	} else if !hooks.IsObject() {
@@ -177,7 +179,7 @@ func (p *planner) hooks() error {
 
 func (p *planner) hookEvent(event hookEvent) error {
 	path := "hooks." + event.name
-	groups := p.doc.get(path)
+	groups := p.doc.Get(path)
 	if groups.Exists() && !groups.IsArray() {
 		return fmt.Errorf("%w: %s must be an array", ErrInvalidSettings, path)
 	}
@@ -193,14 +195,14 @@ func (p *planner) hookEvent(event hookEvent) error {
 		return nil
 	}
 
-	group, err := encodeJSON(event.group(p.opts.Exe))
+	group, err := jsonedit.Encode(event.group(p.opts.Exe))
 	if err != nil {
 		return err
 	}
 	if groups.Exists() {
-		err = p.doc.appendElement(path, group)
+		err = p.doc.AppendElement(path, group)
 	} else {
-		err = p.doc.appendMember("hooks", event.name, slices.Concat([]byte("["), group, []byte("]")))
+		err = p.doc.AppendMember("hooks", event.name, slices.Concat([]byte("["), group, []byte("]")))
 	}
 	if err != nil {
 		return err
@@ -213,8 +215,8 @@ func (p *planner) hookEvent(event hookEvent) error {
 // wherever it sits, and reports whether there was one and whether any needed
 // repair.
 func (p *planner) repairHandlers(path string, groups gjson.Result) (found, repaired bool, _ error) {
-	for gi, group := range elements(groups) {
-		for hi, handler := range elements(group.Get("hooks")) {
+	for gi, group := range jsonedit.Elements(groups) {
+		for hi, handler := range jsonedit.Elements(group.Get("hooks")) {
 			if !isOwnHandler(handler, p.opts.Exe) {
 				continue
 			}
@@ -238,7 +240,7 @@ func (p *planner) repairHandler(path string, handler gjson.Result) (bool, error)
 		ok    bool
 	}{
 		{"type", `"command"`, handler.Get("type").Type == gjson.String && handler.Get("type").Str == "command"},
-		{"command", jsonString(p.opts.Exe), handler.Get("command").Str == p.opts.Exe},
+		{"command", jsonedit.Quote(p.opts.Exe), handler.Get("command").Str == p.opts.Exe},
 		{"args", `["` + hookArg + `"]`, isHookArgs(handler.Get("args"))},
 		{"async", "true", handler.Get("async").Type == gjson.True},
 	}
@@ -250,10 +252,10 @@ func (p *planner) repairHandler(path string, handler gjson.Result) (bool, error)
 		repaired = true
 		fieldPath := path + "." + field.name
 		var err error
-		if p.doc.get(fieldPath).Exists() {
-			err = p.doc.set(fieldPath, []byte(field.value))
+		if p.doc.Get(fieldPath).Exists() {
+			err = p.doc.Set(fieldPath, []byte(field.value))
 		} else {
-			err = p.doc.appendMember(path, field.name, []byte(field.value))
+			err = p.doc.AppendMember(path, field.name, []byte(field.value))
 		}
 		if err != nil {
 			return false, err
@@ -270,14 +272,14 @@ type newStatusLine struct {
 }
 
 func (p *planner) statusLine() error {
-	line := p.doc.get("statusLine")
+	line := p.doc.Get("statusLine")
 	if !line.Exists() {
 		command, _ := tapCommand{print: true}.literal(p.opts.Exe, p.opts.Shell)
-		value, err := encodeJSON(newStatusLine{Type: "command", Command: json.RawMessage(command), RefreshInterval: newStatusLineRefresh})
+		value, err := jsonedit.Encode(newStatusLine{Type: "command", Command: json.RawMessage(command), RefreshInterval: newStatusLineRefresh})
 		if err != nil {
 			return err
 		}
-		if err := p.doc.appendMember("", "statusLine", value); err != nil {
+		if err := p.doc.AppendMember("", "statusLine", value); err != nil {
 			return err
 		}
 		p.record("statusLine", ActionAdd, decodeString(command))
@@ -311,7 +313,7 @@ func (p *planner) statusLine() error {
 	if decodeString(want) == command.Str {
 		return nil
 	}
-	if err := p.doc.set("statusLine.command", []byte(want)); err != nil {
+	if err := p.doc.Set("statusLine.command", []byte(want)); err != nil {
 		return err
 	}
 	p.record("statusLine.command", ActionUpdate, decodeString(want))
@@ -319,7 +321,7 @@ func (p *planner) statusLine() error {
 }
 
 func (p *planner) env() error {
-	env := p.doc.get("env")
+	env := p.doc.Get("env")
 	if env.Exists() && !env.IsObject() {
 		return fmt.Errorf("%w: env must be an object", ErrInvalidSettings)
 	}
@@ -332,23 +334,23 @@ func (p *planner) env() error {
 	}
 
 	if !env.Exists() {
-		if err := p.doc.appendMember("", "env", []byte("{}")); err != nil {
+		if err := p.doc.AppendMember("", "env", []byte("{}")); err != nil {
 			return err
 		}
 	}
 	for _, v := range telemetryEnv(p.opts.Port, p.opts.Token) {
 		path := "env." + v.key
-		current := p.doc.get(path)
-		literal := []byte(jsonString(v.value))
+		current := p.doc.Get(path)
+		literal := []byte(jsonedit.Quote(v.value))
 		detail := string(MaskToken([]byte(v.value)))
 		switch {
 		case !current.Exists():
-			if err := p.doc.appendMember("env", v.key, literal); err != nil {
+			if err := p.doc.AppendMember("env", v.key, literal); err != nil {
 				return err
 			}
 			p.record(path, ActionAdd, detail)
 		case current.Type != gjson.String || current.Str != v.value:
-			if err := p.doc.set(path, literal); err != nil {
+			if err := p.doc.Set(path, literal); err != nil {
 				return err
 			}
 			p.record(path, ActionUpdate, detail)

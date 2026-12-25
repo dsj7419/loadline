@@ -411,8 +411,10 @@ func TestInstall_RefusesWhenSettingsChangeDuringThePrompt(t *testing.T) {
 	if code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
 	}
-	if !strings.Contains(stderr.String(), "changed after it was read") || !strings.Contains(stderr.String(), "run the command again") {
-		t.Errorf("stderr = %q, want it to explain the refusal", stderr.String())
+	want := "loadline: " + filepath.Join(dir, "settings.json") +
+		": the settings file changed after it was read; nothing was written to it, so run the command again\n"
+	if stderr.String() != want {
+		t.Errorf("stderr = %q, want %q", stderr.String(), want)
 	}
 	if got := readSettings(t, dir); got != edited {
 		t.Errorf("settings = %s, want the other edit kept", got)
@@ -430,8 +432,9 @@ func TestInstall_RefusesInvalidJSON(t *testing.T) {
 	if got.code != 1 {
 		t.Errorf("exit code = %d, want 1", got.code)
 	}
-	if !strings.Contains(got.stderr, "not valid JSON") || !strings.Contains(got.stderr, filepath.Join(dir, "settings.json")) {
-		t.Errorf("stderr = %q, want it to name the file and the problem", got.stderr)
+	want := "loadline: " + filepath.Join(dir, "settings.json") + ": unusable settings file: it is not valid JSON\n"
+	if got.stderr != want {
+		t.Errorf("stderr = %q, want %q", got.stderr, want)
 	}
 	if readSettings(t, dir) != `{"model": ` {
 		t.Error("an invalid settings file was rewritten")
