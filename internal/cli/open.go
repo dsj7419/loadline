@@ -80,7 +80,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 	client := forward.Client{BaseURL: forward.LoopbackURL(cfg.Port)}
 	if !client.Healthy(ctx) {
 		start := serverStart{exe: o.Exe, spawn: o.Spawn, after: o.After, wait: serverStartWait}
-		if err := startServer(ctx, client, cfg.Port, start); err != nil {
+		if _, err := startServer(ctx, client, cfg.Port, start); err != nil {
 			return fail(stdio, fmt.Errorf("%w; run loadline serve to see why", err))
 		}
 	}
@@ -123,30 +123,34 @@ type serverStart struct {
 
 // startServer starts the server, with --no-open so that it does not open a
 // window of its own, and waits until client finds it answering on port, for
-// up to start.wait. What to run when it fails is the caller's to say.
-func startServer(ctx context.Context, client forward.Client, port int, start serverStart) error {
+// up to start.wait. It returns what answered says of itself, which need not be
+// the server it started: another, or a demo, may have taken the port first.
+// What to run when it fails is the caller's to say.
+func startServer(ctx context.Context, client forward.Client, port int, start serverStart) (forward.Info, error) {
 	spawn := start.spawn
 	if spawn == nil {
 		spawn = launch.SpawnDetached
 	}
 	if err := spawn(start.exe, "serve", "--no-open"); err != nil {
-		return fmt.Errorf("start the server: %w", err)
+		return forward.Info{}, fmt.Errorf("start the server: %w", err)
 	}
 
 	wait, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := start.after.Start(start.wait, cancel)
 	defer stop()
-	for !client.Healthy(wait) {
+	for {
+		if server, answers := client.ServerInfo(wait); answers {
+			return server, nil
+		}
 		if start.after.Sleep(wait, serverPollEvery) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("wait for the server: %w", err)
+			return forward.Info{}, fmt.Errorf("wait for the server: %w", err)
 		}
-		return fmt.Errorf("the server started on port %d did not answer within %v", port, start.wait)
+		return forward.Info{}, fmt.Errorf("the server started on port %d did not answer within %v", port, start.wait)
 	}
-	return nil
 }
 
 // loginCode asks the server on port for a login code, and takes only one of

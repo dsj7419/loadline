@@ -58,8 +58,8 @@ type fakeLoadline struct {
 	// lingers, when set, keeps the fake answering, and its process running,
 	// once it has answered a stop request.
 	lingers bool
-	// keepsProcess, when set, stops the fake answering once it has answered a
-	// stop request, but leaves its process running.
+	// keepsProcess, when set, stops the fake answering as it answers a stop
+	// request, but leaves its process running.
 	keepsProcess bool
 	// endsLate, when set, keeps the fake's process running for lateEnd once
 	// it has stopped answering, as a server that still writes its history
@@ -72,16 +72,20 @@ type fakeLoadline struct {
 	// its own process ends.
 	successor string
 	// demo, when set, says in the fake's health answers that it is a demo, but
-	// not in its successor's.
-	demo bool
+	// not in its successor's, which successorDemo does.
+	demo, successorDemo bool
 	// diagnostics, when set, is the status every request for the server's
 	// diagnostics gets, whatever its token.
 	diagnostics int
 	// silently, when set, runs for each health request, which then gets no
 	// answer before its caller gives up.
 	silently func()
+	// onStop, when set, runs when the fake takes a stop request, before it
+	// answers.
+	onStop func()
 
 	port     int
+	listener net.Listener
 	server   *http.Server
 	stops    atomic.Int32
 	shutdown sync.Once
@@ -121,6 +125,9 @@ func (f *fakeLoadline) serve(listener net.Listener) {
 		}
 		if f.successor != "" && f.stopsAsked() > 0 {
 			health = map[string]any{"app": "loadline", "version": f.successor}
+			if f.successorDemo {
+				health["demo"] = true
+			}
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(health)
@@ -137,6 +144,7 @@ func (f *fakeLoadline) serve(listener net.Listener) {
 		}
 	})
 	mux.HandleFunc("POST /api/stop", f.handleStop)
+	f.listener = listener
 	f.server = &http.Server{Handler: mux, ReadHeaderTimeout: hangBound}
 	go func() { _ = f.server.Serve(listener) }()
 	f.t.Cleanup(func() { f.stopAnswering(context.Background()) })
@@ -156,6 +164,15 @@ func (f *fakeLoadline) handleStop(w http.ResponseWriter, r *http.Request) {
 	if !f.takes(r) {
 		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 		return
+	}
+	if f.onStop != nil {
+		f.onStop()
+	}
+	if f.keepsProcess {
+		// Before the answer is out, so that whoever has it finds the fake
+		// silent, however busy the computer is.
+		f.server.SetKeepAlivesEnabled(false)
+		_ = f.listener.Close()
 	}
 	w.Header().Set("Content-Type", "application/json")
 	answer := f.answer
@@ -716,6 +733,14 @@ func leaveRecord(t *testing.T, path string, holder serverlock.Holder) string {
 	return string(record)
 }
 
+// noAnswer is what stop says when nothing answers on port, but the record
+// names pid, which runs, as the server there.
+func noAnswer(port, pid int) string {
+	return fmt.Sprintf("No Loadline server answers on port %d.\n"+
+		"The data directory's record names process %d as the server there, which may be starting or stopping. "+
+		"If that is a loadline process and still runs in a moment, end it, and a running session starts the next server.\n", port, pid)
+}
+
 // goneProcess returns the ID of a process that has exited.
 func goneProcess(t *testing.T) int {
 	t.Helper()
@@ -749,6 +774,7 @@ func TestRunStop_NamesTheServerThatHoldsTheDataDirectoryOnAnotherPort(t *testing
 			"The Loadline server on port %d holds the data directory; stop it with loadline stop --port %d.\n", port, elsewhere, elsewhere)
 	}
 	namesNone := func(port, _ int) string { return fmt.Sprintf("No Loadline server is running on port %d.\n", port) }
+	namesProcess := func(port, _ int) string { return noAnswer(port, os.Getpid()) }
 	for _, tc := range []struct {
 		name   string
 		holder func(t *testing.T, port, elsewhere int) serverlock.Holder
@@ -791,7 +817,7 @@ func TestRunStop_NamesTheServerThatHoldsTheDataDirectoryOnAnotherPort(t *testing
 			holder: func(_ *testing.T, port, _ int) serverlock.Holder {
 				return serverlock.Holder{Port: port, PID: os.Getpid()}
 			},
-			want: namesNone,
+			want: namesProcess,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -24,9 +24,13 @@ type result struct {
 
 func run(t *testing.T, args ...string) result {
 	t.Helper()
+	return runIn(context.Background(), args...)
+}
 
+// runIn is run in ctx.
+func runIn(ctx context.Context, args ...string) result {
 	var stdout, stderr bytes.Buffer
-	code := cli.Run(context.Background(), args, cli.IO{
+	code := cli.Run(ctx, args, cli.IO{
 		In:  strings.NewReader(""),
 		Out: &stdout,
 		Err: &stderr,

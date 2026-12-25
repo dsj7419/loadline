@@ -98,7 +98,7 @@ func TestOldServerInstruction_SelectsTheServerListeningOnThePort(t *testing.T) {
 			return exetest.Serve(t, filepath.Join(t.TempDir(), "Downloads", "loadline_0.1.0", "loadline.exe"), port)
 		},
 	}
-	for _, name := range []string{"100%", "%TEMP%", "$HOME", "$(calc)", "wow!", "!!"} {
+	for _, name := range []string{"100%", "%TEMP%", "$HOME", "$(loadline-planted)", "wow!", "!!"} {
 		rows["a server from bin under "+name] = inBin(name)
 	}
 	for name, start := range rows {
