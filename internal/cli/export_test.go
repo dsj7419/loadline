@@ -256,3 +256,19 @@ func AfterHistoryLock(t *testing.T, f func(err error)) {
 	}
 	t.Cleanup(func() { acquireLock = previous })
 }
+
+// LosePhysicalWorkDir makes loadline start fail with err to find the path of
+// its folder without links, and returns what undoes it.
+func LosePhysicalWorkDir(err error) (restore func()) {
+	previous := physicalWorkDir
+	physicalWorkDir = func() (string, error) { return "", err }
+	return func() { physicalWorkDir = previous }
+}
+
+// LoseTypedWorkDir makes loadline start fail with err to find the path the
+// user went to its folder by, and returns what undoes it.
+func LoseTypedWorkDir(err error) (restore func()) {
+	previous := typedWorkDir
+	typedWorkDir = func() (string, error) { return "", err }
+	return func() { typedWorkDir = previous }
+}

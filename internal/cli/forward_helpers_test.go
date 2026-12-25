@@ -24,6 +24,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/exetest"
+	"github.com/dsj7419/loadline/internal/fakeclaude"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -48,8 +49,16 @@ import (
 // missing or cannot be loaded. A test that loses its fake claude or its port, as
 // a mutant of the code under test can make it, then reaches neither the user's
 // claude nor the user's server.
+//
+// The tests of loadline start do run a claude, a stand-in that reports what it
+// was given. They run start itself in a process of its own, which claude takes
+// the place of on Unix.
 func TestMain(m *testing.M) {
+	if fakeclaude.Invoked() {
+		fakeclaude.Main()
+	}
 	hermetictest.StandIn()
+	playStartPart()
 	exetest.Hold()
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
 		os.Exit(0)
@@ -59,6 +68,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+	unsealedEnv = os.Environ()
 	sealed, err := hermetictest.Seal()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -75,6 +85,10 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}))
 }
+
+// unsealedEnv is the test binary's environment as it was before TestMain
+// sealed it, with the user's own home, where the go command has its caches.
+var unsealedEnv []string
 
 // privateTempRoot creates a temporary folder that admits only the user,
 // SYSTEM and Administrators, and makes it the one every later temporary
