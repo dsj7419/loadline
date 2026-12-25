@@ -1,15 +1,57 @@
 package cli_test
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/fakeclaude"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
+
+// asHooked is the part of a loadline that sets the event that hookVar names if
+// it ends in the ordinary way, in which Windows leaves other code a say.
+const (
+	asHooked = "hooked"
+	hookVar  = "LOADLINE_TEST_HOOK"
+)
+
+func init() {
+	startParts[asHooked] = func() int {
+		if err := hookTheEnd(os.Getenv(hookVar)); err != nil {
+			fmt.Fprintf(os.Stderr, "hook the end: %v\n", err)
+			return 1
+		}
+		return loadline(context.Background(), os.Stderr)
+	}
+}
+
+// hookTheEnd has Windows set the event name when this process ends in the
+// ordinary way. It then passes a value of the thread, here the event, to the
+// function that belongs to the value.
+func hookTheEnd(name string) error {
+	utf16, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
+	event, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, utf16)
+	if err != nil {
+		return err
+	}
+	kernel32 := windows.NewLazySystemDLL("kernel32.dll")
+	runtime.LockOSThread()
+	index, _, _ := kernel32.NewProc("FlsAlloc").Call(kernel32.NewProc("SetEvent").Addr())
+	if ok, _, err := kernel32.NewProc("FlsSetValue").Call(index, uintptr(event)); ok == 0 {
+		return err
+	}
+	return nil
+}
 
 // folderLinks are the ways to reach a folder by another path. Each makes one to
 // target and returns that path.
@@ -178,6 +220,44 @@ func TestStart_ACommandLineThatIsTooLongForABatchClaude(t *testing.T) {
 		"loadline: start "+shim+": cmd.exe takes at most 8191 characters for a batch file, and this command line has ")
 	if len(got.stderr) > 2000 {
 		t.Errorf("start said %d characters, want the prompt left out", len(got.stderr))
+	}
+}
+
+// The console can close as claude ends, and would then replace the exit code of
+// a loadline that takes the ordinary way to its end. Where claude did not run,
+// loadline does take it.
+func TestStart_EndsAtOnceAfterClaude(t *testing.T) {
+	for name, tc := range map[string]struct {
+		path     string
+		code     int
+		ordinary uint32
+	}{
+		"claude ran":         {path: filepath.Dir(claudeStandIn(t)), code: 42, ordinary: uint32(windows.WAIT_TIMEOUT)},
+		"there is no claude": {code: 127, ordinary: windows.WAIT_OBJECT_0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newStartFixture(t)
+			f.env["PATH"], f.env[fakeclaude.ExitVar] = tc.path, "42"
+			f.env[hookVar] = fmt.Sprintf("loadline-test-%d-%s", os.Getpid(), filepath.Base(t.Name()))
+			utf16, err := windows.UTF16PtrFromString(f.env[hookVar])
+			if err != nil {
+				t.Fatal(err)
+			}
+			event, err := windows.CreateEvent(nil, 1, 0, utf16)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = windows.CloseHandle(event) }()
+
+			got := f.startAs(asHooked, f.work)
+
+			if got.code != tc.code {
+				t.Errorf("start ended with %d and said %q, want %d", got.code, got.stderr, tc.code)
+			}
+			if ordinary, err := windows.WaitForSingleObject(event, 0); err != nil || ordinary != tc.ordinary {
+				t.Errorf("waiting for the event of an ordinary end gave %#x (%v), want %#x", ordinary, err, tc.ordinary)
+			}
+		})
 	}
 }
 
