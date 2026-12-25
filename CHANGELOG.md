@@ -49,7 +49,12 @@ All notable changes to Loadline are recorded here. The format follows
   Claude Code last listed it. Once a session's process has gone, **Process** says `exited` in place
   of its old process ID. A failed background session without a process raises no alerts, and leaves
   the dashboard a day after it failed, as parked and ended sessions do. It does not come back when
-  the server starts again. (#77)
+  the server starts again. After an hour it moves from **Needs you** to **Ended**, still marked as
+  failed. (#77)
+- A session whose process has exited can be dismissed from the dashboard: **Dismiss** hides it until
+  its state changes or the dashboard sees it run again. A line below the sessions says how many are
+  dismissed, and shows them, each with a **Restore** button. The browser remembers a dismissal over a
+  reload. Before, the session stayed in the list until it expired. (#77)
 - `loadline status` and `loadline doctor` print a name with a joined emoji, such as a family, or a
   Persian word as it is. They left out the joiners in it, U+200C and U+200D, which took the emoji
   apart and misspelled the word. (#133)

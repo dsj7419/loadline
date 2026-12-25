@@ -848,8 +848,8 @@ func TestServe_DemoServesTheScenarioWithoutClaude(t *testing.T) {
 
 	v := f.snapshot()
 
-	if len(v.Sessions) != 5 || len(v.Accounts) != 3 {
-		t.Errorf("demo shows %d sessions and %d accounts, want 5 and 3", len(v.Sessions), len(v.Accounts))
+	if len(v.Sessions) != 6 || len(v.Accounts) != 3 {
+		t.Errorf("demo shows %d sessions and %d accounts, want 6 and 3", len(v.Sessions), len(v.Accounts))
 	}
 	if len(v.Alerts) == 0 || len(v.Models) == 0 {
 		t.Errorf("demo shows %d alerts and %d models, want some of each", len(v.Alerts), len(v.Models))
@@ -1451,8 +1451,8 @@ func TestServe_DemoRefusesTheHooksSoTheySpool(t *testing.T) {
 		t.Errorf("spool holds %d entries (%v), want the refused hook's event", len(spooled), err)
 	}
 	v := f.snapshot()
-	if len(v.Sessions) != 5 {
-		t.Errorf("demo shows %d sessions, want its own 5", len(v.Sessions))
+	if len(v.Sessions) != 6 {
+		t.Errorf("demo shows %d sessions, want its own 6", len(v.Sessions))
 	}
 	for _, id := range []domain.SessionID{"real-1", "real-2"} {
 		if _, ok := sessionByID(v, id); ok {
@@ -1511,8 +1511,8 @@ func TestRunServe_DemoAndPortFlags(t *testing.T) {
 	if err := json.Unmarshal(body, &v); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(v.Sessions) != 5 {
-		t.Errorf("--demo served %d sessions, want the demo's 5", len(v.Sessions))
+	if len(v.Sessions) != 6 {
+		t.Errorf("--demo served %d sessions, want the demo's 6", len(v.Sessions))
 	}
 	cancel()
 	select {

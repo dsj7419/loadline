@@ -7,7 +7,7 @@ models it is spending on, and how close each account is to its usage limits. Wit
 only on your machine, reads only the interfaces Claude Code documents, and never sees your prompts,
 responses or code.
 
-![The Loadline dashboard, showing demo data: three accounts, five sessions and four alerts. Main is at 100% of its weekly limit, reached at a pace of ×1.4, and works on usage credits](docs/img/dashboard.png)
+![The Loadline dashboard, showing demo data: three accounts, six sessions and four alerts. Main is at 100% of its weekly limit, reached at a pace of ×1.4, and works on usage credits](docs/img/dashboard.png)
 
 ## Install
 
@@ -293,12 +293,22 @@ The dashboard groups sessions by state:
 
 | Group | States |
 | --- | --- |
-| Needs you | **Needs you:** waiting for a permission, an answer or a dialog. **Error:** the last turn failed. |
+| Needs you | **Needs you:** waiting for a permission, an answer or a dialog. **Error:** the last turn failed. Once the session's process has gone, it moves to Ended an hour after the failure. |
 | Working | **Working:** running a turn. **Compacting:** compacting its context. |
 | Other | **Unknown state:** a newer server sent a state this page doesn't know. Reload the page. |
 | Idle | **Idle:** finished, your turn. **Starting:** started, with no turn yet. |
 | Parked | A background session with no live process, which can be resumed. |
-| Ended | Ended, or missing from the poll with no status line for 30 s. |
+| Ended | **Ended:** ended, or missing from the poll with no status line for 30 s. **Error:** the last turn failed more than an hour ago, and the session's process has gone. |
+
+A session whose process has gone has a **Dismiss** button, which hides it until its state changes or
+the dashboard sees it run again. The line below the list says how many are dismissed, and **Show**
+lists them, each with **Restore**. The dashboard keeps their IDs and times in the browser's local
+storage, so a dismissal holds for that browser and `port` only, and `loadline status` takes no notice
+of it.
+
+Claude Code keeps a background session in its own list, too. `claude rm <id>`, run for the same
+account, takes it off, along with a worktree that Claude made for it when that is safe to delete.
+`<id>` is the short ID, which `claude agents --json --all` prints as `id`.
 
 A session's `SessionStart` hook starts the server when none is running, in the background and
 without a console window, and a status line that cannot reach the server starts it too. Binding the

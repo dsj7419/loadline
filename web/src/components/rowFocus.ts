@@ -1,5 +1,5 @@
 import type { RefObject } from 'preact';
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useCallback, useLayoutEffect, useRef } from 'preact/hooks';
 
 // Where keyboard focus goes as session rows come and go. A row is found by
 // its session's id each time, because a row that changes group is a new
@@ -10,13 +10,30 @@ function rowOf(id: string): HTMLElement | undefined {
   return [...rows].find((row) => row.dataset['session'] === id);
 }
 
-// The session whose row holds focus, if one does.
-function focusedSession(): string | null {
+// The button beside a row's own that takes this action, which is to dismiss
+// its session or to restore it. A session that moves between the two lists has
+// the other one, where a key meant for the first would do the opposite.
+function actionOf(id: string, action: string | undefined): HTMLElement | undefined {
+  const buttons = document.querySelectorAll<HTMLElement>('[data-session-action]');
+  return [...buttons].find(({ dataset }) => dataset['sessionAction'] === id && dataset['action'] === action);
+}
+
+// Notes the button of the session list that holds focus, if one does, as a
+// function that finds it again, or else its session's row.
+function focusedInList(): (() => HTMLElement | undefined) | null {
   const active = document.activeElement;
   if (!(active instanceof HTMLElement)) {
     return null;
   }
-  return active.closest<HTMLElement>('[data-session]')?.dataset['session'] ?? null;
+  const { session, sessionAction, action, dismissedToggle } = active.dataset;
+  if (session !== undefined) {
+    return () => rowOf(session);
+  }
+  if (sessionAction !== undefined) {
+    return () => actionOf(sessionAction, action) ?? rowOf(sessionAction);
+  }
+  // The one toggle there is goes only when there is nothing left to show.
+  return dismissedToggle !== undefined ? () => undefined : null;
 }
 
 function focusFell(): boolean {
@@ -24,22 +41,36 @@ function focusFell(): boolean {
 }
 
 /**
- * Keeps focus on a session's row across renders. A browser drops focus to
+ * Keeps focus in the session list across renders. A browser drops focus to
  * the body when the focused element moves or is replaced, which a row does
  * when its session changes group. Call it in the component that renders the
- * rows: it notes the focused row as the render begins, and if focus fell to
- * the body by the time the render is drawn, puts it back on that session's
- * row, or on fallback when the session has gone, without scrolling. Focus the
- * user moved off the rows stays where it is.
+ * rows: it notes the focused button as the render begins, and if focus fell to
+ * the body by the time the render is drawn, puts it back on that button, on
+ * its session's row when only the button has gone, or on fallback when the
+ * session has, without scrolling. Focus the user moved off the list stays
+ * where it is.
+ *
+ * The function it returns moves focus once the next render is drawn: to the
+ * row of the session with this ID, or to fallback for null.
  */
-export function useKeepRowFocus(fallback: RefObject<HTMLElement | null>): void {
-  const before = focusedSession();
+export function useKeepRowFocus(fallback: RefObject<HTMLElement | null>): (id: string | null) => void {
+  const before = focusedInList();
+  const next = useRef<{ readonly id: string | null } | null>(null);
   useLayoutEffect(() => {
+    const asked = next.current;
+    next.current = null;
+    if (asked !== null) {
+      ((asked.id === null ? undefined : rowOf(asked.id)) ?? fallback.current)?.focus();
+      return;
+    }
     if (before === null || !focusFell()) {
       return;
     }
-    (rowOf(before) ?? fallback.current)?.focus({ preventScroll: true });
+    (before() ?? fallback.current)?.focus({ preventScroll: true });
   });
+  return useCallback((id) => {
+    next.current = { id };
+  }, []);
 }
 
 /**
