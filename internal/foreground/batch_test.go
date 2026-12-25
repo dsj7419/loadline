@@ -8,7 +8,7 @@ import (
 
 // cmd.exe acts on these characters inside quotes too, or ends the quotes or
 // the line at them.
-const unsafeInABatchFile = "\"%!&|<>^\r\n\x00"
+const unsafeInABatchFile = "\"%&|<>^\r\n\x00"
 
 func TestCheckBatch(t *testing.T) {
 	const safe = "fix the bug"
@@ -49,10 +49,11 @@ func TestCheckBatch(t *testing.T) {
 
 	// What cmd.exe reads as it is once each part of the line is in quotes.
 	t.Run("what a batch file takes", func(t *testing.T) {
-		args := []string{"a b", "(urgent)", "é", `C:\x\`, "", "why?", "a,b;c=d", "a@b", "a\u00a0b", "a\tb", "--resume"}
+		args := []string{"a b", "(urgent)", "é", `C:\x\`, "", "why?", "a,b;c=d", "a@b", "a\u00a0b", "a\tb", "--resume", "fix it!", "a!OS!b"}
 		for _, program := range []string{
 			`C:\npm\claude.cmd`, `C:\Program Files (x86)\claude.cmd`, `C:\Tools(x64)\claude.cmd`, `C:\a,b;c=d\claude.bat`,
 			`C:\a b@c\claude.cmd`, "C:\\a\u00a0b\\claude.cmd", `\\.\C:\npm\claude.cmd`,
+			`C:\a!OS!b\claude.cmd`,
 		} {
 			if err := checkBatch("windows", program, args); err != nil {
 				t.Errorf("checkBatch(%q, %q) = %v, want no error", program, args, err)
