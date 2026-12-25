@@ -20,6 +20,14 @@ import (
 // comes just then could replace the program's exit code. The exit code has the
 // 32 bits of a Windows one, and Exit is the way to end with it.
 //
+// If this process is killed on Windows, that ends the program too, though not
+// what the program has started. There are exceptions:
+//   - Of a batch file only cmd.exe ends. The program that it runs goes on.
+//   - A program from the Microsoft Store goes on, and so does any program where
+//     Windows refuses the job object that this takes.
+//   - If the program is in a job object of its own, what it has started can end
+//     with it.
+//
 // A batch file, such as the claude.cmd that npm installs, runs through
 // cmd.exe, which reads the command line again. The batch file gets its
 // arguments as they are, or Run refuses it with a BatchError and runs nothing.

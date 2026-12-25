@@ -17,24 +17,30 @@ import (
 	"github.com/dsj7419/loadline/internal/termtext"
 )
 
-// FileRun returns the file that exec.Command runs for program on Windows,
-// read as Windows reads a path (asWindowsReads). An absolute path that ends
-// in an extension PATHEXT names is that file, whether or not it exists. Any
-// other program is the one exec.LookPath finds, which adds each extension of
-// PATHEXT in turn, so that alone it would take chrome.exe.cmd for a missing
-// chrome.exe. A program that is not found stays as it is named.
+// WithExtension returns the name that exec.Command starts program by on
+// Windows. An absolute path that ends in an extension PATHEXT names is that
+// name, whether or not there is such a file. Any other program is the one
+// exec.LookPath finds, which adds each extension of PATHEXT in turn, so that
+// alone it would take chrome.exe.cmd for a missing chrome.exe. A program that
+// is not found stays as it is named.
+func WithExtension(program string) string {
+	if filepath.IsAbs(program) && endsInPathExt(program) {
+		return program
+	}
+	if found, err := exec.LookPath(program); err == nil {
+		return found
+	}
+	return program
+}
+
+// FileRun returns the file that exec.Command runs for program on Windows: the
+// one that WithExtension names, read as Windows reads a path (asWindowsReads).
 //
 // A batch file is started by this name, since cmd.exe does not find it under
 // every name that Windows does, such as browser.cmd with a dot after it, and
 // could then run another file.
 func FileRun(program string) string {
-	if filepath.IsAbs(program) && endsInPathExt(program) {
-		return asWindowsReads(program)
-	}
-	if found, err := exec.LookPath(program); err == nil {
-		program = found
-	}
-	return asWindowsReads(program)
+	return asWindowsReads(WithExtension(program))
 }
 
 // endsInPathExt reports whether path ends in an extension that PATHEXT names,

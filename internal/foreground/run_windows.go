@@ -48,6 +48,11 @@ func run(program string, args, env []string) (int, error) {
 	ignored := make(chan os.Signal, 1)
 	signal.Notify(ignored, os.Interrupt, syscall.SIGTERM)
 
+	// A program that cannot be tethered, such as one from the Microsoft Store,
+	// runs without. If it cannot run at all, os/exec says why.
+	if started, err := startTethered(cmd); err == nil {
+		return started.wait()
+	}
 	err = cmd.Run()
 	switch _, exited := errors.AsType[*exec.ExitError](err); {
 	case err == nil || exited:

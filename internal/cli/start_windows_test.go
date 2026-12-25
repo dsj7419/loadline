@@ -261,6 +261,17 @@ func TestStart_EndsAtOnceAfterClaude(t *testing.T) {
 	}
 }
 
+// Windows itself would run a program without an extension.
+func TestStart_AClaudeWithoutAnExtension(t *testing.T) {
+	f := newStartFixture(t)
+	path := filepath.Join(f.none, "claude")
+	f.write(path, f.read(claudeStandIn(t)))
+	f.configure(map[string]any{"claudePath": path})
+
+	f.checkAdvised(f.start(f.work), 127,
+		"; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH", path)
+}
+
 // linkedDefaultFolder puts the default account's folder somewhere else, and in
 // its place a link to it.
 func linkedDefaultFolder(t *testing.T, f *startFixture) (link, target string) {

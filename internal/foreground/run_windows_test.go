@@ -449,6 +449,63 @@ func TestRun_MissingProgramIsNotExist(t *testing.T) {
 	}
 }
 
+// A program is started by a name that has one of the extensions in PATHEXT, or
+// that gets one. This one would run if it were given to Windows.
+func TestRun_AProgramWithoutAnExtensionIsNotExist(t *testing.T) {
+	contents, err := os.ReadFile(testBinary(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "harbor")
+	if err := os.WriteFile(path, contents, 0o700); err != nil { //nolint:gosec // G703: a file of the test's own
+		t.Fatal(err)
+	}
+
+	code, err := Run(path, nil, partOf(asEnder))
+
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Run gave exit code %d and %v, want an error that wraps fs.ErrNotExist", code, err)
+	}
+}
+
+// Behind \\?\ Windows takes a path letter for letter. Read as any other, these
+// name the program beside the file, or in the folder, that they do name.
+func TestRun_APathThatWindowsTakesAsItIs(t *testing.T) {
+	t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+	claude := `\\?\` + fakeclaude.Install(t, t.TempDir())
+	if err := os.WriteFile(claude+".", []byte("no program"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, path := range map[string]string{"as it is": claude, "without its extension": strings.TrimSuffix(claude, ".exe")} {
+		t.Run(name, func(t *testing.T) {
+			if code, _ := runClaude(t, path, nil, fmt.Sprintf("%s=%d", fakeclaude.ExitVar, programExit)); code != programExit {
+				t.Errorf("Run gave exit code %d, want %d", code, programExit)
+			}
+		})
+	}
+	for name, tc := range map[string]struct {
+		path string
+		want error
+	}{
+		"a file with a dot after its name": {path: claude + ".", want: windows.ERROR_BAD_EXE_FORMAT},
+		"a folder that is called .":        {path: filepath.Dir(claude) + `\.\` + filepath.Base(claude), want: fs.ErrNotExist},
+	} {
+		t.Run(name, func(t *testing.T) {
+			report := filepath.Join(t.TempDir(), "report")
+
+			code, err := Run(tc.path, nil, claudeEnv(report))
+
+			if !errors.Is(err, tc.want) {
+				t.Errorf("Run gave exit code %d and %v, want an error that wraps %v", code, err, tc.want)
+			}
+			if _, err := os.Stat(report); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("claude ran: %v", err)
+			}
+		})
+	}
+}
+
 func TestRun_AFolderIsPermission(t *testing.T) {
 	for _, name := range []string{"claude.exe", "claude.cmd"} {
 		t.Run(name, func(t *testing.T) {

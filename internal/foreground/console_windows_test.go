@@ -6,7 +6,6 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -37,13 +36,14 @@ import (
 // standard input and writes its consoleResult to its standard output.
 const asDriver = "driver"
 
-// asWaitingLauncher is the part of a launcher that hands over only once its
-// standard input ends, and asCloser that of a program that closes its console.
-// asLateLauncher is that of a launcher that raises the console event that
-// eventVar names once Run has returned, and asEnder that of a program that only
-// ends. asSlowLauncher is that of a launcher that takes its time to end, and
-// asLeaver that of a program that ends at once and leaves behind one of the
-// part asLateCloser, which then closes the console.
+// asWaitingLauncher is the part of a launcher that hands over only once it has
+// read a byte of its standard input or that has ended, and asCloser that of a
+// program that closes its console. asLateLauncher is that of a launcher that
+// raises the console event that eventVar names once Run has returned, and
+// asEnder that of a program that only ends. asSlowLauncher is that of a
+// launcher that takes its time to end, and asLeaver that of a program that ends
+// at once and leaves behind one of the part asLateCloser, which then closes the
+// console.
 const (
 	asWaitingLauncher = "waiting launcher"
 	asCloser          = "closer"
@@ -73,7 +73,7 @@ func launchWhenTold() int {
 }
 
 func handOverWhenTold() int {
-	_, _ = io.Copy(io.Discard, os.Stdin)
+	_, _ = os.Stdin.Read(make([]byte, 1))
 	return handOver()
 }
 
