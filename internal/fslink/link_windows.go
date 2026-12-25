@@ -255,6 +255,24 @@ func removeLink(path string, entry fsperm.Entry) error {
 	return deleteOpened(link)
 }
 
+// removeName takes the name path from the file that has it. How many names the
+// file has is read on the handle that the name is deleted through.
+func removeName(path string) error {
+	name, err := openPath(path, windows.DELETE|windows.FILE_READ_ATTRIBUTES, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = windows.CloseHandle(name) }()
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(name, &info); err != nil {
+		return err
+	}
+	if info.NumberOfLinks < 2 {
+		return ErrOnlyName
+	}
+	return deleteOpened(name)
+}
+
 // junctionName returns the name that the junction handle is open on holds, the
 // one the system follows.
 func junctionName(handle windows.Handle) (string, error) {
@@ -338,9 +356,9 @@ func reparseTag(handle windows.Handle) (uint32, error) {
 // Windows refuses a folder that holds anything.
 func deleteOpened(handle windows.Handle) error {
 	// The name is free at once, even while another program, such as a virus
-	// scanner, has the link open too, and the read-only attribute, which here is
-	// the link's own and not its target's, keeps nothing. Not every file system
-	// can do that, nor every Windows.
+	// scanner, has it open too, and the read-only attribute keeps nothing and
+	// stays set. It is a link's own, not its target's, and a file has it under
+	// every name. Not every file system can do that, nor every Windows.
 	flags := uint32(windows.FILE_DISPOSITION_DELETE | windows.FILE_DISPOSITION_POSIX_SEMANTICS | windows.FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE)
 	//nolint:gosec // G103: the call reads exactly the FILE_DISPOSITION_INFO_EX it is given, of the size it is told
 	if err := setFileInformation(handle, windows.FileDispositionInfoEx, (*byte)(unsafe.Pointer(&flags)), uint32(unsafe.Sizeof(flags))); err == nil {
