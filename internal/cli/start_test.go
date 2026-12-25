@@ -82,6 +82,21 @@ func TestStart_MissingAccountFolderRefuses(t *testing.T) {
 	checkRefused(t, f.start(f.work), 125, `account "Work" has no folder at `+folder)
 }
 
+// A folder that is there needs no making.
+func TestStart_AnAccountFolderThatCannotBeLookedAt(t *testing.T) {
+	f := newStartFixture(t)
+	folder := f.folder("vault", ".claude-work")
+	f.configure(map[string]any{
+		"accounts": []map[string]string{{"configDir": "~/.claude", "label": "Main"}, {"configDir": folder, "label": "Work"}},
+		"projects": []map[string]string{project(f.work, "Work")},
+	})
+	hide(t, folder)
+
+	got := f.start(f.work)
+
+	checkRefused(t, got, 125, `loadline: cannot look at the folder of account "Work": `, folder, "denied", "accounts[1].configDir", f.configFile())
+}
+
 func TestStart_ABrokenMapRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -106,7 +121,7 @@ func TestStart_ABrokenMapRefuses(t *testing.T) {
 
 			checkRefused(t, got, 125, "loadline: cannot read the account map: ", tc.want, f.configFile(),
 				"Fix config.json, or run claude without Loadline, on the account your shell is set to: "+
-					"command claude (bash, zsh) or claude.exe (PowerShell on Windows).")
+					"command claude (bash, zsh), claude.exe (PowerShell on Windows), or claude.cmd there if npm installed it.\n")
 
 			// The account it names may not be the one the file means.
 			f.env["LOADLINE_ACCOUNT"] = "Team"
@@ -345,11 +360,15 @@ func TestStart_RefusesClaudeInTheWorkingDirectory(t *testing.T) {
 func TestStart_ClaudeThatCannotBeFound(t *testing.T) {
 	f := newStartFixture(t)
 	f.env["PATH"] = f.none
-	checkRefused(t, f.start(f.work), 127, "claude", "claudePath")
+	checkRefused(t, f.start(f.work), 127, "; have claude on PATH, or set claudePath in config.json to its absolute path\n")
 
-	missing := filepath.Join(f.none, filepath.Base(claudeStandIn(t)))
-	f.configure(map[string]any{"claudePath": missing})
-	checkRefused(t, f.start(f.work), 127, missing, "claudePath")
+	// Where claudePath decides, a claude on PATH does not help.
+	f.env["PATH"] = filepath.Dir(claudeStandIn(t))
+	for _, missing := range []string{"claude-beta", filepath.Join(f.none, filepath.Base(claudeStandIn(t)))} {
+		f.configure(map[string]any{"claudePath": missing})
+		checkRefused(t, f.start(f.work), 127, missing,
+			"; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH\n")
+	}
 }
 
 func TestStart_ClaudeThatCannotRun(t *testing.T) {

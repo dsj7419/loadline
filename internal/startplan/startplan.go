@@ -46,8 +46,9 @@ type Input struct {
 	Config config.Config
 	// Home is the absolute path of the user's home directory.
 	Home string
-	// Exists reports whether there is a folder at path.
-	Exists func(path string) bool
+	// Exists reports whether there is a folder at path, or why the system does
+	// not say.
+	Exists func(path string) (bool, error)
 	// SharedSettings is the path of the settings file that every account
 	// uses, or empty when there is no such file.
 	SharedSettings string
@@ -88,8 +89,8 @@ type Plan struct {
 //
 // An account that was chosen but cannot be used is an error, and never a Plan
 // for another: its label may be unknown or stand for two accounts, or its
-// folder may be missing. Only the default account may lack its folder, which
-// Claude Code makes as it does without Loadline. A fault in the projects of
+// folder may be missing or out of the user's reach. Only the default account may
+// lack its folder, which Claude Code makes as it does without Loadline. A fault in the projects of
 // Config is an error as well, unless OverrideVar decides.
 //
 // Each error says what to correct. Its text can hold a path as the user wrote
@@ -117,7 +118,13 @@ func Make(in Input) (Plan, error) {
 	}
 
 	folder := account.Folder(in.Home)
-	if !in.Exists(folder) {
+	exists, err := in.Exists(folder)
+	if err != nil {
+		return Plan{}, fmt.Errorf(
+			"cannot look at the folder of account %s: %w; give yourself access to it, or correct accounts[%d].configDir in config.json",
+			config.QuoteLabel(account.Label), err, index)
+	}
+	if !exists {
 		return Plan{}, fmt.Errorf(
 			"account %s %w at %s; correct accounts[%d].configDir in config.json, or create the folder if the account is new",
 			config.QuoteLabel(account.Label), ErrMissingFolder, folder, index)

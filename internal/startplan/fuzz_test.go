@@ -54,7 +54,7 @@ func FuzzMake(f *testing.F) {
 			Environ:        strings.Split(environ, separator),
 			Config:         cfg,
 			Home:           home,
-			Exists:         func(string) bool { return exists },
+			Exists:         func(string) (bool, error) { return exists, nil },
 			SharedSettings: sharedSettings,
 			FoldEnv:        foldEnv,
 		}

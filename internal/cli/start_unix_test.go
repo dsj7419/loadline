@@ -25,6 +25,20 @@ var folderLinks = map[string]func(t *testing.T, f *startFixture, target string) 
 	},
 }
 
+// hide has the system refuse to say anything of path, though it is there. The
+// folder above it is for the test alone.
+func hide(t *testing.T, path string) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root can look at every file")
+	}
+	above := filepath.Dir(path)
+	if err := os.Chmod(above, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(above, 0o700) })
+}
+
 // A shell says in PWD how the user went to the folder, and other programs
 // write it as they like.
 func TestStart_ReadsPWDAsAPath(t *testing.T) {
@@ -68,15 +82,8 @@ func TestStart_InADeletedFolderRefuses(t *testing.T) {
 // Only the settings file itself says that there is none. One that start cannot
 // look at is there for all it knows, and claude says what is wrong with it.
 func TestStart_PassesSettingsThatItCannotLookAt(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root can look at every file")
-	}
 	f := newStartFixture(t)
-	folder := filepath.Dir(f.settingsFile())
-	if err := os.Chmod(folder, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+	hide(t, f.settingsFile())
 
 	checkRan(t, f.start(f.work), f.on(".claude-work", f.work), "loadline: account Work (Client work)\n")
 }

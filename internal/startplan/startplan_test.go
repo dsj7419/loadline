@@ -2,6 +2,7 @@ package startplan_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -61,7 +62,7 @@ func startIn(workDirs ...string) startplan.Input {
 		Environ:        []string{"PATH=/usr/bin", "LANG=C"},
 		Config:         accountMap(),
 		Home:           home,
-		Exists:         func(string) bool { return true },
+		Exists:         func(string) (bool, error) { return true, nil },
 		SharedSettings: sharedSettings,
 	}
 }
@@ -143,9 +144,9 @@ func TestMake_NoMatchRunsPlainClaude(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			in := startIn(tt.workDirs...)
 			in.Config = tt.cfg
-			in.Exists = func(path string) bool {
+			in.Exists = func(path string) (bool, error) {
 				t.Errorf("asked for the folder %s, though no account was chosen", path)
-				return false
+				return false, nil
 			}
 			in.Environ = []string{
 				"CLAUDE_CONFIG_DIR=/srv/first", "LOADLINE_ACCOUNT=", "PATH=/usr/bin", "CLAUDE_CONFIG_DIR=/srv/second",
@@ -166,9 +167,9 @@ func TestMake_MappedAccountGetsItsFolderAndTheSharedSettings(t *testing.T) {
 		"CLAUDE_CONFIG_DIR=/srv/first", "PATH=/usr/bin", "LOADLINE_ACCOUNT=", "CLAUDE_CONFIG_DIR=/srv/second", "LANG=C",
 	}
 	var asked []string
-	in.Exists = func(path string) bool {
+	in.Exists = func(path string) (bool, error) {
 		asked = append(asked, path)
-		return true
+		return true, nil
 	}
 
 	checkPlan(t, mustMake(t, in), startplan.Plan{
@@ -249,7 +250,7 @@ func TestMake_DefaultAccountClearsTheConfigDir(t *testing.T) {
 // Plain claude makes its default config dir when there is none.
 func TestMake_DefaultAccountNeedsNoFolder(t *testing.T) {
 	in := startIn(mainProject)
-	in.Exists = func(string) bool { return false }
+	in.Exists = func(string) (bool, error) { return false, nil }
 
 	checkChoice(t, mustMake(t, in), "Main", startplan.ByProject)
 }
@@ -433,8 +434,8 @@ func TestMake_AmbiguousOverrideIsAnError(t *testing.T) {
 // Claude Code would make the folder, and start signed out in it. The account
 // of another path of the working folder does not take its place.
 func TestMake_MissingFolderIsAnError(t *testing.T) {
-	missing := func(folder string) func(string) bool {
-		return func(path string) bool { return path != folder }
+	missing := func(folder string) func(string) (bool, error) {
+		return func(path string) (bool, error) { return path != folder, nil }
 	}
 	const correct = "].configDir in config.json, or create the folder if the account is new"
 
@@ -468,6 +469,18 @@ func TestMake_MissingFolderIsAnError(t *testing.T) {
 			t.Errorf("the error is\n%s\nwant\n%s", got, want)
 		}
 	})
+}
+
+// The folder may be there, so to make it is no advice.
+func TestMake_AFolderOutOfReachIsAnError(t *testing.T) {
+	in := startIn(workProject, teamProject)
+	denied := errors.New("open " + workFolder + ": access denied")
+	in.Exists = func(string) (bool, error) { return false, denied }
+
+	const want = `cannot look at the folder of account "Work": %v; give yourself access to it, or correct accounts[1].configDir in config.json`
+	if got := checkRefused(t, in, denied); got != fmt.Sprintf(want, denied) {
+		t.Errorf("the error is\n%s\nwant\n%s", got, fmt.Sprintf(want, denied))
+	}
 }
 
 func TestMake_BrokenMapIsAnError(t *testing.T) {

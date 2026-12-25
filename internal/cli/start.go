@@ -29,11 +29,12 @@ const (
 // What the errors of start add to say what to do.
 const (
 	adviceBrokenMap = ". Fix config.json, or run claude without Loadline, on the account your shell is set to: " +
-		"command claude (bash, zsh) or claude.exe (PowerShell on Windows)."
+		"command claude (bash, zsh), claude.exe (PowerShell on Windows), or claude.cmd there if npm installed it."
 	adviceNoClaude     = "; have claude on PATH, or set claudePath in config.json to its absolute path"
 	adviceWrongPath    = "; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH"
-	adviceNoBatch      = "use Claude Code's native installer, or run claude.cmd yourself, on the account your shell is set to"
-	adviceNoPathPrefix = `write that path without the \\?\ in front, in claudePath in config.json or in the PATH entry that leads there`
+	adviceNoBatch      = "use Claude Code's native installer and set claudePath in config.json to its claude.exe"
+	adviceTypeIt       = "leave that argument out and type it in claude instead, or " + adviceNoBatch
+	adviceNoPathPrefix = `write that path without the \\?\ in front, as C:\... or \\server\..., in claudePath in config.json or in the PATH entry that leads there`
 )
 
 var errInterrupted = errors.New("interrupted before claude was started")
@@ -126,8 +127,10 @@ func prepareStart(args []string) preparation {
 
 	p.claude, err = claudecli.Locate(cfg.ClaudePath)
 	switch {
-	case errors.Is(err, exec.ErrNotFound):
+	case errors.Is(err, exec.ErrNotFound) && cfg.ClaudePath == "":
 		return p.refuse(exitNotFound, fmt.Errorf("%w%s", err, adviceNoClaude))
+	case errors.Is(err, exec.ErrNotFound):
+		return p.refuse(exitNotFound, fmt.Errorf("%w%s", err, adviceWrongPath))
 	case err != nil:
 		return p.refuse(exitCannotRun, err)
 	}
@@ -197,9 +200,12 @@ func planStart(cfg config.Config, home string, args []string) (startplan.Plan, e
 	}
 }
 
-func isFolder(path string) bool {
+func isFolder(path string) (bool, error) {
 	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil && info.IsDir(), err
 }
 
 // sharedSettings returns the path of the default account's settings file, which
@@ -252,9 +258,9 @@ func adviseOnBatch(refused foreground.BatchError, added []string) error {
 	case refused.Arg < 0:
 		return fmt.Errorf("%w; %s", &refused, adviceNoBatch)
 	case refused.Arg < len(added):
-		return fmt.Errorf("%w, which start adds: %s; claude's own claude.exe takes it: %s", &refused, added[refused.Arg], adviceNoBatch)
+		return fmt.Errorf("%w, which start adds: %s; %s", &refused, added[refused.Arg], adviceNoBatch)
 	default:
 		refused.Arg -= len(added)
-		return fmt.Errorf("%w; claude's own claude.exe takes it: %s", &refused, adviceNoBatch)
+		return fmt.Errorf("%w; %s", &refused, adviceTypeIt)
 	}
 }
