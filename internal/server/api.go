@@ -47,17 +47,6 @@ func (l *feedLog) times() [feedCount]time.Time {
 	return l.last
 }
 
-// Feeds returns when each feed last delivered something the server accepted,
-// keyed hook, status, otlp and poll. A feed not heard from has the zero time.
-func (s *Server) Feeds() map[string]time.Time {
-	last := s.feeds.times()
-	feeds := make(map[string]time.Time, len(last))
-	for f, at := range last {
-		feeds[feedNames[f]] = at
-	}
-	return feeds
-}
-
 // NotePoll records that a poll of the sessions finished at at.
 func (s *Server) NotePoll(at time.Time) { s.feeds.note(feedPoll, at) }
 
