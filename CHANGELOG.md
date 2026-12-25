@@ -41,6 +41,9 @@ All notable changes to Loadline are recorded here. The format follows
 
 ### Fixed
 
+- The dashboard colours the weekly limit and a session's context bar by `alerts.weeklyPct` and
+  `alerts.contextPct`, so each turns red where its alert fires, and amber from five sixths of that.
+  The percentages were fixed, whatever `config.json` said. (#137)
 - `loadline status` and `loadline doctor` print a name with a joined emoji, such as a family, or a
   Persian word as it is. They left out the joiners in it, U+200C and U+200D, which took the emoji
   apart and misspelled the word. (#133)

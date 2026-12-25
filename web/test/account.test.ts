@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { unrecognised, type AuthKind } from '../src/api/types';
 import {
   billedPerToken,
-  contextTone,
   mayHaveCredits,
   paceTone,
   paceTooltip,
@@ -62,12 +61,10 @@ describe('usageTone', () => {
     [90, 'bad'],
     [250, 'bad'],
     [Number.NaN, 'ok'],
-  ])('shows %s% used as %s', (pct, want) => {
-    expect(usageTone(pct)).toBe(want);
+  ])('shows %s% as %s when the alert fires at 90%', (pct, want) => {
+    expect(usageTone(pct, 90)).toBe(want);
   });
-});
 
-describe('contextTone', () => {
   it.each<[number, Tone]>([
     [0, 'ok'],
     [69.9, 'ok'],
@@ -76,8 +73,21 @@ describe('contextTone', () => {
     [85, 'bad'],
     [100, 'bad'],
     [Number.NaN, 'ok'],
-  ])('shows a context window %s% full as %s', (pct, want) => {
-    expect(contextTone(pct)).toBe(want);
+  ])('shows %s% as %s when the alert fires at 85%', (pct, want) => {
+    expect(usageTone(pct, 85)).toBe(want);
+  });
+
+  it.each<[number, number, Tone]>([
+    [49.9, 60, 'ok'],
+    [50, 60, 'warn'],
+    [60, 60, 'bad'],
+    [0, 10, 'ok'],
+    [8, 10, 'warn'],
+    [99.9, 100, 'warn'],
+    [100, 100, 'bad'],
+    [0, 0, 'bad'],
+  ])('shows %s% with an alert at %s% as %s', (pct, alertPct, want) => {
+    expect(usageTone(pct, alertPct)).toBe(want);
   });
 });
 

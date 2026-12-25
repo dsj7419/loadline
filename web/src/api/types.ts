@@ -72,6 +72,13 @@ export type View = {
   /** Usage over the last seven local days, today included. */
   readonly modelsWeek: readonly ModelTotal[];
   readonly alerts: readonly AlertView[];
+  readonly alertsAt: AlertsAtView;
+};
+
+/** The usage, in percent, from which an account's weekly limit and a session's context window alert. */
+export type AlertsAtView = {
+  readonly weeklyPct: number;
+  readonly contextPct: number;
 };
 
 /** One account, its rate limits and its spend. */

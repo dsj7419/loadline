@@ -439,6 +439,15 @@ func TestView_PaceIsLeftOutOfTheJSONWhenThereIsNone(t *testing.T) {
 	}
 }
 
+// The page colors by these, so they have to be the ones the alerts go by.
+func TestView_SaysWhereItsAlertsFire(t *testing.T) {
+	h := newHarness(t, tracker.Config{Alerts: domain.AlertConfig{WeeklyPct: 60, ContextPct: 50, NeedsYouAfter: time.Minute}})
+
+	if got, want := h.tr.Snapshot().AlertsAt, (tracker.AlertsAtView{WeeklyPct: 60, ContextPct: 50}); got != want {
+		t.Errorf("alerts at %+v, want %+v", got, want)
+	}
+}
+
 func TestView_EmptyTrackerEncodesEmptyLists(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	h.clock.Set(time.Date(2026, 11, 21, 10, 0, 0, 0, testZone))
@@ -446,7 +455,7 @@ func TestView_EmptyTrackerEncodesEmptyLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"generatedAt":"2026-11-21T18:00:00Z","accounts":[],"sessions":[],"models":[],"modelsWeek":[],"alerts":[]}`
+	const want = `{"generatedAt":"2026-11-21T18:00:00Z","accounts":[],"sessions":[],"models":[],"modelsWeek":[],"alerts":[],"alertsAt":{"weeklyPct":0,"contextPct":0}}`
 	if string(got) != want {
 		t.Errorf("empty view\n got %s\nwant %s", got, want)
 	}

@@ -25,6 +25,15 @@ type View struct {
 	Models     []ModelTotal `json:"models"`
 	ModelsWeek []ModelTotal `json:"modelsWeek"`
 	Alerts     []AlertView  `json:"alerts"`
+	AlertsAt   AlertsAtView `json:"alertsAt"`
+}
+
+// AlertsAtView is the usage, in percent, from which an account's weekly limit
+// and a session's context window alert. The page colors both by it, so that
+// whatever alerts is red.
+type AlertsAtView struct {
+	WeeklyPct  float64 `json:"weeklyPct"`
+	ContextPct float64 `json:"contextPct"`
 }
 
 // AccountView is one account, its rate limits and its spend.
@@ -304,6 +313,7 @@ func (t *Tracker) buildView(now time.Time) View {
 		Models:      usage.today.totals(),
 		ModelsWeek:  usage.week.totals(),
 		Alerts:      alertViews(t.alerts.date(domain.Evaluate(alerting, t.cfg.Alerts, now))),
+		AlertsAt:    AlertsAtView{WeeklyPct: t.cfg.Alerts.WeeklyPct, ContextPct: t.cfg.Alerts.ContextPct},
 	}
 }
 

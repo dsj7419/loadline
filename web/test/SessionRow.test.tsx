@@ -12,7 +12,7 @@ describe('SessionRow', () => {
     const onOpen = vi.fn();
     render(
       <ul>
-        <SessionRow session={sessionOf(fields)} now={signal(now)} onOpen={onOpen} />
+        <SessionRow session={sessionOf(fields)} now={signal(now)} contextAlertPct={85} onOpen={onOpen} />
       </ul>,
     );
     return { row: screen.getByRole('listitem'), button: screen.getByRole('button'), onOpen };

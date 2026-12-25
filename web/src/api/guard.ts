@@ -7,6 +7,7 @@ import {
   unrecognised,
   type AccountView,
   type AlertView,
+  type AlertsAtView,
   type CreditsView,
   type Int,
   type ModelTotal,
@@ -175,6 +176,11 @@ const alertView = shape<AlertView>({
   message: text,
 });
 
+const alertsAtView = shape<AlertsAtView>({
+  weeklyPct: finite,
+  contextPct: finite,
+});
+
 /** The shape of the whole payload. */
 export const viewSchema: Schema = shape<View>({
   generatedAt: timestamp,
@@ -183,6 +189,7 @@ export const viewSchema: Schema = shape<View>({
   models: listOf(modelTotal),
   modelsWeek: listOf(modelTotal),
   alerts: listOf(alertView),
+  alertsAt: alertsAtView,
 });
 
 /**

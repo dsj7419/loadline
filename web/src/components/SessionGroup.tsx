@@ -5,11 +5,12 @@ import { SessionRow } from './SessionRow';
 type SessionGroupProps = {
   readonly group: Group;
   readonly now: ReadonlySignal<Date>;
+  readonly contextAlertPct: number;
   readonly onOpen: (id: string) => void;
 };
 
 /** The sessions under one heading, such as Needs you. */
-export function SessionGroup({ group, now, onOpen }: SessionGroupProps) {
+export function SessionGroup({ group, now, contextAlertPct, onOpen }: SessionGroupProps) {
   return (
     <section class={`group group-${group.key}`}>
       <div class="group-head">
@@ -18,7 +19,7 @@ export function SessionGroup({ group, now, onOpen }: SessionGroupProps) {
       </div>
       <ul class="rows">
         {group.sessions.map((session) => (
-          <SessionRow key={session.id} session={session} now={now} onOpen={onOpen} />
+          <SessionRow key={session.id} session={session} now={now} contextAlertPct={contextAlertPct} onOpen={onOpen} />
         ))}
       </ul>
     </section>
