@@ -19,7 +19,10 @@ import (
 // runs nothing.
 //
 // A claude that Loadline runs for itself, for an account it chose, gets
-// StartLimit at once: a start that it led to would choose the account anew.
+// StartLimit at once: a start that it led to would choose the account anew. That
+// assumes that no process it leaves behind starts a session later, in which the
+// user's own loadline start would then refuse. In Claude Code 2.1.358, claude
+// agents --json --all, which the server runs again and again, leaves none.
 const (
 	StartsVar  = "LOADLINE_STARTS"
 	StartLimit = 10

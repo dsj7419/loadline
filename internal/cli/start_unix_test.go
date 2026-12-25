@@ -31,7 +31,7 @@ var folderLinks = map[string]func(t *testing.T, f *startFixture, target string) 
 func hide(t *testing.T, path string) {
 	t.Helper()
 	if os.Geteuid() == 0 {
-		t.Skip("root can look at every file")
+		skipButInCI(t, "root can look at every file")
 	}
 	above := filepath.Dir(path)
 	if err := os.Chmod(above, 0); err != nil {
@@ -144,7 +144,7 @@ func TestStart_InAFolderThatCannotBeLookedAt(t *testing.T) {
 		t.Skip("the system may not name a folder that the user may not look at")
 	}
 	if os.Geteuid() == 0 {
-		t.Skip("root can look at every file")
+		skipButInCI(t, "root can look at every file")
 	}
 	f := newStartFixture(t)
 	above := filepath.Dir(f.work)
@@ -171,7 +171,7 @@ func TestStart_MatchesAFolderTypedInAnotherCase(t *testing.T) {
 	f := newStartFixture(t)
 	typed := filepath.Join(filepath.Dir(f.work), strings.ToUpper(filepath.Base(f.work)))
 	if _, err := os.Stat(typed); err != nil {
-		t.Skipf("the file system tells letter case apart: %v", err)
+		skipButInCI(t, "the file system tells letter case apart: %v", err)
 	}
 
 	checkRan(t, f.start(typed), f.on(".claude-work", typed), "loadline: account Work (Client work)\n")

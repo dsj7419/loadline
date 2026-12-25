@@ -57,7 +57,7 @@ func TestStart_InAFolderOnAShare(t *testing.T) {
 	f := newStartFixture(t)
 	share := `\\localhost\` + strings.Replace(f.work, ":", "$", 1)
 	if _, err := os.Stat(share); err != nil {
-		t.Skipf("this computer does not share its drives with the user: %v", err)
+		skipButInCI(t, "this computer does not share its drives with the user: %v", err)
 	}
 	f.configure(map[string]any{"projects": []map[string]string{project(share, "Work")}})
 
@@ -98,7 +98,7 @@ func (f *startFixture) claudeThatStarts(dir, calls string) string {
 // that is no way out.
 func TestStart_RefusesABatchClaudeWithUnsafeArguments(t *testing.T) {
 	const notice = "loadline: account Work (Client work)\n"
-	const native = "use Claude Code's native installer and set claudePath in config.json to its claude.exe\n"
+	const native = "use Claude Code's native installer and set claudePath in config.json to its claude.exe"
 	f := newStartFixture(t)
 	shim := f.npmClaude(f.folder("npm"))
 	npm, exe := map[string]any{"claudePath": shim}, map[string]any{"claudePath": claudeStandIn(t)}
@@ -110,7 +110,7 @@ func TestStart_RefusesABatchClaudeWithUnsafeArguments(t *testing.T) {
 		// It is the user's own second argument, whatever start puts before it.
 		f.configure(npm)
 		for _, dir := range []string{f.work, f.none} {
-			checkRefused(t, f.start(dir, "-p", prompt), 125, shim, " in argument 2; leave that argument out and type it in claude instead, or "+native)
+			f.checkAdvised(f.start(dir, "-p", prompt), 125, " in argument 2; leave that argument out and type it in claude instead, or "+native, shim)
 		}
 		f.configure(exe)
 		checkRan(t, f.start(f.work, "-p", prompt), f.on(".claude-work", f.work, "-p", prompt), notice)
@@ -119,7 +119,7 @@ func TestStart_RefusesABatchClaudeWithUnsafeArguments(t *testing.T) {
 	t.Run("in its path", func(t *testing.T) {
 		f := newStartFixture(t)
 		f.configure(map[string]any{"claudePath": f.npmClaude(f.folder("R&D"))})
-		checkRefused(t, f.start(f.work, "-p", "fix it!"), 125, "'&' in its path; "+native)
+		f.checkAdvised(f.start(f.work, "-p", "fix it!"), 125, "'&' in its path; "+native)
 	})
 	t.Run("in the path of the settings", func(t *testing.T) {
 		f := newStartFixture(t)
@@ -129,14 +129,14 @@ func TestStart_RefusesABatchClaudeWithUnsafeArguments(t *testing.T) {
 		f.folder("R&D", ".claude-work")
 		f.configure(map[string]any{"claudePath": f.npmClaude(f.folder("npm"))})
 		f.write(f.settingsFile(), "{}")
-		checkRefused(t, f.start(f.work, "-p", "fix it!"), 125, "'&' in argument 2, which start adds: "+f.settingsFile()+"; "+native)
+		f.checkAdvised(f.start(f.work, "-p", "fix it!"), 125, "'&' in argument 2, which start adds: "+f.settingsFile()+"; "+native)
 	})
 	t.Run("a prefix that cmd.exe does not know", func(t *testing.T) {
 		f := newStartFixture(t)
 		for _, path := range []string{f.npmClaude(f.folder("npm")), `UNC\files\tools\claude.cmd`} {
 			f.configure(map[string]any{"claudePath": `\\?\` + path})
-			checkRefused(t, f.start(f.work), 125, `'?' in its path; write that path without the \\?\ in front, as C:\... or \\server\..., `+
-				"in claudePath in config.json or in the PATH entry that leads there\n")
+			f.checkAdvised(f.start(f.work), 125, `'?' in its path; write that path without the \\?\ in front, as C:\... or \\server\..., `+
+				"in claudePath in config.json or in the PATH entry that leads there")
 		}
 	})
 }

@@ -52,8 +52,8 @@ func builtLoadline(t *testing.T) string {
 	t.Helper()
 	// The go command repeats a test's last result until something that the test
 	// read has changed. It doesn't know what the build below reads, but for the
-	// packages that the test has in it, and those are all but this file.
-	if _, err := os.ReadFile(filepath.Join("..", "..", "cmd", "loadline", "main.go")); err != nil {
+	// packages that the test has in it, and those are all but this one.
+	if _, err := os.ReadDir(filepath.Join("..", "..", "cmd", "loadline")); err != nil {
 		t.Fatal(err)
 	}
 	buildLoadline.Do(func() {

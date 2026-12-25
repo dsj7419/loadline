@@ -386,24 +386,36 @@ func TestStart_RefusesClaudeInTheWorkingDirectory(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		f.env["PATH"] = f.none
 	}
-	checkRefused(t, f.start(dir), 126, "working folder", "claudePath")
+	f.checkAdvised(f.start(dir), 126, "to the absolute path of the claude to run", "working folder", "claudePath")
 
 	f.configure(map[string]any{"claudePath": "./" + filepath.Base(claudeStandIn(t))})
-	checkRefused(t, f.start(dir), 126, "claudePath is not an absolute path")
+	f.checkAdvised(f.start(dir), 126, "or leave it empty to use the claude on PATH", "claudePath is not an absolute path")
 }
 
 func TestStart_ClaudeThatCannotBeFound(t *testing.T) {
 	f := newStartFixture(t)
 	f.env["PATH"] = f.none
-	checkRefused(t, f.start(f.work), 127, "; have claude on PATH, or set claudePath in config.json to its absolute path\n")
+	f.checkAdvised(f.start(f.work), 127, "; have claude on PATH, or set claudePath in config.json to its absolute path")
 
 	// Where claudePath decides, a claude on PATH does not help.
 	f.env["PATH"] = filepath.Dir(claudeStandIn(t))
 	for _, missing := range []string{"claude-beta", filepath.Join(f.none, filepath.Base(claudeStandIn(t)))} {
 		f.configure(map[string]any{"claudePath": missing})
-		checkRefused(t, f.start(f.work), 127, missing,
-			"; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH\n")
+		f.checkAdvised(f.start(f.work), 127,
+			"; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH", missing)
 	}
+}
+
+// An update of claude can take it away for a moment.
+func TestStart_ClaudeThatGoesOnceItIsFound(t *testing.T) {
+	f := newStartFixture(t)
+	gone := filepath.Join(f.none, filepath.Base(claudeStandIn(t)))
+	f.write(gone, "claude")
+	f.configure(map[string]any{"claudePath": gone})
+	f.env[robbedVar] = gone
+
+	f.checkAdvised(f.startAs(asRobbed, f.work), 127,
+		"; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH", gone)
 }
 
 func TestStart_ClaudeThatCannotRun(t *testing.T) {

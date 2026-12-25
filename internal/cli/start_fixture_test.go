@@ -58,6 +58,10 @@ const (
 	// asAnsweredLate the drive does answer, once loadline has ended.
 	asStuck        = "a drive that never answers"
 	asAnsweredLate = "a drive that answers late"
+	// asRobbed is a loadline that has found claude, in the file that robbedVar
+	// names, and says so just before the file goes.
+	asRobbed  = "robbed of claude"
+	robbedVar = "LOADLINE_TEST_ROBBED"
 	// waitedForDrive is the exit code of both when loadline does not end before
 	// the drive answers.
 	waitedForDrive = 119
@@ -74,6 +78,9 @@ var startParts = map[string]func() int{
 		ctx, interrupt := context.WithCancel(context.Background())
 		defer interrupt()
 		return loadline(ctx, afterWrite{os.Stderr, interrupt})
+	},
+	asRobbed: func() int {
+		return loadline(context.Background(), afterWrite{os.Stderr, func() { _ = os.Remove(os.Getenv(robbedVar)) }})
 	},
 	asLostPhysical: func() int {
 		defer cli.LosePhysicalWorkDir(errLost)()
@@ -389,6 +396,31 @@ func checkRefused(t *testing.T, got started, code int, reasons ...string) {
 	if slices.ContainsFunc(slices.Collect(strings.Lines(got.stderr)), foreign) {
 		t.Errorf("start said %q, want whole lines that begin with %q", got.stderr, "loadline: ")
 	}
+}
+
+// checkAdvised checks that start refused with code and for reasons, and that it
+// ends with advice, says where config.json is, and is short enough. Loadline
+// quotes 512 bytes of what its own calls of claude said, and the advice is no
+// use without its end.
+func (f *startFixture) checkAdvised(got started, code int, advice string, reasons ...string) {
+	f.t.Helper()
+	checkRefused(f.t, got, code, append(reasons, advice+" (config.json is "+f.configFile()+")\n")...)
+
+	const quoted, appData = 512, `C:\Users\somebody\AppData\Roaming`
+	ordinary := strings.NewReplacer(f.loadlineHome, appData+`\loadline`, f.root, appData).Replace(got.stderr)
+	if len(ordinary) > quoted {
+		f.t.Errorf("start said %d bytes, want at most %d:\n%s", len(ordinary), quoted, ordinary)
+	}
+}
+
+// skipButInCI skips the test on a computer that cannot run it. In CI, where
+// nobody would notice that, the test fails.
+func skipButInCI(t *testing.T, format string, args ...any) {
+	t.Helper()
+	if os.Getenv("CI") == "true" {
+		t.Fatalf(format, args...)
+	}
+	t.Skipf(format, args...)
 }
 
 // claudeStandIn returns the path of the stand-in for claude that a start is

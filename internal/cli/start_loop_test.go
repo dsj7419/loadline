@@ -13,10 +13,10 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 )
 
-// leadsBack is what start says of the claude at path when it leads back to
-// start.
-func (f *startFixture) leadsBack(path string) string {
-	return path + " leads back to loadline start; set claudePath in config.json to the real claude (config.json is " + f.configFile() + ")"
+// leadsBack is what start says when the claude that was run leads back to it.
+func (f *startFixture) leadsBack() string {
+	return "the claude that was run leads back to loadline start; set claudePath in config.json to the real claude, " +
+		"and restart the Loadline server if one is running (config.json is " + f.configFile() + ")"
 }
 
 // Whoever has every claude go through loadline start, by a program with the
@@ -35,7 +35,7 @@ func TestStart_AClaudeThatLeadsBackToStartIsRefused(t *testing.T) {
 			claude := f.claudeThatStarts(f.folder("wrapper"), calls)
 			tc.find(f, claude)
 
-			checkRefused(t, f.start(f.none, "-p", "fix the build"), 126, "loadline: "+f.leadsBack(claude)+"\n")
+			checkRefused(t, f.start(f.none, "-p", "fix the build"), 126, "loadline: "+f.leadsBack()+"\n")
 
 			if got := strings.Count(f.read(calls), "\n"); got != 10 {
 				t.Errorf("claude ran %d times, want 10", got)
@@ -65,15 +65,23 @@ func TestStart_CountsTheStartsThatLedToIt(t *testing.T) {
 		}
 	}
 
+	// The claude that start finds need not be the one that led to it: a server
+	// goes on with the claudePath that it began with. And Loadline quotes only
+	// the beginning of what its own calls of claude said, so nothing comes
+	// before the refusal.
 	f.env["LOADLINE_STARTS"] = "10"
-	checkRefused(t, f.start(f.work), 126, "leads back to loadline start")
-
-	// Loadline quotes only the beginning of what its own calls of claude said.
-	f.configureBroken(map[string]any{"retentionDays": 0})
-	got := f.start(f.work)
-	checkRefused(t, got, 126, "leads back to loadline start")
-	if strings.Contains(got.stderr, "warning") {
-		t.Errorf("start said\n%s\nwant the refusal alone", got.stderr)
+	for _, spoil := range []func(){
+		func() {},
+		func() { f.configureBroken(map[string]any{"retentionDays": 0}) },
+		func() { f.configure(map[string]any{"claudePath": "claude-beta"}) },
+		func() { f.write(f.configFile(), "{") },
+	} {
+		spoil()
+		got := f.start(f.work)
+		f.checkAdvised(got, 126, "real claude, and restart the Loadline server if one is running")
+		if want := "loadline: " + f.leadsBack() + "\n"; got.stderr != want {
+			t.Errorf("start said\n%s\nwant\n%s", got.stderr, want)
+		}
 	}
 }
 
@@ -97,7 +105,7 @@ func TestPoll_AClaudeThatLeadsBackToStartReachesNoOtherAccount(t *testing.T) {
 	client := claudecli.Client{R: claudecli.Exec{Path: claude, DefaultDir: domain.ConfigDir(filepath.Join(f.home, ".claude"))}}
 	_, err := client.Agents(t.Context(), domain.ConfigDir(team), time.Now())
 
-	if want := "exit status 126: loadline: " + f.leadsBack(claude); err == nil || !strings.HasSuffix(err.Error(), want) {
+	if want := "exit status 126: loadline: " + f.leadsBack(); err == nil || !strings.HasSuffix(err.Error(), want) {
 		t.Errorf("the poll ended with\n%v\nwant\n%s", err, want)
 	}
 	if got := strings.Fields(f.read(calls)); len(got) != 1 || got[0] != "["+team+"]" {
@@ -109,7 +117,7 @@ func TestPoll_AClaudeThatLeadsBackToStartReachesNoOtherAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	doctor := f.run(exec.CommandContext(t.Context(), exe, "doctor"), asLoadline, f.work) //nolint:gosec // G204: the running test binary
-	if want := "claude: failed: claude --version: exit status 126: loadline: " + f.leadsBack(claude); !strings.Contains(doctor.stdout, want) {
+	if want := "claude: failed: claude --version: exit status 126: loadline: " + f.leadsBack(); !strings.Contains(doctor.stdout, want) {
 		t.Errorf("doctor printed\n%s\nwant a line with\n%s", doctor.stdout, want)
 	}
 }

@@ -34,13 +34,18 @@ const (
 		"command claude (bash, zsh), claude.exe (PowerShell on Windows), or claude.cmd there if npm installed it."
 	adviceNoClaude     = "; have claude on PATH, or set claudePath in config.json to its absolute path"
 	adviceWrongPath    = "; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH"
-	adviceLeadsBack    = " leads back to loadline start; set claudePath in config.json to the real claude"
+	adviceLeadsBack    = "; set claudePath in config.json to the real claude, and restart the Loadline server if one is running"
 	adviceNoBatch      = "use Claude Code's native installer and set claudePath in config.json to its claude.exe"
 	adviceTypeIt       = "leave that argument out and type it in claude instead, or " + adviceNoBatch
 	adviceNoPathPrefix = `write that path without the \\?\ in front, as C:\... or \\server\..., in claudePath in config.json or in the PATH entry that leads there`
 )
 
-var errInterrupted = errors.New("interrupted before claude was started")
+var (
+	errInterrupted = errors.New("interrupted before claude was started")
+	// errLeadsBack does not name the claude. The one that start would find can
+	// be another by now, as a server goes on with the claudePath it began with.
+	errLeadsBack = errors.New("the claude that was run leads back to loadline start")
+)
 
 // runStart runs claude with args in the account that the working folder is
 // assigned to, and returns its exit code. When it is in doubt it runs nothing,
@@ -88,13 +93,15 @@ func startClaude(ctx context.Context, args []string, say func(text string)) (int
 	if ctx.Err() != nil {
 		return exitRefused, errInterrupted
 	}
-	return runClaude(p.claude, p.plan, len(p.plan.Args)-len(args)) //nolint:contextcheck,nolintlint // ctx ends at the first Ctrl+C, which claude outlives; only on Windows is there anything to pass it to
+	return runClaude(p, len(p.plan.Args)-len(args)) //nolint:contextcheck,nolintlint // ctx ends at the first Ctrl+C, which claude outlives; only on Windows is there anything to pass it to
 }
 
 // preparation is what prepareStart has found out.
 type preparation struct {
 	// notices are what to tell the user first, whether claude runs or not.
 	notices []string
+	// configFile is the path of config.json.
+	configFile string
 	// claude is the path of the claude to run, and plan says how.
 	claude string
 	plan   startplan.Plan
@@ -106,6 +113,11 @@ type preparation struct {
 func (p preparation) refuse(code int, err error) preparation {
 	p.code, p.err = code, err
 	return p
+}
+
+// withConfigFile adds to err, which says to change config.json, where that is.
+func (p preparation) withConfigFile(err error) error {
+	return fmt.Errorf("%w (config.json is %s)", err, p.configFile)
 }
 
 // prepareStart finds out how to run claude with args in the working folder. It
@@ -120,7 +132,20 @@ func prepareStart(args []string) preparation {
 	if err != nil {
 		return p.refuse(exitRefused, err)
 	}
-	cfg, warning, err := config.LoadAccountMap(paths.ConfigFile, home)
+	p.configFile = paths.ConfigFile
+
+	// This comes before the config is read. What start has to say of that would
+	// come first, and whoever called may quote only the beginning.
+	starts := startsSoFar()
+	if starts >= sessionenv.StartLimit {
+		return p.refuse(exitCannotRun, p.withConfigFile(fmt.Errorf("%w%s", errLeadsBack, adviceLeadsBack)))
+	}
+	// planStart hands this process's environment on to claude.
+	if err := os.Setenv(sessionenv.StartsVar, strconv.Itoa(starts+1)); err != nil {
+		return p.refuse(exitRefused, err)
+	}
+
+	cfg, warning, err := config.LoadAccountMap(p.configFile, home)
 	if err != nil {
 		return p.refuse(exitRefused, fmt.Errorf("cannot read the account map: %w%s", err, adviceBrokenMap))
 	}
@@ -131,27 +156,16 @@ func prepareStart(args []string) preparation {
 	p.claude, err = claudecli.Locate(cfg.ClaudePath)
 	switch {
 	case errors.Is(err, exec.ErrNotFound) && cfg.ClaudePath == "":
-		return p.refuse(exitNotFound, fmt.Errorf("%w%s", err, adviceNoClaude))
+		return p.refuse(exitNotFound, p.withConfigFile(fmt.Errorf("%w%s", err, adviceNoClaude)))
 	case errors.Is(err, exec.ErrNotFound):
-		return p.refuse(exitNotFound, fmt.Errorf("%w%s", err, adviceWrongPath))
+		return p.refuse(exitNotFound, p.withConfigFile(fmt.Errorf("%w%s", err, adviceWrongPath)))
 	case err != nil:
-		return p.refuse(exitCannotRun, err)
-	}
-
-	starts := startsSoFar()
-	if starts >= sessionenv.StartLimit {
-		// Whoever called may quote only the beginning of what start says.
-		p.notices = nil
-		return p.refuse(exitCannotRun, fmt.Errorf("%s%s (config.json is %s)", p.claude, adviceLeadsBack, paths.ConfigFile))
-	}
-	// planStart hands this process's environment on to claude.
-	if err := os.Setenv(sessionenv.StartsVar, strconv.Itoa(starts+1)); err != nil {
-		return p.refuse(exitRefused, err)
+		return p.refuse(exitCannotRun, p.withConfigFile(err))
 	}
 
 	p.plan, err = planStart(cfg, home, args)
 	if err != nil {
-		return p.refuse(exitRefused, fmt.Errorf("%w (config.json is %s)", err, paths.ConfigFile))
+		return p.refuse(exitRefused, p.withConfigFile(err))
 	}
 	if p.plan.By != startplan.ByNothing {
 		p.notices = append(p.notices, accountNotice(p.plan))
@@ -256,18 +270,18 @@ func accountNotice(plan startplan.Plan) string {
 	return notice
 }
 
-// runClaude runs the claude at path as plan says. The first added arguments of
-// plan are not the user's.
-func runClaude(path string, plan startplan.Plan, added int) (int, error) {
-	code, err := foreground.Run(path, plan.Args, plan.Env)
+// runClaude runs claude as p says. The first added arguments of the plan are
+// not the user's.
+func runClaude(p preparation, added int) (int, error) {
+	code, err := foreground.Run(p.claude, p.plan.Args, p.plan.Env)
 	refused, unsafe := errors.AsType[*foreground.BatchError](err)
 	switch {
 	case err == nil:
 		return code, nil
 	case unsafe:
-		return exitRefused, adviseOnBatch(*refused, plan.Args[:added])
+		return exitRefused, p.withConfigFile(adviseOnBatch(*refused, p.plan.Args[:added]))
 	case errors.Is(err, fs.ErrNotExist):
-		return exitNotFound, fmt.Errorf("%w%s", err, adviceWrongPath)
+		return exitNotFound, p.withConfigFile(fmt.Errorf("%w%s", err, adviceWrongPath))
 	default:
 		return exitCannotRun, err
 	}
