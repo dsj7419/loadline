@@ -63,18 +63,17 @@ export function paceTone(shown: number): Tone {
   return shown >= 0.9 ? 'warn' : 'ok';
 }
 
-/** How a share of a limit or a budget, in percent, stands. */
-export function usageTone(pct: number): Tone {
-  if (pct >= 90) {
-    return 'bad';
-  }
-  return pct >= 75 ? 'warn' : 'ok';
-}
+/** Where a limit or a budget without a threshold in the config turns red, in percent. */
+export const fixedAlertPct = 90;
 
-/** How full a context window stands, in percent. The context alert fires at 85% by default. */
-export function contextTone(pct: number): Tone {
-  if (pct >= 85) {
+/**
+ * How a share of a limit, a budget or a context window stands, given the share
+ * from which it alerts, both in percent. It is worth watching once it has come
+ * five sixths of the way there.
+ */
+export function usageTone(pct: number, alertPct: number): Tone {
+  if (pct >= alertPct) {
     return 'bad';
   }
-  return pct >= 70 ? 'warn' : 'ok';
+  return pct >= Math.floor((alertPct * 5) / 6) ? 'warn' : 'ok';
 }

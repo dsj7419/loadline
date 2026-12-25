@@ -13,6 +13,7 @@ const viewDefaults = {
   models: [],
   modelsWeek: [],
   alerts: [],
+  alertsAt: { weeklyPct: 90, contextPct: 85 },
 };
 
 const sessionDefaults = {

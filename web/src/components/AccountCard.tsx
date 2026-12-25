@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { useId } from 'preact/hooks';
 import type { AccountView, CreditSource, CreditsView, WindowView } from '../api/types';
-import { billedPerToken, mayHaveCredits, paceTone, paceTooltip, planOf, usageTone } from '../model/account';
+import { billedPerToken, fixedAlertPct, mayHaveCredits, paceTone, paceTooltip, planOf, usageTone } from '../model/account';
 import { isCurrent, windowNote } from '../model/describe';
 import { formatPace, formatPct, formatUSD, formatUSDBrief, formatWhen, paceCap, roundPace } from '../model/format';
 import { Gauge } from './Gauge';
@@ -13,6 +13,8 @@ type AccountCardProps = {
   readonly now: ReadonlySignal<Date>;
   /** The period the card's model split covers, as the models bar shows. */
   readonly range: Range;
+  /** The weekly usage, in percent, from which an account alerts. */
+  readonly weeklyAlertPct: number;
 };
 
 /**
@@ -21,7 +23,7 @@ type AccountCardProps = {
  * credits when it has any. The windows count down against the page's clock
  * and drop out as soon as they reset.
  */
-export function AccountCard({ account, now, range }: AccountCardProps) {
+export function AccountCard({ account, now, range, weeklyAlertPct }: AccountCardProps) {
   const titleId = useId();
   const plan = planOf(account);
   return (
@@ -36,7 +38,7 @@ export function AccountCard({ account, now, range }: AccountCardProps) {
       {billedPerToken(account) ? (
         <Spend account={account} ownerId={titleId} />
       ) : (
-        <Windows account={account} ownerId={titleId} now={now.value} />
+        <Windows account={account} ownerId={titleId} now={now.value} weeklyAlertPct={weeklyAlertPct} />
       )}
       {mayHaveCredits(account) && account.credits !== null && (
         <Credits credits={account.credits} now={now.value} />
@@ -56,13 +58,14 @@ type WindowsProps = {
   readonly account: AccountView;
   readonly ownerId: string;
   readonly now: Date;
+  readonly weeklyAlertPct: number;
 };
 
-function Windows({ account, ownerId, now }: WindowsProps) {
+function Windows({ account, ownerId, now, weeklyAlertPct }: WindowsProps) {
   const reported = [
-    { label: '5-hour', window: account.fiveHour },
-    { label: 'Weekly', window: account.sevenDay },
-  ].filter((w): w is { label: string; window: WindowView } => w.window !== null);
+    { label: '5-hour', window: account.fiveHour, alertPct: fixedAlertPct },
+    { label: 'Weekly', window: account.sevenDay, alertPct: weeklyAlertPct },
+  ].filter((w): w is { label: string; window: WindowView; alertPct: number } => w.window !== null);
   if (reported.length === 0) {
     return <p class="empty">No rate limits reported yet.</p>;
   }
@@ -74,8 +77,8 @@ function Windows({ account, ownerId, now }: WindowsProps) {
   }
   return (
     <>
-      {windows.map(({ label, window }) => (
-        <WindowGauge key={label} label={label} window={window} ownerId={ownerId} now={now} />
+      {windows.map(({ label, window, alertPct }) => (
+        <WindowGauge key={label} label={label} window={window} ownerId={ownerId} now={now} alertPct={alertPct} />
       ))}
     </>
   );
@@ -86,9 +89,10 @@ type WindowGaugeProps = {
   readonly window: WindowView;
   readonly ownerId: string;
   readonly now: Date;
+  readonly alertPct: number;
 };
 
-function WindowGauge({ label, window, ownerId, now }: WindowGaugeProps) {
+function WindowGauge({ label, window, ownerId, now, alertPct }: WindowGaugeProps) {
   const note = windowNote(window, now);
   const runsOut = note?.runsOut ?? false;
   return (
@@ -99,7 +103,7 @@ function WindowGauge({ label, window, ownerId, now }: WindowGaugeProps) {
       reading={formatPct(window.usedPct)}
       spoken={`${formatPct(window.usedPct)} used`}
       heading={window.projection?.atReset ?? null}
-      tone={runsOut ? 'bad' : usageTone(window.usedPct)}
+      tone={runsOut ? 'bad' : usageTone(window.usedPct, alertPct)}
     >
       {note !== null && (
         <p class={runsOut ? 'note note-bad' : 'note'}>
@@ -206,7 +210,7 @@ function Spend({ account, ownerId }: SpendProps) {
           value={(100 * account.spendTodayUSD) / budget}
           reading={spent}
           spoken={`${spent} of ${formatUSD(budget)}`}
-          tone={usageTone((100 * account.spendTodayUSD) / budget)}
+          tone={usageTone((100 * account.spendTodayUSD) / budget, fixedAlertPct)}
         >
           <p class="note">of {formatUSD(budget)} daily budget</p>
         </Gauge>

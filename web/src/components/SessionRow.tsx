@@ -9,6 +9,8 @@ import { StateTag } from './StateTag';
 type SessionRowProps = {
   readonly session: SessionView;
   readonly now: ReadonlySignal<Date>;
+  /** The context usage, in percent, from which a session alerts. */
+  readonly contextAlertPct: number;
   /** Opens the session's details. */
   readonly onOpen: (id: string) => void;
 };
@@ -23,7 +25,7 @@ type SessionRowProps = {
  * figures beside it are plain text: they tick every second, and a button
  * named by them would be announced afresh each time.
  */
-export function SessionRow({ session, now, onOpen }: SessionRowProps) {
+export function SessionRow({ session, now, contextAlertPct, onOpen }: SessionRowProps) {
   const stateId = useId();
   const nameId = useId();
   const accountId = useId();
@@ -61,7 +63,7 @@ export function SessionRow({ session, now, onOpen }: SessionRowProps) {
         )}
       </span>
       <span class="row-context">
-        <ContextBar pct={session.contextPct} left={session.contextLeft} />
+        <ContextBar pct={session.contextPct} left={session.contextLeft} alertPct={contextAlertPct} />
       </span>
       <span class="row-cost num">{formatUSD(session.costUSD)}</span>
       <span class="row-meta">

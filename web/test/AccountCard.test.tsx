@@ -13,20 +13,27 @@ describe('AccountCard', () => {
   const fiveHour = { usedPct: 38, resetsAt: '2026-11-21T20:10:00Z', observedAt: '2026-11-21T17:59:00Z', projection: null };
 
   it('hides the 5-hour gauge when the account has no 5-hour window', () => {
-    render(<AccountCard range="today" account={accountOf({ fiveHour: null, sevenDay: week })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ fiveHour: null, sevenDay: week })} now={signal(now)} />);
     expect(screen.getByRole('meter', { name: /weekly/i }).getAttribute('aria-valuenow')).toBe('93');
     expect(screen.queryByRole('meter', { name: /5-hour/i })).toBeNull();
   });
 
   it('shows a gauge for each window the account has', () => {
-    render(<AccountCard range="today" account={accountOf({ fiveHour, sevenDay: week })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ fiveHour, sevenDay: week })} now={signal(now)} />);
     expect(screen.getByRole('meter', { name: /weekly/i })).toBeTruthy();
     expect(screen.getByRole('meter', { name: /5-hour/i }).getAttribute('aria-valuenow')).toBe('38');
   });
 
+  it('colours the weekly gauge by its alert, and the 5-hour one, which has none, as ever', () => {
+    const account = accountOf({ fiveHour: { ...fiveHour, usedPct: 70 }, sevenDay: { ...week, usedPct: 70 } });
+    render(<AccountCard range="today" weeklyAlertPct={60} account={account} now={signal(now)} />);
+    expect(screen.getByRole('meter', { name: /weekly/i }).closest('.gauge')?.className).toBe('gauge tone-bad');
+    expect(screen.getByRole('meter', { name: /5-hour/i }).closest('.gauge')?.className).toBe('gauge tone-ok');
+  });
+
   it('hides a window once its reset time has passed', () => {
     const later = signal(new Date('2026-11-21T20:10:00Z'));
-    render(<AccountCard range="today" account={accountOf({ fiveHour, sevenDay: week })} now={later} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ fiveHour, sevenDay: week })} now={later} />);
     expect(screen.queryByRole('meter', { name: /5-hour/i })).toBeNull();
     expect(screen.getByRole('meter', { name: /weekly/i })).toBeTruthy();
   });
@@ -36,14 +43,14 @@ describe('AccountCard', () => {
       ...week,
       projection: { ratePerHour: 2.13, atReset: 100, eta: '2026-11-22T14:00:00Z', runsOutBeforeReset: true },
     };
-    render(<AccountCard range="today" account={accountOf({ sevenDay: runningOut })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: runningOut })} now={signal(now)} />);
     expect(screen.getByText('+2.1%/h · runs out Sun 14:00 · resets Mon 09:00')).toBeTruthy();
   });
 
 
   it('shows how fast each window is burning after when it resets', () => {
     const account = accountOf({ fiveHour: { ...fiveHour, pace: 0.41 }, sevenDay: { ...week, pace: 1.44 } });
-    render(<AccountCard range="today" account={account} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={account} now={signal(now)} />);
 
     const card = screen.getByRole('article', { name: 'Main' });
     expect(seenText(card)).toMatch(/5-hour\s*38%\s*resets Sat 20:10\s*×0\.4\s*Weekly\s*93%\s*resets Mon 09:00\s*×1\.4/);
@@ -60,7 +67,7 @@ describe('AccountCard', () => {
     [12.4, '12', 'Burning 12× faster than the pace that reaches 100% at reset.', 'Pace 12 times'],
     [1680, '99+', 'Burning more than 99× faster than the pace that reaches 100% at reset.', 'Pace more than 99 times'],
   ])('explains a pace of %s, shown as ×%s, in a tooltip and to a screen reader in words', (pace, shown, tooltip, spoken) => {
-    render(<AccountCard range="today" account={accountOf({ sevenDay: { ...week, pace } })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: { ...week, pace } })} now={signal(now)} />);
 
     expect(screen.getByText(`×${shown}`).getAttribute('title')).toBe(tooltip);
     const heard = spokenText(screen.getByRole('article', { name: 'Main' }));
@@ -85,14 +92,14 @@ describe('AccountCard', () => {
     [1.25, '×1.3', 'bad'],
     [1680, '×99+', 'bad'],
   ])('colours a pace of %s, shown as %s, as %s', (pace, shown, tone) => {
-    render(<AccountCard range="today" account={accountOf({ sevenDay: { ...week, pace } })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: { ...week, pace } })} now={signal(now)} />);
 
     const tones = [...screen.getByText(shown).classList].filter((name) => name.startsWith('tone-'));
     expect(tones).toEqual([`tone-${tone}`]);
   });
 
   it('shows no pace for a window without one', () => {
-    render(<AccountCard range="today" account={accountOf({ fiveHour, sevenDay: week })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ fiveHour, sevenDay: week })} now={signal(now)} />);
 
     const text = screen.getByRole('article', { name: 'Main' }).textContent;
     expect(text).not.toContain('×');
@@ -103,6 +110,7 @@ describe('AccountCard', () => {
     render(
       <AccountCard
         range="today"
+        weeklyAlertPct={90}
         account={accountOf({
           label: 'API',
           auth: 'api_key',
@@ -129,6 +137,7 @@ describe('AccountCard', () => {
     render(
       <AccountCard
         range="today"
+        weeklyAlertPct={90}
         account={accountOf({
           sevenDay: week,
           models: [modelOf({ model: 'claude-opus-5-5', costUSD: 3 }), modelOf({ model: 'claude-haiku-5-5', costUSD: 1 })],
@@ -143,13 +152,13 @@ describe('AccountCard', () => {
   });
 
   it('says the limits reset once every window has passed its reset time', () => {
-    render(<AccountCard range="today" account={accountOf({ fiveHour, sevenDay: null })} now={signal(new Date('2026-11-21T20:10:00Z'))} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ fiveHour, sevenDay: null })} now={signal(new Date('2026-11-21T20:10:00Z'))} />);
     expect(screen.queryByRole('meter')).toBeNull();
     expect(screen.getByText('Limits reset; waiting for new figures')).toBeTruthy();
   });
 
   it('says so when no limits have been reported', () => {
-    render(<AccountCard range="today" account={accountOf({ fiveHour: null, sevenDay: null })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ fiveHour: null, sevenDay: null })} now={signal(now)} />);
     expect(screen.getByText('No rate limits reported yet.')).toBeTruthy();
   });
 
@@ -164,7 +173,7 @@ describe('AccountCard', () => {
   };
 
   it('estimates the credits spent, with a badge while the account is on them', () => {
-    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits: onCredits })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits: onCredits })} now={signal(now)} />);
     const card = screen.getByRole('article', { name: 'Main' });
 
     expect(within(card).getByText(wholeText('Credits ≈ $6.40 of $20 used · $13.60 left'))).toBeTruthy();
@@ -182,7 +191,7 @@ describe('AccountCard', () => {
       usedPct: 100,
       projection: { ratePerHour: 2.13, atReset: 100, eta: '2026-11-21T18:00:00Z', runsOutBeforeReset: true },
     };
-    render(<AccountCard range="today" account={accountOf({ sevenDay: atLimit, credits: onCredits })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: atLimit, credits: onCredits })} now={signal(now)} />);
 
     const note = screen.getByRole('meter', { name: /weekly/i }).closest('.gauge')?.querySelector('.note');
     expect(note?.textContent).toBe('at limit · resets Mon 09:00');
@@ -192,7 +201,7 @@ describe('AccountCard', () => {
 
   it('shows reported credits as they are, without the estimate mark', () => {
     const reported = { ...onCredits, spentUSD: 314.12, balanceUSD: 500, remainingUSD: 185.88, source: 'reported' };
-    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits: reported })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits: reported })} now={signal(now)} />);
 
     expect(screen.getByText(wholeText('Credits $314.12 of $500 used · $185.88 left'))).toBeTruthy();
   });
@@ -202,7 +211,7 @@ describe('AccountCard', () => {
   const nothingRecorded = 'No credits are recorded for this account in config.json, so their spend is not estimated.';
 
   it('shows On credits on a subscription card with nothing recorded, without figures', () => {
-    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits: unrecorded })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits: unrecorded })} now={signal(now)} />);
     const card = screen.getByRole('article', { name: 'Main' });
 
     const badge = within(card).getByText('On credits');
@@ -213,7 +222,7 @@ describe('AccountCard', () => {
   });
 
   it('says no credits are recorded as a plain fact, with nothing to click', () => {
-    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits: unrecorded })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits: unrecorded })} now={signal(now)} />);
 
     const fact = screen.getByText(nothingRecorded);
     expect(fact.tagName).toBe('P');
@@ -226,7 +235,7 @@ describe('AccountCard', () => {
       ['reported', 'Credits $6.40 of $20 used · $13.60 left'],
     ] as const) {
       const credits = { ...onCredits, source };
-      const { unmount } = render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits })} now={signal(now)} />);
+      const { unmount } = render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits })} now={signal(now)} />);
 
       expect(screen.getByText(wholeText(figures))).toBeTruthy();
       expect(screen.getByText('On credits').closest('p')?.textContent).toBe('On credits since 17:42');
@@ -237,20 +246,20 @@ describe('AccountCard', () => {
 
   it('drops the badge while the account is off credits', () => {
     const off = { ...onCredits, active: false, onCreditsSince: null };
-    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits: off })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits: off })} now={signal(now)} />);
 
     expect(screen.getByText(wholeText('Credits ≈ $6.40 of $20 used · $13.60 left'))).toBeTruthy();
     expect(screen.queryByText('On credits')).toBeNull();
   });
 
   it('shows no credits for an account that has none', () => {
-    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits: null })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits: null })} now={signal(now)} />);
 
     expect(screen.getByRole('article', { name: 'Main' }).textContent).not.toContain('Credits');
   });
 
   it.each(['api_key', 'third_party', 'unknown'])('shows no credits for an account that signs in with %s', (auth) => {
-    render(<AccountCard range="today" account={accountOf({ label: 'Other', auth, credits: onCredits })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ label: 'Other', auth, credits: onCredits })} now={signal(now)} />);
 
     const card = screen.getByRole('article', { name: 'Other' });
     expect(card.textContent).not.toContain('Credits');
@@ -261,7 +270,7 @@ describe('AccountCard', () => {
 
   it('leaves out the figures of credits from a source it does not know, and keeps the badge', () => {
     const credits = { ...onCredits, source: unrecognised };
-    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits })} now={signal(now)} />);
 
     const card = screen.getByRole('article', { name: 'Main' });
     expect(within(card).getByText(unknownSource)).toBeTruthy();
@@ -272,13 +281,13 @@ describe('AccountCard', () => {
 
   it('does not say an account is off credits when it does not know their source', () => {
     const credits = { ...onCredits, active: false, onCreditsSince: null, source: unrecognised };
-    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits })} now={signal(now)} />);
     expect(screen.getByText(unknownSource)).toBeTruthy();
   });
 
   it('shows an account that signs in a way it does not know with what the server reports', () => {
     const account = accountOf({ auth: unrecognised, plan: '', sevenDay: week, credits: onCredits });
-    render(<AccountCard range="today" account={account} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={account} now={signal(now)} />);
 
     const card = screen.getByRole('article', { name: 'Main' });
     expect(within(card).getByText('Unknown sign-in')).toBeTruthy();
@@ -292,7 +301,7 @@ describe('AccountCard', () => {
     ['Estimated from the last 1 day of usage', 1],
   ])('says what an estimate is made from: %s', (title, days) => {
     const credits = { ...onCredits, days };
-    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits })} now={signal(now)} />);
 
     const row = screen.getByText(wholeText('Credits ≈ $6.40 of $20 used · $13.60 left'));
     expect(row.getAttribute('title')).toBe(title);
@@ -300,7 +309,7 @@ describe('AccountCard', () => {
 
   it('gives reported figures as the spend limit reports them', () => {
     const reported = { ...onCredits, source: 'reported' };
-    render(<AccountCard range="today" account={accountOf({ sevenDay: week, credits: reported })} now={signal(now)} />);
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits: reported })} now={signal(now)} />);
 
     const row = screen.getByText(wholeText('Credits $6.40 of $20 used · $13.60 left'));
     expect(row.getAttribute('title')).toBe('As the spend limit reports them');

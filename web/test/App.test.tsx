@@ -26,6 +26,25 @@ describe('App', () => {
     expect(headings.map((h) => h.textContent)).toEqual(['Needs you', 'Working', 'Idle']);
   });
 
+  it('colours limits and context windows by where their alerts fire', () => {
+    const week = { usedPct: 65, resetsAt: '2026-11-23T09:00:00Z', observedAt: '2026-11-21T17:59:00Z', projection: null };
+    const { send } = renderApp();
+    const view = { accounts: [accountOf({ sevenDay: week })], sessions: [sessionOf({ contextPct: 55 })] };
+
+    send(viewOf({ ...view, alertsAt: { weeklyPct: 90, contextPct: 85 } }));
+    expect(tones()).toEqual({ weekly: 'gauge tone-ok', context: 'ctx tone-ok' });
+
+    send(viewOf({ ...view, alertsAt: { weeklyPct: 60, contextPct: 50 } }));
+    expect(tones()).toEqual({ weekly: 'gauge tone-bad', context: 'ctx tone-bad' });
+
+    function tones() {
+      return {
+        weekly: screen.getByRole('meter', { name: /weekly/i }).closest('.gauge')?.className,
+        context: within(sessionsRegion()).getByText('55%').closest('.ctx')?.className,
+      };
+    }
+  });
+
   it('exposes the state of every row as text', () => {
     const { send } = renderApp();
     send(viewOf({ sessions: sessionStates.map((state) => ({ ...sessionOf({ id: state, name: `row-${state}`, state }) })) }));
