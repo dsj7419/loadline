@@ -75,6 +75,28 @@ func TestStatus_PrintsOneRowPerSessionAndPerAccountWithout(t *testing.T) {
 	}
 }
 
+// Some terminals break the line at a line or a paragraph separator, so each
+// becomes a space, as a line feed does.
+func TestStatus_PrintsLineSeparatorsAsSpaces(t *testing.T) {
+	f := statusFixture(t, `[{"configDir":"~/.claude","label":"Main"}]`)
+	f.claude.setAgents(f.defaultDir(), `[{"sessionId":"s1","kind":"interactive","pid":101,"status":"waiting",`+
+		`"waitingFor":"permission prompt","name":"copper\u2028lantern\u2029two","cwd":"/p","startedAt":1795299000000}]`)
+	f.start()
+	waitFor(t, "the poll of s1", func() bool {
+		_, ok := sessionByID(f.snapshot(), "s1")
+		return ok
+	})
+
+	got := runStatus(t)
+
+	want := "" +
+		"ACCOUNT  WEEK  RESETS  SESSION             STATE      MODEL  CTX\n" +
+		"Main     -     -       copper lantern two  needs_you  -      -\n"
+	if got.code != 0 || got.stdout != want || got.stderr != "" {
+		t.Errorf("status = %d, stderr %q, stdout:\n%+q\nwant 0 and:\n%+q", got.code, got.stderr, got.stdout, want)
+	}
+}
+
 func TestStatus_NotRunning(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("LOADLINE_HOME", home)

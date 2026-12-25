@@ -114,6 +114,19 @@ func (m *Map) Resolve(dir string) (Match, bool) {
 	return match, found
 }
 
+// ResolveFirst returns what Resolve does for the first of dirs that belongs to
+// an entry. It is for a folder that has more than one path, as one reached
+// through a link has: the path given first counts most, and an empty one, for
+// a path that could not be found out, does not count.
+func (m *Map) ResolveFirst(dirs ...string) (Match, bool) {
+	for _, dir := range dirs {
+		if match, found := m.Resolve(dir); found {
+			return match, true
+		}
+	}
+	return Match{}, false
+}
+
 // resolve is Resolve, and counts the steps taken, so that tests can hold its
 // cost to a limit without a clock.
 func (m *Map) resolve(dir string) (match Match, found bool, steps int) {
