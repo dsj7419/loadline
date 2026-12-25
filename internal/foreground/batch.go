@@ -14,6 +14,10 @@ var ErrUnsafeBatch = batchfile.ErrUnsafe
 // character that cmd.exe would act on.
 type BatchError = batchfile.UnsafeError
 
+// BatchLineError is the refusal to run a batch file with a command line longer
+// than cmd.exe takes.
+type BatchLineError = batchfile.LineError
+
 // WorkDirError is the refusal to run a batch file from a working folder that
 // cmd.exe cannot work in. cmd.exe would run it in the Windows folder instead,
 // where the program would do its work in the wrong place.

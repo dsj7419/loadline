@@ -1,4 +1,4 @@
-package install_test
+package jsonedit_test
 
 import (
 	"bytes"
@@ -11,7 +11,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 // A home folder or a Claude Code config folder reached through a junction,
@@ -66,7 +66,7 @@ func TestApply_WritesThroughAJunctionAbove(t *testing.T) {
 			}
 			path := filepath.Join(root, "home", ".claude", "settings.json")
 
-			backup, err := install.Apply(path, original, out, applyTime)
+			backup, err := jsonedit.Apply(path, original, out, applyTime)
 			if err != nil {
 				t.Fatalf("Apply: %v", err)
 			}
@@ -117,9 +117,9 @@ func TestApply_GivesTheSystemsReasonWhenNeitherWayResolves(t *testing.T) {
 	writeFile(t, filepath.Join(configDir, "settings.json"), original)
 	path := filepath.Join(link, "settings.json")
 	systemsReason := fmt.Errorf("resolve %s: %w", path, fsperm.ErrNoDriveLetter)
-	install.SetFinalPath(t, func(string) (string, error) { return "", systemsReason })
+	jsonedit.SetFinalPath(t, func(string) (string, error) { return "", systemsReason })
 
-	backup, err := install.Apply(path, original, []byte(`{}`), applyTime)
+	backup, err := jsonedit.Apply(path, original, []byte(`{}`), applyTime)
 
 	if backup != "" || !errors.Is(err, fsperm.ErrNoDriveLetter) || err.Error() != systemsReason.Error() {
 		t.Errorf("Apply = %q, %v; want no backup and the error %q", backup, err, systemsReason)

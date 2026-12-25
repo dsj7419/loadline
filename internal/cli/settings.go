@@ -16,6 +16,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/pathkey"
 )
 
@@ -233,7 +234,7 @@ func show(out *printer, e settingsEdit) {
 		return
 	}
 	showChanges(out, e.path, e.changes)
-	out.printf("%s", install.Diff(e.path, install.MaskToken(e.original), install.MaskToken(e.out)))
+	out.printf("%s", jsonedit.Diff(e.path, install.MaskToken(e.original), install.MaskToken(e.out)))
 }
 
 // showChanges prints changes as a list under header.

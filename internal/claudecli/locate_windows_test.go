@@ -2,6 +2,7 @@ package claudecli
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,20 @@ func TestLocate_RefusesAPathWithoutItsDriveOrRoot(t *testing.T) {
 		if got, err := Locate(configured); got != "" || !errors.Is(err, ErrRelativeClaudePath) {
 			t.Errorf("Locate(%q) = %q, %v; want ErrRelativeClaudePath", configured, got, err)
 		}
+	}
+}
+
+// For a path without an extension Windows runs the program that has one, whatever
+// has the path itself.
+func TestLocate_AProgramBesideAFolderOfItsName(t *testing.T) {
+	shim := shimIn(t, t.TempDir())
+	configured := strings.TrimSuffix(shim, filepath.Ext(shim))
+	if err := os.Mkdir(configured, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := Locate(configured); got != configured || err != nil {
+		t.Errorf("Locate(%q) = %q, %v; want the path as it is", configured, got, err)
 	}
 }
 
