@@ -1138,12 +1138,15 @@ func TestInstall_LeavesTheOldServerWhenTheNewPortTakesNone(t *testing.T) {
 	_, dir, old, port := portChangeHome(t, ownerSettings)
 	// macOS leaves a connection to a port held like this unanswered, and
 	// net/http goes on with it once install has given up. It ends when the
-	// port is free, so the test waits for that after it has let go of it.
-	var connecting sync.WaitGroup
-	t.Cleanup(connecting.Wait)
+	// port is free, so the test waits for that after it has let go of it. A
+	// sync.WaitGroup would not do: net/http can add to it during the wait.
+	var connecting atomic.Int32
+	t.Cleanup(func() {
+		waitWithin(t, hangBound, "the connections to the port to end", func() bool { return connecting.Load() == 0 })
+	})
 	ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
 		ConnectStart: func(string, string) { connecting.Add(1) },
-		ConnectDone:  func(string, string, error) { connecting.Done() },
+		ConnectDone:  func(string, string, error) { connecting.Add(-1) },
 	})
 	bindOnly(t, port)
 	noStarts(t)
