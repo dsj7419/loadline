@@ -64,7 +64,7 @@ func PlantReparsePoint(tb testing.TB, path string, tag uint32) {
 		tb.Fatalf("plant tag 0x%08X on %s: a cloud tag that no sync engine set leaves the path impossible to open "+
 			"or delete until Windows restarts; use TagOneDrive", tag, path)
 	}
-	if err := controlReparsePoint(path, windows.FSCTL_SET_REPARSE_POINT, reparseBuffer(tag, reparseData)); err != nil {
+	if err := setReparsePoint(path, reparseBuffer(tag, reparseData)); err != nil {
 		tb.Fatalf("plant tag 0x%08X on %s: %v", tag, path, err)
 	}
 	tb.Cleanup(func() {
@@ -87,10 +87,16 @@ func reparseBuffer(tag uint32, data string) []byte {
 	}
 	buf := make([]byte, header+len(data))
 	binary.LittleEndian.PutUint32(buf[0:], tag)
-	binary.LittleEndian.PutUint16(buf[4:], uint16(len(data))) //nolint:gosec // G115: data is reparseData or empty
+	binary.LittleEndian.PutUint16(buf[4:], uint16(len(data))) //nolint:gosec // G115: Windows refuses a buffer over 16 KiB, and one whose length is not the one it holds
 	copy(buf[8:header], testReparseGUID[:])
 	copy(buf[header:], data)
 	return buf
+}
+
+// setReparsePoint makes path, a file or an empty folder, the reparse point that
+// buf describes.
+func setReparsePoint(path string, buf []byte) error {
+	return controlReparsePoint(path, windows.FSCTL_SET_REPARSE_POINT, buf)
 }
 
 // controlReparsePoint sends the reparse point of path itself, a link not
@@ -100,12 +106,14 @@ func controlReparsePoint(path string, code uint32, buf []byte) error {
 	if err != nil {
 		return err
 	}
-	handle, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING,
+	// Another program, such as a virus scanner, may have path open already.
+	handle, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING,
 		windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = windows.CloseHandle(handle) }()
 	var returned uint32
-	return windows.DeviceIoControl(handle, code, &buf[0], uint32(len(buf)), nil, 0, &returned, nil) //nolint:gosec // G115: a reparse buffer is a few dozen bytes
+	return windows.DeviceIoControl(handle, code, &buf[0], uint32(len(buf)), nil, 0, &returned, nil) //nolint:gosec // G115: a reparse buffer holds two paths at most
 }
