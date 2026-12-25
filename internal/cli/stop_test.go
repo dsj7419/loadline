@@ -83,19 +83,21 @@ type fakeLoadline struct {
 	// onStop, when set, runs when the fake takes a stop request, before it
 	// answers.
 	onStop func()
+	// letGo, when set, lets go of the history that the fake holds
+	// (holdHistoryFor).
+	letGo func()
 
 	port     int
 	listener net.Listener
 	server   *http.Server
 	stops    atomic.Int32
 	shutdown sync.Once
-	gone     chan struct{}
 }
 
 // newFakeLoadline starts a fake on a free port, as edit sets it up.
 func newFakeLoadline(t *testing.T, edit ...func(*fakeLoadline)) *fakeLoadline {
 	t.Helper()
-	f := &fakeLoadline{t: t, version: "0.1.1", gone: make(chan struct{})}
+	f := &fakeLoadline{t: t, version: "0.1.1"}
 	for _, e := range edit {
 		e(f)
 	}
@@ -184,10 +186,7 @@ func (f *fakeLoadline) handleStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if f.successor != "" {
-		go func() {
-			f.process.End()
-			close(f.gone)
-		}()
+		go f.end()
 		return
 	}
 	// Once the answer is out, as a real server shuts down: its listener
@@ -200,11 +199,20 @@ func (f *fakeLoadline) handleStop(w http.ResponseWriter, r *http.Request) {
 			case <-f.t.Context().Done():
 			}
 		}
-		if !f.keepsProcess {
-			f.process.End()
-		}
-		close(f.gone)
+		f.end()
 	}(context.WithoutCancel(r.Context()))
+}
+
+// end ends the fake's process, unless it keeps that one. A real server's lock
+// on the history goes with its process, so the fake lets go of its own first:
+// nobody finds the process gone and the history still held.
+func (f *fakeLoadline) end() {
+	if f.letGo != nil {
+		f.letGo()
+	}
+	if !f.keepsProcess {
+		f.process.End()
+	}
 }
 
 // stopAnswering closes the fake's listener, waiting for the requests it is
