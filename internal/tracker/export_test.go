@@ -12,3 +12,13 @@ func CallsHeld(t *Tracker, dir domain.ConfigDir) int {
 	}
 	return 0
 }
+
+// Locked reports whether the tracker's lock is held, so that a test can tell
+// while something it holds up is under way.
+func Locked(t *Tracker) bool {
+	if !t.mu.TryLock() {
+		return true
+	}
+	t.mu.Unlock()
+	return false
+}

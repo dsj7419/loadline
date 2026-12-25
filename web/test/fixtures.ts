@@ -24,6 +24,9 @@ const sessionDefaults = {
   waitReason: '',
   name: 'harbor-api',
   project: 'C:/Users/example/projects/harbor-api',
+  assignedAccount: '',
+  assignedBy: '',
+  mismatch: false,
   pid: 4242,
   startedAt: '2026-11-21T17:00:00Z',
   stateAt: '2026-11-21T17:58:00Z',
@@ -47,6 +50,7 @@ const sessionDefaults = {
 const accountDefaults = {
   dir: 'C:/Users/example/.claude',
   label: 'Main',
+  purpose: '',
   email: 'dev@example.com',
   plan: 'Ultra',
   auth: 'subscription',
