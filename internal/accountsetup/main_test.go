@@ -13,10 +13,12 @@ import (
 )
 
 // callVar names the file in which a copy of the test binary under claude's name
-// writes how it was called, and exitVar the exit code that it then gives.
+// writes how it was called, and exitVar the exit code that it then gives. Where
+// repeatVar is set, it repeats its input on both outputs, as no claude should.
 const (
-	callVar = "LOADLINE_TEST_CALL"
-	exitVar = "LOADLINE_TEST_EXIT"
+	callVar   = "LOADLINE_TEST_CALL"
+	exitVar   = "LOADLINE_TEST_EXIT"
+	repeatVar = "LOADLINE_TEST_REPEAT"
 )
 
 func TestMain(m *testing.M) {
@@ -65,6 +67,10 @@ func answer(path string) (code int, err error) {
 		return 0, err
 	}
 	c.Stdin = string(input)
+	if os.Getenv(repeatVar) != "" {
+		_, _ = os.Stdout.Write(input)
+		_, _ = os.Stderr.Write(input)
+	}
 	// A second run for the same file must not pass for the first.
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G703: a file of the test's own
 	if err != nil {

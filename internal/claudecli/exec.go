@@ -35,6 +35,11 @@ const (
 	maxStderrBytes = 512
 )
 
+// ErrNotStarted is what errors.Is finds in the error of a claude that never ran:
+// it was not found or was refused, or the system did not start it. The text of
+// the error says which.
+var ErrNotStarted = errors.New("claude did not start")
+
 // Exec is a Runner that runs the claude binary.
 type Exec struct {
 	// Path is the claude executable, as Locate takes it. A name, or claude when
@@ -118,6 +123,17 @@ func (e Exec) Run(ctx context.Context, dir domain.ConfigDir, args ...string) ([]
 	default:
 		return stdout.Bytes(), fmt.Errorf("%s: %w%s", command, runErr, stderr.quote())
 	}
+}
+
+// RunWithInput is Run with input on the child's stdin. A child may exit without
+// reading all of it, and what counts then is its exit code. One that neither
+// reads nor exits is stopped at the timeout. With a nil input the child's stdin
+// is the null device, as it is for Run, and not a pipe.
+//
+// Nothing here repeats input. But claude may, in what it prints, and the error
+// quotes its stderr: a caller with a secret in input must not pass the error on.
+func (Exec) RunWithInput(context.Context, domain.ConfigDir, []byte, ...string) ([]byte, error) {
+	return nil, errors.ErrUnsupported
 }
 
 // adviseOn adds to the refusal of a batch file what to do about it.

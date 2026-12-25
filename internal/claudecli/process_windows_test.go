@@ -14,9 +14,6 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
-// helperExeEnv names the executable that a shim runs: the test binary.
-const helperExeEnv = "LOADLINE_CLAUDECLI_EXE"
-
 // processAlive reports whether the process with the given ID is running.
 func processAlive(pid int) bool {
 	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid)) //nolint:gosec // G115: a process ID is far below 2^32
