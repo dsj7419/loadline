@@ -50,7 +50,19 @@ type handOff struct {
 	Args, Env []string
 }
 
-func launch() int {
+func launch() int { return end(handOver()) }
+
+// end ends this process with the exit code that handOver gave, as loadline
+// start does, or returns it if Run failed.
+func end(code int) int {
+	if code != launcherFailed {
+		Exit(code)
+	}
+	return code
+}
+
+// handOver hands over with Run and returns the exit code to end with.
+func handOver() int {
 	h, err := readHandOff(os.Args[1])
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

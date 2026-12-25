@@ -16,6 +16,8 @@ var execve = syscall.Exec
 // nameToStart returns the name the program at path is started by.
 func nameToStart(path string) string { return path }
 
+func exit(code int) { os.Exit(code) }
+
 // errNoInterpreter is why a program that is there cannot start when the system
 // says that there is no such file.
 var errNoInterpreter = errors.New("it is there, but the interpreter or loader it needs is missing")

@@ -44,3 +44,24 @@ func TestFileRun(t *testing.T) {
 		t.Errorf("FileRun(%q) = %q, want it as it is", "missing", got)
 	}
 }
+
+// Windows gets the name as it is written, which behind \\?\ is another than
+// the one that FileRun reads.
+func TestWithExtension(t *testing.T) {
+	t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "claude.exe"), nil, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ program, want string }{
+		{program: dir + `\.\claude`, want: dir + `\.\claude.exe`},
+		{program: dir + `\.\claude.exe`, want: dir + `\.\claude.exe`},
+		{program: dir + `\claude.exe.`, want: dir + `\claude.exe.`},
+		{program: `\\?\` + dir + `\claude`, want: `\\?\` + dir + `\claude.exe`},
+		{program: dir + `\missing`, want: dir + `\missing`},
+	} {
+		if got := batchfile.WithExtension(tc.program); got != tc.want {
+			t.Errorf("WithExtension(%q) = %q, want %q", tc.program, got, tc.want)
+		}
+	}
+}

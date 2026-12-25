@@ -295,6 +295,7 @@ func runClaude(p preparation, added int) (int, error) {
 	_, longForBatch := errors.AsType[*foreground.BatchLineError](err)
 	switch {
 	case err == nil:
+		foreground.Exit(code)
 		return code, nil
 	case unsafe:
 		return exitRefused, p.withConfigFile(adviseOnBatch(*refused, p.plan.Args[:added]))

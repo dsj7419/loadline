@@ -15,9 +15,18 @@ import (
 //
 // On Unix the program takes this process over, so Run returns only when it
 // could not start. Windows cannot do that. There Run waits for the program,
-// and until it ends this process ignores Ctrl+C, Ctrl+Break and the closing of
-// the console, which Windows sends to both. The exit code has the 32 bits of a
-// Windows one.
+// and this process ignores Ctrl+C, Ctrl+Break and the closing of the console,
+// which Windows sends to both. It still does when Run has returned, or one that
+// comes just then could replace the program's exit code. The exit code has the
+// 32 bits of a Windows one, and Exit is the way to end with it.
+//
+// If this process is killed on Windows, that ends the program too, though not
+// what the program has started. There are exceptions:
+//   - Of a batch file only cmd.exe ends. The program that it runs goes on.
+//   - A program from the Microsoft Store goes on, and so does any program where
+//     Windows refuses the job object that this takes.
+//   - If the program is in a job object of its own, what it has started can end
+//     with it.
 //
 // A batch file, such as the claude.cmd that npm installs, runs through
 // cmd.exe, which reads the command line again. The batch file gets its
@@ -50,4 +59,11 @@ func Run(path string, args, env []string) (int, error) {
 		return 0, fmt.Errorf("start %s: %w", program, err)
 	}
 	return code, nil
+}
+
+// Exit ends this process with code, the exit code that Run returned. On Windows
+// os.Exit would not always do: if the console closes while it runs, the process
+// ends with an exit code that Windows gives it.
+func Exit(code int) {
+	exit(code)
 }

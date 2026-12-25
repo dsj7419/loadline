@@ -6,12 +6,13 @@ import (
 	"encoding/gob"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -35,20 +36,45 @@ import (
 // standard input and writes its consoleResult to its standard output.
 const asDriver = "driver"
 
-// asWaitingLauncher is the part of a launcher that hands over only once its
-// standard input ends, and asCloser that of a program that closes its console.
+// asWaitingLauncher is the part of a launcher that hands over only once it has
+// read a byte of its standard input or that has ended, and asCloser that of a
+// program that closes its console. asLateLauncher is that of a launcher that
+// raises the console event that eventVar names once Run has returned, and
+// asEnder that of a program that only ends. asSlowLauncher is that of a
+// launcher that takes its time to end, and asLeaver that of a program that ends
+// at once and leaves behind one of the part asLateCloser, which then closes the
+// console.
 const (
 	asWaitingLauncher = "waiting launcher"
 	asCloser          = "closer"
+	asLateLauncher    = "late launcher"
+	asEnder           = "ender"
+	asSlowLauncher    = "slow launcher"
+	asLeaver          = "leaver"
+	asLateCloser      = "late closer"
 )
+
+// eventVar holds the number of a console event.
+const eventVar = "LOADLINE_FOREGROUND_EVENT"
 
 func init() {
 	parts[asDriver] = drive
-	parts[asWaitingLauncher] = func() int {
-		_, _ = io.Copy(io.Discard, os.Stdin)
-		return launch()
-	}
+	parts[asWaitingLauncher] = launchWhenTold
 	parts[asCloser] = closeConsole
+	parts[asLateLauncher] = launchThenRaise
+	parts[asEnder] = func() int { return programExit }
+	parts[asSlowLauncher] = launchAndEndSlowly
+	parts[asLeaver] = leaveCloser
+	parts[asLateCloser] = closeConsoleLate
+}
+
+func launchWhenTold() int {
+	return end(handOverWhenTold())
+}
+
+func handOverWhenTold() int {
+	_, _ = os.Stdin.Read(make([]byte, 1))
+	return handOver()
 }
 
 const (
@@ -94,6 +120,9 @@ var (
 	getConsoleProcessList = kernel32.NewProc("GetConsoleProcessList")
 	getConsoleWindow      = kernel32.NewProc("GetConsoleWindow")
 	setConsoleCtrlHandler = kernel32.NewProc("SetConsoleCtrlHandler")
+	flsAlloc              = kernel32.NewProc("FlsAlloc")
+	flsSetValue           = kernel32.NewProc("FlsSetValue")
+	kernelSleep           = kernel32.NewProc("Sleep")
 	postMessage           = windows.NewLazySystemDLL("user32.dll").NewProc("PostMessageW")
 )
 
@@ -347,15 +376,157 @@ func TestRun_OutlivesTheClosingOfTheConsole(t *testing.T) {
 	cmd := launcher(t, handOff{Path: testBinary(t), Env: append(os.Environ(), partEnv+"="+asCloser, noExitDelay)})
 	cmd.Env = append(cmd.Env, partEnv+"="+asWaitingLauncher)
 
+	runLauncherInNewConsole(t, cmd)
+}
+
+// An event can also come between the end of the program and that of the
+// launcher, as the closing does when the program ends at it. By default it
+// would end the launcher with an exit code of its own.
+func TestRun_AnEventAfterTheProgramLeavesTheExitCode(t *testing.T) {
+	for name, event := range map[string]uint32{"Ctrl+C": windows.CTRL_C_EVENT, "the closing of the console": windows.CTRL_CLOSE_EVENT} {
+		t.Run(name, func(t *testing.T) {
+			cmd := launcher(t, handOff{Path: testBinary(t), Env: append(os.Environ(), partEnv+"="+asEnder, noExitDelay)})
+			cmd.Env = append(cmd.Env, partEnv+"="+asLateLauncher, fmt.Sprintf("%s=%d", eventVar, event))
+
+			runLauncherInNewConsole(t, cmd)
+		})
+	}
+}
+
+// The event can come as late as when the launcher is ending. Nothing in a
+// process can handle one by then.
+func TestExit_TheClosingOfTheConsoleComesTooLate(t *testing.T) {
+	cmd := launcher(t, handOff{Path: testBinary(t), Env: append(os.Environ(), partEnv+"="+asLeaver, noExitDelay)})
+	cmd.Env = append(cmd.Env, partEnv+"="+asSlowLauncher)
+
+	runLauncherInNewConsole(t, cmd)
+}
+
+// runLauncherInNewConsole runs cmd, a launcher, in a new console with a hidden
+// window, and checks that it ends with the program's exit code.
+func runLauncherInNewConsole(t *testing.T, cmd *exec.Cmd) {
+	t.Helper()
 	_, stderr, err := runInNewConsole(t, cmd, nil, deadlinetest.Limit(patience, patience))
 
 	switch code := cmd.ProcessState.ExitCode(); code {
 	case programExit:
 	case notAlone:
-		skipOutsideCI(t, "the program has no console with the launcher alone: %s", stderr)
+		skipOutsideCI(t, "there is no console for the launcher and its program alone: %s", stderr)
 	default:
 		t.Errorf("the launcher ended with %v (%#x), want the program's exit code, %d; it said %q", err, code, programExit, stderr)
 	}
+}
+
+// launchThenRaise hands over, raises an event once it is alone in its console
+// again, and ends when Windows has acted on that.
+func launchThenRaise() int {
+	fail := func(err error) int {
+		fmt.Fprintln(os.Stderr, err)
+		return launcherFailed
+	}
+	event, err := strconv.ParseUint(os.Getenv(eventVar), 10, 32)
+	if err != nil {
+		return fail(err)
+	}
+	// Windows calls the handlers of an event in a thread of its own, the newest
+	// first, and this one passes the event on to the others.
+	told := make(chan windows.Handle, 1)
+	handler := windows.NewCallback(func(uintptr) uintptr {
+		// If this fails, so does the wait for the thread.
+		thread, _ := windows.OpenThread(windows.SYNCHRONIZE, false, windows.GetCurrentThreadId())
+		told <- thread
+		return 0
+	})
+	if ok, _, err := setConsoleCtrlHandler.Call(handler, 1); ok == 0 {
+		return fail(fmt.Errorf("handle console events: %w", err))
+	}
+	if ok, _, err := setConsoleCtrlHandler.Call(0, 0); ok == 0 {
+		return fail(fmt.Errorf("turn Ctrl+C on: %w", err))
+	}
+
+	if !aloneInConsole() {
+		return notAlone
+	}
+
+	code := handOverWhenTold()
+
+	for limit := time.Now().Add(patience); len(consoleProcesses()) > 1; time.Sleep(time.Millisecond) {
+		if time.Now().After(limit) {
+			return fail(fmt.Errorf("the program was still in the console %v after its end", patience))
+		}
+	}
+	if event == windows.CTRL_CLOSE_EVENT {
+		err = closeWindow()
+	} else {
+		err = windows.GenerateConsoleCtrlEvent(uint32(event), 0)
+	}
+	if err != nil {
+		return fail(err)
+	}
+	select {
+	case thread := <-told:
+		// If nothing handles the event, this thread ends the process. If
+		// something does, it ends itself, or at the closing never does.
+		if _, err := windows.WaitForSingleObject(thread, uint32(settle.Milliseconds())); err != nil { //nolint:gosec // G115: settle is far below 2^32 ms
+			return fail(fmt.Errorf("wait for the event's thread: %w", err))
+		}
+		return end(code)
+	case <-time.After(patience):
+		return fail(fmt.Errorf("Windows did not say in %v that there was an event", patience))
+	}
+}
+
+// aloneInConsole reports whether this process has a console to itself, and says
+// so if not.
+func aloneInConsole() bool {
+	attached, alone := consoleProcesses(), []uint32{windows.GetCurrentProcessId()}
+	if !slices.Equal(attached, alone) {
+		fmt.Fprintf(os.Stderr, "the processes in its console are %v, want only itself, %v", attached, alone)
+		return false
+	}
+	return true
+}
+
+// launchAndEndSlowly launches in a process that Windows takes long to end, as
+// it can with any DLL that has something left to do. The leftover here is a
+// value of this thread, which Windows passes to the function that belongs to it
+// when the process ends in the ordinary way: Sleep.
+func launchAndEndSlowly() int {
+	if !aloneInConsole() {
+		return notAlone
+	}
+	runtime.LockOSThread()
+	index, _, _ := flsAlloc.Call(kernelSleep.Addr())
+	if ok, _, err := flsSetValue.Call(index, uintptr((4 * settle).Milliseconds())); ok == 0 { //nolint:gosec // G115: far below 2^32 ms
+		fmt.Fprintf(os.Stderr, "leave something to do at the end: %v", err)
+		return launcherFailed
+	}
+	return launchWhenTold()
+}
+
+// leaveCloser starts a program that closes the console later, and ends.
+func leaveCloser() int {
+	closer := exec.CommandContext(context.Background(), os.Args[0]) //nolint:gosec // G204: the running test binary
+	closer.Env = append(os.Environ(), partEnv+"="+asLateCloser)
+	closer.Stderr = os.Stderr
+	if err := closer.Start(); err != nil {
+		fmt.Fprint(os.Stderr, err)
+		return 1
+	}
+	return programExit
+}
+
+// closeConsoleLate closes the console, which only the launcher can still be in
+// with it, once that has had the time to begin to end. Windows ends this
+// process first, as the newer one, and then turns to the launcher.
+func closeConsoleLate() int {
+	time.Sleep(settle)
+	if err := closeWindow(); err != nil {
+		fmt.Fprint(os.Stderr, err)
+		return 1
+	}
+	time.Sleep(patience)
+	return 1
 }
 
 // closeConsole closes the console it shares with its launcher. As claude would,
@@ -371,14 +542,8 @@ func closeConsole() int {
 		fmt.Fprintf(os.Stderr, "the processes in its console are %v, want only itself and the launcher, %v", attached, both)
 		return notAlone
 	}
-	const wmClose = 0x10
-	window, _, _ := getConsoleWindow.Call()
-	if window == 0 {
-		fmt.Fprint(os.Stderr, "its console has no window to close")
-		return 1
-	}
-	if ok, _, err := postMessage.Call(window, wmClose, 0, 0); ok == 0 {
-		fmt.Fprintf(os.Stderr, "close the console's window: %v", err)
+	if err := closeWindow(); err != nil {
+		fmt.Fprint(os.Stderr, err)
 		return 1
 	}
 	select {
@@ -389,6 +554,19 @@ func closeConsole() int {
 	}
 	time.Sleep(settle)
 	return programExit
+}
+
+// closeWindow closes the window of this process's console, and so the console.
+func closeWindow() error {
+	const wmClose = 0x10
+	window, _, _ := getConsoleWindow.Call()
+	if window == 0 {
+		return errors.New("its console has no window to close")
+	}
+	if ok, _, err := postMessage.Call(window, wmClose, 0, 0); ok == 0 {
+		return fmt.Errorf("close the console's window: %w", err)
+	}
+	return nil
 }
 
 // forEachKindOfClaude runs test with an executable and with a batch file that
