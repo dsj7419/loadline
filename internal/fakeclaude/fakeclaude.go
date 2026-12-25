@@ -86,8 +86,10 @@ type Report struct {
 	ConfigDirSet bool
 	// OverrideSet is whether LOADLINE_ACCOUNT was set.
 	OverrideSet bool
-	PID         int
-	WorkDir     string
+	// Starts is LOADLINE_STARTS.
+	Starts  string
+	PID     int
+	WorkDir string
 	// Stdin is what it read, if it was asked to.
 	Stdin string
 	// Interrupts is how many it counted, if it was asked to.
@@ -128,7 +130,7 @@ func run() (code int, err error) {
 	if code, err = exitCode(); err != nil {
 		return 0, err
 	}
-	report := Report{Args: os.Args[1:], PID: os.Getpid()}
+	report := Report{Args: os.Args[1:], PID: os.Getpid(), Starts: os.Getenv("LOADLINE_STARTS")}
 	report.ConfigDir, report.ConfigDirSet = os.LookupEnv("CLAUDE_CONFIG_DIR")
 	_, report.OverrideSet = os.LookupEnv("LOADLINE_ACCOUNT")
 	if report.WorkDir, err = os.Getwd(); err != nil {

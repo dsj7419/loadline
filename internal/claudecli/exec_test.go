@@ -35,7 +35,7 @@ func TestExecEnv_DefaultDirUnsetsInherited(t *testing.T) {
 
 	got := ExecEnv(base, defaultDir, defaultDir)
 
-	want := []string{"PATH=/bin", "HOME=/home/x"}
+	want := []string{"PATH=/bin", "HOME=/home/x", "LOADLINE_STARTS=10"}
 	if !slices.Equal(got, want) {
 		t.Errorf("env = %q, want %q", got, want)
 	}
@@ -51,7 +51,7 @@ func TestExecEnv_OtherDirSetsExactlyOnce(t *testing.T) {
 
 	got := ExecEnv(base, account, defaultDir)
 
-	want := []string{"PATH=/bin", "HOME=/home/x", "CLAUDE_CONFIG_DIR=" + string(account)}
+	want := []string{"PATH=/bin", "HOME=/home/x", "LOADLINE_STARTS=10", "CLAUDE_CONFIG_DIR=" + string(account)}
 	if !slices.Equal(got, want) {
 		t.Errorf("env = %q, want %q", got, want)
 	}
@@ -60,7 +60,7 @@ func TestExecEnv_OtherDirSetsExactlyOnce(t *testing.T) {
 func TestExecEnv_OtherDirAddsWhenNoneInherited(t *testing.T) {
 	got := ExecEnv([]string{"PATH=/bin"}, account, defaultDir)
 
-	want := []string{"PATH=/bin", "CLAUDE_CONFIG_DIR=" + string(account)}
+	want := []string{"PATH=/bin", "LOADLINE_STARTS=10", "CLAUDE_CONFIG_DIR=" + string(account)}
 	if !slices.Equal(got, want) {
 		t.Errorf("env = %q, want %q", got, want)
 	}
@@ -85,6 +85,7 @@ func TestExecEnv_LeavesBaseAndLookalikesAlone(t *testing.T) {
 	want := []string{
 		"MY_CLAUDE_CONFIG_DIR=keep",
 		"=C:=C:\\work",
+		"LOADLINE_STARTS=10",
 		"CLAUDE_CONFIG_DIR=" + string(account),
 	}
 	if !slices.Equal(got, want) {
@@ -95,8 +96,18 @@ func TestExecEnv_LeavesBaseAndLookalikesAlone(t *testing.T) {
 func TestExecEnv_NamesFoldCaseOnWindowsOnly(t *testing.T) {
 	got := ExecEnv([]string{"Claude_Config_Dir=" + string(inherited)}, defaultDir, defaultDir)
 
-	if dropped, want := len(got) == 0, runtime.GOOS == "windows"; dropped != want {
+	if dropped, want := len(got) == 1, runtime.GOOS == "windows"; dropped != want {
 		t.Errorf("env = %q on %s: dropped a differently cased name = %v, want %v", got, runtime.GOOS, dropped, want)
+	}
+}
+
+// A session that loadline start began can have started the server. What that
+// session was given does not count for the claudes that the server runs.
+func TestExecEnv_ReplacesTheCountOfStarts(t *testing.T) {
+	got := ExecEnv([]string{"LOADLINE_STARTS=1", "PATH=/bin", "LOADLINE_STARTS=2"}, defaultDir, defaultDir)
+
+	if want := []string{"PATH=/bin", "LOADLINE_STARTS=10"}; !slices.Equal(got, want) {
+		t.Errorf("env = %q, want %q", got, want)
 	}
 }
 

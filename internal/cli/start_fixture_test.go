@@ -340,7 +340,7 @@ func (f *startFixture) run(cmd *exec.Cmd, part, dir string) started {
 // plain is what claude is given when it runs in dir with args as it would
 // without Loadline.
 func plain(dir string, args ...string) fakeclaude.Report {
-	return fakeclaude.Report{Args: args, WorkDir: dir}
+	return fakeclaude.Report{Args: args, WorkDir: dir, Starts: "1"}
 }
 
 // on is what claude is given when it runs in dir with args on the account that
@@ -349,7 +349,7 @@ func (f *startFixture) on(account, dir string, args ...string) fakeclaude.Report
 	return fakeclaude.Report{
 		Args:      append([]string{"--settings", f.settingsFile()}, args...),
 		ConfigDir: filepath.Join(f.home, account), ConfigDirSet: true,
-		WorkDir: dir,
+		WorkDir: dir, Starts: "1",
 	}
 }
 

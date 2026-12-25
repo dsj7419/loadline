@@ -13,6 +13,18 @@ import (
 	"strings"
 )
 
+// StartsVar is the variable in which loadline start tells the claude it runs
+// how many starts led to it. A claude on PATH can itself run loadline start,
+// which then finds that claude again. So a start that StartLimit others led to
+// runs nothing.
+//
+// A claude that Loadline runs for itself, for an account it chose, gets
+// StartLimit at once: a start that it led to would choose the account anew.
+const (
+	StartsVar  = "LOADLINE_STARTS"
+	StartLimit = 10
+)
+
 // sessionPrefixes start the names of the variables Strip removes. Claude
 // Code reads its configuration and credentials from ANTHROPIC_* and
 // CLAUDE_*, marks its child processes with CLAUDECODE, and exports
@@ -27,9 +39,9 @@ var sessionPrefixes = []string{"ANTHROPIC_", "CLAUDE_", "CLAUDECODE", "OTEL_"}
 // would fail there.
 const gitBashPathVar = "CLAUDE_CODE_GIT_BASH_PATH"
 
-// Strip returns environ, in the form os.Environ gives, without the entries
-// whose names start with ANTHROPIC_, CLAUDE_, CLAUDECODE or OTEL_, except
-// CLAUDE_CODE_GIT_BASH_PATH. Windows treats variable names as
+// Strip returns environ, in the form os.Environ gives, without StartsVar and
+// without the entries whose names start with ANTHROPIC_, CLAUDE_, CLAUDECODE
+// or OTEL_, except CLAUDE_CODE_GIT_BASH_PATH. Windows treats variable names as
 // case-insensitive, so there the names match in any case. It does not modify
 // environ.
 func Strip(environ []string) []string {
@@ -51,8 +63,11 @@ func isSessionVar(name string, foldCase bool) bool {
 	if foldCase {
 		name = strings.ToUpper(name)
 	}
-	if name == gitBashPathVar {
+	switch name {
+	case gitBashPathVar:
 		return false
+	case StartsVar:
+		return true
 	}
 	for _, prefix := range sessionPrefixes {
 		if strings.HasPrefix(name, prefix) {

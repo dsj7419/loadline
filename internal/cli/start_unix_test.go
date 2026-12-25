@@ -40,6 +40,26 @@ func hide(t *testing.T, path string) {
 	t.Cleanup(func() { _ = os.Chmod(above, 0o700) })
 }
 
+// claudeThatStarts makes a claude in the folder dir that runs loadline start
+// with its own arguments, and returns its path. It first adds its config dir to
+// the file calls. After twelve of itself, one within the other, it gives up,
+// with exit code 99.
+func (f *startFixture) claudeThatStarts(dir, calls string) string {
+	f.t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	path := filepath.Join(dir, "claude")
+	f.write(path, "#!/bin/sh\n"+
+		"[ \"$WITHIN\" = xxxxxxxxxxxx ] && exit 99\n"+
+		"export WITHIN=\"${WITHIN}x\"\n"+
+		"echo \"[$CLAUDE_CONFIG_DIR]\" >>'"+calls+"'\n"+
+		"export "+startPartVar+"="+asLoadline+"\n"+
+		"exec '"+exe+"' start \"$@\"\n")
+	return path
+}
+
 // A shell says in PWD how the user went to the folder, and other programs
 // write it as they like.
 func TestStart_ReadsPWDAsAPath(t *testing.T) {

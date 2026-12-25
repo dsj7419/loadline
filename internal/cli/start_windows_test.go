@@ -73,6 +73,26 @@ func (f *startFixture) npmClaude(dir string) string {
 	return path
 }
 
+// claudeThatStarts makes a claude in the folder dir that runs loadline start
+// with its own arguments, and returns its path. It first adds its config dir to
+// the file calls. After twelve of itself, one within the other, it gives up,
+// with exit code 99.
+func (f *startFixture) claudeThatStarts(dir, calls string) string {
+	f.t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	path := filepath.Join(dir, "claude.cmd")
+	f.write(path, "@echo off\r\n"+
+		"if \"%WITHIN%\"==\"xxxxxxxxxxxx\" exit /b 99\r\n"+
+		"set WITHIN=%WITHIN%x\r\n"+
+		"echo [%CLAUDE_CONFIG_DIR%]>>\""+calls+"\"\r\n"+
+		"set "+startPartVar+"="+asLoadline+"\r\n"+
+		"\""+exe+"\" start %*\r\n")
+	return path
+}
+
 // cmd.exe, which runs a claude.cmd, would act on some characters of its
 // arguments. It does so for a user who runs the claude.cmd in a shell too, so
 // that is no way out.

@@ -9,11 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/foreground"
+	"github.com/dsj7419/loadline/internal/sessionenv"
 	"github.com/dsj7419/loadline/internal/startplan"
 	"github.com/dsj7419/loadline/internal/termtext"
 )
@@ -32,6 +34,7 @@ const (
 		"command claude (bash, zsh), claude.exe (PowerShell on Windows), or claude.cmd there if npm installed it."
 	adviceNoClaude     = "; have claude on PATH, or set claudePath in config.json to its absolute path"
 	adviceWrongPath    = "; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH"
+	adviceLeadsBack    = " leads back to loadline start; set claudePath in config.json to the real claude"
 	adviceNoBatch      = "use Claude Code's native installer and set claudePath in config.json to its claude.exe"
 	adviceTypeIt       = "leave that argument out and type it in claude instead, or " + adviceNoBatch
 	adviceNoPathPrefix = `write that path without the \\?\ in front, as C:\... or \\server\..., in claudePath in config.json or in the PATH entry that leads there`
@@ -135,6 +138,17 @@ func prepareStart(args []string) preparation {
 		return p.refuse(exitCannotRun, err)
 	}
 
+	starts := startsSoFar()
+	if starts >= sessionenv.StartLimit {
+		// Whoever called may quote only the beginning of what start says.
+		p.notices = nil
+		return p.refuse(exitCannotRun, fmt.Errorf("%s%s (config.json is %s)", p.claude, adviceLeadsBack, paths.ConfigFile))
+	}
+	// planStart hands this process's environment on to claude.
+	if err := os.Setenv(sessionenv.StartsVar, strconv.Itoa(starts+1)); err != nil {
+		return p.refuse(exitRefused, err)
+	}
+
 	p.plan, err = planStart(cfg, home, args)
 	if err != nil {
 		return p.refuse(exitRefused, fmt.Errorf("%w (config.json is %s)", err, paths.ConfigFile))
@@ -157,6 +171,16 @@ func absoluteHome() (string, error) {
 		return "", fmt.Errorf("the path of the home directory, %s, is not absolute", home)
 	}
 	return home, nil
+}
+
+// startsSoFar returns how many starts led to this one, as the last of them
+// left it in the environment. What none of them can have left counts as none.
+func startsSoFar() int {
+	starts, err := strconv.Atoi(os.Getenv(sessionenv.StartsVar))
+	if err != nil || starts < 0 || starts > sessionenv.StartLimit {
+		return 0
+	}
+	return starts
 }
 
 // planStart decides how to run claude in the working folder. A path of the
