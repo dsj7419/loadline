@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -14,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/install"
 )
 
@@ -292,9 +292,8 @@ func link(t *testing.T, path, target string) {
 	if info, statErr := os.Stat(target); statErr != nil || !info.IsDir() {
 		target = filepath.Dir(target)
 	}
-	//nolint:gosec // G204: the paths are the test's own temporary folders
-	if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", path, target).CombinedOutput(); err != nil {
-		t.Fatalf("mklink /J %s %s: %v %s", path, target, err, out)
+	if err := fslink.LinkDir(path, target); err != nil {
+		t.Fatal(err)
 	}
 }
 
