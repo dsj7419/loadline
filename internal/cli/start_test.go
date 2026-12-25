@@ -134,6 +134,14 @@ func TestStart_AnotherConfigErrorOnlyWarns(t *testing.T) {
 	// The file then assigns no folder, and the warning is all that says so.
 	f.configureBroken(map[string]any{"projects": []map[string]string{}, "project": []map[string]string{project(f.work, "Work")}})
 	check(f.start(f.work), plain(f.work), `"project"`, "")
+
+	// It comes first when start then refuses, too.
+	f.env["LOADLINE_ACCOUNT"] = "Nope"
+	got := f.start(f.work)
+	checkRefused(t, got, 125, `"project"`, "Nope")
+	if !strings.HasPrefix(got.stderr, "loadline: warning: ") {
+		t.Errorf("start said %q, want the warning first", got.stderr)
+	}
 }
 
 // The path without links decides, as it does on the dashboard, and only when
@@ -378,6 +386,26 @@ func TestStart_InterruptedBeforeClaudeRuns(t *testing.T) {
 	checkRefused(t, got, 125)
 	if want := "loadline: account Work (Client work)\nloadline: interrupted before claude was started\n"; got.stderr != want {
 		t.Errorf("start said %q, want %q", got.stderr, want)
+	}
+}
+
+// A drive whose server is gone can keep start waiting for many seconds, or for
+// good. Ctrl+C ends start all the same, and nothing comes after it: no word of
+// what start had found out by then, and no claude.
+func TestStart_InterruptedWhileItLooksForTheAccount(t *testing.T) {
+	for _, drive := range []string{asStuck, asAnsweredLate} {
+		t.Run(drive, func(t *testing.T) {
+			f := newStartFixture(t)
+			// The config has a fault to warn of.
+			f.configureBroken(map[string]any{"retentionDays": 0})
+
+			got := f.startAs(drive, f.work)
+
+			checkRefused(t, got, 125)
+			if want := "loadline: interrupted before claude was started\n"; got.stderr != want {
+				t.Errorf("start said %q, want %q", got.stderr, want)
+			}
+		})
 	}
 }
 

@@ -18,6 +18,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"go.uber.org/goleak"
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
@@ -45,6 +48,14 @@ const (
 	// folder without links, and asLost of one that finds no path at all.
 	asLostPhysical = "lost physical folder"
 	asLost         = "lost folder"
+	// asStuck is that of a loadline that Ctrl+C reaches as it looks for the
+	// path of its folder without links, on a drive that never answers. For
+	// asAnsweredLate the drive does answer, once loadline has ended.
+	asStuck        = "a drive that never answers"
+	asAnsweredLate = "a drive that answers late"
+	// waitedForDrive is the exit code of both when loadline does not end before
+	// the drive answers.
+	waitedForDrive = 119
 )
 
 // errLost is why a loadline does not find a path of its folder.
@@ -68,6 +79,33 @@ var startParts = map[string]func() int{
 		defer cli.LoseTypedWorkDir(errLost)()
 		return loadline(context.Background(), os.Stderr)
 	},
+	asStuck: func() int { return interruptedAtTheDrive(nil) },
+	asAnsweredLate: func() int {
+		answer := make(chan struct{})
+		code := interruptedAtTheDrive(answer)
+		close(answer)
+		// Whatever start left behind now goes on to its end.
+		for goleak.Find() != nil {
+			runtime.Gosched()
+		}
+		return code
+	},
+}
+
+// interruptedAtTheDrive is loadline on a drive that answers when answer is
+// closed, and Ctrl+C while it waits for that.
+func interruptedAtTheDrive(answer <-chan struct{}) int {
+	ctx, interrupt := context.WithCancel(context.Background())
+	defer interrupt()
+	cli.BeforePhysicalWorkDir(func() {
+		interrupt()
+		select {
+		case <-answer:
+		case <-time.After(fakeclaude.CountLimit):
+			os.Exit(waitedForDrive)
+		}
+	})
+	return loadline(ctx, os.Stderr)
 }
 
 func loadline(ctx context.Context, stderr io.Writer) int {

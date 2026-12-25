@@ -36,6 +36,8 @@ const (
 	adviceNoPathPrefix = `write that path without the \\?\ in front, in claudePath in config.json or in the PATH entry that leads there`
 )
 
+var errInterrupted = errors.New("interrupted before claude was started")
+
 // runStart runs claude with args in the account that the working folder is
 // assigned to, and returns its exit code. When it is in doubt it runs nothing,
 // because a session on the wrong account is worse than none.
@@ -56,44 +58,88 @@ func runStart(ctx context.Context, args []string, stdio IO) int {
 
 // startClaude is runStart, but returns why claude did not run with the exit
 // code that says so.
+//
+// Preparing the start can take many seconds, or never end: the config, the
+// folders and claude can each be on a drive whose server is gone. So it goes on
+// by itself while startClaude also waits for a Ctrl+C. What such an interrupt
+// leaves behind needs no clean-up, because the process ends.
 func startClaude(ctx context.Context, args []string, say func(text string)) (int, error) {
-	home, err := absoluteHome()
-	if err != nil {
-		return exitRefused, err
-	}
-	paths, err := config.DefaultPaths()
-	if err != nil {
-		return exitRefused, err
-	}
-	cfg, warning, err := config.LoadAccountMap(paths.ConfigFile, home)
-	if err != nil {
-		return exitRefused, fmt.Errorf("cannot read the account map: %w%s", err, adviceBrokenMap)
-	}
-	if warning != nil {
-		say(fmt.Sprintf("warning: %v; start goes on with the accounts and projects that the file does hold", warning))
+	prepared := make(chan preparation, 1)
+	go func() { prepared <- prepareStart(args) }()
+	var p preparation
+	select {
+	case <-ctx.Done():
+		return exitRefused, errInterrupted
+	case p = <-prepared:
 	}
 
-	claude, err := claudecli.Locate(cfg.ClaudePath)
-	switch {
-	case errors.Is(err, exec.ErrNotFound):
-		return exitNotFound, fmt.Errorf("%w%s", err, adviceNoClaude)
-	case err != nil:
-		return exitCannotRun, err
+	for _, notice := range p.notices {
+		say(notice)
 	}
-
-	plan, err := planStart(cfg, home, args)
-	if err != nil {
-		return exitRefused, fmt.Errorf("%w (config.json is %s)", err, paths.ConfigFile)
-	}
-	if plan.By != startplan.ByNothing {
-		say(accountNotice(plan))
+	if p.err != nil {
+		return p.code, p.err
 	}
 	// A Ctrl+C from here on is claude's to act on. One that came before has to
 	// count now, as nothing asks for it later.
 	if ctx.Err() != nil {
-		return exitRefused, errors.New("interrupted before claude was started")
+		return exitRefused, errInterrupted
 	}
-	return runClaude(claude, plan, len(plan.Args)-len(args)) //nolint:contextcheck,nolintlint // ctx ends at the first Ctrl+C, which claude outlives; only on Windows is there anything to pass it to
+	return runClaude(p.claude, p.plan, len(p.plan.Args)-len(args)) //nolint:contextcheck,nolintlint // ctx ends at the first Ctrl+C, which claude outlives; only on Windows is there anything to pass it to
+}
+
+// preparation is what prepareStart has found out.
+type preparation struct {
+	// notices are what to tell the user first, whether claude runs or not.
+	notices []string
+	// claude is the path of the claude to run, and plan says how.
+	claude string
+	plan   startplan.Plan
+	// err is why claude is not to run, and code the exit code that says so.
+	code int
+	err  error
+}
+
+func (p preparation) refuse(code int, err error) preparation {
+	p.code, p.err = code, err
+	return p
+}
+
+// prepareStart finds out how to run claude with args in the working folder. It
+// leaves what there is to say to startClaude, which may have stopped waiting.
+func prepareStart(args []string) preparation {
+	var p preparation
+	home, err := absoluteHome()
+	if err != nil {
+		return p.refuse(exitRefused, err)
+	}
+	paths, err := config.DefaultPaths()
+	if err != nil {
+		return p.refuse(exitRefused, err)
+	}
+	cfg, warning, err := config.LoadAccountMap(paths.ConfigFile, home)
+	if err != nil {
+		return p.refuse(exitRefused, fmt.Errorf("cannot read the account map: %w%s", err, adviceBrokenMap))
+	}
+	if warning != nil {
+		p.notices = append(p.notices, fmt.Sprintf("warning: %v; start goes on with the accounts and projects that the file does hold", warning))
+	}
+
+	p.claude, err = claudecli.Locate(cfg.ClaudePath)
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		return p.refuse(exitNotFound, fmt.Errorf("%w%s", err, adviceNoClaude))
+	case err != nil:
+		return p.refuse(exitCannotRun, err)
+	}
+
+	p.plan, err = planStart(cfg, home, args)
+	if err != nil {
+		return p.refuse(exitRefused, fmt.Errorf("%w (config.json is %s)", err, paths.ConfigFile))
+	}
+	if p.plan.By != startplan.ByNothing {
+		p.notices = append(p.notices, accountNotice(p.plan))
+	}
+	return p
 }
 
 // absoluteHome returns the user's home directory, which the folders of accounts
