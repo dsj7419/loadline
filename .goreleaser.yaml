@@ -1,5 +1,6 @@
 # Release builds: run by .github/workflows/release.yml for a v* tag. Check a
 # change locally with `goreleaser check` and `goreleaser release --snapshot --clean`.
+# The second needs Syft on the PATH, or `--skip=sbom`.
 version: 2
 
 project_name: loadline
@@ -37,13 +38,54 @@ archives:
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     # Each file is archived with the same owner, mode and time wherever and
     # whenever it was checked out, so the same commit always builds the same
-    # archives, and checksums.txt with them.
+    # archives. checksums.txt differs from build to build all the same: it also
+    # lists the SBOMs, which hold the time they were made and a random ID.
     files:
       - src: LICENSE
         info: &docinfo { owner: root, group: root, mode: 0644, mtime: "{{ .CommitDate }}" }
       - { src: README.md, info: *docinfo }
       - { src: CHANGELOG.md, info: *docinfo }
       - { src: THIRD_PARTY_NOTICES.md, info: *docinfo }
+
+source:
+  enabled: true
+  name_template: "{{ .ProjectName }}_{{ .Version }}_source"
+  prefix_template: "{{ .ProjectName }}_{{ .Version }}/"
+
+# An SBOM for each archive and for the source archive, and one for the
+# dashboard: its npm packages are bundled into the binary, where Syft cannot
+# tell them. The release-check job in ci.yml compares each with Go's record in
+# the binary, or with go.mod, npm's lock file and the workflows.
+sboms:
+  - id: archives
+    artifacts: archive
+    documents:
+      - "{{ .ArtifactName }}.sbom.json"
+    # GoReleaser's default arguments include --enrich all, with which Syft looks
+    # packages up on the network. With file: it never takes the name of an
+    # archive for that of a container image.
+    args: ["scan", "file:$artifact", "--output", "spdx-json@2.3=$document"]
+    # By default Syft also looks for a newer version of itself, and may run the
+    # go command on a go.mod, which can download modules.
+    env: &offline
+      - SYFT_CHECK_FOR_APP_UPDATE=false
+      - SYFT_GOLANG_USE_PACKAGES_LIB=false
+  - id: source
+    artifacts: source
+    documents:
+      - "{{ .ArtifactName }}.sbom.json"
+    args: ["scan", "file:$artifact", "--output", "spdx-json@2.3=$document"]
+    env: *offline
+  - id: dashboard
+    artifacts: any
+    documents:
+      - "{{ .ProjectName }}_{{ .Version }}_dashboard.sbom.json"
+    # Syft runs in dist. It leaves out what the lock file marks as needed for
+    # development only, and release-check goes by the same marks. It is the
+    # dashboard's own build, web/build.mjs, that fails when something in the
+    # bundle has that mark.
+    args: ["scan", "file:../web/package-lock.json", "--output", "spdx-json@2.3=$document"]
+    env: *offline
 
 checksum:
   name_template: checksums.txt
@@ -57,16 +99,26 @@ changelog:
   disable: true
 
 release:
-  # The release workflow publishes it once the archives are attested. A rerun
-  # replaces the draft a failed run left behind.
+  # The release workflow publishes it once the archives and their SBOMs are
+  # attested. A rerun replaces the draft a failed run left behind.
   draft: true
   replace_existing_draft: true
   prerelease: auto
   header: |
     See [CHANGELOG.md](https://github.com/dsj7419/loadline/blob/{{ .Tag }}/CHANGELOG.md) for what changed.
 
-    Every archive and `checksums.txt` carries a build provenance attestation. To check one after downloading it:
+    Every archive and `checksums.txt` carries a build provenance attestation, which says which commit and workflow built it. To check one after downloading it, here the archive for Linux on amd64:
 
     ```
-    gh attestation verify <archive> --repo dsj7419/loadline
+    gh attestation verify loadline_{{ .Version }}_linux_amd64.tar.gz --repo dsj7419/loadline
     ```
+
+    Every archive also carries an attested SBOM, the list of what is inside it, as SPDX 2.3 JSON. To check it:
+
+    ```
+    gh attestation verify loadline_{{ .Version }}_linux_amd64.tar.gz --repo dsj7419/loadline --predicate-type https://spdx.dev/Document/v2.3
+    ```
+
+    The SBOMs are below too: `.sbom.json` after an archive's name lists its Go modules, and `loadline_{{ .Version }}_dashboard.sbom.json` the npm packages of the dashboard in every binary.
+
+    The two "Source code" files that GitHub adds below carry no attestation. `loadline_{{ .Version }}_source.tar.gz` is the source archive that does.

@@ -15,11 +15,19 @@ Loadline needs Claude Code 2.1.300 or later, on Windows, macOS or Linux.
 
 1. Download the archive for your system from the
    [releases page](https://github.com/dsj7419/loadline/releases) and extract it. Each archive and
-   `checksums.txt` carries a build provenance attestation, which you can check with the GitHub CLI:
+   `checksums.txt` carries a build provenance attestation, which says which commit and workflow
+   built it, and each archive an attested SBOM, the list of what is inside it. You can check both
+   with the GitHub CLI, here for 0.2.0 on Linux:
 
    ```sh
-   gh attestation verify loadline_<version>_<os>_<arch>.tar.gz --repo dsj7419/loadline
+   gh attestation verify loadline_0.2.0_linux_amd64.tar.gz --repo dsj7419/loadline
+   gh attestation verify loadline_0.2.0_linux_amd64.tar.gz --repo dsj7419/loadline --predicate-type https://spdx.dev/Document/v2.3
    ```
+
+   The SBOMs, in SPDX 2.3 JSON, are on the release's page too: `.sbom.json` after an archive's name
+   lists its Go modules, and `loadline_0.2.0_dashboard.sbom.json` the npm packages of the dashboard,
+   which is in every binary. The two "Source code" files that GitHub adds to a release carry no
+   attestation; `loadline_0.2.0_source.tar.gz` is the source archive that does.
 
    On macOS, a binary downloaded through a browser is quarantined; once you have verified it,
    clear that with `xattr -d com.apple.quarantine ./loadline`.
