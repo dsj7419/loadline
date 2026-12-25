@@ -8,6 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
@@ -65,6 +66,7 @@ func TestEditingSettings_AnInterruptEndsTheWait(t *testing.T) {
 		for command, says := range tc.says {
 			t.Run(command+" "+tc.name, func(t *testing.T) {
 				first, second, port := twoConfigDirs(t, command)
+				first, second = resolvedDir(t, first), resolvedDir(t, second)
 				held := first
 				if tc.second {
 					held = second
@@ -110,4 +112,21 @@ func TestEditingSettings_AnInterruptEndsTheWait(t *testing.T) {
 			})
 		}
 	}
+}
+
+// resolvedDir returns dir resolved to the real path the commands name, as
+// Apply does when it replaces a file: EvalSymlinks, and the system's own
+// answer (FinalPath) where EvalSymlinks cannot, as above a junction. A CI
+// runner's temporary folder has a second spelling (a short 8.3 name) that a
+// command's message carries but twoConfigDirs' path does not.
+func resolvedDir(t *testing.T, dir string) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		resolved, err = fsperm.FinalPath(dir)
+	}
+	if err != nil {
+		t.Fatalf("resolve %s: %v", dir, err)
+	}
+	return resolved
 }

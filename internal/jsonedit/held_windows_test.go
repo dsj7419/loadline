@@ -259,7 +259,7 @@ func TestApply_GivesUpOnAFileItMayNotReplace(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := realTempDir(t)
 			path := filepath.Join(dir, "settings.json")
 			original := []byte(`{"model": "opus"}`)
 			writeFile(t, path, original)
@@ -385,7 +385,7 @@ func TestApply_StopsWhenTheFileChangesBetweenTwoTries(t *testing.T) {
 // A file that cannot be read once the tries are over may hold anything, so the
 // backup stays and the error says where.
 func TestApply_KeepsTheBackupOfAFileItCannotReadAgain(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
+	path := filepath.Join(realTempDir(t), "settings.json")
 	original := []byte(`{"model": "opus"}`)
 	writeFile(t, path, original)
 
@@ -459,7 +459,7 @@ func TestApply_NamesABackupItCannotRemove(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "settings.json")
+			path := filepath.Join(realTempDir(t), "settings.json")
 			original := []byte(`{"model": "opus"}`)
 			writeFile(t, path, original)
 			jsonedit.SetRename(t, func(string, string) error {
@@ -488,7 +488,7 @@ func TestApply_NamesABackupItCannotRemove(t *testing.T) {
 // Windows refuses to replace a read-only file however long one waits, so
 // Apply says so at once and leaves the file read-only.
 func TestApply_DoesNotWaitForAReadOnlyFile(t *testing.T) {
-	dir := t.TempDir()
+	dir := realTempDir(t)
 	path := filepath.Join(dir, "settings.json")
 	original := []byte(`{"model": "opus"}`)
 	writeFile(t, path, original)
@@ -588,7 +588,7 @@ func TestApply_AnInterruptEndsTheWait(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := realTempDir(t)
 			path := filepath.Join(dir, "settings.json")
 			original := []byte(`{"model": "opus"}`)
 			writeFile(t, path, original)
@@ -897,7 +897,7 @@ func TestApply_NamesANewFileItCannotRemove(t *testing.T) {
 		"where there is none": nil,
 	} {
 		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := realTempDir(t)
 			path := filepath.Join(dir, "settings.json")
 			want := []string{}
 			if original != nil {
@@ -940,7 +940,7 @@ func TestApply_NamesANewFileItCannotRemove(t *testing.T) {
 // Apply cannot tell whether a file that it may not open is the one it made, so
 // it leaves that one and names it.
 func TestApply_NamesANewFileItMayNotOpen(t *testing.T) {
-	dir := t.TempDir()
+	dir := realTempDir(t)
 	path := filepath.Join(dir, "settings.json")
 	original := []byte(`{"model": "opus"}`)
 	writeFile(t, path, original)
@@ -967,7 +967,7 @@ func TestApply_NamesANewFileItMayNotOpen(t *testing.T) {
 // A new file that stays beside one that changed is named together with the
 // backup of what that one held.
 func TestApply_NamesBothFilesThatStay(t *testing.T) {
-	dir := t.TempDir()
+	dir := realTempDir(t)
 	path := filepath.Join(dir, "settings.json")
 	original := []byte(`{"model": "opus"}`)
 	writeFile(t, path, original)
@@ -993,6 +993,45 @@ func TestApply_NamesBothFilesThatStay(t *testing.T) {
 	}
 }
 
+// A settings file reached through a junction is the real file to another
+// program, so Apply names the real path where it acts on the file (the replace
+// error) and the path it was given where it speaks of that file to the person
+// (the backup it names and returns). This pins the two spellings, which a
+// temporary folder of one spelling cannot tell apart.
+func TestApply_NamesTheRealFileButTheGivenBackupThroughAJunction(t *testing.T) {
+	root := realTempDir(t)
+	realDir := filepath.Join(root, "real")
+	link := filepath.Join(root, "link")
+	if err := os.Mkdir(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fspermtest.Junction(t, link, realDir)
+	given := filepath.Join(link, "settings.json")
+	original := []byte(`{"model": "opus"}`)
+	writeFile(t, given, original)
+	jsonedit.SetRename(t, func(string, string) error {
+		writeFile(t, given, []byte(`{"model": "sonnet"}`))
+		return errNoRename
+	})
+
+	backup, err := jsonedit.Apply(context.Background(), given, original, []byte(`{}`), applyTime)
+
+	resolved := filepath.Join(realDir, "settings.json")
+	if resolved == given {
+		t.Fatalf("the junction did not change the spelling: %s", resolved)
+	}
+	want := "replace " + resolved + ": the disk is full (what it held before is kept in " + given + backupSuffix + ")"
+	if !errors.Is(err, errNoRename) || err.Error() != want {
+		t.Errorf("Apply = %q,\nwant %q", err, want)
+	}
+	if backup != given+backupSuffix {
+		t.Errorf("backup = %q, want it named by the given path %q", backup, given+backupSuffix)
+	}
+	if got := readFile(t, backup); !bytes.Equal(got, original) {
+		t.Errorf("the backup holds %s, want the original settings", got)
+	}
+}
+
 // A dotfiles tool can point the config folder, or the settings file itself,
 // elsewhere while Apply waits. The edit was planned for the settings that the
 // path led to then, so neither those nor the others are written, even if both
@@ -1001,10 +1040,7 @@ func TestApply_StopsWhenThePathLeadsElsewhere(t *testing.T) {
 	original := []byte(`{"model": "opus"}`)
 	folders := func(t *testing.T) (root, before, after string) {
 		t.Helper()
-		root, err := filepath.EvalSymlinks(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
+		root = realTempDir(t)
 		before, after = filepath.Join(root, "before"), filepath.Join(root, "after")
 		for _, dir := range []string{before, after} {
 			if err := os.Mkdir(dir, 0o700); err != nil {
@@ -1125,7 +1161,7 @@ func TestApply_CleansUpInTheFolderThatThePathLedTo(t *testing.T) {
 // Someone can save the file while Apply still waits to remove its backup. By
 // then that is the only copy of what the file held, so it stays.
 func TestApply_KeepsTheBackupOfAFileThatChangesWhileItCleansUp(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
+	path := filepath.Join(realTempDir(t), "settings.json")
 	original, theirs := []byte(`{"model": "opus"}`), []byte(`{"model": "sonnet"}`)
 	writeFile(t, path, original)
 
