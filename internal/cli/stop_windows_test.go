@@ -16,6 +16,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/exetest"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
 // powerShellLine returns the line of the instruction that PowerShell is to
@@ -84,7 +85,14 @@ func TestOldServerInstruction_SelectsTheServerListeningOnThePort(t *testing.T) {
 			t.Helper()
 			exe := filepath.Join(t.TempDir(), name, "bin", "loadline.exe")
 			server := exetest.Serve(t, exe, port)
-			if err := os.Rename(exe, exe+".old"); err != nil {
+			// A virus scanner can hold the new binary for a moment. Install
+			// waits that out as well.
+			var err error
+			waitWithin(t, hangBound, "the running binary to be let go of", func() bool {
+				err = os.Rename(exe, exe+".old")
+				return !fspermtest.IsSharingViolation(err)
+			})
+			if err != nil {
 				t.Fatalf("move the running binary aside: %v", err)
 			}
 			exetest.Run(t, exe)
