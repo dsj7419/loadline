@@ -1,0 +1,16 @@
+# loadline shell-init zsh: claude runs on the account its folder is assigned to.
+# It comes from `eval "$(loadline shell-init zsh)"` in your profile; delete that line to stop.
+function claude {
+  if [ -x 'C:/Users/Example User/AppData/Local/loadline/bin/loadline.exe' ]; then
+    'C:/Users/Example User/AppData/Local/loadline/bin/loadline.exe' start ${1+"$@"}
+  else
+    printf 'loadline: not found at %s; running claude without it, on the account your shell is set to\n' 'C:/Users/Example User/AppData/Local/loadline/bin/loadline.exe' >&2
+    command claude ${1+"$@"}
+  fi
+}
+( if found=$(alias claude 2>/dev/null); then
+  found=${found#alias }
+  before="(noglob|nocorrect)[[:blank:]]+|[A-Za-z_][A-Za-z0-9_]*=[^[:blank:];&|]*[[:blank:]]+"
+  leads="^claude='?[[:blank:]]*($before)*\\\\?claude('?\$|[[:blank:]])"
+  [[ $found =~ $leads ]] || printf 'loadline: the alias %s can go past Loadline, and claude then runs without the account of its folder; delete that alias\n' "$found" >&2
+fi )

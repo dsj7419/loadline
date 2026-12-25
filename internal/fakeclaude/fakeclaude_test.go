@@ -95,6 +95,23 @@ func TestMain_ReportsVariablesThatAreNotSet(t *testing.T) {
 	}
 }
 
+func TestMain_PrintsTheBytesOfAFile(t *testing.T) {
+	const contents = "é\n\x00 no line end"
+	file := filepath.Join(t.TempDir(), "output")
+	if err := os.WriteFile(file, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := command(t, fakeclaude.Install(t, t.TempDir()), []string{
+		fakeclaude.ReportVar + "=" + filepath.Join(t.TempDir(), "report"),
+		fakeclaude.StdoutVar + "=first\n",
+		fakeclaude.StdoutFileVar + "=" + file,
+	})
+
+	if got, err := cmd.Output(); err != nil || string(got) != "first\n"+contents {
+		t.Errorf("it printed %q (%v), want %q", got, err, "first\n"+contents)
+	}
+}
+
 // A run of claude that no test meant has no report to write. It must still
 // meet the stand-in that fails the test run, which this one takes no part of.
 func TestInvoked_LeavesARunWithoutAReportToTheSeal(t *testing.T) {

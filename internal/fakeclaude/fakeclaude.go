@@ -49,6 +49,9 @@ const (
 	ReportVar = "FAKE_CLAUDE_REPORT"
 	// StdoutVar is what it prints on its standard output.
 	StdoutVar = "FAKE_CLAUDE_STDOUT"
+	// StdoutFileVar names a file whose bytes it prints after that. They can hold
+	// a zero byte, which no variable can.
+	StdoutFileVar = "FAKE_CLAUDE_STDOUT_FILE"
 	// ReadStdinVar, when it is 1, has it read its standard input to the end.
 	ReadStdinVar = "FAKE_CLAUDE_READ_STDIN"
 	// CountUntilVar names a file that it waits for, counting interrupts until
@@ -139,6 +142,11 @@ func run() (code int, err error) {
 	if _, err := io.WriteString(os.Stdout, os.Getenv(StdoutVar)); err != nil {
 		return 0, fmt.Errorf("print: %w", err)
 	}
+	if path := os.Getenv(StdoutFileVar); path != "" {
+		if err := printFile(path); err != nil {
+			return 0, err
+		}
+	}
 	if os.Getenv(ReadStdinVar) == "1" {
 		input, err := io.ReadAll(os.Stdin)
 		if err != nil {
@@ -155,6 +163,18 @@ func run() (code int, err error) {
 		return 0, fmt.Errorf("write the report: %w", err)
 	}
 	return code, nil
+}
+
+// printFile prints the bytes of the file at path as they are.
+func printFile(path string) error {
+	contents, err := os.ReadFile(path) //nolint:gosec // G304: a file of the test's own
+	if err != nil {
+		return fmt.Errorf("read what to print: %w", err)
+	}
+	if _, err := os.Stdout.Write(contents); err != nil {
+		return fmt.Errorf("print: %w", err)
+	}
+	return nil
 }
 
 // claim makes the report at path this run's own, or fails when another run has
