@@ -11,9 +11,36 @@ All notable changes to Loadline are recorded here. The format follows
 - When no server answers on the configured port, but one on another port holds the data directory,
   `loadline doctor` and `loadline stop` name that one and say how to stop it. For one that a change
   of `port` left on the old port, the doctor says to run `loadline install`, which moves it. (#91)
+- An account's `label` in `config.json` can no longer hold a control character, such as a line break
+  within it, or a hidden format character, such as a zero-width space or a right-to-left override:
+  it could make the text around it read as something else. Loadline refuses such a config and names
+  the character. An upgrade stops there: `loadline install` changes nothing and leaves the old
+  server running until you correct the label. It now does so with `--port` as well, for any config
+  that Loadline cannot load; before, it stopped the old server, and the new one could not start.
+  The two joiners, U+200C and U+200D, are still taken, as joined emoji and words in Persian and
+  several Indian scripts need them. The flags of England, Scotland and Wales are refused, though
+  0.1.1 took them: they are spelled with hidden characters that can carry invisible text. (#134)
+- When `config.json` holds `accounts` twice, the last list replaces the first one whole. An account
+  in it used to take what it left out, such as its label, from the first list's account at the same
+  place. (#133)
+- The error for a value of the wrong type in `config.json` names its key and what it must be, as
+  `accounts[1].label: must be a string, not a number`, instead of a type in Loadline's code. (#133)
 
 ### Fixed
 
+- `loadline status` and `loadline doctor` print a name with a joined emoji, such as a family, or a
+  Persian word as it is. They left out the joiners in it, U+200C and U+200D, which took the emoji
+  apart and misspelled the word. (#133)
+- The table of `loadline status` and the checks of `loadline doctor` show a space for a line
+  separator, U+2028, or a paragraph separator, U+2029, in a name or a folder. They printed the
+  character itself, at which some terminals break the line. (#149)
+- `loadline install` installs nothing when the `port` in `config.json` changes while it waits for your
+  answer, and says to run it again. It used to move the server to the new port and point the settings
+  at the old one. When the environment names no home directory, or one that is not there, it leaves
+  the old server running, as the new one could not start, and says what to run. (#134)
+- Ctrl+C while `loadline install` waits for your answer now keeps it from installing anything, whatever
+  you answer then. Pressed while it writes, it ends with an error that says how to replace a server
+  that still runs. Before, install went on, left the old server running and reported success. (#134)
 - On Windows, install and `loadline doctor` skip a `PATH` entry that names no folder, such as `\\`
   or `\\host`, when they look for Git Bash. They looked for a `git.exe` in it, and could wait for
   seconds while Windows searched the network for that host. (#92)
@@ -54,8 +81,34 @@ All notable changes to Loadline are recorded here. The format follows
 - On Windows, a browser given as a batch file is refused when its path holds a character that
   `cmd.exe`, which runs it, can act on, as a folder named `R&D`, `Tools(x64)` or `100%` does.
   Before, `cmd.exe` could run another program in its place, or the dashboard did not open and
-  Loadline did not say so. The refusal names the character: move the batch file to a folder with a
-  plain name, or set `browser` to the browser's own program. (#92)
+  Loadline did not say so. The refusal names the character and says to set `browser` to the
+  browser's own program; moving the batch file to a folder with a plain name works too. (#92)
+- `claudePath` must be an absolute path, or a name to look up on `PATH`, such as `claude`. Any other
+  path, such as `bin/claude`, or `C:claude` and `\tools\claude.exe` on Windows, led to another file
+  from each folder Loadline ran in, and is now refused: set the absolute path. Nor does Loadline
+  ever run a `claude` that it finds through the folder it runs in: in that folder itself, where
+  Windows looks before `PATH`, or behind a `PATH` entry that is not absolute. `GODEBUG` set to
+  `execerrdot=0` used to allow that. `loadline.log` and `loadline doctor` name what was refused and
+  say what to set. (#135)
+- On Windows, a `claude.cmd`, such as npm's, runs with a bracket, a comma, a semicolon or an equals
+  sign in its path, as in `C:\Tools(x64)`, however `claudePath` leads to it. Before, with
+  `claudePath` empty or an absolute path, `cmd.exe`, which runs it, could end its path there and run
+  another program, and from a folder such as `C:\R&D` it went on to run what the rest of the path
+  led to from the folder Loadline ran in. A `claude.cmd` that Windows finds and `cmd.exe` did not,
+  such as `claude.cmd.` with a dot after it, runs now too. (#136)
+- On Windows, a `claude.cmd` with an `&`, a `^` or a `%` in its path is refused, since `cmd.exe`, or
+  npm's `claude.cmd` itself, still misreads these. That includes setups that ran before: a `%`, or
+  any of the three with `claudePath` set to `claude`. Set `claudePath` to claude's own `claude.exe`,
+  or have claude in a folder without that character. A `claude.cmd` behind a `PATH` entry that begins
+  with `\\?\` is refused too, although it ran with `claudePath` set to `claude`: write the entry
+  without the `\\?\`, and one on a share as `\\server\share`. `loadline.log` and `loadline doctor`
+  name the character and say what to do. (#136)
+- On Windows, what a `claude.cmd` calls by name, as npm's can call `node`, is no longer looked for
+  in the folder Loadline runs in, or behind a `PATH` entry that is not absolute; claude and what it
+  starts get `PATH` without those entries. The current folder is not searched at all, so a
+  `claude.cmd` that goes to a folder of its own and calls a program there needs `.\` in front of the
+  program's name. Nor does `cmd.exe` first run the commands in the registry's `AutoRun` value: a
+  `claude.cmd` that needs what they set, such as `node` on `PATH`, has to set it itself. (#136)
 - Between a change of `port` and the next `loadline install`, a server that a hook starts leaves
   quietly when the new port is taken and nothing answers there, instead of logging that another
   program has it: as a rule that is another server like it, waiting for the one on the old port. A
@@ -65,6 +118,15 @@ All notable changes to Loadline are recorded here. The format follows
   `"demo": true`. (#91)
 - Ctrl+C stops `loadline serve` at once while it waits for another server to let go of the data
   directory. Before, it exited only once that wait, of up to ten seconds, was over. (#65)
+- On Windows, a computer that stalls for a moment while one of Loadline's files is being deleted no
+  longer makes the server or `loadline install` refuse the data directory with "Access is denied".
+  A stall used to count as time spent waiting for the file. (#147)
+
+### Security
+
+- Loadline is built with Go 1.27.5, which fixes two faults in Go's `net/http`, GO-2026-7051 and
+  GO-2026-7052. The hooks, the status line and the commands use that package to reach the server.
+  (#105)
 
 ### Notes
 

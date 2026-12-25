@@ -74,6 +74,12 @@ type fakeLoadline struct {
 	// demo, when set, says in the fake's health answers that it is a demo, but
 	// not in its successor's.
 	demo bool
+	// diagnostics, when set, is the status every request for the server's
+	// diagnostics gets, whatever its token.
+	diagnostics int
+	// silently, when set, runs for each health request, which then gets no
+	// answer before its caller gives up.
+	silently func()
 
 	port     int
 	server   *http.Server
@@ -103,7 +109,12 @@ func newFakeLoadline(t *testing.T, edit ...func(*fakeLoadline)) *fakeLoadline {
 
 func (f *fakeLoadline) serve(listener net.Listener) {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if f.silently != nil {
+			f.silently()
+			<-r.Context().Done()
+			return
+		}
 		health := map[string]any{"app": "loadline", "version": f.version}
 		if f.demo {
 			health["demo"] = true
@@ -114,10 +125,26 @@ func (f *fakeLoadline) serve(listener net.Listener) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(health)
 	})
+	mux.HandleFunc("GET /api/diag", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case f.diagnostics != 0:
+			http.Error(w, `{"error":"refused"}`, f.diagnostics)
+		case !f.takes(r):
+			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{"app": "loadline", "version": f.version})
+		}
+	})
 	mux.HandleFunc("POST /api/stop", f.handleStop)
 	f.server = &http.Server{Handler: mux, ReadHeaderTimeout: hangBound}
 	go func() { _ = f.server.Serve(listener) }()
 	f.t.Cleanup(func() { f.stopAnswering(context.Background()) })
+}
+
+// takes reports whether r carries the fake's token.
+func (f *fakeLoadline) takes(r *http.Request) bool {
+	return len(f.token) > 0 && r.Header.Get("X-Loadline-Token") == string(f.token)
 }
 
 func (f *fakeLoadline) handleStop(w http.ResponseWriter, r *http.Request) {
@@ -126,7 +153,7 @@ func (f *fakeLoadline) handleStop(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"refused"}`, f.refuse)
 		return
 	}
-	if r.Header.Get("X-Loadline-Token") != string(f.token) || len(f.token) == 0 {
+	if !f.takes(r) {
 		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
 		return
 	}
@@ -283,9 +310,9 @@ func TestStopServer_Outcomes(t *testing.T) {
 			clock.Advance(cli.ServerPollEvery)
 		}
 		waitPollArmed(t, clock)
-		if fake.answers() {
-			t.Fatal("the fake still answers, want only its process left")
-		}
+		// The fake closes its listener on a goroutine of its own, which the
+		// clock does not wait for.
+		waitWithin(t, hangBound, "the fake to stop answering, with only its process left", func() bool { return !fake.answers() })
 		fake.process.End()
 		clock.Advance(cli.ServerPollEvery)
 

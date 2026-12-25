@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/termtext"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
@@ -46,10 +47,10 @@ func RunStatus(ctx context.Context, stdio IO) int {
 	if err != nil {
 		return fail(stdio, err)
 	}
-	// Without a home directory, Load refuses only an account that names its
-	// config dir from home, and says so.
+	// Without a home directory, Load refuses only a config that names a
+	// folder from home, and says so.
 	home, _ := os.UserHomeDir()
-	cfg, err := config.Load(paths.ConfigFile, home)
+	cfg, err := loadConfigFile(paths.ConfigFile, home)
 	if err != nil {
 		return fail(stdio, err)
 	}
@@ -83,7 +84,7 @@ func statusTable(view tracker.View, loc *time.Location) string {
 	table := tabwriter.NewWriter(&out, 0, 0, 2, ' ', 0)
 	row := func(cells ...string) {
 		for i, c := range cells {
-			cells[i] = printable(c)
+			cells[i] = termtext.Cell(c)
 		}
 		// A strings.Builder takes every write.
 		_, _ = io.WriteString(table, strings.Join(cells, "\t")+"\n")

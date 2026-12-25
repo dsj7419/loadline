@@ -77,16 +77,29 @@ func layout(dataDir, configDir string) Paths {
 // value resolves against the working directory. pathkey.Key makes the key, so
 // that every spelling of one directory maps to the same one.
 func ResolveConfigDir(envValue, home string) domain.ConfigDir {
-	dir := envValue
+	return domain.ConfigDir(pathkey.Key(absConfigDir(envValue, home)))
+}
+
+// absConfigDir returns dir absolute and clean, or <home>/.claude when dir is
+// empty. What it returns it leaves as it is when given it again.
+func absConfigDir(dir, home string) string {
 	if dir == "" {
 		dir = filepath.Join(home, ".claude")
 	}
-
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		// The working directory is gone. The relative path still keys the
 		// account consistently within this process.
-		abs = dir
+		return filepath.Clean(dir)
 	}
-	return domain.ConfigDir(pathkey.Key(abs))
+	// Windows drops the dots and blanks at the end of a path, but not those
+	// before a slash that Abs then takes away, so they can come to the end
+	// only now. Each round drops some, until there are none.
+	for {
+		again, err := filepath.Abs(abs)
+		if err != nil || again == abs {
+			return abs
+		}
+		abs = again
+	}
 }

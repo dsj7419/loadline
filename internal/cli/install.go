@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -8,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/datadir"
@@ -31,7 +33,9 @@ const (
 // binary, not the token. Otherwise it then hands the running server over to
 // the one the hooks start (handOver): a server on another port than the
 // configured one, even when there was nothing else to do, or one whose
-// binary it has just replaced.
+// binary it has just replaced. That server loads the config as it starts, so
+// install changes nothing while the config is one Load refuses: the old
+// server would be gone, and none would run in its place.
 func runInstall(ctx context.Context, args []string, stdio IO) int {
 	flags := newFlagSet("install", stdio)
 	edit := addEditFlags(flags)
@@ -55,6 +59,16 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 	if err := datadir.Verify(paths.DataDir, trustFrom); err != nil {
 		return fail(stdio, err)
 	}
+	// Before the data directory is put right, which is a change too. Only a
+	// config that this lets the user read is left until then.
+	if _, err := serverConfig(paths); err != nil {
+		switch {
+		case !errors.Is(err, fs.ErrPermission) || !repairReaches(paths):
+			return fail(stdio, err)
+		case edit.dryRun:
+			return fail(stdio, fmt.Errorf("%w; loadline install puts this right first", err))
+		}
+	}
 	// Put right before the token and the binary are read, even with nothing
 	// else to change: the doctor sends the user here for a data directory
 	// that lets others in, or keeps them out of either. A new one is made
@@ -72,7 +86,11 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 	if err != nil {
 		return fail(stdio, err)
 	}
-	opts, err := installOptions(paths, *port)
+	cfg, err := serverConfig(paths)
+	if err != nil {
+		return fail(stdio, err)
+	}
+	opts, err := installOptions(paths, cmp.Or(*port, cfg.Port))
 	if err != nil {
 		return fail(stdio, err)
 	}
@@ -103,12 +121,27 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 		// Already installed. A port change leaves nothing to write when
 		// nothing in the settings names the port, as when the OpenTelemetry
 		// setup is the user's own, and the server still to move.
-		if err := handOverAndTidy(ctx, out, stdio, paths, opts, false); err != nil {
+		if err := handOverAndTidy(ctx, out, stdio, paths, cfg.Port, opts, false); err != nil {
 			return out.exit(stdio, fail(stdio, err))
 		}
 		return out.exit(stdio, exitOK)
 	}
 
+	// Ctrl+C ends the context alone, not the prompt that still takes an
+	// answer.
+	if ctx.Err() != nil {
+		return fail(stdio, errors.New("interrupted; nothing was installed, so run the command again"))
+	}
+	// The prompt can wait for minutes, and the config change meanwhile. On
+	// another port, the server would not be where the settings shown send to.
+	latest, err := serverConfig(paths)
+	if err != nil {
+		return fail(stdio, err)
+	}
+	if latest.Port != cfg.Port {
+		return fail(stdio, fmt.Errorf("%s: the port changed from %d to %d after it was read; nothing was installed, so run the command again",
+			paths.ConfigFile, cfg.Port, latest.Port))
+	}
 	if opts, err = prepareInstall(src, paths, opts); err != nil {
 		return fail(stdio, err)
 	}
@@ -125,7 +158,7 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 	if err := writeEdits(out, edits); err != nil {
 		return fail(stdio, err)
 	}
-	handoverErr := handOverAndTidy(ctx, out, stdio, paths, opts, install.HasEdits(binary))
+	handoverErr := handOverAndTidy(ctx, out, stdio, paths, cfg.Port, opts, install.HasEdits(binary))
 	out.printf("%s\n", restartNotice)
 	if handoverErr != nil {
 		return out.exit(stdio, fail(stdio, handoverErr))
@@ -134,21 +167,18 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 }
 
 // handOverAndTidy hands the running server over to the one the hooks start
-// (handOver), replaced saying that install has just replaced the binary at
-// opts.Exe, and then removes the binaries earlier upgrades moved aside,
-// trying again for a while once the old server has stopped. Without a token
-// yet, no server of the installation's can be running. It returns what the
-// hand-over could not do, saying what to run.
-func handOverAndTidy(ctx context.Context, out *printer, stdio IO, paths config.Paths, opts install.Options, replaced bool) error {
+// (handOver) on port, the configured one, replaced saying that install has
+// just replaced the binary at opts.Exe, and then removes the binaries earlier
+// upgrades moved aside, trying again for a while once the old server has
+// stopped. Without a token yet, no server of the installation's can be
+// running. It returns what the hand-over could not do, saying what to run.
+func handOverAndTidy(ctx context.Context, out *printer, stdio IO, paths config.Paths, port int, opts install.Options, replaced bool) error {
 	var stoppedOld bool
 	var err error
 	if opts.Token != tokenPlaceholder {
-		// The port the hooks start the server on. Without a home directory,
-		// the config's port and the defaults' are the same.
-		home, _ := os.UserHomeDir()
 		stoppedOld, err = handOver(ctx, out, handoverOptions{
-			port: loadConfig(paths, home).Port, token: []byte(opts.Token), exe: filepath.FromSlash(opts.Exe),
-			lockPath: paths.ServerLock, replaced: replaced, spawn: spawnServer, elevated: isElevated(),
+			port: port, token: []byte(opts.Token), exe: filepath.FromSlash(opts.Exe),
+			lockPath: paths.ServerLock, replaced: replaced, cannotStart: checkHome(), spawn: spawnServer, elevated: isElevated(),
 		})
 	}
 	if stoppedOld {
@@ -157,6 +187,23 @@ func handOverAndTidy(ctx context.Context, out *printer, stdio IO, paths config.P
 		removeAsideAndSay(out, stdio, paths.DataDir)
 	}
 	return err
+}
+
+// checkHome returns why no server could start in the user's home directory,
+// which is where install and the hooks start it.
+func checkHome() error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return fmt.Errorf("find the home directory: %w", err)
+	}
+	info, err := os.Stat(home)
+	if err != nil {
+		return fmt.Errorf("find the home directory: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("find the home directory: %s is not a directory", home)
+	}
+	return nil
 }
 
 // asideBinaries and removeAside are install's. Tests replace them, since
@@ -224,19 +271,35 @@ func isSet(flags *flag.FlagSet, name string) bool {
 	return set
 }
 
-// installOptions describes the installation without creating any of it: the
-// binary's planned path, and the existing token or a placeholder.
-func installOptions(paths config.Paths, port int) (install.Options, error) {
-	if port == 0 {
-		// Without a home directory, Load refuses only an account that names
-		// its config dir from home, and says so.
-		home, _ := os.UserHomeDir()
-		cfg, err := config.Load(paths.ConfigFile, home)
-		if err != nil {
-			return install.Options{}, err
-		}
-		port = cfg.Port
+// serverConfig loads the config that the server the hooks start will load.
+func serverConfig(paths config.Paths) (config.Config, error) {
+	// Without a home directory, Load refuses only a config that names a
+	// folder from home, and says so.
+	home, _ := os.UserHomeDir()
+	return loadConfigFile(paths.ConfigFile, home)
+}
+
+// repairReaches reports whether making the data directory private, as install
+// does, can let the user read a config they are kept out of. On Windows that
+// clears what keeps them out of each file in the directory; elsewhere it
+// changes the mode of the directory alone, which helps when that is what
+// hides the file. A config kept elsewhere stays as it is.
+func repairReaches(paths config.Paths) bool {
+	name, err := filepath.Rel(paths.DataDir, paths.ConfigFile)
+	if err != nil || !filepath.IsLocal(name) {
+		return false
 	}
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	_, err = os.Lstat(paths.ConfigFile)
+	return errors.Is(err, fs.ErrPermission)
+}
+
+// installOptions describes the installation without creating any of it: the
+// binary's planned path, the port the settings name, and the existing token
+// or a placeholder.
+func installOptions(paths config.Paths, port int) (install.Options, error) {
 	token, err := existingToken(paths.TokenFile)
 	if err != nil {
 		return install.Options{}, err

@@ -263,7 +263,7 @@ func TestRunHook_GivesUpOnAHungServer(t *testing.T) {
 	deadlinetest.AssertHeldFor(t, "the post", posts[0], send)
 }
 
-// The spec caps the hook's post at 300 ms. Hooks run asynchronously, so the
+// The hook's post is capped at 300 ms. Hooks run asynchronously, so the
 // cap bounds only how long the hook's process lives.
 func TestRunHook_CapsItsPostAt300ms(t *testing.T) {
 	if got := cli.HookSendTimeout(); got != 300*time.Millisecond {

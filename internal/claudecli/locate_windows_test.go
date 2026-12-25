@@ -1,0 +1,89 @@
+package claudecli
+
+import (
+	"errors"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// A path with a drive and no root, or a root and no drive, is not absolute:
+// it depends on the drive's working folder, or on the drive of the working
+// folder.
+func TestLocate_RefusesAPathWithoutItsDriveOrRoot(t *testing.T) {
+	work := t.TempDir()
+	shim := shimIn(t, work)
+	t.Chdir(work)
+	drive := filepath.VolumeName(shim)
+	rooted := strings.TrimPrefix(shim, drive)
+
+	for _, configured := range []string{drive + "claude", drive + "claude.cmd", rooted, filepath.ToSlash(rooted)} {
+		if got, err := Locate(configured); got != "" || !errors.Is(err, ErrRelativeClaudePath) {
+			t.Errorf("Locate(%q) = %q, %v; want ErrRelativeClaudePath", configured, got, err)
+		}
+	}
+}
+
+// Windows looks in the working folder before it looks on PATH, unless
+// noWorkDirVar is set.
+func TestLocate_WindowsLooksInTheWorkingFolderFirst(t *testing.T) {
+	work := t.TempDir()
+	shimIn(t, work)
+	onPath := shimIn(t, t.TempDir())
+	none := t.TempDir()
+
+	for _, l := range lookups {
+		for _, configured := range []string{"", "claude", "claude.cmd"} {
+			t.Run(l.name+", claudePath "+configured, func(t *testing.T) {
+				t.Chdir(work)
+				l.set(t)
+
+				t.Setenv("PATH", filepath.Dir(onPath))
+				got, err := Locate(configured)
+				if l.skipWorkDir && (got != onPath || err != nil) {
+					t.Errorf("with a claude on PATH too, Locate = %q, %v; want %q", got, err, onPath)
+				}
+				if !l.skipWorkDir && (got != "" || !errors.Is(err, ErrClaudeInWorkDir)) {
+					t.Errorf("with a claude on PATH too, Locate = %q, %v; want ErrClaudeInWorkDir", got, err)
+				}
+
+				t.Setenv("PATH", none)
+				want := ErrClaudeInWorkDir
+				if l.skipWorkDir {
+					want = exec.ErrNotFound
+				}
+				if got, err := Locate(configured); got != "" || !errors.Is(err, want) {
+					t.Errorf("with none on PATH, Locate = %q, %v; want %v", got, err, want)
+				}
+			})
+		}
+	}
+}
+
+// A claude that PATH names by an absolute entry is the one the user chose,
+// also while Loadline works in its folder.
+func TestLocate_TakesTheClaudeOnPATHWhileInItsFolder(t *testing.T) {
+	onPath := shimIn(t, t.TempDir())
+	t.Chdir(filepath.Dir(onPath))
+	t.Setenv("PATH", filepath.Dir(onPath))
+	lookup{}.set(t)
+
+	if got, err := Locate(""); got != onPath || err != nil {
+		t.Errorf("Locate = %q, %v; want %q", got, err, onPath)
+	}
+}
+
+// Windows passes over an empty entry of PATH.
+func TestLocate_PassesOverAnEmptyPATHEntry(t *testing.T) {
+	work := t.TempDir()
+	shimIn(t, work)
+	onPath := shimIn(t, t.TempDir())
+	t.Chdir(work)
+	t.Setenv("PATH", pathOf("", filepath.Dir(onPath)))
+	lookup{skipWorkDir: true}.set(t)
+
+	if got, err := Locate(""); got != onPath || err != nil {
+		t.Errorf("Locate = %q, %v; want %q", got, err, onPath)
+	}
+}

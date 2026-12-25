@@ -8,13 +8,13 @@ import (
 )
 
 const (
-	// settleBudget bounds how long Loadline waits on one of its files that
+	// settleBudget bounds the pauses Loadline makes for one of its files that
 	// Windows refuses to open while another Loadline process deletes it. A
 	// deletion takes far less; the budget covers a scanner's brief hold.
 	settleBudget = 500 * time.Millisecond
-	// leftoverBudget bounds how long Make tries to remove a temporary name
+	// leftoverBudget bounds the pauses Make makes to remove a temporary name
 	// left beside one of Loadline's files while something holds it. What it
-	// cannot remove in that time it leaves for a later run.
+	// cannot remove by then it leaves for a later run.
 	leftoverBudget = 100 * time.Millisecond
 	// maxSettleDelay caps the pause between attempts.
 	maxSettleDelay = 50 * time.Millisecond
@@ -30,6 +30,12 @@ var errMoreNames = errors.New("the file has more than one name")
 // it again after a growing pause while it fails in a way that may pass,
 // until settleBudget is spent.
 //
+// For a refusal, what counts against the budget is the pauses, each by the
+// length it was meant to have, and not the time that passes. A computer that
+// stalls holds up whoever is deleting the file as well, so a stall during op
+// or a pause makes settle later but leaves it no fewer attempts, and the
+// budget sets how many there are, however slow each is.
+//
 // Windows refuses to open a file whose deletion is pending, until the last
 // handle on it closes, with "access denied": a spooled event for a moment
 // while a drain deletes it, an old log while a rotation replaces it, or the
@@ -44,7 +50,8 @@ var errMoreNames = errors.New("the file has more than one name")
 //
 // A second name (errMoreNames) is returned only from an attempt that began
 // after an earlier one found it too, however long either took, so op runs
-// once more when the first that finds it ends after the budget. The token
+// once more when the first that finds it ends after the budget. Here the
+// budget is the time that passes, which costs no file its chance: the token
 // has a second name for an instant alone, while another caller links it into
 // place, so only one attempt can find it: the next finds the token's
 // temporary name gone, or the token in place. A name elsewhere lasts, and
@@ -55,19 +62,23 @@ func settle(op func() error) error {
 
 // settleWithin is settle with budget in place of settleBudget.
 func settleWithin(budget time.Duration, op func() error) error {
-	deadline := time.Now().Add(budget)
+	begun := time.Now()
+	var paused time.Duration
 	delay := time.Millisecond
 	foundMoreNames := false
 	for {
 		err := op()
-		moreNames := errors.Is(err, errMoreNames)
-		mayPass := fsperm.Transient(err) || moreNames
-		spent := !time.Now().Add(delay).Before(deadline)
-		if !mayPass || spent && (!moreNames || foundMoreNames) {
+		switch {
+		case errors.Is(err, errMoreNames):
+			if foundMoreNames && time.Since(begun)+delay >= budget {
+				return err
+			}
+			foundMoreNames = true
+		case !fsperm.Transient(err) || paused+delay >= budget:
 			return err
 		}
-		foundMoreNames = foundMoreNames || moreNames
 		time.Sleep(delay)
+		paused += delay
 		delay = min(2*delay, maxSettleDelay)
 	}
 }

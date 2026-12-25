@@ -149,9 +149,9 @@ func TestMake_JudgesATemporaryNameAgainWhenItsNamesChangeMeanwhile(t *testing.T)
 	}
 }
 
-// beyondSettle is longer than settle waits for a file: a walk held up that
-// long, as on a loaded computer or while a scanner holds the folder, finds
-// the budget spent when it comes to its next attempt. The tests that hold a
+// beyondSettle is longer than settle's budget: a walk held up that long, as
+// on a loaded computer or while a scanner holds the folder, has no time left
+// for a second name when it comes to its next attempt. The tests that hold a
 // walk up run in a synctest bubble, whose clock moves only while they wait.
 const beyondSettle = settleBudget + 50*time.Millisecond
 

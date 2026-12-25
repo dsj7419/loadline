@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -356,6 +358,7 @@ func TestInstall_RepairsWhatKeepsTheUserOutOfLoadlinesFiles(t *testing.T) {
 		"the binary, nobody may run it":    {filepath.Join("bin", "loadline.exe"), "WP"},
 		"the binary, nobody may read it":   {filepath.Join("bin", "loadline.exe"), "FR"},
 		"the token, nobody may read it":    {"token", "FR"},
+		"the config, nobody may read it":   {"config.json", "FR"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := sharedHome(t)
@@ -375,6 +378,112 @@ func TestInstall_RepairsWhatKeepsTheUserOutOfLoadlinesFiles(t *testing.T) {
 
 			if list := fspermtest.AccessList(t, path); again.code != 0 || list.Denies() {
 				t.Errorf("install again = %d, stderr %q; %s is still %s", again.code, again.stderr, path, list)
+			}
+		})
+	}
+}
+
+// keepFromTheUser denies everyone reading the file at path, until the test
+// ends or something takes that off.
+func keepFromTheUser(t *testing.T, path string) {
+	t.Helper()
+	fspermtest.SetAccessList(t, path, "D:(D;;FR;;;WD)")
+	t.Cleanup(func() { _ = fsperm.ClearExplicit(path) })
+}
+
+// A dry run repairs nothing, so it cannot read the config that install will.
+func TestInstall_DryRunSaysThatInstallRepairsTheConfig(t *testing.T) {
+	for name, flags := range map[string][]string{
+		"--dry-run":            {"--dry-run"},
+		"--dry-run and --port": {"--dry-run", "--port", "9123"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := sharedHome(t)
+			path := filepath.Join(home, "config.json")
+			keepFromTheUser(t, path)
+			_, denied := os.ReadFile(path)
+			others := fspermtest.Others(t, home, fspermtest.Any)
+			install := []string{"install", "--config-dir", t.TempDir()}
+
+			got := run(t, append(install, flags...)...)
+
+			want := fmt.Sprintf("loadline: read config %s: %v; loadline install puts this right first\n", path, denied)
+			if got.code != 1 || got.stderr != want || got.stdout != "" {
+				t.Errorf("install %s = %d, stdout %q, stderr:\n%s\nwant 1, nothing, and:\n%s", name, got.code, got.stdout, got.stderr, want)
+			}
+			if now := fspermtest.Others(t, home, fspermtest.Any); !slices.Equal(now, others) {
+				t.Errorf("the data directory admits %q, want it as it was: %q", now, others)
+			}
+			if again := run(t, append(install, "--yes")...); again.code != 0 {
+				t.Errorf("install = %d, stderr %q; want it to put the config right", again.code, again.stderr)
+			}
+		})
+	}
+}
+
+// Windows keeps the config apart from the data directory, and what makes that
+// private does nothing for a config the user is kept out of.
+func TestInstall_LeavesTheDataDirWithAnUnreadableConfigElsewhere(t *testing.T) {
+	for name, flags := range map[string][]string{
+		"install":                    {"--yes"},
+		"install --port":             {"--yes", "--port", "9123"},
+		"install --dry-run":          {"--dry-run"},
+		"install --dry-run and port": {"--dry-run", "--port", "9123"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Setenv("LOADLINE_HOME", "")
+			t.Setenv("LOCALAPPDATA", filepath.Join(root, "local"))
+			t.Setenv("APPDATA", filepath.Join(root, "roaming"))
+			data := filepath.Join(root, "local", "loadline")
+			path := filepath.Join(root, "roaming", "loadline", "config.json")
+			writeAll(t, map[string]string{
+				path:                         fmt.Sprintf(`{"port":%d}`, freePort(t)),
+				filepath.Join(data, "token"): knownToken,
+			})
+			fspermtest.Permissive(t, data)
+			keepFromTheUser(t, path)
+			_, denied := os.ReadFile(path)
+			others := fspermtest.Others(t, data, fspermtest.Any)
+
+			got := run(t, append([]string{"install", "--config-dir", t.TempDir()}, flags...)...)
+
+			if want := fmt.Sprintf("loadline: read config %s: %v\n", path, denied); got.code != 1 || got.stderr != want {
+				t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", got.code, got.stderr, want)
+			}
+			if now := fspermtest.Others(t, data, fspermtest.Any); len(others) == 0 || !slices.Equal(now, others) {
+				t.Errorf("the data directory admits %q, want it as it was: %q", now, others)
+			}
+		})
+	}
+}
+
+// A config that install has to repair before it can read it may be one it then
+// refuses.
+func TestInstall_RefusesAConfigItCouldOnlyReadAfterTheRepair(t *testing.T) {
+	for name, flags := range map[string][]string{
+		"install":        {"--yes"},
+		"install --port": {"--yes", "--port", "9123"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, dir, old := handOverHome(t)
+			holdHistoryUntilGone(t, home, old)
+			noStarts(t)
+			path := filepath.Join(home, "config.json")
+			writeAll(t, map[string]string{path: refusedConfig(old.port)})
+			before := contentsBelow(t, home, dir)
+			keepFromTheUser(t, path)
+
+			got := run(t, append([]string{"install", "--config-dir", dir}, flags...)...)
+
+			if want := "loadline: invalid config " + path + ": " + refusedLabel + "\n"; got.code != 1 || got.stderr != want || got.stdout != "" {
+				t.Errorf("install = %d, stdout %q, stderr:\n%s\nwant 1, nothing, and:\n%s", got.code, got.stdout, got.stderr, want)
+			}
+			if after := contentsBelow(t, home, dir); !maps.Equal(after, before) {
+				t.Errorf("install changed the files %q to %q", slices.Sorted(maps.Keys(before)), slices.Sorted(maps.Keys(after)))
+			}
+			if n := old.stopsAsked(); n != 0 || !old.answers() {
+				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.answers())
 			}
 		})
 	}
