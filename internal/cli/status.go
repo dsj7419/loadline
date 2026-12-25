@@ -46,10 +46,10 @@ func RunStatus(ctx context.Context, stdio IO) int {
 	if err != nil {
 		return fail(stdio, err)
 	}
-	// Without a home directory, Load refuses only an account that names its
-	// config dir from home, and says so.
+	// Without a home directory, Load refuses only a config that names a
+	// folder from home, and says so.
 	home, _ := os.UserHomeDir()
-	cfg, err := config.Load(paths.ConfigFile, home)
+	cfg, err := loadConfigFile(paths.ConfigFile, home)
 	if err != nil {
 		return fail(stdio, err)
 	}

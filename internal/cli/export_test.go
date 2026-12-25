@@ -80,13 +80,33 @@ func TrustFoldersFrom(dir string) (restore func()) {
 	return func() { trustFrom = previous }
 }
 
-// DoctorFallsBackOn makes the doctor fall back on cfg when it cannot load
-// the config file, until what it returns undoes it. A sealed run falls back
-// on a config that names a port of its own, never the defaults' one.
+// SealConfig gives every command sealed's port wherever it would take the
+// default one: with no config file, with one that names no port or the default
+// one, and with one that cannot be loaded, for which it gives sealed whole. It
+// returns what undoes it.
+func SealConfig(sealed config.Config) (restore func()) {
+	load := loadConfigFile
+	loadConfigFile = func(path, home string) (config.Config, error) {
+		cfg, err := load(path, home)
+		if err == nil && cfg.Port == config.Defaults().Port {
+			cfg.Port = sealed.Port
+		}
+		return cfg, err
+	}
+	restoreDefault := DoctorFallsBackOn(sealed)
+	return func() {
+		loadConfigFile = load
+		restoreDefault()
+	}
+}
+
+// DoctorFallsBackOn makes cfg the config that the doctor, the hooks and the
+// status line use when they cannot load the config file, and returns what
+// undoes it.
 func DoctorFallsBackOn(cfg config.Config) (restore func()) {
-	previous := doctorFallback
-	doctorFallback = func() config.Config { return cfg }
-	return func() { doctorFallback = previous }
+	previous := defaultConfig
+	defaultConfig = func() config.Config { return cfg }
+	return func() { defaultConfig = previous }
 }
 
 // FailAsideHousekeeping makes finding and removing the binaries earlier

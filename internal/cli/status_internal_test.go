@@ -52,6 +52,19 @@ func TestStatusTable_PrintsNoFormatCharacters(t *testing.T) {
 	}
 }
 
+// The two zero-width joiners hold an emoji of several together and belong to
+// the spelling of ordinary words in Persian and in scripts of India.
+func TestStatusTable_KeepsJoiners(t *testing.T) {
+	emoji, word := "\U0001f468\u200d\U0001f469\u200d\U0001f467", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"
+	view := tracker.View{Accounts: []tracker.AccountView{{Dir: "/a", Label: emoji}, {Dir: "/b", Label: word}}}
+
+	got := statusTable(view, time.UTC)
+
+	if !strings.Contains(got, "\n"+emoji+" ") || !strings.Contains(got, "\n"+word+" ") {
+		t.Errorf("table:\n%+q\nwant the labels as they are, %+q and %+q", got, emoji, word)
+	}
+}
+
 // The accounts stay in the view's order, which says nothing of what each has
 // used.
 func TestStatusTable_KeepsTheViewsAccountOrder(t *testing.T) {
