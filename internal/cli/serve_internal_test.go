@@ -151,7 +151,7 @@ func TestDrain_ShutdownLeavesTheRestSpooled(t *testing.T) {
 	}
 	clock := clocktest.New(idleT0)
 	s := newInstance(t.Context(), ServeOptions{Paths: paths, Home: dir, Runner: noClaude{t}, Clock: clock.Now, Ticker: clock},
-		config.Defaults(), closedPort(t), []byte(strings.Repeat("ab", 32)), slog.New(slog.DiscardHandler))
+		config.Defaults(), nil, closedPort(t), []byte(strings.Repeat("ab", 32)), slog.New(slog.DiscardHandler))
 	defer s.tracker.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -194,7 +194,7 @@ func TestInstance_AnswersAStopRequestRepeatedWhileItStops(t *testing.T) {
 	token := []byte(strings.Repeat("ab", 32))
 	dir := t.TempDir()
 	o := ServeOptions{Paths: config.Paths{DataDir: dir, SpoolDir: filepath.Join(dir, "spool")}, Demo: true, NoOpen: true}
-	s := newInstance(t.Context(), o, config.Defaults(), port, token, slog.New(slog.DiscardHandler))
+	s := newInstance(t.Context(), o, config.Defaults(), nil, port, token, slog.New(slog.DiscardHandler))
 	t.Cleanup(s.tracker.Close)
 
 	for i := range 2 {

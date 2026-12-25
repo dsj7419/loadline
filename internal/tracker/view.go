@@ -31,9 +31,11 @@ type View struct {
 type AccountView struct {
 	Dir   domain.ConfigDir `json:"dir"`
 	Label string           `json:"label"`
-	Email string           `json:"email"`
-	Plan  string           `json:"plan"`
-	Auth  domain.AuthKind  `json:"auth"`
+	// Purpose says what the account is for, in the user's words, or is empty.
+	Purpose string          `json:"purpose"`
+	Email   string          `json:"email"`
+	Plan    string          `json:"plan"`
+	Auth    domain.AuthKind `json:"auth"`
 	// FiveHour and SevenDay are null when the account reports no such window,
 	// or the window has reset since it was last reported.
 	FiveHour *WindowView `json:"fiveHour"`
@@ -105,14 +107,22 @@ type SessionView struct {
 	WaitReason string           `json:"waitReason"`
 	Name       string           `json:"name"`
 	Project    string           `json:"project"`
-	PID        int              `json:"pid"`
-	StartedAt  time.Time        `json:"startedAt"`
-	StateAt    time.Time        `json:"stateAt"`
-	LastSeenAt time.Time        `json:"lastSeenAt"`
-	Subagents  int              `json:"subagents"`
-	Model      string           `json:"model"`
-	Effort     string           `json:"effort"`
-	ContextPct float64          `json:"contextPct"`
+	// AssignedAccount is the label of the account that the config assigns
+	// Project to, and AssignedBy the pattern that does so, as the user wrote
+	// it. Both are empty when Project belongs to none.
+	AssignedAccount string `json:"assignedAccount"`
+	AssignedBy      string `json:"assignedBy"`
+	// Mismatch says that the session runs in another account than the one
+	// Project is assigned to.
+	Mismatch   bool      `json:"mismatch"`
+	PID        int       `json:"pid"`
+	StartedAt  time.Time `json:"startedAt"`
+	StateAt    time.Time `json:"stateAt"`
+	LastSeenAt time.Time `json:"lastSeenAt"`
+	Subagents  int       `json:"subagents"`
+	Model      string    `json:"model"`
+	Effort     string    `json:"effort"`
+	ContextPct float64   `json:"contextPct"`
 	// ContextLeft is how many tokens the context window has left; 0 when its
 	// size is unknown.
 	ContextLeft   int64   `json:"contextLeft"`
@@ -230,7 +240,6 @@ func (t *Tracker) buildView(now time.Time) View {
 	usage := t.usage.summarize(dayOf(now, t.cfg.Location))
 
 	dirs := slices.Sorted(maps.Keys(t.accounts))
-	labels := make(map[domain.ConfigDir]string, len(dirs))
 	accounts := make([]AccountView, 0, len(dirs))
 	alerting := domain.AlertInput{
 		Accounts:    make([]domain.Account, 0, len(dirs)),
@@ -247,7 +256,6 @@ func (t *Tracker) buildView(now time.Time) View {
 		projections := entry.projections(account.Limits, now)
 		spend := usage.account(dir)
 
-		labels[dir] = account.Label
 		view := t.accountView(account, projections, spend, now)
 		// Usage credits are a subscription's; no other account has them.
 		if account.Auth == domain.AuthSubscription {
@@ -268,7 +276,9 @@ func (t *Tracker) buildView(now time.Time) View {
 	sessions := make([]SessionView, 0, len(shown))
 	alerting.Sessions = make([]domain.Session, 0, len(shown))
 	for _, e := range shown {
-		sessions = append(sessions, sessionView(e, labels[e.session.Dir], shares[e.session.ID], usage.session(e.session.ID)))
+		view := sessionView(e, t.accountLabel(e.session.Dir), shares[e.session.ID], usage.session(e.session.ID))
+		t.showAssignment(&view, e)
+		sessions = append(sessions, view)
 		alerting.Sessions = append(alerting.Sessions, e.session)
 	}
 
@@ -287,6 +297,15 @@ func (t *Tracker) buildView(now time.Time) View {
 func (t *Tracker) label(a domain.Account) string {
 	local, _, _ := strings.Cut(a.Email, "@")
 	return cmp.Or(t.cfg.Labels[a.Dir], a.Label, local, filepath.Base(string(a.Dir)))
+}
+
+// accountLabel is the label of dir's account, which need not be listed yet: a
+// project folder can belong to an account that nothing has been seen of.
+func (t *Tracker) accountLabel(dir domain.ConfigDir) string {
+	if entry, known := t.accounts[dir]; known {
+		return t.label(entry.account)
+	}
+	return t.label(domain.Account{Dir: dir})
 }
 
 // plan is the account's plan as shown: the one configured for it, else the
@@ -320,6 +339,7 @@ func (t *Tracker) accountView(a domain.Account, p domain.WindowProjections, spen
 	return AccountView{
 		Dir:           a.Dir,
 		Label:         a.Label,
+		Purpose:       t.cfg.Purposes[a.Dir],
 		Email:         a.Email,
 		Plan:          t.plan(a),
 		Auth:          a.Auth,

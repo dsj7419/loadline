@@ -44,10 +44,12 @@ const (
 )
 
 // goldenScenario is a tracker in a state that fills every field of the view:
-// an account of each sign-in, a session in each state, a /clear pair, usage
-// today, earlier this week and earlier this month, credits from each source,
-// and an alert of each kind. Every time in it is in testZone, so the view must
-// convert them to UTC.
+// an account of each sign-in, a session in each state, one in a folder that
+// belongs to another account, a /clear pair, usage today, earlier this week and
+// earlier this month, credits from each source, and an alert of each kind.
+// Every time in it is in testZone, so the view must convert them to UTC. The
+// folder that belongs to an account is on a share, whose path is absolute on
+// every system: the others, written as Unix does, are relative on Windows.
 func goldenScenario(t *testing.T) *tracker.Tracker {
 	t.Helper()
 	now := time.Date(2026, 11, 21, 10, 0, 0, 0, testZone)
@@ -55,6 +57,8 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 	ticker := &fakeTicker{}
 	tr := tracker.New(func() time.Time { return now }, tracker.Config{
 		Labels:   map[domain.ConfigDir]string{dirA: "Main"},
+		Purposes: map[domain.ConfigDir]string{dirA: "Client work", dirB: "Open source"},
+		Projects: assigning(t, "//files/shared/**", dirA),
 		Budgets:  map[domain.ConfigDir]float64{dirB: 5},
 		Credits:  map[domain.ConfigDir][]domain.CreditGrant{dirA: {{USD: 5, AddedAt: now.AddDate(0, 0, -3)}}},
 		Alerts:   defaultAlerts,
@@ -166,7 +170,7 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 
 	// A turn that failed.
 	tr.Apply(hookAt(minutes(-30), dirB, erroredID, 5202, "SessionStart"))
-	tr.Apply(statusAt(minutes(-29), dirB, erroredID, "flaky-build", "/home/dev/src/ci", sonnet))
+	tr.Apply(statusAt(minutes(-29), dirB, erroredID, "flaky-build", "//files/shared/ci", sonnet))
 	tr.Apply(hookAt(minutes(-12), dirB, erroredID, 5202, "UserPromptSubmit"))
 	tr.Apply(hookAt(minutes(-11), dirB, erroredID, 5202, "StopFailure"))
 
@@ -311,15 +315,21 @@ func assertGoldenCoverage(t *testing.T, v tracker.View) {
 		t.Errorf("sessions: lost %v, with subagents %v, with a share %v, with a wait reason %v, background without a process %v; want all",
 			lost, subagents, share, waitReason, backgroundWithoutProcess)
 	}
-	var budget, weekBelowMonth bool
+	// The names of these fields are told apart only by values that differ.
+	assigned := assignment{account: "Main", by: "//files/shared/**", mismatch: true}
+	if got, _ := findSession(v, erroredID); assignmentOf(got) != assigned {
+		t.Errorf("session %s shows %+v, want %+v", erroredID, assignmentOf(got), assigned)
+	}
+	var purpose, budget, weekBelowMonth bool
 	var auths []domain.AuthKind
 	for _, a := range v.Accounts {
+		purpose = purpose || a.Purpose != ""
 		budget = budget || a.BudgetUSD > 0
 		weekBelowMonth = weekBelowMonth || a.SpendWeekUSD != a.SpendMonthUSD
 		auths = append(auths, a.Auth)
 	}
-	if !budget || !weekBelowMonth {
-		t.Errorf("accounts: with a budget %v, with week and month spend differing %v; want both", budget, weekBelowMonth)
+	if !purpose || !budget || !weekBelowMonth {
+		t.Errorf("accounts: with a purpose %v, with a budget %v, with week and month spend differing %v; want all", purpose, budget, weekBelowMonth)
 	}
 	for _, auth := range []domain.AuthKind{domain.AuthUnknown, domain.AuthSubscription, domain.AuthAPIKey, domain.AuthThirdParty} {
 		if !slices.Contains(auths, auth) {

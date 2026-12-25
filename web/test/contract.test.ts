@@ -233,6 +233,8 @@ describe('the View contract', () => {
     ['a nullable timestamp that is not RFC 3339', ['accounts', 0, 'sevenDay', 'resetsAt'], 'soon'],
     ['null for a timestamp that is always set', ['sessions', 0, 'stateAt'], null],
     ['null for a list', ['sessions'], null],
+    ['null for the purpose of an account without one, which is empty', ['accounts', 0, 'purpose'], null],
+    ['null for the assigned account of a session without one, which is empty', ['sessions', 0, 'assignedAccount'], null],
     ['an infinite amount', ['accounts', 0, 'spendTodayUSD'], Number.POSITIVE_INFINITY],
     ['NaN for an amount', ['sessions', 0, 'contextPct'], Number.NaN],
     ['a fractional count', ['sessions', 0, 'subagents'], 1.5],

@@ -107,6 +107,7 @@ const creditsView = shape<CreditsView>({
 const accountView = shape<AccountView>({
   dir: text,
   label: text,
+  purpose: text,
   email: text,
   plan: text,
   auth: oneOf(authKinds),
@@ -136,6 +137,9 @@ const sessionView = shape<SessionView>({
   waitReason: text,
   name: text,
   project: text,
+  assignedAccount: text,
+  assignedBy: text,
+  mismatch: flag,
   pid: integer,
   startedAt: timestamp,
   stateAt: timestamp,
