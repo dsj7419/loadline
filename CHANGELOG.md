@@ -71,8 +71,18 @@ All notable changes to Loadline are recorded here. The format follows
   drive. The hooks and the status line go on with the defaults, as with any config they cannot read.
   (#27)
 - Ctrl+C while `loadline install` waits for your answer now keeps it from installing anything, whatever
-  you answer then. Pressed while it writes, it ends with an error that says how to replace a server
-  that still runs. Before, install went on, left the old server running and reported success. (#134)
+  you answer then. Pressed after that, it stops before the next settings file, or before it replaces a
+  running server, and ends with an error that says what is in place and what to run. Before, install
+  went on, left the old server running and reported success. (#134)
+- On Windows, `loadline install` and `loadline uninstall` no longer fail at once with "Access is
+  denied" when another program, such as an editor or a virus scanner, has `settings.json` open. They
+  try for up to two seconds, or until you press Ctrl+C, and check before each try that the file has
+  not changed. If they still cannot replace it, or it is read-only, the error says what to do. (#182)
+- When `loadline install` or `loadline uninstall` cannot edit a settings file, it removes the backup
+  it has just made. If the settings have changed meanwhile or cannot be read, the backup may be the
+  only copy of what they held, so it stays. The error names each file that stays. (#182)
+- Ctrl+C now stops `loadline uninstall` before the next settings file. It says which files it has
+  changed and which not. Before, it changed them all and reported success. (#182)
 - On Windows, install and `loadline doctor` skip a `PATH` entry that names no folder, such as `\\`
   or `\\host`, when they look for Git Bash. They looked for a `git.exe` in it, and could wait for
   seconds while Windows searched the network for that host. (#92)

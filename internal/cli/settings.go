@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -154,15 +155,19 @@ func (e *settingsEdit) plan(plan planner) error {
 	return nil
 }
 
-func planEdits(files []string, plan planner) ([]settingsEdit, error) {
+// planEdits reads each file and plans its edit. Nothing is written yet when
+// ctx ends while it waits to read one.
+func planEdits(ctx context.Context, files []string, plan planner) ([]settingsEdit, error) {
 	edits := make([]settingsEdit, 0, len(files))
 	for _, path := range files {
-		original, err := os.ReadFile(filepath.Clean(path))
+		original, err := jsonedit.ReadWhenFree(ctx, path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			original = nil
+		case errors.Is(err, jsonedit.ErrInterrupted):
+			return nil, fmt.Errorf("%w, so %s", err, runAgain)
 		case err != nil:
-			return nil, fmt.Errorf("read %s: %w", path, err)
+			return nil, err
 		}
 		edit := settingsEdit{path: path, original: original}
 		if err := edit.plan(plan); err != nil {
@@ -268,20 +273,56 @@ func confirm(out *printer, in io.Reader) (bool, error) {
 	return strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes"), nil
 }
 
+// runAgain is what to do about a command that was interrupted.
+const runAgain = "run the command again"
+
+// ifInterrupted is what a command that is interrupted among its edits says,
+// besides which files are changed and which are not.
+type ifInterrupted struct {
+	// before is what the command did before the first edit, empty for nothing.
+	before string
+	// next is what to do.
+	next string
+}
+
 // writeEdits applies each edit that changes its file and says where the
-// backup went.
-func writeEdits(out *printer, edits []settingsEdit) error {
+// backup went. It begins none once ctx has ended, and then its error says
+// which files are changed and which are not, with what says adds.
+func writeEdits(ctx context.Context, out *printer, edits []settingsEdit, says ifInterrupted) error {
+	var left, changed []string
+	for _, e := range edits {
+		if e.pending() {
+			left = append(left, e.path)
+		}
+	}
+	interrupted := func(err error) error {
+		var said []string
+		if says.before != "" {
+			said = append(said, says.before)
+		}
+		if len(changed) > 0 {
+			said = append(said, "already changed: "+strings.Join(changed, ", "))
+		}
+		said = append(said, "not changed: "+strings.Join(left, ", "), says.next)
+		return fmt.Errorf("%w; %s", err, strings.Join(said, "; "))
+	}
 	for _, e := range edits {
 		if !e.pending() {
 			continue
 		}
-		backup, err := install.Apply(e.path, e.original, e.out, time.Now())
-		if errors.Is(err, install.ErrChangedSincePlan) {
-			return fmt.Errorf("%w; nothing was written to it, so run the command again", err)
+		if ctx.Err() != nil {
+			return interrupted(errors.New("interrupted"))
 		}
-		if err != nil {
+		backup, err := install.Apply(ctx, e.path, e.original, e.out, time.Now())
+		switch {
+		case errors.Is(err, jsonedit.ErrInterrupted):
+			return interrupted(err)
+		case errors.Is(err, install.ErrChangedSincePlan):
+			return fmt.Errorf("%w; nothing was written to it, so run the command again", err)
+		case err != nil:
 			return err
 		}
+		left, changed = left[1:], append(changed, e.path)
 		if backup == "" {
 			out.printf("Created %s\n", e.path)
 		} else {

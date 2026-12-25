@@ -33,7 +33,7 @@ func TestCommands_GoOnBesideABackupOfTheConfigFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backup, err := jsonedit.Apply(paths.ConfigFile, held, append(bytes.Clone(held), '\n'), time.Now())
+	backup, err := jsonedit.Apply(t.Context(), paths.ConfigFile, held, append(bytes.Clone(held), '\n'), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

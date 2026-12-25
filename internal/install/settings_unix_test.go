@@ -41,16 +41,16 @@ func TestApply_KeepsTheTokenPrivate(t *testing.T) {
 	}
 	now := time.Now()
 
-	if _, err := install.Apply(path, original, installed, now); err != nil {
+	if _, err := install.Apply(t.Context(), path, original, installed, now); err != nil {
 		t.Fatal(err)
 	}
 	assertPrivate(t, path)
-	backup, err := install.Apply(path, installed, reverted, now.Add(time.Second))
+	backup, err := install.Apply(t.Context(), path, installed, reverted, now.Add(time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
 	assertPrivate(t, backup)
-	if _, err := install.Apply(path, reverted, installed, now.Add(2*time.Second)); err != nil {
+	if _, err := install.Apply(t.Context(), path, reverted, installed, now.Add(2*time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	assertPrivate(t, path)

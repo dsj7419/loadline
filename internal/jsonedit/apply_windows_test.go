@@ -66,7 +66,7 @@ func TestApply_WritesThroughAJunctionAbove(t *testing.T) {
 			}
 			path := filepath.Join(root, "home", ".claude", "settings.json")
 
-			backup, err := jsonedit.Apply(path, original, out, applyTime)
+			backup, err := jsonedit.Apply(t.Context(), path, original, out, applyTime)
 			if err != nil {
 				t.Fatalf("Apply: %v", err)
 			}
@@ -119,7 +119,7 @@ func TestApply_GivesTheSystemsReasonWhenNeitherWayResolves(t *testing.T) {
 	systemsReason := fmt.Errorf("resolve %s: %w", path, fsperm.ErrNoDriveLetter)
 	jsonedit.SetFinalPath(t, func(string) (string, error) { return "", systemsReason })
 
-	backup, err := jsonedit.Apply(path, original, []byte(`{}`), applyTime)
+	backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
 
 	if backup != "" || !errors.Is(err, fsperm.ErrNoDriveLetter) || err.Error() != systemsReason.Error() {
 		t.Errorf("Apply = %q, %v; want no backup and the error %q", backup, err, systemsReason)

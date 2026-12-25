@@ -2,6 +2,7 @@ package jsonedit_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -84,7 +85,7 @@ func TestApply_BackupAndAtomicRename(t *testing.T) {
 		}
 	}
 
-	backup, err := jsonedit.Apply(path, original, out, applyTime)
+	backup, err := jsonedit.Apply(t.Context(), path, original, out, applyTime)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -141,7 +142,7 @@ func TestApply_RefusesWhenFileChangedSincePlan(t *testing.T) {
 	edited := bytes.Replace(original, []byte(`"opus"`), []byte(`"sonnet"`), 1)
 	writeFile(t, path, edited)
 
-	backup, err := jsonedit.Apply(path, original, out, applyTime)
+	backup, err := jsonedit.Apply(t.Context(), path, original, out, applyTime)
 
 	if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
 		t.Fatalf("err = %v, want ErrChangedSincePlan", err)
@@ -162,7 +163,7 @@ func TestApply_CreatesMissingFile(t *testing.T) {
 	path := filepath.Join(dir, "settings.json")
 	out := readFile(t, "../install/testdata/settings_empty.out.json")
 
-	backup, err := jsonedit.Apply(path, nil, out, applyTime)
+	backup, err := jsonedit.Apply(t.Context(), path, nil, out, applyTime)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -192,7 +193,7 @@ func TestApply_RefusesWhenMissingFileAppeared(t *testing.T) {
 	path := filepath.Join(dir, "settings.json")
 	writeFile(t, path, []byte(`{"model": "opus"}`))
 
-	_, err := jsonedit.Apply(path, nil, []byte(`{}`), applyTime)
+	_, err := jsonedit.Apply(t.Context(), path, nil, []byte(`{}`), applyTime)
 
 	if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
 		t.Fatalf("err = %v, want ErrChangedSincePlan", err)
@@ -205,7 +206,7 @@ func TestApply_RefusesWhenMissingFileAppeared(t *testing.T) {
 func TestApply_RefusesMissingDirectory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "no-such-dir", "settings.json")
 
-	if _, err := jsonedit.Apply(path, nil, []byte(`{}`), applyTime); err == nil {
+	if _, err := jsonedit.Apply(t.Context(), path, nil, []byte(`{}`), applyTime); err == nil {
 		t.Error("Apply created a settings file in a directory that does not exist")
 	}
 }
@@ -231,7 +232,7 @@ func TestApply_MakesUpToAHundredBackupsInOneSecond(t *testing.T) {
 	// Apply takes milliseconds here. A search for a free name that never
 	// ended would hold the suite until its timeout.
 	apply := func(path string) (backup string, err error) {
-		within(10*time.Second, "Apply", func() { backup, err = jsonedit.Apply(path, original, []byte(`{}`), applyTime) })
+		within(10*time.Second, "Apply", func() { backup, err = jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime) })
 		return backup, err
 	}
 
@@ -277,11 +278,11 @@ func TestApply_KeepsEarlierBackupFromTheSameSecond(t *testing.T) {
 	second := []byte(`{"model": "sonnet"}`)
 	writeFile(t, path, first)
 
-	firstBackup, err := jsonedit.Apply(path, first, second, applyTime)
+	firstBackup, err := jsonedit.Apply(t.Context(), path, first, second, applyTime)
 	if err != nil {
 		t.Fatalf("first Apply: %v", err)
 	}
-	secondBackup, err := jsonedit.Apply(path, second, first, applyTime)
+	secondBackup, err := jsonedit.Apply(t.Context(), path, second, first, applyTime)
 	if err != nil {
 		t.Fatalf("second Apply: %v", err)
 	}
@@ -305,7 +306,7 @@ func TestApply_WritesThroughASymlink(t *testing.T) {
 	writeFile(t, target, original)
 	symlink(t, target, link)
 
-	if _, err := jsonedit.Apply(link, original, []byte(`{}`), applyTime); err != nil {
+	if _, err := jsonedit.Apply(t.Context(), link, original, []byte(`{}`), applyTime); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 
@@ -337,7 +338,7 @@ func TestApply_WritesAHardLinkedFileAtItsOwnName(t *testing.T) {
 		t.Skipf("cannot create hard links here: %v", err)
 	}
 
-	if _, err := jsonedit.Apply(path, original, []byte(`{}`), applyTime); err != nil {
+	if _, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 
@@ -382,7 +383,7 @@ func TestApply_WritesAFileTheSystemCannotPlace(t *testing.T) {
 				writeFile(t, path, original)
 			}
 
-			backup, err := jsonedit.Apply(path, original, []byte(`{}`), applyTime)
+			backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
 			if err != nil {
 				t.Fatalf("Apply: %v", err)
 			}
@@ -398,9 +399,10 @@ func TestApply_WritesAFileTheSystemCannotPlace(t *testing.T) {
 }
 
 // Where filepath.EvalSymlinks resolves a settings file, Apply writes where it
-// leads, as it always has, and does not ask the system at all: whatever the
-// system would say, here a file elsewhere, goes untouched.
-func TestApply_AsksTheSystemOnlyWhereEvalSymlinksFails(t *testing.T) {
+// leads, as it always has. What the system says serves only to notice that the
+// path leads elsewhere by now: here it names a file elsewhere from the start,
+// and that one goes untouched.
+func TestApply_WritesWhereEvalSymlinksLeadsNotWhereTheSystemSays(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	elsewhere := t.TempDir()
 	decoy := filepath.Join(elsewhere, "settings.json")
@@ -409,7 +411,7 @@ func TestApply_AsksTheSystemOnlyWhereEvalSymlinksFails(t *testing.T) {
 	writeFile(t, decoy, original)
 	jsonedit.SetFinalPath(t, func(string) (string, error) { return decoy, nil })
 
-	if _, err := jsonedit.Apply(path, original, []byte(`{}`), applyTime); err != nil {
+	if _, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 
@@ -429,7 +431,7 @@ func TestApply_RefusesWhenFileWasDeletedSincePlan(t *testing.T) {
 	path := filepath.Join(dir, "settings.json")
 	original := readFile(t, "../install/testdata/settings_owner.in.json")
 
-	backup, err := jsonedit.Apply(path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime)
+	backup, err := jsonedit.Apply(t.Context(), path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime)
 
 	if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
 		t.Fatalf("err = %v, want ErrChangedSincePlan for a file deleted after the plan", err)
@@ -443,7 +445,9 @@ func TestApply_RefusesWhenFileWasDeletedSincePlan(t *testing.T) {
 }
 
 // An editor can save the file while Apply writes its backup and the new
-// copy; the bytes are checked once more just before the rename.
+// copy; the bytes are checked once more just before the rename. The backup may
+// then be the only copy of what the editor replaced, so it stays, and the
+// error says where.
 func TestApply_RefusesAnEditJustBeforeTheRename(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
@@ -452,19 +456,234 @@ func TestApply_RefusesAnEditJustBeforeTheRename(t *testing.T) {
 	edited := []byte(`{"model": "sonnet"}`)
 	jsonedit.SetBeforeRecheck(t, func() { writeFile(t, path, edited) })
 
-	backup, err := jsonedit.Apply(path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime)
+	backup, err := jsonedit.Apply(t.Context(), path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime)
 
 	if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
 		t.Fatalf("err = %v, want ErrChangedSincePlan", err)
 	}
-	if backup != "" {
-		t.Errorf("backup = %q, want none for a refused write", backup)
+	if want := path + ": the file changed after it was read (what it held before is kept in " + path + backupSuffix + ")"; err.Error() != want {
+		t.Errorf("err = %q, want %q", err, want)
+	}
+	if want := path + backupSuffix; backup != want {
+		t.Errorf("backup = %q, want %q", backup, want)
+	}
+	if got := readFile(t, path+backupSuffix); !bytes.Equal(got, original) {
+		t.Errorf("the backup holds %s, want the original settings", got)
 	}
 	if got := readFile(t, path); !bytes.Equal(got, edited) {
 		t.Errorf("settings hold %s, want the edit kept", got)
 	}
-	if got := dirEntries(t, dir); !slices.Equal(got, []string{"settings.json"}) {
-		t.Errorf("dir holds %q, want no backup and no temporary file left", got)
+	if got, want := dirEntries(t, dir), []string{"settings.json", "settings.json" + backupSuffix}; !slices.Equal(got, want) {
+		t.Errorf("dir holds %q, want %q and no temporary file left", got, want)
+	}
+}
+
+// errNoRename is why a rename fails in the tests that make one fail for good.
+var errNoRename = errors.New("the disk is full")
+
+// The backup of an edit that failed has nothing to go with, and may hold a
+// secret, so it goes while the file still holds what it holds. Every older
+// backup stays, however many there are. The error gives the reason that the
+// rename gave, and calls no file read-only for being so.
+func TestApply_AFailedEditTakesItsBackupWithIt(t *testing.T) {
+	for name, mode := range map[string]fs.FileMode{"writable": 0o600, "read-only": 0o400} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "settings.json")
+			original := []byte(`{"model": "opus"}`)
+			writeFile(t, path, original)
+			if err := os.Chmod(path, mode); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"settings.json"}
+			for _, stamp := range []string{"20261101-000000", "20261102-000000", "20261103-000000", "20261104-000000"} {
+				older := "settings.json.loadline-" + stamp + ".bak"
+				writeFile(t, filepath.Join(dir, older), []byte("x-loadline-token=secret"))
+				want = append(want, older)
+			}
+			tries := 0
+			jsonedit.SetRename(t, func(string, string) error { tries++; return errNoRename })
+
+			backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
+
+			if !errors.Is(err, errNoRename) || err.Error() != "replace "+path+": the disk is full" {
+				t.Errorf("err = %v, want the reason that the rename gave", err)
+			}
+			if tries != 1 {
+				t.Errorf("Apply tried %d renames, want no second one after an error that does not pass", tries)
+			}
+			if backup != "" {
+				t.Errorf("backup = %q, want none", backup)
+			}
+			if got := readFile(t, path); !bytes.Equal(got, original) {
+				t.Errorf("the file holds %s, want it as it was", got)
+			}
+			if got := dirEntries(t, dir); !slices.Equal(got, want) {
+				t.Errorf("dir holds %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// When an edit fails and the file no longer holds what its backup does, or
+// cannot be read, the backup may be the only copy of that: it stays, and the
+// error says where it is.
+func TestApply_AFailedEditOfAFileThatChangedKeepsItsBackup(t *testing.T) {
+	original, out := []byte(`{"model": "opus"}`), []byte(`{}`)
+	for _, tc := range []struct {
+		name string
+		// change is what happens to the file while the rename from its new
+		// text at from fails.
+		change func(from, path string) error
+		want   []byte // nil where the file cannot be read
+	}{
+		{
+			name:   "edited",
+			change: func(_, path string) error { return os.WriteFile(path, []byte(`{"model": "sonnet"}`), 0o600) },
+			want:   []byte(`{"model": "sonnet"}`),
+		},
+		{
+			name:   "emptied",
+			change: func(_, path string) error { return os.WriteFile(path, nil, 0o600) },
+			want:   []byte{},
+		},
+		{
+			// As on a network drive whose connection breaks before the
+			// answer comes.
+			name:   "replaced all the same",
+			change: os.Rename,
+			want:   out,
+		},
+		{
+			name:   "removed",
+			change: func(_, path string) error { return os.Remove(path) },
+		},
+		{
+			name:   "a folder now",
+			change: func(_, path string) error { return errors.Join(os.Remove(path), os.Mkdir(path, 0o700)) },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "settings.json")
+			writeFile(t, path, original)
+			jsonedit.SetRename(t, func(from, to string) error {
+				if err := tc.change(from, to); err != nil {
+					t.Errorf("change the file: %v", err)
+				}
+				return errNoRename
+			})
+
+			backup, err := jsonedit.Apply(t.Context(), path, original, out, applyTime)
+
+			want := "replace " + path + ": the disk is full (what it held before is kept in " + path + backupSuffix + ")"
+			if !errors.Is(err, errNoRename) || err.Error() != want {
+				t.Errorf("err = %v, want %s", err, want)
+			}
+			if want := path + backupSuffix; backup != want {
+				t.Errorf("backup = %q, want %q", backup, want)
+			}
+			if got := readFile(t, path+backupSuffix); !bytes.Equal(got, original) {
+				t.Errorf("the backup holds %s, want the original settings", got)
+			}
+			if tc.want == nil {
+				return
+			}
+			if got := readFile(t, path); !bytes.Equal(got, tc.want) {
+				t.Errorf("the file holds %q, want %q left alone", got, tc.want)
+			}
+		})
+	}
+}
+
+// Someone can move the backup away while Apply waits, and a file of theirs can
+// have its name by the time the edit fails. That one is not Apply's to remove,
+// even if it holds the same, and the error speaks of no backup.
+func TestApply_AFailedEditRemovesNoFileThatHasItsBackupsName(t *testing.T) {
+	original := []byte(`{"model": "opus"}`)
+	for _, tc := range []struct {
+		name string
+		// theirs is what is at the backup's name afterwards, nil for nothing.
+		theirs, settings []byte
+		// link puts a link to the backup there instead.
+		link bool
+	}{
+		{name: "nothing there", settings: original},
+		{name: "a file of theirs there", theirs: original, settings: original},
+		{name: "a file of theirs there, and the settings changed", theirs: original, settings: []byte(`{"model": "sonnet"}`)},
+		{name: "a link of theirs there", theirs: original, settings: original, link: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "settings.json")
+			writeFile(t, path, original)
+			jsonedit.SetRename(t, func(string, string) error {
+				if err := os.Rename(path+backupSuffix, filepath.Join(dir, "moved.json")); err != nil {
+					t.Errorf("move the backup: %v", err)
+				}
+				switch {
+				case tc.link:
+					symlink(t, filepath.Join(dir, "moved.json"), path+backupSuffix)
+				case tc.theirs != nil:
+					writeFile(t, path+backupSuffix, tc.theirs)
+				}
+				writeFile(t, path, tc.settings)
+				return errNoRename
+			})
+
+			backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
+
+			if want := "replace " + path + ": the disk is full"; !errors.Is(err, errNoRename) || err.Error() != want {
+				t.Errorf("err = %v, want %s", err, want)
+			}
+			if backup != "" {
+				t.Errorf("backup = %q, want none", backup)
+			}
+			want := []string{"moved.json", "settings.json"}
+			if tc.theirs != nil {
+				want = append(want, "settings.json"+backupSuffix)
+			}
+			if got := dirEntries(t, dir); !slices.Equal(got, want) {
+				t.Errorf("dir holds %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// An edit that has nothing to wait for takes milliseconds, so an interrupt
+// does not end it halfway.
+func TestApply_AnInterruptDoesNotStopAnEditThatNeedNotWait(t *testing.T) {
+	for name, original := range map[string][]byte{"over a file": []byte(`{"model": "opus"}`), "where there is none": nil} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "settings.json")
+			out := []byte(`{}`)
+			if original != nil {
+				writeFile(t, path, original)
+			}
+			ctx, interrupt := context.WithCancel(t.Context())
+			interrupt()
+
+			if _, err := jsonedit.Apply(ctx, path, original, out, applyTime); err != nil {
+				t.Fatalf("Apply: %v", err)
+			}
+
+			if got := readFile(t, path); !bytes.Equal(got, out) {
+				t.Errorf("the file holds %s, want the new settings", got)
+			}
+		})
+	}
+}
+
+// A file that is not there is no failure to plan around: whoever plans an
+// edit asks for fs.ErrNotExist.
+func TestReadWhenFree_ReturnsWhatTheFileHoldsOrThatThereIsNone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	if got, err := jsonedit.ReadWhenFree(t.Context(), path); got != nil || !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("ReadWhenFree = %q, %v; want fs.ErrNotExist", got, err)
+	}
+	writeFile(t, path, []byte(`{}`))
+	if got, err := jsonedit.ReadWhenFree(t.Context(), path); string(got) != `{}` || err != nil {
+		t.Errorf("ReadWhenFree = %q, %v; want what the file holds", got, err)
 	}
 }
 
@@ -491,7 +710,7 @@ func TestApply_RemovesItsOwnOldLeftovers(t *testing.T) {
 		}
 	}
 
-	if _, err := jsonedit.Apply(path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime); err != nil {
+	if _, err := jsonedit.Apply(t.Context(), path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 
@@ -541,7 +760,7 @@ func TestApply_KeepsOnlyTheNewestThreeBackups(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	backup, err := jsonedit.Apply(path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime)
+	backup, err := jsonedit.Apply(t.Context(), path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -571,7 +790,7 @@ func TestApply_CreatingTheFileKeepsOnlyTheNewestThreeBackups(t *testing.T) {
 		writeFile(t, filepath.Join(dir, name), []byte("x-loadline-token=secret"))
 	}
 
-	if _, err := jsonedit.Apply(path, nil, []byte(`{}`), applyTime); err != nil {
+	if _, err := jsonedit.Apply(t.Context(), path, nil, []byte(`{}`), applyTime); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 
@@ -586,6 +805,8 @@ func TestApply_CreatingTheFileKeepsOnlyTheNewestThreeBackups(t *testing.T) {
 	}
 }
 
+// A write refused before Apply has made its backup leaves the backups as they
+// are, and one refused later adds its own.
 func TestApply_ARefusedWriteRemovesNoBackup(t *testing.T) {
 	backups := []string{
 		"settings.json.loadline-20261101-000000.bak",
@@ -595,31 +816,37 @@ func TestApply_ARefusedWriteRemovesNoBackup(t *testing.T) {
 	}
 	original := []byte(`{"model": "opus"}`)
 	edited := []byte(`{"model": "sonnet"}`)
-	tests := map[string]func(t *testing.T, path string){
-		"changed before Apply": func(t *testing.T, path string) {
+	tests := map[string]struct {
+		change func(t *testing.T, path string)
+		made   []string // the backup of the refused write
+	}{
+		"changed before Apply": {change: func(t *testing.T, path string) {
 			t.Helper()
 			writeFile(t, path, edited)
-		},
-		"changed just before the rename": func(t *testing.T, path string) {
-			t.Helper()
-			writeFile(t, path, original)
-			jsonedit.SetBeforeRecheck(t, func() { writeFile(t, path, edited) })
+		}},
+		"changed just before the rename": {
+			change: func(t *testing.T, path string) {
+				t.Helper()
+				writeFile(t, path, original)
+				jsonedit.SetBeforeRecheck(t, func() { writeFile(t, path, edited) })
+			},
+			made: []string{"settings.json" + backupSuffix},
 		},
 	}
-	for name, change := range tests {
+	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "settings.json")
 			for _, backup := range backups {
 				writeFile(t, filepath.Join(dir, backup), []byte("x-loadline-token=secret"))
 			}
-			change(t, path)
+			tt.change(t, path)
 
-			if _, err := jsonedit.Apply(path, original, []byte(`{}`), applyTime); !errors.Is(err, jsonedit.ErrChangedSincePlan) {
+			if _, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime); !errors.Is(err, jsonedit.ErrChangedSincePlan) {
 				t.Fatalf("Apply = %v, want ErrChangedSincePlan", err)
 			}
 
-			if got, want := dirEntries(t, dir), append([]string{"settings.json"}, backups...); !slices.Equal(got, want) {
+			if got, want := dirEntries(t, dir), slices.Concat([]string{"settings.json"}, backups, tt.made); !slices.Equal(got, want) {
 				t.Errorf("dir holds %q, want %q", got, want)
 			}
 		})
@@ -641,7 +868,7 @@ func TestApply_KeepsTheBackupItJustMade(t *testing.T) {
 		writeFile(t, filepath.Join(dir, name), []byte("x-loadline-token=secret"))
 	}
 
-	backup, err := jsonedit.Apply(path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime)
+	backup, err := jsonedit.Apply(t.Context(), path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}

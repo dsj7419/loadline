@@ -368,7 +368,7 @@ func TestEnsureToken_BesideABackupOfTheConfigFile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := jsonedit.Apply(paths.ConfigFile, held, edited, time.Now()); err != nil {
+		if _, err := jsonedit.Apply(t.Context(), paths.ConfigFile, held, edited, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -130,9 +130,10 @@ the file when it starts.
   readable only by you.
 - **Each `settings.json`.** It edits only the values below and leaves formatting, line endings and
   every other key as they were. It refuses a file that is not valid JSON, saves a backup beside it
-  as `settings.json.loadline-<YYYYMMDD-HHMMSS>.bak`, and replaces the file atomically. It writes
-  nothing if the file changed after it showed you the diff. Each backup holds the token, so it keeps
-  only the newest three files with such a name beside each settings file. It goes by the name alone.
+  as `settings.json.loadline-<YYYYMMDD-HHMMSS>.bak`, and replaces the file atomically. It leaves the
+  file alone if it changed after it showed you the diff, and keeps a backup it had made by then. Each
+  backup holds the token, so once an edit goes through, only the newest three files with such a name
+  stay beside that settings file. It goes by the name alone.
 
 The settings edits:
 

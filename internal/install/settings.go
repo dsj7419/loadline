@@ -1,6 +1,7 @@
 package install
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -49,11 +50,17 @@ func parseSettings(settings []byte) (*jsonedit.Document, error) {
 
 // Apply writes out to the settings file at path as jsonedit.Apply does, and
 // returns the path of the backup it made. If the file no longer holds
-// original, it returns ErrChangedSincePlan and writes nothing.
-func Apply(path string, original, out []byte, now time.Time) (string, error) {
-	backup, err := jsonedit.Apply(path, original, out, now)
-	if errors.Is(err, jsonedit.ErrChangedSincePlan) {
-		return backup, fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
+// original, it returns ErrChangedSincePlan and writes nothing to the file. It
+// then returns the path of a backup that stays as well, and the error names
+// each file that does.
+func Apply(ctx context.Context, path string, original, out []byte, now time.Time) (string, error) {
+	backup, err := jsonedit.Apply(ctx, path, original, out, now)
+	if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
+		return backup, err
 	}
-	return backup, err
+	changed := fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
+	if leftover, ok := errors.AsType[*jsonedit.LeftoverError](err); ok {
+		return backup, &jsonedit.LeftoverError{Err: changed, Left: leftover.Left}
+	}
+	return backup, changed
 }

@@ -40,7 +40,7 @@ func TestApply_NamesTheFileThatChanged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeFile(t, path, []byte(`{"port": 2}`))
 
-	_, err := jsonedit.Apply(path, []byte(`{"port": 1}`), []byte(`{}`), applyTime)
+	_, err := jsonedit.Apply(t.Context(), path, []byte(`{"port": 1}`), []byte(`{}`), applyTime)
 
 	if want := path + ": the file changed after it was read"; err == nil || err.Error() != want {
 		t.Errorf("Apply err = %v, want %s", err, want)

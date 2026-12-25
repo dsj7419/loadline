@@ -3,6 +3,7 @@ package jsonedit
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -31,48 +32,71 @@ const (
 	leftoverAge = time.Hour
 )
 
-// testHookBeforeRecheck, when set by a test, runs just before Apply reads
-// the file one last time ahead of replacing it.
-var testHookBeforeRecheck func()
-
 // finalPath is fsperm.FinalPath. Tests replace it: no file system at hand
 // leaves the system unable to say where a file is.
 var finalPath = fsperm.FinalPath
 
 // Apply writes out to the file at path, if it still holds original; an empty
 // original means the file did not exist when it was read. Otherwise it returns
-// ErrChangedSincePlan and writes nothing.
+// ErrChangedSincePlan and writes nothing to the file.
 //
 // It first copies the current file to <path>.loadline-<20060102-150405>.bak,
 // never overwriting an earlier backup, and returns that backup's path. It then
 // writes out to a temporary file in the same directory, checks once more that
 // the file still holds original, and renames the temporary file over it, so
 // readers see either the old file or the new, never a mix. A file that is a
-// symlink stays one: the file it points to is replaced. The file and its
-// backup keep the owner's permissions, but Apply strips every permission of
-// group and others, as both may hold a secret. Temporary files that an
-// earlier, crashed Apply left beside the file are removed once they are an
+// symlink stays one: the file it points to is replaced. Temporary files that
+// an earlier, crashed Apply left beside the file are removed once they are an
 // hour old, and once the file is written, only the newest three of its backups
 // are kept, the one Apply has just made among them. Both go by the name alone
 // (IsTemporary, IsBackup).
-func Apply(path string, original, out []byte, now time.Time) (string, error) {
-	current, err := os.ReadFile(filepath.Clean(path))
+//
+// On Windows, where a file that a program has open cannot be replaced, Apply
+// waits up to two seconds for it to be let go, and as long before that for one
+// that it cannot read (ReadWhenFree). It checks the file again before every
+// try, and leaves whoever had it open time to write it back. Even so, that
+// program can write in the instant between a check and the rename, or just
+// after it, and then one of the two changes is lost. Once ctx ends, Apply waits
+// no longer and returns ErrInterrupted. An edit that need not wait runs to its
+// end.
+//
+// An edit that fails removes its backup if the file still holds what the
+// backup does. If the file has changed, if path leads to another by now, or if
+// it cannot be read, the backup may be the only copy of that, so it stays. The
+// error is a LeftoverError that names each file that stays, also one that Apply
+// could not remove, and Apply returns the backup's path with it.
+//
+// The new file and the backup may hold a secret. On macOS and Linux both have
+// the owner's permissions of the old file, and none for group and others. On
+// Windows both take the access list that their folder passes down: whoever may
+// read the folder's files may read them, even if the old file had a stricter
+// list of its own.
+func Apply(ctx context.Context, path string, original, out []byte, now time.Time) (string, error) {
+	current, err := ReadWhenFree(ctx, path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		if len(original) != 0 {
 			return "", fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
 		}
-		if err := writeAtomically(path, out, newFileMode, now, func() error { return unchanged(path, nil) }); err != nil {
+		place := realPath(path)
+		recheck := func() error {
+			if realPath(path) != place {
+				return fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
+			}
+			return unchanged(path, nil)
+		}
+		if err := writeAtomically(ctx, path, out, newFileMode, now, recheck); err != nil {
 			return "", err
 		}
 		pruneBackups(path, "")
 		return "", nil
 	case err != nil:
-		return "", fmt.Errorf("read %s: %w", path, err)
+		return "", err
 	case !bytes.Equal(current, original):
 		return "", fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
 	}
 
+	place, _ := finalPath(path)
 	target, err := linkTarget(path)
 	if err != nil {
 		return "", err
@@ -82,21 +106,55 @@ func Apply(path string, original, out []byte, now time.Time) (string, error) {
 		return "", fmt.Errorf("read %s: %w", path, err)
 	}
 	mode := privateMode(info.Mode().Perm())
-	backup, err := writeBackup(path, current, mode, now)
+	backup, err := writeBackup(ctx, path, current, mode, now)
 	if err != nil {
 		return "", err
 	}
-	if err := writeAtomically(target, out, mode, now, func() error { return unchanged(path, current) }); err != nil {
-		if errors.Is(err, ErrChangedSincePlan) {
-			// Nothing was replaced, so the backup would only be clutter
-			// that may hold a secret.
-			_ = os.Remove(backup)
-			return "", err
+	recheck := func() error {
+		// Where path leads to another file by now, that one can hold the same.
+		// Where the system cannot say, what the file holds has to do. The read
+		// comes last: whatever is saved between it and the rename is lost.
+		if now, err := finalPath(path); err == nil && now != place {
+			return fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
 		}
-		return backup, err
+		return unchanged(path, current)
 	}
-	pruneBackups(path, backup)
-	return backup, nil
+	if err := writeAtomically(ctx, target, out, mode, now, recheck); err != nil {
+		return withoutBackup(ctx, err, backup, recheck)
+	}
+	pruneBackups(path, backup.path)
+	return backup.path, nil
+}
+
+// withoutBackup ends an edit that failed for err, and returns what Apply does.
+// While recheck finds the file as it was, backup would only be clutter that
+// may hold a secret, so it goes. Otherwise it may be the only copy of what the
+// file held, so it stays. A backup that somebody else has removed needs no
+// word.
+func withoutBackup(ctx context.Context, err error, backup madeFile, recheck func() error) (string, error) {
+	same := false
+	removed := cleanUp(ctx, func() error {
+		err := recheck()
+		if same = err == nil; !same {
+			return err
+		}
+		return backup.remove()
+	})
+	path := backup.where()
+	switch {
+	case removed == nil || path == "":
+		return "", err
+	case same:
+		return path, leaving(err, needlessBackup(path))
+	default:
+		return path, leaving(err, "what it held before is kept in "+path)
+	}
+}
+
+// needlessBackup says that the backup at path stays beside a file that still
+// holds the same.
+func needlessBackup(path string) string {
+	return fmt.Sprintf("its backup %s could not be removed; the file is as it was, so you can delete the backup", path)
 }
 
 // linkTarget returns the file that writing the file at path replaces: the one
@@ -115,6 +173,18 @@ func linkTarget(path string) (string, error) {
 	return finalPath(path)
 }
 
+// realPath returns path without the links above it, or path itself where the
+// system cannot say where they lead. It asks the system rather than
+// filepath.EvalSymlinks, which leaves a junction as it is when nothing follows
+// it in the path.
+func realPath(path string) string {
+	dir, err := finalPath(filepath.Dir(path))
+	if err != nil {
+		return path
+	}
+	return filepath.Join(dir, filepath.Base(path))
+}
+
 // privateMode is mode without any permission for group or others.
 func privateMode(mode fs.FileMode) fs.FileMode {
 	return mode &^ 0o077
@@ -123,9 +193,6 @@ func privateMode(mode fs.FileMode) fs.FileMode {
 // unchanged reads the file at path once more and returns ErrChangedSincePlan
 // unless it still holds original, or is still missing when original is nil.
 func unchanged(path string, original []byte) error {
-	if testHookBeforeRecheck != nil {
-		testHookBeforeRecheck()
-	}
 	current, err := os.ReadFile(filepath.Clean(path))
 	if errors.Is(err, fs.ErrNotExist) {
 		if original == nil {
@@ -142,7 +209,9 @@ func unchanged(path string, original []byte) error {
 	return nil
 }
 
-func writeBackup(path string, data []byte, mode fs.FileMode, now time.Time) (string, error) {
+// writeBackup writes data, which the file at path holds, to a new file beside
+// it.
+func writeBackup(ctx context.Context, path string, data []byte, mode fs.FileMode, now time.Time) (madeFile, error) {
 	for n := 1; n <= maxBackupsPerSecond; n++ {
 		name := backupName(path, backupStamp{at: now, n: n})
 		file, err := os.OpenFile(filepath.Clean(name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
@@ -150,15 +219,19 @@ func writeBackup(path string, data []byte, mode fs.FileMode, now time.Time) (str
 			continue
 		}
 		if err != nil {
-			return "", fmt.Errorf("create backup of %s: %w", path, err)
+			return madeFile{}, fmt.Errorf("create backup of %s: %w", path, err)
 		}
-		if err := finish(file, data, mode); err != nil {
-			_ = os.Remove(name)
-			return "", fmt.Errorf("write backup %s: %w", name, err)
+		backup, err := finish(file, name, data, mode)
+		if err != nil {
+			err = fmt.Errorf("write backup %s: %w", name, err)
+			if cleanUp(ctx, backup.remove) != nil {
+				err = leaving(err, needlessBackup(name))
+			}
+			return madeFile{}, err
 		}
-		return name, nil
+		return backup, nil
 	}
-	return "", fmt.Errorf("create backup of %s: %d backups from this second already exist", path, maxBackupsPerSecond)
+	return madeFile{}, fmt.Errorf("create backup of %s: %d backups from this second already exist", path, maxBackupsPerSecond)
 }
 
 // pruneBackups removes, as well as it can, all but keptBackups of the
@@ -200,26 +273,26 @@ func pruneBackups(path, made string) {
 
 // writeAtomically replaces the file at path with data by renaming a
 // temporary file over it, once recheck finds nothing changed.
-func writeAtomically(path string, data []byte, mode fs.FileMode, now time.Time, recheck func() error) error {
+func writeAtomically(ctx context.Context, path string, data []byte, mode fs.FileMode, now time.Time, recheck func() error) error {
 	dir, base := filepath.Dir(path), filepath.Base(path)
 	removeLeftovers(dir, base, now)
 	temp, err := os.CreateTemp(dir, tempPrefix(base)+"*"+tempSuffix)
 	if err != nil {
 		return fmt.Errorf("create a temporary file beside %s: %w", path, err)
 	}
-	if err := finish(temp, data, mode); err != nil {
-		_ = os.Remove(temp.Name())
-		return fmt.Errorf("write %s: %w", temp.Name(), err)
+	made, err := finish(temp, temp.Name(), data, mode)
+	if err != nil {
+		err = fmt.Errorf("write %s: %w", made.path, err)
+	} else {
+		err = replace(ctx, made.path, path, recheck)
 	}
-	if err := recheck(); err != nil {
-		_ = os.Remove(temp.Name())
+	if err == nil || cleanUp(ctx, made.remove) == nil {
 		return err
 	}
-	if err := os.Rename(temp.Name(), path); err != nil {
-		_ = os.Remove(temp.Name())
-		return fmt.Errorf("replace %s: %w", path, err)
+	if left := made.where(); left != "" {
+		err = leaving(err, fmt.Sprintf("the text that was to replace it is still in %s, which could not be removed; delete that file, as it may hold a secret", left))
 	}
-	return nil
+	return err
 }
 
 // removeLeftovers removes, as well as it can, the temporary files in dir that
@@ -240,15 +313,19 @@ func removeLeftovers(dir, base string, now time.Time) {
 	}
 }
 
-// finish writes data to a new file, gives it mode, flushes it to disk and
-// closes it.
-func finish(file *os.File, data []byte, mode fs.FileMode) error {
-	_, err := file.Write(data)
+// finish writes data to file, which Apply has just made at path, gives it
+// mode, flushes it to disk and closes it. It returns what it wrote to also
+// when that failed.
+func finish(file *os.File, path string, data []byte, mode fs.FileMode) (madeFile, error) {
+	info, err := file.Stat()
+	if err == nil {
+		_, err = file.Write(data)
+	}
 	if err == nil {
 		err = file.Chmod(mode)
 	}
 	if err == nil {
 		err = file.Sync()
 	}
-	return errors.Join(err, file.Close())
+	return madeFile{path: path, real: realPath(path), info: info}, errors.Join(err, file.Close())
 }

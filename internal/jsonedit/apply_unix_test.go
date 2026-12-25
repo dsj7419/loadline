@@ -25,7 +25,7 @@ func TestApply_KeepsTheOwnersOwnPermissions(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		backup, err := jsonedit.Apply(path, original, []byte(`{}`), applyTime)
+		backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
 		if err != nil {
 			t.Fatalf("mode %o: Apply: %v", mode, err)
 		}
