@@ -256,6 +256,83 @@ func TestDoctor_NamesNoServerOnAnotherPortWithoutTheConfigsOwn(t *testing.T) {
 	}
 }
 
+// A project that names no account is a line of its own, which says what the
+// labels are, and the other checks still run.
+func TestDoctor_ReportsAProjectNamingNoAccount(t *testing.T) {
+	home := stopHome(t)
+	fallback := config.Defaults()
+	fallback.Port, fallback.ClaudePath = freePort(t), filepath.Join(home, "no-claude")
+	t.Cleanup(cli.DoctorFallsBackOn(fallback))
+	contents := fmt.Sprintf(`{"port":%d,"accounts":[{"configDir":%q,"label":"Main"}],"projects":[{"path":%q,"account":"Nope"}]}`,
+		freePort(t), filepath.Join(home, ".claude"), filepath.Join(home, "work"))
+	path := filepath.Join(home, "config.json")
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsperm.Private(home); err != nil {
+		t.Fatal(err)
+	}
+
+	got := run(t, "doctor", "--config-dir", t.TempDir())
+
+	line, others, _ := strings.Cut(got.stdout, "\n")
+	want := "✖ config: invalid config " + path + `: projects[0].account "Nope" names no account; ` +
+		`the accounts with labels are "Main"; the checks below use the defaults`
+	if got.code != 1 || line != want {
+		t.Errorf("doctor = %d, its first line:\n%s\nwant 1 and:\n%s", got.code, line, want)
+	}
+	for _, check := range []string{"✖ claude: not found", "✔ data directory: " + home, "✖ server: " + noServer(fallback.Port)} {
+		if !strings.Contains(others, check) {
+			t.Errorf("doctor printed:\n%s\nwant a line with %q", others, check)
+		}
+	}
+}
+
+// A label with a joined emoji, or with a word that is spelled with a
+// zero-width non-joiner, is printed as it stands in the config.
+func TestDoctor_PrintsALabelWithJoinersAsItIs(t *testing.T) {
+	home := stopHome(t)
+	fallback := config.Defaults()
+	fallback.Port, fallback.ClaudePath = freePort(t), filepath.Join(home, "no-claude")
+	t.Cleanup(cli.DoctorFallsBackOn(fallback))
+	labels := []string{"\U0001f468\u200d\U0001f469\u200d\U0001f467", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"}
+	contents := fmt.Sprintf(`{"accounts":[{"configDir":"~/.claude","label":"%s"},{"configDir":"~/.claude-b","label":"%s"}],`+
+		`"projects":[{"path":"~/work","account":"Nope"}]}`, labels[0], labels[1])
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsperm.Private(home); err != nil {
+		t.Fatal(err)
+	}
+
+	got := run(t, "doctor", "--config-dir", t.TempDir())
+
+	if want := `the accounts with labels are "` + labels[0] + `", "` + labels[1] + `";`; !strings.Contains(got.stdout, want) {
+		t.Errorf("doctor printed:\n%+q\nwant a line with\n%+q", got.stdout, want)
+	}
+}
+
+// A label that 0.1.1 took and this version refuses is named with the
+// character in it, which the user cannot see.
+func TestDoctor_NamesTheInvisibleCharacterInALabel(t *testing.T) {
+	home := stopHome(t)
+	doctorFallsBackHere(t, home)
+	path := filepath.Join(home, "config.json")
+	if err := os.WriteFile(path, []byte(refusedConfig(freePort(t))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsperm.Private(home); err != nil {
+		t.Fatal(err)
+	}
+
+	got := run(t, "doctor", "--config-dir", t.TempDir())
+
+	want := "✖ config: invalid config " + path + ": " + refusedLabel + "; the checks below use the defaults\n"
+	if got.code != 1 || !strings.HasPrefix(got.stdout, want) {
+		t.Errorf("doctor = %d, stdout:\n%s\nwant 1 and first:\n%s", got.code, got.stdout, want)
+	}
+}
+
 func TestDoctor_RejectsArguments(t *testing.T) {
 	tests := []struct {
 		args   []string

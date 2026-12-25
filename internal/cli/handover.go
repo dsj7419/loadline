@@ -46,6 +46,9 @@ type handoverOptions struct {
 	// replaced says install has just replaced exe, which a server already
 	// running does not run.
 	replaced bool
+	// cannotStart is why the new server would not start, when install knows
+	// that it would not. Then no server is stopped.
+	cannotStart error
 	// spawn starts the new server. Nil means launch.SpawnDetached.
 	spawn func(exe string, args ...string) error
 	// after schedules the waits. Nil means wall-clock timers.
@@ -79,10 +82,13 @@ type handoverOptions struct {
 // claude a config the user can write names. A server that cannot be asked,
 // as one from 0.1.0 cannot, gets the line that ends it once; Loadline never
 // ends a process itself. A server that does not take the installation's
-// token is left alone. What fails is returned, saying what to run: the
-// settings and the binary are in place by then. stoppedOld reports that the
-// old server stopped answering, so that the binary it ran is about to be
-// let go of.
+// token is left alone, and so is any server while the new one could not
+// start (cannotStart). What fails is returned, saying what to run: the
+// settings and the binary are in place by then. That a ctx has ended before
+// a server stopped is returned too: it cuts every question to a server
+// short, and one that runs then looks like none. stoppedOld reports that the
+// old server stopped answering, so that the binary it ran is about to be let
+// go of.
 //
 // A server whose process Windows will not let be watched counts as stopped
 // once it is silent: the new server's wait for the lock on the history
@@ -114,7 +120,14 @@ func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld 
 		stoppedDemo = old.Demo
 	}
 	if !stoppedOld {
-		return false, nil
+		if ctx.Err() == nil {
+			return false, nil
+		}
+		port := o.port
+		if elsewhere && !holder.PortGiven {
+			port = holder.Port
+		}
+		return false, interruptedError(o, port)
 	}
 	if o.elevated {
 		out.printf("Stopped the old server; run loadline open from a normal shell to start the new one.\n")
@@ -145,6 +158,22 @@ func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld 
 		out.printf("Restarted the Loadline server on %s; reload an open dashboard.\n", Version)
 	}
 	return true, nil
+}
+
+// interruptedError says that install was interrupted before it could ask the
+// server on port to stop, and what to run instead. What keeps a new server
+// from starting (cannotStart) comes first, since loadline open would start
+// none either.
+func interruptedError(o handoverOptions, port int) error {
+	const inPlace = "the binary and the settings are in place, but install was interrupted before it could hand the server over"
+	advice := fmt.Sprintf("if one runs on port %d, run loadline stop --port %d and then loadline open", port, port)
+	if o.elevated {
+		advice += " from a normal shell"
+	}
+	if o.cannotStart != nil {
+		return fmt.Errorf("%s, and a new one could not start: %w; once that is put right, %s", inPlace, o.cannotStart, advice)
+	}
+	return fmt.Errorf("%s; %s", inPlace, advice)
 }
 
 // versionShown is version as install names it: as it is when it has the
@@ -178,6 +207,17 @@ func holderElsewhere(lockPath string, port int) (serverlock.Holder, bool) {
 // it returns, saying what to run.
 func stopToHandOver(ctx context.Context, out *printer, o handoverOptions, port int) (bool, error) {
 	client := forward.Client{BaseURL: forward.LoopbackURL(port), Token: o.token, HealthTimeout: serverHealthTimeout}
+	if o.cannotStart != nil {
+		if !client.Healthy(ctx) {
+			return false, nil
+		}
+		if refusesToken(ctx, client) {
+			out.printf("Note: %v.\n", notOursError(port))
+			return false, nil
+		}
+		return false, fmt.Errorf("the server on port %d was left running, since a new one could not start: %w; "+
+			"once that is put right, run loadline stop --port %d and then loadline open", port, o.cannotStart, port)
+	}
 	outcome := stopServer(ctx, client, o.after, stopWait)
 	switch outcome.kind {
 	case noServer:

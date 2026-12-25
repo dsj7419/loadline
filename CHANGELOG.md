@@ -11,9 +11,33 @@ All notable changes to Loadline are recorded here. The format follows
 - When no server answers on the configured port, but one on another port holds the data directory,
   `loadline doctor` and `loadline stop` name that one and say how to stop it. For one that a change
   of `port` left on the old port, the doctor says to run `loadline install`, which moves it. (#91)
+- An account's `label` in `config.json` can no longer hold a control character, such as a line break
+  within it, or a hidden format character, such as a zero-width space or a right-to-left override:
+  it could make the text around it read as something else. Loadline refuses such a config and names
+  the character. An upgrade stops there: `loadline install` changes nothing and leaves the old
+  server running until you correct the label. It now does so with `--port` as well, for any config
+  that Loadline cannot load; before, it stopped the old server, and the new one could not start.
+  The two joiners, U+200C and U+200D, are still taken, as joined emoji and words in Persian and
+  several Indian scripts need them. The flags of England, Scotland and Wales are refused, though
+  0.1.1 took them: they are spelled with hidden characters that can carry invisible text. (#134)
+- When `config.json` holds `accounts` twice, the last list replaces the first one whole. An account
+  in it used to take what it left out, such as its label, from the first list's account at the same
+  place. (#133)
+- The error for a value of the wrong type in `config.json` names its key and what it must be, as
+  `accounts[1].label: must be a string, not a number`, instead of a type in Loadline's code. (#133)
 
 ### Fixed
 
+- `loadline status` and `loadline doctor` print a name with a joined emoji, such as a family, or a
+  Persian word as it is. They left out the joiners in it, U+200C and U+200D, which took the emoji
+  apart and misspelled the word. (#133)
+- `loadline install` installs nothing when the `port` in `config.json` changes while it waits for your
+  answer, and says to run it again. It used to move the server to the new port and point the settings
+  at the old one. When the environment names no home directory, or one that is not there, it leaves
+  the old server running, as the new one could not start, and says what to run. (#134)
+- Ctrl+C while `loadline install` waits for your answer now keeps it from installing anything, whatever
+  you answer then. Pressed while it writes, it ends with an error that says how to replace a server
+  that still runs. Before, install went on, left the old server running and reported success. (#134)
 - On Windows, install and `loadline doctor` skip a `PATH` entry that names no folder, such as `\\`
   or `\\host`, when they look for Git Bash. They looked for a `git.exe` in it, and could wait for
   seconds while Windows searched the network for that host. (#92)
