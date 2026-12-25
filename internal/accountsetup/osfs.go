@@ -22,6 +22,9 @@ type FS interface {
 	// Names returns the name of everything in the folder path, hidden and
 	// system files included, in any order.
 	Names(path string) ([]string, error)
+	// List returns the names of the folders in the folder path, and of the
+	// links, as the listing itself tells them apart.
+	List(path string) (folders, links []string, err error)
 	// ReadFile returns what the file path holds.
 	ReadFile(path string) ([]byte, error)
 	// SameFile reports whether a and b are names of one file, no link followed.
@@ -57,6 +60,9 @@ func (OSFS) Names(path string) ([]string, error) {
 	defer func() { _ = folder.Close() }()
 	return folder.Readdirnames(-1)
 }
+
+// List reads the folder alone, and looks at nothing in it.
+func (OSFS) List(string) (folders, links []string, err error) { return nil, nil, nil }
 
 // ReadFile is os.ReadFile.
 func (OSFS) ReadFile(path string) ([]byte, error) { return os.ReadFile(filepath.Clean(path)) }

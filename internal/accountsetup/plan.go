@@ -32,6 +32,16 @@ const (
 	// CopyMCP gives the account the main account's MCP server that is called
 	// Path. CopyMCPServers takes such a step, and Apply does not.
 	CopyMCP
+	// KeepDays sets how many days the settings file Path has Claude Code keep
+	// transcripts, to the number that Content holds. A file that says more by
+	// then stays as it is.
+	KeepDays
+	// RemoveLink removes the link Path, which leads to the folder or file Target.
+	RemoveLink
+	// RemoveName takes the name Path from the file that Shared is a name of.
+	RemoveName
+	// RemoveFile removes the launcher Path, which runs the lines of Content.
+	RemoveFile
 )
 
 // Step is one change to the accounts' folders, or to that of the launchers. What
@@ -43,10 +53,15 @@ type Step struct {
 	// Apply puts something random, as os.CreateTemp does.
 	Target string
 	// Shared is, for MoveAside, the file that Path must not be a name of: a
-	// file that is shared already is not moved.
+	// file that is shared already is not moved. For RemoveName it is the file
+	// that Path must be a name of.
 	Shared string
 	// Content is what WriteNew writes.
 	Content []byte
+	// Was is, for KeepDays, what the file said before, or "" for nothing.
+	Was string
+	// Kind is, for RemoveFile, what runs the launcher.
+	Kind LauncherKind
 	// Mode is that of the folder or file a step makes.
 	Mode fs.FileMode
 }
@@ -70,6 +85,7 @@ func (s Step) String() string {
 		return "created  " + s.Path
 	case CopyMCP:
 		return "mcp      " + s.Path
+	case KeepDays, RemoveLink, RemoveName, RemoveFile:
 	}
 	return fmt.Sprintf("unknown step %d", s.Op)
 }

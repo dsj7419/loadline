@@ -22,6 +22,8 @@ const (
 	SharingOwnFiles
 	// SharingMissing says that there is no such folder.
 	SharingMissing
+	// SharingUnknown is a folder that Loadline cannot look at.
+	SharingUnknown
 )
 
 // Classify says how much folder, an absolute path, shares with ~/.claude in

@@ -75,7 +75,7 @@ func Launchers(l Layout) []Launcher {
 	}
 	launcher := func(kind LauncherKind, extension, text string) Launcher {
 		content := strings.NewReplacer("NAME", l.Name, "UPPER", strings.ToUpper(l.Name)).Replace(text)
-		return Launcher{Kind: kind, Path: filepath.Join(l.Bin, l.launcherName()+extension), Content: []byte(content), Mode: launcherMode}
+		return Launcher{Kind: kind, Path: filepath.Join(l.Bin, l.LauncherName()+extension), Content: []byte(content), Mode: launcherMode}
 	}
 	if !l.Windows {
 		return []Launcher{launcher(ShLauncher, "", unixText)}
@@ -83,8 +83,11 @@ func Launchers(l Layout) []Launcher {
 	return []Launcher{launcher(CmdLauncher, ".cmd", cmdText), launcher(ShLauncher, "", gitBashText)}
 }
 
-// launcherName is the command that people type for the account.
-func (l Layout) launcherName() string { return "claude-" + l.Name }
+// LauncherName is the command that people type for the account.
+func (l Layout) LauncherName() string { return "claude-" + l.Name }
+
+// HasLaunchers reports whether the account in l has all of its launchers.
+func HasLaunchers(Layout, FS) bool { return false }
 
 // SameLauncher reports whether the launchers existing and want, both of kind,
 // run the same lines. Only comments may differ, and only those that certainly do
@@ -162,7 +165,7 @@ func isCmdComment(line string) bool {
 // set up: people can start claude on the account without them.
 func (p *planner) launchers() {
 	if p.Bin == "" {
-		p.setup.Notes = append(p.setup.Notes, "No "+p.launcherName()+" launchers: Claude Code's native install is not in ~/.local/bin. "+
+		p.setup.Notes = append(p.setup.Notes, "No "+p.LauncherName()+" launchers: Claude Code's native install is not in ~/.local/bin. "+
 			"Run this account with loadline start in a folder assigned to it, or set LOADLINE_ACCOUNT to its label and run loadline start.")
 		return
 	}
@@ -173,7 +176,7 @@ func (p *planner) launchers() {
 	settings := filepath.Join(p.Main, settingsFile)
 	if _, err := p.fsys.Follow(settings); used && errors.Is(err, fs.ErrNotExist) {
 		p.warn("%s cannot be found, and the %s launchers need it: they give it to claude with --settings. "+
-			"Bring it back, or make one that holds {}.", settings, p.launcherName())
+			"Bring it back, or make one that holds {}.", settings, p.LauncherName())
 	}
 }
 

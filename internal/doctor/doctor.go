@@ -71,6 +71,12 @@ type Deps struct {
 	// SettingsFiles are the Claude Code settings files Loadline should be
 	// wired into.
 	SettingsFiles []string
+	// Home is the user's home directory, or "" when it is not known, and
+	// OtherAccounts are the folders of the accounts that the config lists, but
+	// for the default one in Home. Run looks at what these accounts share with
+	// that one.
+	Home          string
+	OtherAccounts []string
 	// Exe is the installed binary that the settings should run, with forward
 	// slashes, as install.Options takes it.
 	Exe string

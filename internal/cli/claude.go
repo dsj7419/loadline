@@ -12,3 +12,9 @@ import (
 func claudeRunner(cfg config.Config, home string) claudecli.Exec {
 	return claudecli.Exec{Path: cfg.ClaudePath, DefaultDir: config.ResolveConfigDir("", home)}
 }
+
+// mcpClaude is claudeRunner for adding MCP servers, which claude has more time
+// for.
+func mcpClaude(cfg config.Config, home string) claudecli.Exec {
+	return claudeRunner(cfg, home)
+}

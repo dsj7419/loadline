@@ -305,7 +305,7 @@ func TestStart_PassesSettingsThatItCannotLookAt(t *testing.T) {
 func TestStart_SaysWhenTheUsersSettingsReplaceTheSharedOnes(t *testing.T) {
 	const account = "loadline: account Work (Client work)\n"
 	f := newStartFixture(t)
-	replaced := account + "loadline: your --settings takes the place of " + f.settingsFile() + ", so its permission rules and hooks don't apply here\n"
+	replaced := account + "loadline: your --settings takes the place of " + f.settingsFile() + ", so its permission rules, hooks and cleanupPeriodDays don't apply here\n"
 	replacing := [][]string{
 		{"--settings", "own.json"},
 		{"--settings=own.json"},

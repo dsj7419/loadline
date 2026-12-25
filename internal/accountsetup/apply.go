@@ -3,6 +3,7 @@ package accountsetup
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -17,14 +18,15 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
-// linkDir, hardLink, rename and openNew are what a step calls. Tests replace
+// linkDir, hardLink, removeName, rename and openNew are what a step calls. Tests replace
 // them: not every file system at hand refuses a link or runs out of room, and
 // what happens between two calls of a program happens too seldom.
 var (
-	linkDir  = fslink.LinkDir
-	hardLink = fslink.HardLink
-	rename   = os.Rename
-	openNew  = func(path string, mode fs.FileMode) (newFile, error) {
+	linkDir    = fslink.LinkDir
+	hardLink   = fslink.HardLink
+	removeName = fslink.RemoveName
+	rename     = os.Rename
+	openNew    = func(path string, mode fs.FileMode) (newFile, error) {
 		return os.OpenFile(filepath.Clean(path), os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	}
 )
@@ -35,6 +37,9 @@ type newFile interface {
 	Stat() (fs.FileInfo, error)
 	Sync() error
 }
+
+// ErrInterrupted is Apply's answer when its context ended while steps were left.
+var ErrInterrupted = errors.New("interrupted")
 
 // Applied is what Apply did.
 type Applied struct {
@@ -55,7 +60,7 @@ type Applied struct {
 //
 // Where the file system has no hard links the history stays as it is, with a
 // warning, and the other steps are still taken.
-func Apply(steps []Step) (Applied, error) {
+func Apply(_ context.Context, steps []Step) (Applied, error) {
 	var applied Applied
 	unshared := map[string]bool{}
 	for _, step := range steps {
@@ -115,6 +120,7 @@ func take(step Step) (Step, error) {
 		return moveAside(step)
 	case WriteNew:
 		return step, writeNew(step)
+	case KeepDays, RemoveLink, RemoveName, RemoveFile:
 	case CopyMCP:
 		return step, fmt.Errorf("MCP server %s is copied by CopyMCPServers, not by Apply", step.Path)
 	}
@@ -189,7 +195,7 @@ func tryName(path, target string) error {
 	if err != nil {
 		return fmt.Errorf("%s stays as it is, because %s cannot be linked there: %w", path, target, reason(err))
 	}
-	if err := fslink.RemoveName(temporary); err != nil {
+	if err := removeName(temporary); err != nil {
 		return fmt.Errorf("%s stays as it is, because a second name that Loadline gave %s, %s, cannot be removed again: %w",
 			path, target, temporary, reason(err))
 	}

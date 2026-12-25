@@ -21,9 +21,7 @@ var (
 	required = []string{"start", "shell-init", "accounts"}
 	// notYetBuilt are the commands planned for this release that Run does not
 	// have yet.
-	notYetBuilt = []string{
-		"accounts",
-	}
+	notYetBuilt []string
 )
 
 func TestCLI_LaunchAndSetupCommandsNeverReachUsage(t *testing.T) {
