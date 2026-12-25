@@ -1,0 +1,8 @@
+@echo off
+rem Claude Code on account B: its own sign-in in %USERPROFILE%\.claude-b, everything else shared with %USERPROFILE%\.claude.
+rem A --settings of your own takes the place of the shared settings.json: Claude Code reads the last one alone.
+rem Made by loadline accounts add; loadline accounts remove b takes it away.
+setlocal
+set "CLAUDE_CONFIG_DIR=%USERPROFILE%\.claude-b"
+"%USERPROFILE%\.local\bin\claude.exe" --settings "%USERPROFILE%\.claude\settings.json" %*
+exit /b %ERRORLEVEL%

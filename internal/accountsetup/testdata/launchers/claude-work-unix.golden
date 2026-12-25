@@ -1,0 +1,4 @@
+#!/bin/sh
+# Claude Code on account WORK: its own sign-in in ~/.claude-work, everything else shared with ~/.claude. Made by loadline accounts add.
+# A --settings of your own takes the place of the shared settings.json: Claude Code reads the last one alone.
+CLAUDE_CONFIG_DIR="$HOME/.claude-work" exec "$HOME/.local/bin/claude" --settings "$HOME/.claude/settings.json" "$@"

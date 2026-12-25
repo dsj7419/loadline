@@ -25,19 +25,24 @@ var testNow = time.Date(2026, 12, 24, 20, 59, 59, 0, time.UTC)
 // something random end it, for which a plan has a *.
 const firstBackup = "history.jsonl.unlinked-20261224-205959"
 
-// signInFiles are the files of an account that no step may be about.
-var signInFiles = []string{".credentials.json", ".claude.json", "settings.json"}
+// settingsName is the file with the settings of an account.
+const settingsName = "settings.json"
 
-// layoutIn is the layout of the account b in home.
+// signInFiles are the files of an account that no step may be about.
+var signInFiles = []string{".credentials.json", ".claude.json", settingsName}
+
+// layoutIn is the layout of the account b in home, with claude in the folder of
+// the native install.
 func layoutIn(home string) Layout {
 	return Layout{
 		Home: home, Main: filepath.Join(home, ".claude"), Folder: filepath.Join(home, ".claude-b"),
-		Name: "b", Windows: runtime.GOOS == "windows",
+		Bin: filepath.Join(home, ".local", "bin"), Name: "b", Windows: runtime.GOOS == "windows",
 	}
 }
 
 // newHome makes a home directory in which the main account has been used, and
-// returns the layout of the account b there, which has no folder yet.
+// returns the layout of the account b there, which has no folder yet. It has its
+// launchers, so that every step in these homes is about the folder.
 func newHome(t *testing.T) Layout {
 	t.Helper()
 	home := filepath.Join(t.TempDir(), "home")
@@ -51,7 +56,12 @@ func newHome(t *testing.T) Layout {
 	} {
 		fileAt(t, filepath.Join(home, filepath.FromSlash(name)), "the main account's "+name)
 	}
-	return layoutIn(home)
+	l := layoutIn(home)
+	folderAt(t, l.Bin)
+	for _, launcher := range Launchers(l) {
+		fileAt(t, launcher.Path, string(launcher.Content))
+	}
+	return l
 }
 
 // useAccount puts what only the account has into its folder: its sign-in, its
@@ -297,6 +307,8 @@ type fakeFS struct {
 	entries map[string]fakeEntry
 	// asked are the paths that something was asked about.
 	asked map[string]bool
+	// read are the paths of the files that were read.
+	read  map[string]bool
 	files byte
 }
 
@@ -311,17 +323,19 @@ type fakeEntry struct {
 }
 
 // fakeHome is an FS in which the main account has been used, and the layout of
-// the account b there, which has no folder yet.
+// the account b there, which has no folder yet, but its launchers.
 func fakeHome(t *testing.T) (*fakeFS, Layout) {
 	t.Helper()
 	l := layoutIn(t.TempDir())
-	f := &fakeFS{entries: map[string]fakeEntry{}, asked: map[string]bool{}}
+	f := &fakeFS{entries: map[string]fakeEntry{}, asked: map[string]bool{}, read: map[string]bool{}}
 	f.folder(l.Main)
 	for _, name := range SharedDirs {
 		f.folder(filepath.Join(l.Main, name), "harbor-api")
 	}
 	f.file(filepath.Join(l.Main, historyFile), "a prompt")
 	f.file(filepath.Join(l.Main, memoryFile), "Be brief.")
+	f.file(filepath.Join(l.Main, settingsName), "{}")
+	f.launchers(l)
 	return f, l
 }
 
@@ -341,6 +355,13 @@ func (f *fakeFS) file(path, content string) {
 
 func (f *fakeFS) link(path, target string) {
 	f.entries[path] = fakeEntry{Entry: fsperm.Entry{Link: true, Reparse: fsperm.NameSurrogate, Names: 1, ID: f.newID()}, target: target}
+}
+
+// launchers puts the launchers of the account in l where they belong.
+func (f *fakeFS) launchers(l Layout) {
+	for _, launcher := range Launchers(l) {
+		f.file(launcher.Path, string(launcher.Content))
+	}
 }
 
 // share gives the account in l everything that Plan sets up.
@@ -405,6 +426,7 @@ func (f *fakeFS) Names(path string) ([]string, error) {
 }
 
 func (f *fakeFS) ReadFile(path string) ([]byte, error) {
+	f.read[filepath.Clean(path)] = true
 	entry, err := f.follow(path)
 	return []byte(entry.content), errors.Join(err, entry.readErr)
 }

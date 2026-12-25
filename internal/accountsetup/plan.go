@@ -31,8 +31,8 @@ const (
 	WriteNew
 )
 
-// Step is one change to the accounts' folders. What it makes must not exist
-// yet.
+// Step is one change to the accounts' folders, or to that of the launchers. What
+// it makes must not exist yet.
 type Step struct {
 	Op   Op
 	Path string
@@ -87,6 +87,9 @@ type Setup struct {
 	Steps []Step
 	// Warnings say what stays unshared, or is not as the user may expect.
 	Warnings []string
+	// Notes say what Loadline leaves out where nothing is wrong, and what the
+	// user can do instead. A warning says that something may need a look.
+	Notes []string
 	// Conflicts are all that Plan found, not only the first.
 	Conflicts []Conflict
 }
@@ -153,7 +156,11 @@ func (p *planner) plan() error {
 	if err := p.history(); err != nil {
 		return err
 	}
-	return p.memory()
+	if err := p.memory(); err != nil {
+		return err
+	}
+	p.launchers()
+	return nil
 }
 
 // folders plans the account's folder itself. It reports false when one of the
