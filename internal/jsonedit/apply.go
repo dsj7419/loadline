@@ -1,4 +1,4 @@
-package install
+package jsonedit
 
 import (
 	"bytes"
@@ -16,21 +16,20 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
-// ErrChangedSincePlan means the settings file no longer holds the bytes a
-// plan was made from, so applying the plan would lose someone's edit.
-var ErrChangedSincePlan = errors.New("the settings file changed after it was read")
+// ErrChangedSincePlan means the file no longer holds the bytes an edit was
+// planned from, so applying the edit would lose someone else's.
+var ErrChangedSincePlan = errors.New("the file changed after it was read")
 
 const (
-	// newFileMode keeps a settings file that Apply creates private, as it
-	// holds the ingest token.
+	// newFileMode keeps a file that Apply creates private, as it may hold a
+	// secret.
 	newFileMode fs.FileMode = 0o600
 	// backupTimeLayout stamps backups to the second.
 	backupTimeLayout = "20060102-150405"
 	// maxBackupsPerSecond bounds the search for a free backup name.
 	maxBackupsPerSecond = 100
-	// keptBackups is how many of its backups of a settings file Apply keeps.
-	// Each holds the ingest token the file held, so they are not kept for
-	// ever.
+	// keptBackups is how many of its backups of a file Apply keeps. Each
+	// holds whatever secret the file held, so they are not kept for ever.
 	keptBackups = 3
 	// leftoverAge is how old one of Apply's temporary files must be before
 	// another Apply takes it for the leftover of one that crashed. A younger
@@ -39,28 +38,28 @@ const (
 )
 
 // testHookBeforeRecheck, when set by a test, runs just before Apply reads
-// the settings file one last time ahead of replacing it.
+// the file one last time ahead of replacing it.
 var testHookBeforeRecheck func()
 
 // finalPath is fsperm.FinalPath. Tests replace it: no file system at hand
 // leaves the system unable to say where a file is.
 var finalPath = fsperm.FinalPath
 
-// Apply writes out to the settings file at path, if it still holds original;
-// an empty original means the file did not exist when it was read. Otherwise
-// it returns ErrChangedSincePlan and writes nothing.
+// Apply writes out to the file at path, if it still holds original; an empty
+// original means the file did not exist when it was read. Otherwise it returns
+// ErrChangedSincePlan and writes nothing.
 //
 // It first copies the current file to <path>.loadline-<20060102-150405>.bak,
 // never overwriting an earlier backup, and returns that backup's path. It then
 // writes out to a temporary file in the same directory, checks once more that
 // the file still holds original, and renames the temporary file over it, so
-// readers see either the old settings or the new, never a mix. A file that is
-// a symlink stays one: the file it points to is replaced. The file and its
-// backup keep the owner's permissions, but group and others lose theirs, as
-// both may hold the ingest token. Temporary files that an earlier, crashed
-// Apply left beside the file are removed once they are an hour old, and once
-// the file is written, only the newest three of the backups Apply made of it
-// are kept, the one it has just made among them.
+// readers see either the old file or the new, never a mix. A file that is a
+// symlink stays one: the file it points to is replaced. The file and its
+// backup keep the owner's permissions, but Apply strips every permission of
+// group and others, as both may hold a secret. Temporary files that an
+// earlier, crashed Apply left beside the file are removed once they are an
+// hour old, and once the file is written, only the newest three of the backups
+// Apply made of it are kept, the one it has just made among them.
 func Apply(path string, original, out []byte, now time.Time) (string, error) {
 	current, err := os.ReadFile(filepath.Clean(path))
 	switch {
@@ -95,7 +94,7 @@ func Apply(path string, original, out []byte, now time.Time) (string, error) {
 	if err := writeAtomically(target, out, mode, now, func() error { return unchanged(path, current) }); err != nil {
 		if errors.Is(err, ErrChangedSincePlan) {
 			// Nothing was replaced, so the backup would only be clutter
-			// that holds the token.
+			// that may hold a secret.
 			_ = os.Remove(backup)
 			return "", err
 		}
@@ -105,8 +104,8 @@ func Apply(path string, original, out []byte, now time.Time) (string, error) {
 	return backup, nil
 }
 
-// linkTarget returns the file that writing the settings file at path
-// replaces: the one at the end of every link on the way. It resolves path as
+// linkTarget returns the file that writing the file at path replaces: the one
+// at the end of every link on the way. It resolves path as
 // filepath.EvalSymlinks does, as Apply always has, and asks the system where
 // the file is only when that fails, as it does on Windows at a junction on
 // the way, such as one that moves a home or config folder to another drive.

@@ -9,6 +9,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 // hookArg is the subcommand Loadline's hook handlers run, and with the base
@@ -77,14 +78,14 @@ func (e hookEvent) describe() string {
 // run, each once, in the order install writes the events. Settings that are
 // not valid JSON run none.
 func HookExes(settings []byte) []string {
-	body := bytes.TrimPrefix(settings, []byte(utf8BOM))
+	body := bytes.TrimPrefix(settings, []byte(jsonedit.UTF8BOM))
 	if !gjson.ValidBytes(body) {
 		return nil
 	}
 	var exes []string
 	for _, event := range hookEvents {
-		for _, group := range elements(gjson.GetBytes(body, "hooks."+event.name)) {
-			for _, handler := range elements(group.Get("hooks")) {
+		for _, group := range jsonedit.Elements(gjson.GetBytes(body, "hooks."+event.name)) {
+			for _, handler := range jsonedit.Elements(group.Get("hooks")) {
 				exe := handler.Get("command").Str
 				if isOwnHandler(handler, "") && !slices.Contains(exes, exe) {
 					exes = append(exes, exe)
@@ -109,7 +110,7 @@ func isOwnHandler(handler gjson.Result, exe string) bool {
 // isHookArgs reports whether args is exactly the argument list install
 // writes.
 func isHookArgs(args gjson.Result) bool {
-	list := elements(args)
+	list := jsonedit.Elements(args)
 	return len(list) == 1 && list[0].Type == gjson.String && list[0].Str == hookArg
 }
 

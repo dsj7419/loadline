@@ -1,4 +1,4 @@
-package install_test
+package jsonedit_test
 
 import (
 	"bytes"
@@ -14,12 +14,22 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 var applyTime = time.Date(2026, 11, 21, 9, 30, 5, 0, time.UTC)
 
 const backupSuffix = ".loadline-20261121-093005.bak"
+
+func readFile(t *testing.T, path string) []byte {
+	t.Helper()
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v", path, err)
+	}
+	return data
+}
 
 func writeFile(t *testing.T, path string, data []byte) {
 	t.Helper()
@@ -65,8 +75,8 @@ func symlink(t *testing.T, target, link string) {
 func TestApply_BackupAndAtomicRename(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
-	original := readFile(t, "testdata/settings_owner.in.json")
-	out := readFile(t, "testdata/settings_owner.out.json")
+	original := readFile(t, "../install/testdata/settings_owner.in.json")
+	out := readFile(t, "../install/testdata/settings_owner.out.json")
 	writeFile(t, path, original)
 	if runtime.GOOS != "windows" {
 		if err := os.Chmod(path, 0o640); err != nil {
@@ -74,7 +84,7 @@ func TestApply_BackupAndAtomicRename(t *testing.T) {
 		}
 	}
 
-	backup, err := install.Apply(path, original, out, applyTime)
+	backup, err := jsonedit.Apply(path, original, out, applyTime)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -117,7 +127,7 @@ func TestPrivateMode(t *testing.T) {
 		0o777: 0o700,
 		0o000: 0o000,
 	} {
-		if got := install.PrivateMode(mode); got != want {
+		if got := jsonedit.PrivateMode(mode); got != want {
 			t.Errorf("PrivateMode(%o) = %o, want %o", mode, got, want)
 		}
 	}
@@ -126,14 +136,14 @@ func TestPrivateMode(t *testing.T) {
 func TestApply_RefusesWhenFileChangedSincePlan(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
-	original := readFile(t, "testdata/settings_owner.in.json")
-	out := readFile(t, "testdata/settings_owner.out.json")
+	original := readFile(t, "../install/testdata/settings_owner.in.json")
+	out := readFile(t, "../install/testdata/settings_owner.out.json")
 	edited := bytes.Replace(original, []byte(`"opus"`), []byte(`"sonnet"`), 1)
 	writeFile(t, path, edited)
 
-	backup, err := install.Apply(path, original, out, applyTime)
+	backup, err := jsonedit.Apply(path, original, out, applyTime)
 
-	if !errors.Is(err, install.ErrChangedSincePlan) {
+	if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
 		t.Fatalf("err = %v, want ErrChangedSincePlan", err)
 	}
 	if backup != "" {
@@ -150,9 +160,9 @@ func TestApply_RefusesWhenFileChangedSincePlan(t *testing.T) {
 func TestApply_CreatesMissingFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
-	out := readFile(t, "testdata/settings_empty.out.json")
+	out := readFile(t, "../install/testdata/settings_empty.out.json")
 
-	backup, err := install.Apply(path, nil, out, applyTime)
+	backup, err := jsonedit.Apply(path, nil, out, applyTime)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -182,9 +192,9 @@ func TestApply_RefusesWhenMissingFileAppeared(t *testing.T) {
 	path := filepath.Join(dir, "settings.json")
 	writeFile(t, path, []byte(`{"model": "opus"}`))
 
-	_, err := install.Apply(path, nil, []byte(`{}`), applyTime)
+	_, err := jsonedit.Apply(path, nil, []byte(`{}`), applyTime)
 
-	if !errors.Is(err, install.ErrChangedSincePlan) {
+	if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
 		t.Fatalf("err = %v, want ErrChangedSincePlan", err)
 	}
 	if got := readFile(t, path); string(got) != `{"model": "opus"}` {
@@ -195,7 +205,7 @@ func TestApply_RefusesWhenMissingFileAppeared(t *testing.T) {
 func TestApply_RefusesMissingDirectory(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "no-such-dir", "settings.json")
 
-	if _, err := install.Apply(path, nil, []byte(`{}`), applyTime); err == nil {
+	if _, err := jsonedit.Apply(path, nil, []byte(`{}`), applyTime); err == nil {
 		t.Error("Apply created a settings file in a directory that does not exist")
 	}
 }
@@ -221,7 +231,7 @@ func TestApply_MakesUpToAHundredBackupsInOneSecond(t *testing.T) {
 	// Apply takes milliseconds here. A search for a free name that never
 	// ended would hold the suite until its timeout.
 	apply := func(path string) (backup string, err error) {
-		within(10*time.Second, "Apply", func() { backup, err = install.Apply(path, original, []byte(`{}`), applyTime) })
+		within(10*time.Second, "Apply", func() { backup, err = jsonedit.Apply(path, original, []byte(`{}`), applyTime) })
 		return backup, err
 	}
 
@@ -267,11 +277,11 @@ func TestApply_KeepsEarlierBackupFromTheSameSecond(t *testing.T) {
 	second := []byte(`{"model": "sonnet"}`)
 	writeFile(t, path, first)
 
-	firstBackup, err := install.Apply(path, first, second, applyTime)
+	firstBackup, err := jsonedit.Apply(path, first, second, applyTime)
 	if err != nil {
 		t.Fatalf("first Apply: %v", err)
 	}
-	secondBackup, err := install.Apply(path, second, first, applyTime)
+	secondBackup, err := jsonedit.Apply(path, second, first, applyTime)
 	if err != nil {
 		t.Fatalf("second Apply: %v", err)
 	}
@@ -295,7 +305,7 @@ func TestApply_WritesThroughASymlink(t *testing.T) {
 	writeFile(t, target, original)
 	symlink(t, target, link)
 
-	if _, err := install.Apply(link, original, []byte(`{}`), applyTime); err != nil {
+	if _, err := jsonedit.Apply(link, original, []byte(`{}`), applyTime); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 
@@ -327,7 +337,7 @@ func TestApply_WritesAHardLinkedFileAtItsOwnName(t *testing.T) {
 		t.Skipf("cannot create hard links here: %v", err)
 	}
 
-	if _, err := install.Apply(path, original, []byte(`{}`), applyTime); err != nil {
+	if _, err := jsonedit.Apply(path, original, []byte(`{}`), applyTime); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 
@@ -358,7 +368,7 @@ func TestApply_WritesAFileTheSystemCannotPlace(t *testing.T) {
 		{name: "linked file", linkedFile: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			install.SetFinalPath(t, func(path string) (string, error) {
+			jsonedit.SetFinalPath(t, func(path string) (string, error) {
 				return "", fmt.Errorf("resolve %s: %w", path, fsperm.ErrNoDriveLetter)
 			})
 			path := filepath.Join(t.TempDir(), "settings.json")
@@ -372,7 +382,7 @@ func TestApply_WritesAFileTheSystemCannotPlace(t *testing.T) {
 				writeFile(t, path, original)
 			}
 
-			backup, err := install.Apply(path, original, []byte(`{}`), applyTime)
+			backup, err := jsonedit.Apply(path, original, []byte(`{}`), applyTime)
 			if err != nil {
 				t.Fatalf("Apply: %v", err)
 			}
@@ -397,9 +407,9 @@ func TestApply_AsksTheSystemOnlyWhereEvalSymlinksFails(t *testing.T) {
 	original := []byte(`{"model": "opus"}`)
 	writeFile(t, path, original)
 	writeFile(t, decoy, original)
-	install.SetFinalPath(t, func(string) (string, error) { return decoy, nil })
+	jsonedit.SetFinalPath(t, func(string) (string, error) { return decoy, nil })
 
-	if _, err := install.Apply(path, original, []byte(`{}`), applyTime); err != nil {
+	if _, err := jsonedit.Apply(path, original, []byte(`{}`), applyTime); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 
@@ -417,11 +427,11 @@ func TestApply_AsksTheSystemOnlyWhereEvalSymlinksFails(t *testing.T) {
 func TestApply_RefusesWhenFileWasDeletedSincePlan(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
-	original := readFile(t, "testdata/settings_owner.in.json")
+	original := readFile(t, "../install/testdata/settings_owner.in.json")
 
-	backup, err := install.Apply(path, original, readFile(t, "testdata/settings_owner.out.json"), applyTime)
+	backup, err := jsonedit.Apply(path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime)
 
-	if !errors.Is(err, install.ErrChangedSincePlan) {
+	if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
 		t.Fatalf("err = %v, want ErrChangedSincePlan for a file deleted after the plan", err)
 	}
 	if backup != "" {
@@ -437,14 +447,14 @@ func TestApply_RefusesWhenFileWasDeletedSincePlan(t *testing.T) {
 func TestApply_RefusesAnEditJustBeforeTheRename(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
-	original := readFile(t, "testdata/settings_owner.in.json")
+	original := readFile(t, "../install/testdata/settings_owner.in.json")
 	writeFile(t, path, original)
 	edited := []byte(`{"model": "sonnet"}`)
-	install.SetBeforeRecheck(t, func() { writeFile(t, path, edited) })
+	jsonedit.SetBeforeRecheck(t, func() { writeFile(t, path, edited) })
 
-	backup, err := install.Apply(path, original, readFile(t, "testdata/settings_owner.out.json"), applyTime)
+	backup, err := jsonedit.Apply(path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime)
 
-	if !errors.Is(err, install.ErrChangedSincePlan) {
+	if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
 		t.Fatalf("err = %v, want ErrChangedSincePlan", err)
 	}
 	if backup != "" {
@@ -464,7 +474,7 @@ func TestApply_RefusesAnEditJustBeforeTheRename(t *testing.T) {
 func TestApply_RemovesItsOwnOldLeftovers(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
-	original := readFile(t, "testdata/settings_owner.in.json")
+	original := readFile(t, "../install/testdata/settings_owner.in.json")
 	writeFile(t, path, original)
 	leftovers := map[string]time.Duration{
 		".settings.json.loadline-1111.tmp": 2 * time.Hour,
@@ -481,7 +491,7 @@ func TestApply_RemovesItsOwnOldLeftovers(t *testing.T) {
 		}
 	}
 
-	if _, err := install.Apply(path, original, readFile(t, "testdata/settings_owner.out.json"), applyTime); err != nil {
+	if _, err := jsonedit.Apply(path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 
@@ -503,7 +513,7 @@ func TestApply_RemovesItsOwnOldLeftovers(t *testing.T) {
 func TestApply_KeepsOnlyTheNewestThreeBackups(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
-	original := readFile(t, "testdata/settings_owner.in.json")
+	original := readFile(t, "../install/testdata/settings_owner.in.json")
 	writeFile(t, path, original)
 	older := []string{
 		"settings.json.loadline-20251231-235959.bak",
@@ -531,7 +541,7 @@ func TestApply_KeepsOnlyTheNewestThreeBackups(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	backup, err := install.Apply(path, original, readFile(t, "testdata/settings_owner.out.json"), applyTime)
+	backup, err := jsonedit.Apply(path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -561,7 +571,7 @@ func TestApply_CreatingTheFileKeepsOnlyTheNewestThreeBackups(t *testing.T) {
 		writeFile(t, filepath.Join(dir, name), []byte("x-loadline-token=secret"))
 	}
 
-	if _, err := install.Apply(path, nil, []byte(`{}`), applyTime); err != nil {
+	if _, err := jsonedit.Apply(path, nil, []byte(`{}`), applyTime); err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
 
@@ -593,7 +603,7 @@ func TestApply_ARefusedWriteRemovesNoBackup(t *testing.T) {
 		"changed just before the rename": func(t *testing.T, path string) {
 			t.Helper()
 			writeFile(t, path, original)
-			install.SetBeforeRecheck(t, func() { writeFile(t, path, edited) })
+			jsonedit.SetBeforeRecheck(t, func() { writeFile(t, path, edited) })
 		},
 	}
 	for name, change := range tests {
@@ -605,7 +615,7 @@ func TestApply_ARefusedWriteRemovesNoBackup(t *testing.T) {
 			}
 			change(t, path)
 
-			if _, err := install.Apply(path, original, []byte(`{}`), applyTime); !errors.Is(err, install.ErrChangedSincePlan) {
+			if _, err := jsonedit.Apply(path, original, []byte(`{}`), applyTime); !errors.Is(err, jsonedit.ErrChangedSincePlan) {
 				t.Fatalf("Apply = %v, want ErrChangedSincePlan", err)
 			}
 
@@ -621,7 +631,7 @@ func TestApply_ARefusedWriteRemovesNoBackup(t *testing.T) {
 func TestApply_KeepsTheBackupItJustMade(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
-	original := readFile(t, "testdata/settings_owner.in.json")
+	original := readFile(t, "../install/testdata/settings_owner.in.json")
 	writeFile(t, path, original)
 	for _, name := range []string{
 		"settings.json.loadline-20991231-235957.bak",
@@ -631,7 +641,7 @@ func TestApply_KeepsTheBackupItJustMade(t *testing.T) {
 		writeFile(t, filepath.Join(dir, name), []byte("x-loadline-token=secret"))
 	}
 
-	backup, err := install.Apply(path, original, readFile(t, "testdata/settings_owner.out.json"), applyTime)
+	backup, err := jsonedit.Apply(path, original, readFile(t, "../install/testdata/settings_owner.out.json"), applyTime)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
