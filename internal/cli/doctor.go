@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/termtext"
 )
 
 // runDoctor checks the setup against the settings.json in each config dir
@@ -100,7 +101,7 @@ func printChecks(stdio IO, checks []doctor.Check) int {
 			code = exitFailure
 		}
 		// Names and details hold file paths and what claude printed.
-		_, _ = fmt.Fprintf(&out, "%s %s: %s\n", mark(c.Status), printable(c.Name), printable(c.Detail))
+		_, _ = fmt.Fprintf(&out, "%s %s: %s\n", mark(c.Status), termtext.Cell(c.Name), termtext.Cell(c.Detail))
 	}
 	if printStdout(stdio, out.String()) != exitOK {
 		return exitFailure

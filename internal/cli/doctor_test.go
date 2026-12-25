@@ -312,6 +312,35 @@ func TestDoctor_PrintsALabelWithJoinersAsItIs(t *testing.T) {
 	}
 }
 
+// A folder's name can hold a line or a paragraph separator, at which some
+// terminals break the line, so each becomes a space, in the name of a check
+// as in what it found.
+func TestDoctor_PrintsLineSeparatorsInAFolderAsSpaces(t *testing.T) {
+	parent := t.TempDir()
+	home, configDir := filepath.Join(parent, "load\u2028line\u2029home"), filepath.Join(parent, "con\u2028fig\u2029dir")
+	for _, dir := range []string{home, configDir} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("LOADLINE_HOME", home)
+	writeConfigPort(t, home, freePort(t))
+	if err := fsperm.Private(home); err != nil {
+		t.Fatal(err)
+	}
+
+	got := run(t, "doctor", "--config-dir", configDir)
+
+	for _, want := range []string{
+		"✔ data directory: " + filepath.Join(parent, "load line home") + "\n",
+		"✖ settings " + filepath.Join(parent, "con fig dir", "settings.json") + ": not wired",
+	} {
+		if !strings.Contains(got.stdout, want) {
+			t.Errorf("doctor printed:\n%+q\nwant a line with\n%+q", got.stdout, want)
+		}
+	}
+}
+
 // A label that 0.1.1 took and this version refuses is named with the
 // character in it, which the user cannot see.
 func TestDoctor_NamesTheInvisibleCharacterInALabel(t *testing.T) {
