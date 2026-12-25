@@ -31,11 +31,11 @@ describe('App', () => {
     const { send } = renderApp();
     const view = { accounts: [accountOf({ sevenDay: week })], sessions: [sessionOf({ contextPct: 55 })] };
 
-    send(viewOf({ ...view, alertsAt: { weeklyPct: 90, contextPct: 85 } }));
-    expect(tones()).toEqual({ weekly: 'gauge tone-ok', context: 'ctx tone-ok' });
+    send(viewOf({ ...view, alertsAt: { weeklyPct: 90, contextPct: 50 } }));
+    expect(tones()).toEqual({ weekly: 'gauge tone-ok', context: 'ctx tone-bad' });
 
-    send(viewOf({ ...view, alertsAt: { weeklyPct: 60, contextPct: 50 } }));
-    expect(tones()).toEqual({ weekly: 'gauge tone-bad', context: 'ctx tone-bad' });
+    send(viewOf({ ...view, alertsAt: { weeklyPct: 60, contextPct: 85 } }));
+    expect(tones()).toEqual({ weekly: 'gauge tone-bad', context: 'ctx tone-ok' });
 
     function tones() {
       return {

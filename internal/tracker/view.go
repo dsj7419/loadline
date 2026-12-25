@@ -29,8 +29,8 @@ type View struct {
 }
 
 // AlertsAtView is the usage, in percent, from which an account's weekly limit
-// and a session's context window alert. The page colors both by it, so that a
-// color and an alert agree.
+// and a session's context window alert. The page colors both by it, so that
+// whatever alerts is red.
 type AlertsAtView struct {
 	WeeklyPct  float64 `json:"weeklyPct"`
 	ContextPct float64 `json:"contextPct"`

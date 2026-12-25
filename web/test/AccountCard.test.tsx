@@ -31,6 +31,23 @@ describe('AccountCard', () => {
     expect(screen.getByRole('meter', { name: /5-hour/i }).closest('.gauge')?.className).toBe('gauge tone-ok');
   });
 
+  it.each<[number, Tone]>([
+    [74.9, 'ok'],
+    [75, 'warn'],
+    [89.9, 'warn'],
+    [90, 'bad'],
+  ])('colours the 5-hour limit and the daily budget, which have no alert setting, at %s% as %s', (pct, tone) => {
+    const { unmount } = render(
+      <AccountCard range="today" weeklyAlertPct={100} account={accountOf({ fiveHour: { ...fiveHour, usedPct: pct } })} now={signal(now)} />,
+    );
+    expect(screen.getByRole('meter', { name: /5-hour/i }).closest('.gauge')?.className).toBe(`gauge tone-${tone}`);
+    unmount();
+
+    const perToken = accountOf({ auth: 'api_key', plan: '', budgetUSD: 100, spendTodayUSD: pct });
+    render(<AccountCard range="today" weeklyAlertPct={100} account={perToken} now={signal(now)} />);
+    expect(screen.getByRole('meter', { name: /spent today/i }).closest('.gauge')?.className).toBe(`gauge tone-${tone}`);
+  });
+
   it('hides a window once its reset time has passed', () => {
     const later = signal(new Date('2026-11-21T20:10:00Z'));
     render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ fiveHour, sevenDay: week })} now={later} />);
