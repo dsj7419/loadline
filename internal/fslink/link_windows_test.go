@@ -725,17 +725,7 @@ func TestRemoveLink_OfAReadOnlyLink(t *testing.T) {
 			target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
 			folderAt(t, target)
 			mustLinkDir(t, link, target)
-			path, err := windows.UTF16PtrFromString(link)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := windows.SetFileAttributes(path, windows.FILE_ATTRIBUTE_READONLY); err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = windows.SetFileAttributes(path, windows.FILE_ATTRIBUTE_NORMAL) })
-			if attributes, err := windows.GetFileAttributes(path); err != nil || attributes&windows.FILE_ATTRIBUTE_READONLY == 0 {
-				t.Fatalf("the link's attributes are 0x%x, %v; want it read-only, or the test proves nothing", attributes, err)
-			}
+			readOnly(t, link)
 			want := tree(t, top)
 
 			if older {
@@ -752,4 +742,94 @@ func TestRemoveLink_OfAReadOnlyLink(t *testing.T) {
 			wantTree(t, top, want)
 		})
 	}
+}
+
+// readOnly gives path the read-only attribute until the test ends, and checks
+// that it has it.
+func readOnly(t *testing.T, path string) {
+	t.Helper()
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := windows.SetFileAttributes(name, windows.FILE_ATTRIBUTE_READONLY); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = windows.SetFileAttributes(name, windows.FILE_ATTRIBUTE_NORMAL) })
+	wantReadOnly(t, path)
+}
+
+func wantReadOnly(t *testing.T, path string) {
+	t.Helper()
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if attributes, err := windows.GetFileAttributes(name); err != nil || attributes&windows.FILE_ATTRIBUTE_READONLY == 0 {
+		t.Errorf("the attributes of %s are 0x%x, %v; want it read-only", path, attributes, err)
+	}
+}
+
+// Whoever made a file read-only wants it to stay as it is. The attribute is the
+// file's, so clearing it to take one name would clear it for all. Where only
+// the older deletion is known, the name stays.
+func TestRemoveName_LeavesAReadOnlyFileReadOnly(t *testing.T) {
+	for name, older := range map[string]bool{"the newer deletion": false, "the older deletion": true} {
+		t.Run(name, func(t *testing.T) {
+			top := t.TempDir()
+			file, second := filepath.Join(top, "history.jsonl"), filepath.Join(top, "second.jsonl")
+			fileAt(t, file)
+			if err := HardLink(second, file); err != nil {
+				t.Fatal(err)
+			}
+			readOnly(t, file)
+			want := tree(t, top)
+
+			if older {
+				refuseTheNewerDeletion(t)
+				if err := RemoveName(second); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+					t.Errorf("RemoveName = %v; want ERROR_ACCESS_DENIED", err)
+				}
+			} else {
+				delete(want, second)
+				if err := RemoveName(second); err != nil {
+					t.Errorf("RemoveName = %v", err)
+				}
+			}
+			wantTree(t, top, want)
+			wantReadOnly(t, file)
+		})
+	}
+}
+
+// Another file can take the name once the first has been looked at. The first
+// loses the name it was opened by, whatever that is by then.
+func TestRemoveName_LeavesAFileThatTookTheName(t *testing.T) {
+	top := t.TempDir()
+	file, second := filepath.Join(top, "history.jsonl"), filepath.Join(top, "second.jsonl")
+	fileAt(t, file)
+	fileAt(t, second)
+	want := tree(t, top)
+	removeAt(t, second)
+	if err := HardLink(second, file); err != nil {
+		t.Fatal(err)
+	}
+	taken := false
+	previous := setFileInformation
+	t.Cleanup(func() { setFileInformation = previous })
+	setFileInformation = func(handle windows.Handle, class uint32, buf *byte, size uint32) error {
+		if !taken {
+			taken = true
+			if err := os.Rename(second, filepath.Join(top, "moved.jsonl")); err != nil {
+				t.Fatal(err)
+			}
+			fileAt(t, second)
+		}
+		return previous(handle, class, buf, size)
+	}
+
+	if err := RemoveName(second); err != nil || !taken {
+		t.Errorf("RemoveName = %v, and the name was taken: %v; want nil, and true", err, taken)
+	}
+	wantTree(t, top, want)
 }

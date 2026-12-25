@@ -388,6 +388,69 @@ func TestRemoveLink_LeavesAFolderThatTookTheLinksPlace(t *testing.T) {
 	}
 }
 
+func TestRemoveName_LeavesTheFileUnderItsOtherName(t *testing.T) {
+	top := t.TempDir()
+	file, second := filepath.Join(top, "history.jsonl"), filepath.Join(top, "second.jsonl")
+	fileAt(t, file)
+	want := tree(t, top)
+	if err := HardLink(second, file); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := RemoveName(second); err != nil {
+		t.Errorf("RemoveName = %v", err)
+	}
+	wantTree(t, top, want)
+
+	// Which name came first makes no difference.
+	if err := HardLink(second, file); err != nil {
+		t.Fatal(err)
+	}
+	if err := RemoveName(file); err != nil {
+		t.Errorf("RemoveName of the first name = %v", err)
+	}
+	if got, err := os.ReadFile(second); err != nil || string(got) != "history.jsonl" {
+		t.Errorf("the file holds %q, %v; want what it held", got, err)
+	}
+}
+
+func TestRemoveName_RefusesTheOnlyName(t *testing.T) {
+	top := t.TempDir()
+	file, empty, full, link := filepath.Join(top, "history.jsonl"), filepath.Join(top, "agents"), filepath.Join(top, "skills"), filepath.Join(top, "link")
+	fileAt(t, file)
+	emptyFolderAt(t, empty)
+	folderAt(t, full)
+	mustLinkDir(t, link, full)
+	before := tree(t, top)
+
+	for _, path := range []string{file, empty, full, link} {
+		if err := RemoveName(path); !errors.Is(err, ErrOnlyName) {
+			t.Errorf("RemoveName(%s) = %v; want ErrOnlyName", path, err)
+		}
+	}
+	if err := RemoveName(filepath.Join(top, "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("RemoveName of a missing path = %v; want fs.ErrNotExist", err)
+	}
+	wantTree(t, top, before)
+}
+
+// A link that is followed would cost the file it leads to one of its names.
+func TestRemoveName_LeavesTheTargetOfALink(t *testing.T) {
+	top := t.TempDir()
+	file, link := filepath.Join(top, "history.jsonl"), filepath.Join(top, "link.jsonl")
+	fileAt(t, file)
+	if err := HardLink(filepath.Join(top, "second.jsonl"), file); err != nil {
+		t.Fatal(err)
+	}
+	symlink(t, file, link)
+	before := tree(t, top)
+
+	if err := RemoveName(link); !errors.Is(err, ErrOnlyName) {
+		t.Errorf("RemoveName = %v; want ErrOnlyName", err)
+	}
+	wantTree(t, top, before)
+}
+
 func TestHardLink_SameFile(t *testing.T) {
 	top := t.TempDir()
 	target, link, other := filepath.Join(top, "history.jsonl"), filepath.Join(top, "second.jsonl"), filepath.Join(top, "other.jsonl")
@@ -502,6 +565,9 @@ func TestEveryCall_RefusesARelativePath(t *testing.T) {
 	folderAt(t, filepath.Join(top, "shared"))
 	fileAt(t, filepath.Join(top, "history.jsonl"))
 	mustLinkDir(t, filepath.Join(top, "skills"), filepath.Join(top, "shared"))
+	if err := os.Link(filepath.Join(top, "history.jsonl"), filepath.Join(top, "first.jsonl")); err != nil {
+		t.Fatal(err)
+	}
 	t.Chdir(top)
 	before := tree(t, top)
 	folder, file := filepath.Join(top, "shared"), filepath.Join(top, "history.jsonl")
@@ -512,6 +578,7 @@ func TestEveryCall_RefusesARelativePath(t *testing.T) {
 		"HardLink at a relative path": func() error { return HardLink("second.jsonl", file) },
 		"HardLink to a relative path": func() error { return HardLink(filepath.Join(top, "second.jsonl"), "history.jsonl") },
 		"RemoveLink":                  func() error { return RemoveLink("skills") },
+		"RemoveName":                  func() error { return RemoveName("history.jsonl") },
 		"Target":                      func() error { _, err := Target("skills"); return err },
 		"SameFile, the first path":    func() error { _, err := SameFile("history.jsonl", file); return err },
 		"SameFile, the second path":   func() error { _, err := SameFile(file, "history.jsonl"); return err },
