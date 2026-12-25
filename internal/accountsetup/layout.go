@@ -1,8 +1,9 @@
 // Package accountsetup plans and makes the folder of a further Claude Code
-// account, ~/.claude-<name>. The account signs in for itself there. What it
-// shares with the main account's folder, ~/.claude, it reaches through links:
-// skills, agents, commands, plugins, projects, the file history and the prompt
-// history. Its CLAUDE.md imports the main account's.
+// account, ~/.claude-<name>, and the launchers in ~/.local/bin that start claude
+// on it. The account signs in for itself there. What it shares with the main
+// account's folder, ~/.claude, it reaches through links: skills, agents,
+// commands, plugins, projects, the file history and the prompt history. Its
+// CLAUDE.md imports the main account's.
 //
 // Plan looks and changes nothing. Apply takes the steps that Plan gave. Both
 // work in folders that people use, so nothing in them is lost:

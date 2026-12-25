@@ -31,8 +31,8 @@ const (
 	WriteNew
 )
 
-// Step is one change to the accounts' folders. What it makes must not exist
-// yet.
+// Step is one change to the accounts' folders, or to that of the launchers. What
+// it makes must not exist yet.
 type Step struct {
 	Op   Op
 	Path string
@@ -156,7 +156,11 @@ func (p *planner) plan() error {
 	if err := p.history(); err != nil {
 		return err
 	}
-	return p.memory()
+	if err := p.memory(); err != nil {
+		return err
+	}
+	p.launchers()
+	return nil
 }
 
 // folders plans the account's folder itself. It reports false when one of the
