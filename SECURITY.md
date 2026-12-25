@@ -112,19 +112,19 @@ What it defends against:
   macOS Finder leave in a folder (`desktop.ini`, `Thumbs.db`, `.DS_Store`) may be there too, and
   they are made private and judged by their owner as Loadline's own files are.
   The dashboard's browser profile, `browser` in the data directory, which a Chromium app window
-  opens the dashboard in unless `browserProfile` is `default`, holds the `loadline_ui` cookie
-  and whatever else the browser stores. Loadline creates it private before the browser first
-  launches: on Windows with an access list of its own, which the data directory's list, passed
-  down, does not reach, and on macOS and Linux with mode 0700. What the browser writes there is
-  its own, and Loadline changes nothing in the profile and reads no file's content there: the
-  browser gives files there access lists of its own on Windows, for its network sandbox, and keeps
-  symbolic links there on macOS and Linux, for its process lock. Only on Windows, when Loadline
-  offers to take back a data directory that an account this computer no longer has owns, does it
-  list what the profile holds and look at each entry's attributes, to tell whether `takeown /r`
-  may be offered (see "Folders owned by an old account or a group" below). Install, the server
-  and `loadline doctor` judge the folder itself as they judge Loadline's own, and refuse a
-  `browser` folder that is not private as Loadline makes it, since the files in it may have
-  inherited other users' access: remove it, and Loadline makes it again.
+  opens the dashboard in unless `browserProfile` is `default` or Snap keeps the browser out of that
+  folder, holds the `loadline_ui` cookie and whatever else the browser stores. Loadline creates it
+  private before the browser first launches: on Windows with an access list of its own, which the
+  data directory's list, passed down, does not reach, and on macOS and Linux with mode 0700. What
+  the browser writes there is its own, and Loadline changes nothing in the profile and reads no
+  file's content there: the browser gives files there access lists of its own on Windows, for its
+  network sandbox, and keeps symbolic links there on macOS and Linux, for its process lock. Only on
+  Windows, when Loadline offers to take back a data directory that an account this computer no
+  longer has owns, does it list what the profile holds and look at each entry's attributes, to tell
+  whether `takeown /r` may be offered (see "Folders owned by an old account or a group" below).
+  Install, the server and `loadline doctor` judge the folder itself as they judge Loadline's own,
+  and refuse a `browser` folder that is not private as Loadline makes it, since the files in it may
+  have inherited other users' access: remove it, and Loadline makes it again.
   `loadline doctor` fails while the data directory or one of Loadline's files in it, one still
   being written among them, lets anyone else in. If it did before, they may have read the token,
   so change it as described below. On macOS and Linux install also takes group and other
@@ -191,12 +191,13 @@ What it defends against:
   profile. The browser's built-in components still run there, and so does any extension that an
   organization installs by policy, which Chromium applies even with `--disable-extensions`. Such an
   extension may read the dashboard and its cookie, as it may any page it has access to. In your
-  normal profile, with `browser: auto`, Firefox, a batch file, a tab or `browserProfile: default`,
-  it is every local page you open there. A cookie set in your normal profile earlier, by 0.1.0 or
-  by an open that fell back to it, stays valid there until it expires 30 days after it was set, or
-  until the token changes. It does not rotate: it is derived from the token and changes only with
-  it. To change both, stop the server (`loadline stop`, or let it exit `idleExitMinutes` after the
-  last session ends), delete the `token` file in the data directory and run `loadline install`
+  normal profile, with `browser: auto`, Firefox, a batch file, a tab, `browserProfile: default` or
+  a browser from Snap when the data directory is where AppArmor would keep it out, as the default
+  one is, it is every local page you open there. A cookie set in your normal profile earlier, by
+  0.1.0 or by an open that fell back to it, stays valid there until it expires 30 days after it was
+  set, or until the token changes. It does not rotate: it is derived from the token and changes only
+  with it. To change both, stop the server (`loadline stop`, or let it exit `idleExitMinutes` after
+  the last session ends), delete the `token` file in the data directory and run `loadline install`
   again.
 - **Opening once per login.** `openOnStart: once_per_login` opens the dashboard on the first server
   start after the computer boots, not after each sign-in.

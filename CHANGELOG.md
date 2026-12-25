@@ -115,6 +115,11 @@ All notable changes to Loadline are recorded here. The format follows
   Before, `cmd.exe` could run another program in its place, or the dashboard did not open and
   Loadline did not say so. The refusal names the character and says to set `browser` to the
   browser's own program; moving the batch file to a folder with a plain name works too. (#92)
+- On Linux, a Chromium-family browser from Snap opens the dashboard in your normal profile when the
+  data directory is where Snap keeps it out, as the default one in `~/.local/state` is. Before,
+  where Snap confines programs with AppArmor, as on Ubuntu, the browser ended at once and no window
+  opened. Loadline goes by the same folders on systems without AppArmor. `loadline open` says why,
+  and `"browserProfile": "default"` leaves the warning out. (#64)
 - `claudePath` must be an absolute path, or a name to look up on `PATH`, such as `claude`. Any other
   path, such as `bin/claude`, or `C:claude` and `\tools\claude.exe` on Windows, led to another file
   from each folder Loadline ran in, and is now refused: set the absolute path. Nor does Loadline
