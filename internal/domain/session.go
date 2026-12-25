@@ -1,6 +1,9 @@
 package domain
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // HeartbeatGrace is how long a session may go without a status line, while
 // missing from the poll, before it counts as ended.
@@ -133,11 +136,11 @@ func enter(state State, reason string) hookRule {
 
 func onNotification(s Session, h Hook) Session {
 	switch h.NotificationType {
-	case "permission_prompt":
+	case NotificationPermissionPrompt:
 		return moveTo(s, StateNeedsYou, reasonPermission, h.At)
-	case "elicitation_dialog", "agent_needs_input":
+	case NotificationElicitationDialog, NotificationAgentNeedsInput:
 		return moveTo(s, StateNeedsYou, reasonInput, h.At)
-	case "idle_prompt":
+	case NotificationIdlePrompt:
 		return moveTo(s, idleUnlessError(s.State), "", h.At)
 	default:
 		return s
@@ -145,7 +148,7 @@ func onNotification(s Session, h Hook) Session {
 }
 
 func onPreToolUse(s Session, h Hook) Session {
-	if h.ToolName != "AskUserQuestion" {
+	if !slices.Contains(AskingTools(), h.ToolName) {
 		return s
 	}
 	return moveTo(s, StateNeedsYou, reasonInput, h.At)

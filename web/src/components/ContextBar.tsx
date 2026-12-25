@@ -1,13 +1,6 @@
-import { formatPct, formatTokens } from '../model/format';
-import type { Tone } from './Gauge';
-
-// The context alert fires at 85% by default.
-function toneOf(pct: number): Tone {
-  if (pct >= 85) {
-    return 'bad';
-  }
-  return pct >= 70 ? 'warn' : 'ok';
-}
+import { contextTone } from '../model/account';
+import { contextLeftText } from '../model/describe';
+import { formatPct } from '../model/format';
 
 type ContextBarProps = {
   readonly pct: number;
@@ -18,8 +11,9 @@ type ContextBarProps = {
 /** How full a session's context window is: a short bar, the percentage and the tokens left. */
 export function ContextBar({ pct, left }: ContextBarProps) {
   const filled = Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : 0;
+  const leftText = contextLeftText(left);
   return (
-    <span class={`ctx tone-${toneOf(pct)}`}>
+    <span class={`ctx tone-${contextTone(pct)}`}>
       <span class="ctx-label" aria-hidden="true">
         ctx
       </span>
@@ -29,7 +23,7 @@ export function ContextBar({ pct, left }: ContextBarProps) {
       </span>
       <span class="ctx-text num">
         {formatPct(pct)}
-        {left > 0 && <span class="ctx-left"> · {formatTokens(left)} left</span>}
+        {leftText !== null && <span class="ctx-left"> {leftText}</span>}
       </span>
     </span>
   );

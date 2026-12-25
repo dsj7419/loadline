@@ -1,9 +1,10 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { useId } from 'preact/hooks';
-import { unrecognised, type AccountView, type CreditSource, type CreditsView, type WindowView } from '../api/types';
+import type { AccountView, CreditSource, CreditsView, WindowView } from '../api/types';
+import { billedPerToken, mayHaveCredits, paceTone, paceTooltip, planOf, usageTone } from '../model/account';
 import { isCurrent, windowNote } from '../model/describe';
 import { formatPace, formatPct, formatUSD, formatUSDBrief, formatWhen, paceCap, roundPace } from '../model/format';
-import { Gauge, type Tone } from './Gauge';
+import { Gauge } from './Gauge';
 import { WarningIcon } from './Icons';
 import { ModelSplit, rangeLegend, type Range } from './ModelsBar';
 
@@ -49,30 +50,6 @@ export function AccountCard({ account, now, range }: AccountCardProps) {
       </div>
     </article>
   );
-}
-
-function billedPerToken(account: AccountView): boolean {
-  return account.auth === 'api_key' || account.auth === 'third_party';
-}
-
-// Usage credits come with a subscription. An account that signs in a way the
-// page does not know may be one, and hiding its credits would say it has none.
-function mayHaveCredits(account: AccountView): boolean {
-  return account.auth === 'subscription' || account.auth === unrecognised;
-}
-
-function planOf(account: AccountView): string {
-  switch (account.auth) {
-    case 'api_key':
-      return 'API key';
-    case 'third_party':
-      return account.plan !== '' ? account.plan : 'Cloud provider';
-    case unrecognised:
-      return account.plan !== '' ? account.plan : 'Unknown sign-in';
-    case 'subscription':
-    case 'unknown':
-      return account.plan;
-  }
 }
 
 type WindowsProps = {
@@ -151,36 +128,6 @@ function Pace({ pace }: { readonly pace: number }) {
       <span class="visually-hidden">Pace {spoken} times the rate that reaches 100% at reset</span>
     </>
   );
-}
-
-// The tooltip says a pace above ×1.0 is faster than the one that reaches 100%
-// at reset, and one below it a fraction of that pace.
-function paceTooltip(rounded: number, shown: string): string {
-  const target = 'the pace that reaches 100% at reset.';
-  if (rounded > paceCap) {
-    return `Burning more than ${paceCap}× faster than ${target}`;
-  }
-  if (rounded > 1) {
-    return `Burning ${shown}× faster than ${target}`;
-  }
-  return rounded === 1 ? `Burning at ${target}` : `Burning at ${shown}× ${target}`;
-}
-
-// A pace of 1 uses the window up just as it resets. Near it is worth
-// watching; well past it, the limit comes first. It is judged as shown, so
-// two equal figures never differ in colour.
-function paceTone(shown: number): Tone {
-  if (shown > 1.2) {
-    return 'bad';
-  }
-  return shown >= 0.9 ? 'warn' : 'ok';
-}
-
-function usageTone(pct: number): Tone {
-  if (pct >= 90) {
-    return 'bad';
-  }
-  return pct >= 75 ? 'warn' : 'ok';
 }
 
 type CreditsProps = {
