@@ -35,7 +35,7 @@ func sessionIn(state domain.State, sinceSec int) domain.Session {
 
 func endedAt(sec int) domain.Session {
 	s := sessionIn(domain.StateEnded, sec)
-	s.EndedAt, s.EndReason = at(sec), "prompt_input_exit"
+	s.EndedAt, s.EndReason, s.Exited = at(sec), "prompt_input_exit", true
 	return s
 }
 
@@ -888,7 +888,7 @@ func TestApply(t *testing.T) {
 func TestNewSession(t *testing.T) {
 	want := domain.Session{
 		ID: sid, Dir: dirA, State: domain.StateStarting,
-		StateAt: at(5), StartedAt: at(5), LastSeenAt: at(5),
+		StateAt: at(5), StartedAt: at(5), LastSeenAt: at(5), LastActivityAt: at(5),
 	}
 	if got := domain.NewSession(sid, dirA, at(5)); !reflect.DeepEqual(got, want) {
 		t.Errorf("NewSession = %+v, want %+v", got, want)
@@ -1226,12 +1226,16 @@ func FuzzApply(f *testing.F) {
 	})
 	f.Add([]byte{3, 64, 0, 0, 0, 0, 2, 90, 0, 0, 0, 0, 2, 120, 0, 0, 0, 0, 1, 130, 2, 0, fuzzLiveProcess | fuzzOnB, 0})
 
+	restored := domain.NewSession(sid, dirA, at(64))
+	restored.State, restored.Kind, restored.PID = domain.StateError, domain.KindBackground, pid
+
 	f.Fuzz(func(t *testing.T, data []byte) {
-		s := domain.NewSession(sid, dirA, at(64))
-		for _, te := range fuzzEvents(data) {
-			next := domain.Apply(s, te.event)
-			checkInvariants(t, s, te, next)
-			s = next
+		for _, s := range []domain.Session{domain.NewSession(sid, dirA, at(64)), restored.PresumeExited()} {
+			for _, te := range fuzzEvents(data) {
+				next := domain.Apply(s, te.event)
+				checkInvariants(t, s, te, next)
+				s = next
+			}
 		}
 	})
 }
@@ -1241,7 +1245,7 @@ func checkInvariants(t *testing.T, before domain.Session, te timedEvent, after d
 
 	if onlySighting(before, te) {
 		unchanged := before
-		unchanged.LastSeenAt = after.LastSeenAt
+		unchanged.LastSeenAt, unchanged.LastActivityAt = after.LastSeenAt, after.LastActivityAt
 		if !reflect.DeepEqual(after, unchanged) {
 			t.Fatalf("%#v on an ended session changed\n%+v\ninto\n%+v", te.event, before, after)
 		}
@@ -1267,14 +1271,65 @@ func checkInvariants(t *testing.T, before domain.Session, te timedEvent, after d
 	if after.WaitReason != "" && after.State != domain.StateNeedsYou {
 		t.Fatalf("%#v left state %v with wait reason %q", te.event, after.State, after.WaitReason)
 	}
+	checkActivity(t, before, te, after)
+	checkExited(t, before, te, after)
 	if after.Subagents < 0 || (after.State == domain.StateEnded && after.Subagents != 0) {
 		t.Fatalf("%#v left %d subagents in state %v", te.event, after.Subagents, after.State)
 	}
 }
 
+// checkActivity holds LastActivityAt to the session's own events: it never
+// goes back, never passes the last sighting, and stays where it is on an
+// absence and on a poll that leaves the state alone.
+func checkActivity(t *testing.T, before domain.Session, te timedEvent, after domain.Session) {
+	t.Helper()
+	if after.LastActivityAt.Before(before.LastActivityAt) || after.LastActivityAt.After(after.LastSeenAt) {
+		t.Fatalf("%#v moved the last activity from %s to %s, last seen at %s", te.event,
+			sinceT0(before.LastActivityAt), sinceT0(after.LastActivityAt), sinceT0(after.LastSeenAt))
+	}
+	_, isPoll := te.event.(domain.Poll)
+	_, isAbsent := te.event.(domain.Absent)
+	if (isAbsent || isPoll && after.State == before.State) && !after.LastActivityAt.Equal(before.LastActivityAt) {
+		t.Fatalf("%#v, no activity, moved the last activity from %s to %s", te.event,
+			sinceT0(before.LastActivityAt), sinceT0(after.LastActivityAt))
+	}
+}
+
+// checkExited holds Exited to the states a session without a process can be
+// in, and a presumed exit to a failed session it was presumed of. It keeps a
+// stale event from clearing Exited and an absence from changing what it is
+// known of, and has a hook that clears it bring the process ID it leaves.
+func checkExited(t *testing.T, before domain.Session, te timedEvent, after domain.Session) {
+	t.Helper()
+	switch after.State {
+	case domain.StateEnded:
+		if !after.Exited {
+			t.Fatalf("%#v left an ended session running", te.event)
+		}
+	case domain.StateError, domain.StateParked:
+	default:
+		if after.Exited {
+			t.Fatalf("%#v left a session exited in state %v", te.event, after.State)
+		}
+	}
+	if _, newest := staleness(before, te); te.at.Before(newest) && before.Exited && !after.Exited {
+		t.Fatalf("%#v older than %s cleared Exited", te.event, sinceT0(newest))
+	}
+	if after.ExitPresumed() && (!before.ExitPresumed() || !after.Exited || after.State != domain.StateError) {
+		t.Fatalf("%#v left an exit presumed, exited %t in state %v; presumed before: %t",
+			te.event, after.Exited, after.State, before.ExitPresumed())
+	}
+	if _, isAbsent := te.event.(domain.Absent); isAbsent && before.Exited && !before.ExitPresumed() && after != before {
+		t.Fatalf("%#v changed an exited session\n%+v\ninto\n%+v", te.event, before, after)
+	}
+	if h, isHook := te.event.(domain.Hook); isHook && before.Exited && !after.Exited && after.PID != h.PID {
+		t.Fatalf("%#v left a session that runs again in process %d", te.event, after.PID)
+	}
+}
+
 // onlySighting reports whether the rules let te change nothing about an
-// ended session but LastSeenAt: anything from before the end, and any hook
-// other than the session's own SessionStart.
+// ended session but when it was last seen and last active: anything from
+// before the end, and any hook other than the session's own SessionStart.
 func onlySighting(before domain.Session, te timedEvent) bool {
 	if before.State != domain.StateEnded {
 		return false

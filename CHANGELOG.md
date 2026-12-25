@@ -44,6 +44,12 @@ All notable changes to Loadline are recorded here. The format follows
 - The dashboard colours the weekly limit and a session's context bar by `alerts.weeklyPct` and
   `alerts.contextPct`, so each turns red where its alert fires, and amber from five sixths of that.
   The percentages were fixed, whatever `config.json` said. (#137)
+- A background session that failed hours ago no longer looks as if it had just done something. **Last
+  activity** in a session's details is when the session itself last did something, and no longer when
+  Claude Code last listed it. Once a session's process has gone, **Process** says `exited` in place
+  of its old process ID. A failed background session without a process raises no alerts, and leaves
+  the dashboard a day after it failed, as parked and ended sessions do. It does not come back when
+  the server starts again. (#77)
 - `loadline status` and `loadline doctor` print a name with a joined emoji, such as a family, or a
   Persian word as it is. They left out the joiners in it, U+200C and U+200D, which took the emoji
   apart and misspelled the word. (#133)

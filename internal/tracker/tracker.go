@@ -20,8 +20,8 @@ const (
 	// defaultShareWindow is how far back session shares look unless Config
 	// says otherwise.
 	defaultShareWindow = 60 * time.Minute
-	// finishedKeep is how long a parked or ended session stays after it
-	// finished.
+	// finishedKeep is how long a session is shown after it was parked, ended,
+	// or failed and left no process.
 	finishedKeep = 24 * time.Hour
 	// maxTimeline is how many state changes each session keeps.
 	maxTimeline = 50
@@ -84,7 +84,8 @@ type Config struct {
 // Restored is the state a store kept from an earlier run. A session needs its
 // StartedAt, StateAt and LastSeenAt, and a transition its At: Restore skips a
 // session that lacks one and drops such a transition, so the view never shows
-// a zero time.
+// a zero time. Restore works out LastActivityAt and Exited, which a store does
+// not keep, from the rest.
 type Restored struct {
 	Accounts []domain.Account
 	Sessions []domain.Session
@@ -359,10 +360,11 @@ func (t *Tracker) Restore(s Restored) {
 			continue
 		}
 		t.accountEntry(session.Dir)
+		timeline := datedTimeline(s.Timelines[session.ID])
 		e := &sessionEntry{
-			session:   session,
+			session:   restoredSession(session, timeline),
 			firstSeen: session.StartedAt,
-			timeline:  datedTimeline(s.Timelines[session.ID]),
+			timeline:  timeline,
 		}
 		t.sessions[session.ID] = e
 		restored = append(restored, e)
@@ -374,12 +376,51 @@ func (t *Tracker) Restore(s Restored) {
 		t.link(e)
 	}
 	// The store keeps many days, and the view shows the last one. Assigning a
-	// session has its folder looked up, so the others are dropped first.
+	// session has its folder looked up, so only those shown have it done now;
+	// a hidden one has it done by the event that shows it.
 	t.expire(now)
-	for _, e := range t.shownSessions() {
+	for _, e := range t.shownSessions(now) {
 		t.assign(e)
 	}
 	t.changed()
+}
+
+// restoredSession returns s, as a store kept it with timeline, with what the
+// store does not keep worked out.
+//
+// It was last active when its state last changed or, if later, at its last
+// status line: a hook that did neither is forgotten. The loss of a session is
+// nothing it did, so for a lost one the change of state before that counts,
+// and its start when none is kept. Never was it active after it was last seen,
+// though a clock set back can leave a time in timeline that says so.
+//
+// One that ended or was parked has exited. A background session that failed is
+// only presumed to have: its process can live on, and the store does not say.
+func restoredSession(s domain.Session, timeline []domain.Transition) domain.Session {
+	s.LastActivityAt = s.StateAt
+	if s.Lost {
+		s.LastActivityAt = beforeLoss(s, timeline)
+	}
+	if s.LastStatusAt.After(s.LastActivityAt) {
+		s.LastActivityAt = s.LastStatusAt
+	}
+	s.LastActivityAt = earlier(s.LastActivityAt, s.LastSeenAt)
+	if s.State == domain.StateError && s.Kind == domain.KindBackground {
+		return s.PresumeExited()
+	}
+	s.Exited = !isLive(s)
+	return s
+}
+
+// beforeLoss returns when lost, whose timeline ends with its loss, entered the
+// state it was lost from, or when it started if timeline does not say.
+func beforeLoss(lost domain.Session, timeline []domain.Transition) time.Time {
+	for _, tr := range slices.Backward(timeline) {
+		if tr.State != domain.StateEnded {
+			return tr.At
+		}
+	}
+	return lost.StartedAt
 }
 
 func isDated(s domain.Session) bool {
@@ -400,24 +441,31 @@ func (t *Tracker) KnownDirs() []domain.ConfigDir {
 	return slices.Sorted(maps.Keys(t.accounts))
 }
 
-// HasLive reports whether any session is live: neither parked nor ended.
+// HasLive reports whether any session is live: neither parked nor ended, nor
+// hidden. A hidden one can live on, but only a sign of life settles that, and
+// one that is dead would otherwise keep the server up for good. It needs no
+// more than the polls a server without a live session makes, the first of them
+// at once.
 func (t *Tracker) HasLive() bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	now := t.now()
 	for _, e := range t.sessions {
-		if isLive(e.session) {
+		if isLive(e.session) && !isHidden(e.session, now) {
 			return true
 		}
 	}
 	return false
 }
 
-// HasLiveIn reports whether any session of dir's account is live.
+// HasLiveIn reports whether any session of dir's account is live, as HasLive
+// has it.
 func (t *Tracker) HasLiveIn(dir domain.ConfigDir) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	now := t.now()
 	for _, e := range t.sessions {
-		if e.session.Dir == dir && isLive(e.session) {
+		if e.session.Dir == dir && isLive(e.session) && !isHidden(e.session, now) {
 			return true
 		}
 	}
@@ -466,6 +514,15 @@ func (t *Tracker) applyToSession(e domain.Event, id domain.SessionID, dir domain
 	}
 	before := entry.session
 	after := domain.Apply(before, e)
+	if isHidden(before, t.newest) && after.Exited && findsNoProcess(e) {
+		// That its process has gone is no news of a session the view was done
+		// with a day after it failed. It is no proof either: a poll can miss a
+		// session that lives, or list the old record of one resumed in another
+		// account. So the session stays as it was. Nor is it recorded: Claude
+		// Code lists the record for good, and a session seen again by every
+		// server would never leave the store.
+		return entry
+	}
 	entry.session = after
 	if beginsProcess(e, before, after) {
 		entry.assigned = assignment{}
@@ -529,6 +586,19 @@ func opensSession(e domain.Event) bool {
 
 func finishedLongAgo(p domain.Poll) bool {
 	return p.Finished() && p.PID == 0 && !p.StartedAt.IsZero() && p.At.Sub(p.StartedAt) > finishedKeep
+}
+
+// findsNoProcess reports whether e is a poll that does not list a process of
+// its session, or not the session at all.
+func findsNoProcess(e domain.Event) bool {
+	switch e := e.(type) {
+	case domain.Poll:
+		return e.PID == 0
+	case domain.Absent:
+		return true
+	default:
+		return false
+	}
 }
 
 func appendTransition(timeline []domain.Transition, tr domain.Transition) []domain.Transition {
@@ -663,16 +733,14 @@ func (t *Tracker) nearest(gap func(*sessionEntry) (time.Duration, bool)) *sessio
 	return best
 }
 
-// expire forgets what has aged out by now: sessions parked or ended for a
-// day, usage older than the days the view covers, spend older than the share
+// expire forgets what has aged out by now: sessions finished for a day,
+// usage older than the days the view covers, spend older than the share
 // window, calls that waited too long for their session, and samples and
 // calls older than any projection reads, but for those a span on credits
 // still needs.
 func (t *Tracker) expire(now time.Time) {
-	finishedBefore := now.Add(-finishedKeep)
 	for id, e := range t.sessions {
-		state := e.session.State
-		if (state == domain.StateParked || state == domain.StateEnded) && !e.session.StateAt.After(finishedBefore) {
+		if isAgedOut(e.session, now) && !e.session.ExitPresumed() {
 			delete(t.sessions, id)
 		}
 	}
@@ -683,6 +751,20 @@ func (t *Tracker) expire(now time.Time) {
 		a.credits.prune(domain.OnCreditsSpans(a.samples, now), horizon, oldest)
 		a.pruneSamples(horizon, oldest)
 	}
+}
+
+// isAgedOut reports whether the view is done with s at now: it was parked, it
+// ended, or it failed and its process has gone, and that was a day ago.
+func isAgedOut(s domain.Session, now time.Time) bool {
+	finished := !isLive(s) || s.State == domain.StateError && s.Exited
+	return finished && !s.StateAt.After(now.Add(-finishedKeep))
+}
+
+// isHidden reports whether s has aged out at now but is kept, out of the view,
+// as its exit is only presumed. It may live on, and once forgotten it would be
+// started anew by the next sign of life, over what the store kept.
+func isHidden(s domain.Session, now time.Time) bool {
+	return s.ExitPresumed() && isAgedOut(s, now)
 }
 
 // awaitingNeedsYouAlert reports whether a session waits on the user but has

@@ -203,6 +203,11 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 		At: minutes(-10), Dir: dirA, Session: parkedID, Kind: domain.KindBackground,
 		BgState: "done", Name: "nightly-triage", Cwd: "/home/dev/src/triage", StartedAt: minutes(-120),
 	})
+	// Still listed since, it has done nothing more.
+	tr.Apply(domain.Poll{
+		At: minutes(-1), Dir: dirA, Session: parkedID, Kind: domain.KindBackground,
+		BgState: "done", Name: "nightly-triage", Cwd: "/home/dev/src/triage", StartedAt: minutes(-120),
+	})
 
 	// A session that vanished: missing from the poll with no status line for
 	// four minutes.
@@ -310,17 +315,19 @@ func assertGoldenCoverage(t *testing.T, v tracker.View) {
 		t.Errorf("windows: with a pace %v, without %v; want both", withPace, withoutPace)
 	}
 
-	var lost, subagents, share, waitReason, backgroundWithoutProcess bool
+	var lost, exited, activeBeforeSeen, subagents, share, waitReason, backgroundWithoutProcess bool
 	for _, s := range v.Sessions {
 		lost = lost || s.Lost
+		exited = exited || s.Exited
+		activeBeforeSeen = activeBeforeSeen || s.LastActivityAt.Before(s.LastSeenAt)
 		subagents = subagents || s.Subagents > 0
 		share = share || s.Share > 0
 		waitReason = waitReason || s.WaitReason != ""
 		backgroundWithoutProcess = backgroundWithoutProcess || (s.Kind == domain.KindBackground && s.PID == 0)
 	}
-	if !lost || !subagents || !share || !waitReason || !backgroundWithoutProcess {
-		t.Errorf("sessions: lost %v, with subagents %v, with a share %v, with a wait reason %v, background without a process %v; want all",
-			lost, subagents, share, waitReason, backgroundWithoutProcess)
+	if !lost || !exited || !activeBeforeSeen || !subagents || !share || !waitReason || !backgroundWithoutProcess {
+		t.Errorf("sessions: lost %v, exited %v, active before last seen %v, with subagents %v, with a share %v, with a wait reason %v, background without a process %v; want all",
+			lost, exited, activeBeforeSeen, subagents, share, waitReason, backgroundWithoutProcess)
 	}
 	// The names of these fields are told apart only by values that differ.
 	assigned := assignment{account: "Main", by: "//files/shared/**", mismatch: true}
@@ -490,6 +497,22 @@ func TestView_EmptyListsInsideAccountsAndSessions(t *testing.T) {
 	}
 }
 
+// The number of a process that has gone can be another program's by now.
+func TestView_AnExitedSessionShowsNoPID(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	live := backgroundRecord(0, s1, "working", at(-60))
+	live.PID, live.Status = pidA, "busy"
+	h.tr.ApplyPoll(dirA, at(0), []domain.Poll{live})
+	if got := h.session(s1); got.Exited || got.PID != pidA {
+		t.Errorf("at work: exited %t, pid %d; want it running in process %d", got.Exited, got.PID, pidA)
+	}
+
+	h.tr.ApplyPoll(dirA, at(5), []domain.Poll{backgroundRecord(5, s1, "failed", at(-60))})
+	if got := h.session(s1); !got.Exited || got.PID != 0 {
+		t.Errorf("failed, its process gone: exited %t, pid %d; want it exited and no process", got.Exited, got.PID)
+	}
+}
+
 func TestTimestamp_JSON(t *testing.T) {
 	local := time.Date(2026, 11, 21, 10, 0, 0, 500, testZone)
 	for _, tc := range []struct {
@@ -548,11 +571,12 @@ func TestView_TimesOutsideTheEncodableYearsStillEncode(t *testing.T) {
 		var got struct {
 			GeneratedAt string `json:"generatedAt"`
 			Sessions    []struct {
-				ID         domain.SessionID `json:"id"`
-				StartedAt  string           `json:"startedAt"`
-				StateAt    string           `json:"stateAt"`
-				LastSeenAt string           `json:"lastSeenAt"`
-				Timeline   []struct {
+				ID             domain.SessionID `json:"id"`
+				StartedAt      string           `json:"startedAt"`
+				StateAt        string           `json:"stateAt"`
+				LastSeenAt     string           `json:"lastSeenAt"`
+				LastActivityAt string           `json:"lastActivityAt"`
+				Timeline       []struct {
 					At string `json:"at"`
 				} `json:"timeline"`
 			} `json:"sessions"`
@@ -577,9 +601,9 @@ func TestView_TimesOutsideTheEncodableYearsStillEncode(t *testing.T) {
 			if !ok {
 				continue
 			}
-			if s.StateAt != at || s.LastSeenAt != at || s.StartedAt != at || len(s.Timeline) != 1 || s.Timeline[0].At != at {
-				t.Errorf("session %s shows startedAt %s, stateAt %s, lastSeenAt %s, timeline %+v; want each at %s",
-					s.ID, s.StartedAt, s.StateAt, s.LastSeenAt, s.Timeline, at)
+			if s.StateAt != at || s.LastSeenAt != at || s.LastActivityAt != at || s.StartedAt != at || len(s.Timeline) != 1 || s.Timeline[0].At != at {
+				t.Errorf("session %s shows startedAt %s, stateAt %s, lastSeenAt %s, lastActivityAt %s, timeline %+v; want each at %s",
+					s.ID, s.StartedAt, s.StateAt, s.LastSeenAt, s.LastActivityAt, s.Timeline, at)
 			}
 		}
 		if !clock.Equal(t0) {

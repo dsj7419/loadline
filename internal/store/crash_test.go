@@ -105,8 +105,10 @@ func TestSQLite_RestoresWhatWasCommittedBeforeACrash(t *testing.T) {
 	if skipped != (Skipped{}) {
 		t.Errorf("Load after the crash skipped %+v, want none", skipped)
 	}
-	if len(got.Sessions) != 1 || got.Sessions[0] != committedSession() {
-		t.Errorf("sessions %+v, want only the committed %+v", got.Sessions, committedSession())
+	want := committedSession()
+	want.LastActivityAt = time.Time{} // The history does not keep it.
+	if len(got.Sessions) != 1 || got.Sessions[0] != want {
+		t.Errorf("sessions %+v, want only the committed %+v", got.Sessions, want)
 	}
 	if len(got.Usage) != 0 || len(got.Timelines["kept"]) != 1 {
 		t.Errorf("usage %+v and timeline %+v, want no usage and the committed change alone", got.Usage, got.Timelines["kept"])

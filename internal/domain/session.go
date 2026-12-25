@@ -21,7 +21,10 @@ const endReasonLost = "lost"
 
 // NewSession returns a session first seen at at, in StateStarting.
 func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
-	return Session{ID: id, Dir: dir, State: StateStarting, StateAt: at, StartedAt: at, LastSeenAt: at}
+	return Session{
+		ID: id, Dir: dir, State: StateStarting,
+		StateAt: at, StartedAt: at, LastSeenAt: at, LastActivityAt: at,
+	}
 }
 
 // Apply returns s updated by e. It is pure, and total: an event no rule
@@ -31,7 +34,9 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 // These rules hold for every event:
 //
 //   - A Hook, Poll or Status is a sighting: LastSeenAt moves forward to its
-//     time, never back. An Absent is not.
+//     time, never back. An Absent is not. LastActivityAt moves in the same
+//     way with every Hook and Status, but with a Poll only when the poll
+//     changes the state: being listed is nothing the session did.
 //   - The newest observation wins. An event older than the session's last
 //     state change, or than its newest observation (a main-session hook, a
 //     poll or an absence, whether or not that changed anything), is stale:
@@ -39,8 +44,8 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //     status line observes nothing about the state, so its one state change,
 //     from starting to idle, is judged against the last state change alone.
 //   - On an ended session, an event at or before EndedAt changes nothing but
-//     LastSeenAt, and so does any later hook except the session's own
-//     SessionStart, which reopens it.
+//     LastSeenAt and LastActivityAt, and so does any later hook except the
+//     session's own SessionStart, which reopens it.
 //   - A poll reopens an ended session when it shows a live process other
 //     than the one the session ended in (any process, if it ended lost). A
 //     background session's own verdict applies after the end as well, and
@@ -48,12 +53,21 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //   - A poll entry without a live process never moves the account. From
 //     another account it is the record the session left behind there, and
 //     changes nothing.
+//   - A session has exited once it has ended, or once a poll lists it with a
+//     background session's own verdict and no process. It runs again when a
+//     hook or a poll that is not stale names its process, or when it moves to
+//     any state but ended: not every Claude Code names the process its hooks
+//     come from. A session that such a hook brings back runs in a process that
+//     is not known, so its PID is 0.
+//   - An absence changes nothing on a session that has exited. Where that is
+//     only presumed (see PresumeExited), an absence past HeartbeatGrace
+//     confirms it.
 //   - An error lasts until a new turn: Stop, idle_prompt and an idle poll
 //     leave it in place.
 func Apply(s Session, e Event) Session {
 	switch e := e.(type) {
 	case Hook:
-		return applyHook(s, e)
+		return forgetProcess(s, applyHook(s, e), e)
 	case Poll:
 		return applyPoll(s, e)
 	case Absent:
@@ -85,7 +99,7 @@ var hookRules = map[string]hookRule{
 }
 
 func applyHook(s Session, h Hook) Session {
-	s.LastSeenAt = latest(s.LastSeenAt, h.At)
+	s.LastSeenAt, s.LastActivityAt = latest(s.LastSeenAt, h.At), latest(s.LastActivityAt, h.At)
 	if s.State == StateEnded {
 		return reopenOnStart(s, h)
 	}
@@ -125,9 +139,20 @@ func reopenOnStart(s Session, h Hook) Session {
 func noteHook(s Session, h Hook) Session {
 	if h.PID > 0 {
 		s.PID = h.PID
+		s = s.settleExited(false)
 	}
 	s.Dir = h.Dir
 	return s
+}
+
+// forgetProcess returns after, what h made of before, without its process ID
+// when h names no process and yet has an exited session run again: that ID is
+// of the process that went.
+func forgetProcess(before, after Session, h Hook) Session {
+	if h.PID <= 0 && before.Exited && !after.Exited {
+		after.PID = 0
+	}
+	return after
 }
 
 func enter(state State, reason string) hookRule {
@@ -204,10 +229,29 @@ func applyPoll(s Session, p Poll) Session {
 	state, reason, ok := pollState(s, p)
 	s.Dir = p.Dir
 	s = fillFromPoll(s, p)
-	if !ok {
+	if ok {
+		if state != s.State {
+			s.LastActivityAt = latest(s.LastActivityAt, p.At)
+		}
+		s = moveTo(s, state, reason, p.At)
+	}
+	return noteExit(s, p)
+}
+
+// noteExit records whether the poll found the session's process gone. An
+// ended session stays exited whatever the poll lists: that can be the process
+// it ended in, on its way out.
+func noteExit(s Session, p Poll) Session {
+	if s.State == StateEnded {
 		return s
 	}
-	return moveTo(s, state, reason, p.At)
+	if p.PID > 0 {
+		return s.settleExited(false)
+	}
+	if _, settled := backgroundVerdict(p); settled {
+		return s.settleExited(true)
+	}
+	return s
 }
 
 // fillFromPoll copies what the poll knows about the session's process. A
@@ -305,8 +349,9 @@ func backgroundVerdict(p Poll) (verdict State, ok bool) {
 
 func applyAbsent(s Session, a Absent) Session {
 	// Only the poll of the session's own account can miss it. An absence is
-	// not a sighting, so LastSeenAt stays.
-	if a.Dir != s.Dir || s.staleAt(a.At) || s.State == StateParked || s.State == StateEnded {
+	// not a sighting, so LastSeenAt stays. A session known to have exited has
+	// nothing left to lose, even when its record goes.
+	if a.Dir != s.Dir || s.staleAt(a.At) || s.State == StateParked || s.Exited && !s.exitPresumed {
 		return s
 	}
 	s.observedAt = a.At
@@ -315,13 +360,16 @@ func applyAbsent(s Session, a Absent) Session {
 	if a.At.Sub(latest(s.LastStatusAt, s.StartedAt)) <= HeartbeatGrace {
 		return s
 	}
+	if s.exitPresumed {
+		return s.settleExited(true)
+	}
 	s = moveTo(s, StateEnded, "", a.At)
 	s.EndReason, s.Lost = endReasonLost, true
 	return s
 }
 
 func applyStatus(s Session, st Status) Session {
-	s.LastSeenAt = latest(s.LastSeenAt, st.At)
+	s.LastSeenAt, s.LastActivityAt = latest(s.LastSeenAt, st.At), latest(s.LastActivityAt, st.At)
 	if s.endedBy(st.At) {
 		return s
 	}
@@ -352,7 +400,9 @@ func applyStatus(s Session, st Status) Session {
 // and the previous state change only when the state does, so a repeated
 // signal never resets the time in state. Leaving StateEnded reopens the
 // session; entering it records the end and clears the subagent count, since
-// no subagent outlives its session.
+// no subagent outlives its session. Entering it is also the one change of
+// state that leaves the session without a process: any other is taken to come
+// from a live one, and a poll that knows better says so after.
 func moveTo(s Session, state State, reason string, at time.Time) Session {
 	s.WaitReason = reason
 	if state == s.State {
@@ -365,14 +415,34 @@ func moveTo(s Session, state State, reason string, at time.Time) Session {
 		s.EndedAt, s.Subagents, s.running, s.stopped = at, 0, agentIDs{}, agentIDs{}
 	}
 	s.prev, s.State, s.StateAt = s.State, state, at
+	return s.settleExited(state == StateEnded)
+}
+
+// settleExited returns s with its process known to have gone, or to live.
+func (s Session) settleExited(exited bool) Session {
+	s.Exited, s.exitPresumed = exited, false
 	return s
 }
+
+// PresumeExited returns s with its process taken to have gone, for a session
+// whose process may live on for all that is known. The next event that tells
+// settles it.
+func (s Session) PresumeExited() Session {
+	s.Exited, s.exitPresumed = true, true
+	return s
+}
+
+// ExitPresumed reports whether Exited is only presumed. It then hides what
+// a dead process has no use for, but is no reason to forget the session.
+func (s Session) ExitPresumed() bool { return s.exitPresumed }
 
 // Shifted returns s with every time it holds moved by d, those unset aside.
 // It serves a clock that was set back: what was stamped before the step,
 // moved back by as much, stays older than what is stamped after it.
 func (s Session) Shifted(d time.Duration) Session {
-	for _, t := range []*time.Time{&s.StateAt, &s.observedAt, &s.StartedAt, &s.LastSeenAt, &s.LastStatusAt, &s.EndedAt} {
+	for _, t := range []*time.Time{
+		&s.StateAt, &s.observedAt, &s.StartedAt, &s.LastSeenAt, &s.LastActivityAt, &s.LastStatusAt, &s.EndedAt,
+	} {
 		if !t.IsZero() {
 			*t = t.Add(d)
 		}

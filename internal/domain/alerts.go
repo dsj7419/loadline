@@ -84,10 +84,10 @@ type AlertInput struct {
 // (needs_you, runs_out, credits_active, credits_low, budget,
 // weekly_threshold, context_high), then the longest-standing first, then by
 // account and session so that the order never depends on how the input was
-// listed. Ended and parked sessions raise no alerts. It is pure: Since is the
-// evaluation time for every alert but needs_you, which carries the moment
-// the session began waiting, and credits_active, which carries the moment
-// the account went on credits.
+// listed. Ended and parked sessions, and those whose process has exited,
+// raise no alerts. It is pure: Since is the evaluation time for every alert
+// but needs_you, which carries the moment the session began waiting, and
+// credits_active, which carries the moment the account went on credits.
 func Evaluate(in AlertInput, cfg AlertConfig, now time.Time) []Alert {
 	var alerts []Alert
 	for _, account := range in.Accounts {
@@ -207,7 +207,7 @@ func appendCreditAlerts(alerts []Alert, dir ConfigDir, label string, credits Cre
 }
 
 func appendSessionAlerts(alerts []Alert, session Session, cfg AlertConfig, now time.Time) []Alert {
-	if session.State == StateEnded || session.State == StateParked {
+	if session.State == StateEnded || session.State == StateParked || session.Exited {
 		return alerts
 	}
 	label := sessionLabel(session)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"reflect"
@@ -359,5 +360,59 @@ func TestServe_KeepsTheRowsItCannotRead(t *testing.T) {
 	if !ok || session.Subagents != 2 || !session.StartedAt.Equal(t0.Add(-2*time.Hour)) || !session.StateAt.Equal(t0.Add(-time.Hour)) ||
 		session.State != domain.StateWorking || !reflect.DeepEqual(session.Timeline, timeline) {
 		t.Errorf("a server that can read s1 shows %+v, want what its row held and the timeline %+v", session, timeline)
+	}
+}
+
+// keepOldFailure leaves in the history a background session that failed two
+// days ago in the default dir, its context nearly full.
+func (f *serveFixture) keepOldFailure() domain.Session {
+	f.t.Helper()
+	s := domain.NewSession("old", f.defaultDir(), t0.Add(-49*time.Hour))
+	s.Kind, s.PID, s.State, s.StateAt, s.LastSeenAt = domain.KindBackground, 4242, domain.StateError, t0.Add(-48*time.Hour), t0.Add(-48*time.Hour)
+	s.Metrics = domain.Metrics{ContextPct: 90, CostUSD: 3}
+	history := f.openHistory()
+	if err := errors.Join(history.UpsertSession(f.t.Context(), s), history.Close()); err != nil {
+		f.t.Fatalf("keep a failed session: %v", err)
+	}
+	return s
+}
+
+// The server takes an old failure to be over, but only a poll can tell. It
+// makes that poll at once, though no session it knows of is live.
+func TestServe_ShowsAnOldFailureOnceItsProcessIsListed(t *testing.T) {
+	f := newServeFixture(t)
+	old := f.keepOldFailure()
+	f.claude.setAgents(f.defaultDir(), fmt.Sprintf(
+		`[{"sessionId":"old","kind":"background","pid":4242,"state":"failed","status":"idle","cwd":"/x","startedAt":%d}]`, old.StartedAt.UnixMilli()))
+	f.start()
+
+	waitFor(t, "the old failure shown", func() bool {
+		_, ok := sessionByID(f.snapshot(), old.ID)
+		return ok
+	})
+	if got, _ := sessionByID(f.snapshot(), old.ID); !got.StateAt.Equal(old.StateAt) || got.ContextPct != 90 || got.CostUSD != 3 || got.PID != 4242 {
+		t.Errorf("shown as %+v, want it failed since %s in process 4242, at 90%% and $3", got, old.StateAt)
+	}
+}
+
+func TestServe_AnOldFailureNoPollSettlesKeepsNoServerUp(t *testing.T) {
+	f := newServeFixture(t)
+	f.writeConfig(`{"idleExitMinutes":1}`)
+	old := f.keepOldFailure()
+	f.claude.fail = errors.New("claude does not answer")
+	r := f.start()
+	waitFor(t, "a poll", func() bool { return f.claude.callsFor(f.defaultDir(), agentsCommand) > 0 })
+	if got := f.snapshot().Sessions; len(got) != 0 {
+		t.Errorf("sessions %+v, want none", got)
+	}
+
+	advanceUntilExit(t, f.clock, r, 5*time.Minute)
+
+	restored, _, err := f.openHistory().Load(t.Context(), time.Time{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(restored.Sessions) != 1 || restored.Sessions[0].ID != old.ID || !restored.Sessions[0].StateAt.Equal(old.StateAt) {
+		t.Errorf("the history keeps %+v, want the old failure as it was", restored.Sessions)
 	}
 }

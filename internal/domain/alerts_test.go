@@ -590,6 +590,20 @@ func TestEvaluate_EndedSessionsIgnored(t *testing.T) {
 	}
 }
 
+// A failed session stays in view for a day. While its process lives, a full
+// context is worth a look; once it has exited, nothing is.
+func TestAlerts_AnExitedSessionRaisesNone(t *testing.T) {
+	inProcess := withContext(applyAll(fresh(), liveBackground(20, "failed", "idle")), 90)
+	if got := kindsOf(evaluate(domain.AlertInput{Sessions: []domain.Session{inProcess}})); !slices.Equal(got, []domain.AlertKind{domain.AlertContextHigh}) {
+		t.Errorf("failed with its process still there: alerts %v, want context_high", got)
+	}
+
+	gone := applyAll(inProcess, background(25, "failed"))
+	if got := evaluate(domain.AlertInput{Sessions: []domain.Session{gone}}); gone.State != domain.StateError || len(got) != 0 {
+		t.Errorf("%v with its process gone: alerts %v, want it failed and none", gone.State, got)
+	}
+}
+
 func TestEvaluate_Order(t *testing.T) {
 	accounts := []domain.Account{
 		accountWithWeekly(dirB, "B", 95),

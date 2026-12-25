@@ -15,12 +15,13 @@ func TestSession_ShiftedMovesEveryTimeItHolds(t *testing.T) {
 
 	back := func(sec int) time.Time { return at(sec).Add(-time.Hour) }
 	for name, pair := range map[string][2]time.Time{
-		"StateAt":      {got.StateAt, back(20)},
-		"observedAt":   {domain.ObservedAt(got), back(20)},
-		"StartedAt":    {got.StartedAt, back(0)},
-		"LastSeenAt":   {got.LastSeenAt, back(20)},
-		"LastStatusAt": {got.LastStatusAt, back(12)},
-		"EndedAt":      {got.EndedAt, back(20)},
+		"StateAt":        {got.StateAt, back(20)},
+		"observedAt":     {domain.ObservedAt(got), back(20)},
+		"StartedAt":      {got.StartedAt, back(0)},
+		"LastSeenAt":     {got.LastSeenAt, back(20)},
+		"LastActivityAt": {got.LastActivityAt, back(20)},
+		"LastStatusAt":   {got.LastStatusAt, back(12)},
+		"EndedAt":        {got.EndedAt, back(20)},
 	} {
 		if !pair[0].Equal(pair[1]) {
 			t.Errorf("%s = %s, want %s", name, sinceT0(pair[0]), sinceT0(pair[1]))

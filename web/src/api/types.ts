@@ -189,10 +189,16 @@ export type SessionView = {
   readonly assignedBy: string;
   /** The session runs in another account than the one project is assigned to. */
   readonly mismatch: boolean;
+  /** 0 when the process is unknown or has exited. */
   readonly pid: Int;
+  /** The session's process has gone. */
+  readonly exited: boolean;
   readonly startedAt: Timestamp;
   readonly stateAt: Timestamp;
+  /** The newest event about the session, a poll that only lists it included. */
   readonly lastSeenAt: Timestamp;
+  /** When the session last did something itself. */
+  readonly lastActivityAt: Timestamp;
   readonly subagents: Int;
   readonly model: string;
   readonly effort: string;
