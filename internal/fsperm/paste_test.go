@@ -2,6 +2,7 @@ package fsperm_test
 
 import (
 	"testing"
+	"unicode"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
@@ -51,6 +52,20 @@ func TestPasteUnsafe_TellsAPathAShellOrATerminalWouldTurnIntoAnother(t *testing.
 	} {
 		if path := holding(r); fsperm.PasteUnsafe(path) {
 			t.Errorf("PasteUnsafe(%q), with %s = true, want false", path, name)
+		}
+	}
+}
+
+// No character that acts on the line is let through, not even the two
+// zero-width joiners, which a line of text for the terminal keeps: a path with
+// one looks the same as the path without it.
+func TestPasteUnsafe_RefusesEveryCharacterThatActsOnTheLine(t *testing.T) {
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if !unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			continue
+		}
+		if path := "/srv/a" + string(r) + "b/loadline"; !fsperm.PasteUnsafe(path) {
+			t.Errorf("PasteUnsafe(%+q), with %U = false, want true", path, r)
 		}
 	}
 }

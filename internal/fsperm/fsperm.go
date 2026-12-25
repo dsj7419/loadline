@@ -13,7 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode"
+
+	"github.com/dsj7419/loadline/internal/termtext"
 )
 
 // ErrNoDriveLetter is why the folders that really hold a path cannot be found
@@ -56,16 +57,14 @@ func Listable(dir string) (bool, error) {
 // paste a command into reads as something other than itself, even inside
 // quotes, or what a terminal shows otherwise than it is: a double quote, the
 // typographic ones too, which PowerShell takes for one; cmd's %name% and,
-// with delayed expansion, !name!; a shell's $name and its backtick; a control
-// character, a line separator or a paragraph separator, which ends or
-// changes the line; and a format character, such as a bidirectional override
-// or a zero-width space. A command with such a path in it could act on
-// another path than the one it shows, so whatever offers one names the tool
-// instead. A caller adds what its own shells read besides.
+// with delayed expansion, !name!; a shell's $name and its backtick; and a
+// character that acts on the line (termtext.ActsOnLine). A command with such
+// a path in it could act on another path than the one it shows, so whatever
+// offers one names the tool instead. A caller adds what its own shells read
+// besides.
 func PasteUnsafe(path string) bool {
 	return strings.ContainsFunc(path, func(r rune) bool {
-		return strings.ContainsRune("\"%$!`\u201c\u201d\u201e", r) || unicode.IsControl(r) ||
-			unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
+		return strings.ContainsRune("\"%$!`\u201c\u201d\u201e", r) || termtext.ActsOnLine(r)
 	})
 }
 
