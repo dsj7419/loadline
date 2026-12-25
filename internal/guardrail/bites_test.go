@@ -156,6 +156,18 @@ func TestImportProblems_CatchesAPathToUsage(t *testing.T) {
 	}
 }
 
+// serverctl may reach the running server. Whoever imports it may not for that
+// reason alone, by this module's own imports.
+func TestImportProblems_CatchesAPathThroughServerctl(t *testing.T) {
+	const serverctl = module + "internal/serverctl"
+	deps := maps.Clone(packageGraphs(t)[builds[0]])
+	deps[packageX] = append([]string{serverctl}, deps[serverctl]...)
+
+	got := importProblems(deps, mayReachUsage)
+
+	wantProblem(t, got, "internal/x > internal/serverctl > internal/forward")
+}
+
 func TestImportProblems_CatchesNetHTTP(t *testing.T) {
 	deps := map[string][]string{
 		packageX:            {"net/http/httputil", "net/http", "net"},
@@ -417,6 +429,23 @@ func TestCLIProblems_CatchesAHelperTwoHopsAway(t *testing.T) {
 	}), nil, nil)
 
 	wantProblem(t, got, "accounts", "runAccounts > creds", "signin.go", "internal/x/doctorlike")
+}
+
+func TestCLIProblems_CatchesACommandThatControlsTheServer(t *testing.T) {
+	files := cliWithHole(t, map[string]string{
+		"start.go": `package cli
+
+		func runStart([]string) int { return restart() }`,
+		"restart.go": `package cli
+
+		import "github.com/dsj7419/loadline/internal/serverctl"
+
+		func restart() int { return int(serverctl.Stopped) }`,
+	})
+
+	got := cliProblems(files, ownTaint(t), []string{"status"}, nil, nil)
+
+	wantProblem(t, got, "start", "runStart > restart", "restart.go", "imports internal/serverctl")
 }
 
 // The running server answers whoever has its token, and package config, which

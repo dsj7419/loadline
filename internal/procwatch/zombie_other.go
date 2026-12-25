@@ -1,6 +1,6 @@
 //go:build !windows && !linux && !darwin
 
-package cli
+package procwatch
 
 // zombie always answers that the process is not a zombie. Each of the
 // other Unix systems tells a process's state in a way of its own, and

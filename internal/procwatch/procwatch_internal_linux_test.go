@@ -1,4 +1,4 @@
-package cli
+package procwatch
 
 import (
 	"fmt"
@@ -11,7 +11,7 @@ import (
 
 // mainThreadEndsEnv, when set, has this test binary run as a child whose main
 // thread ends at once, while its other threads run until its stdin ends.
-const mainThreadEndsEnv = "LOADLINE_CLI_MAIN_THREAD_ENDS"
+const mainThreadEndsEnv = "LOADLINE_PROCWATCH_MAIN_THREAD_ENDS"
 
 // init plays that child. Go runs every init on the main thread.
 func init() {
@@ -41,7 +41,7 @@ func TestExitWatch_AProcessRunsUntilItsLastThreadHasEnded(t *testing.T) {
 	watch := startUnreaped(t, child)
 	awaitMainThreadsEnd(t, child.Process.Pid)
 
-	if exited, err := watch.exited(); exited || err != nil {
+	if exited, err := watch.Exited(); exited || err != nil {
 		t.Errorf("exited = %v, %v while only the child's main thread has ended; want false", exited, err)
 	}
 

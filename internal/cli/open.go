@@ -11,15 +11,15 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/launch"
+	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/timer"
 )
 
 const (
 	loginCodePath = "/api/login-code"
 	// serverStartWait bounds the wait for a server that is starting to
-	// answer, and serverPollEvery spaces the checks.
+	// answer.
 	serverStartWait = 3 * time.Second
-	serverPollEvery = 50 * time.Millisecond
 	// loginCodeTimeout bounds the request for a login code.
 	loginCodeTimeout = 5 * time.Second
 	// maxLoginCodeAnswer is far more than the server's answer, a code of 32
@@ -90,7 +90,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 	case found.IsOther:
 		return fail(stdio, takenPortError(cfg.Port))
 	case found.IsSilent, found.IsUnclear:
-		_, answers, err := awaitAnswer(ctx, client, o.After, serverStartWait)
+		_, answers, err := serverctl.AwaitAnswer(ctx, client, o.After, serverStartWait)
 		if err != nil {
 			return fail(stdio, err)
 		}
@@ -102,7 +102,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 			return fail(stdio, silentPortError(cfg.Port, serverHealthTimeout+serverStartWait))
 		}
 	default:
-		start := serverStart{exe: o.Exe, spawn: o.Spawn, after: o.After, wait: serverStartWait}
+		start := serverctl.StartOptions{Exe: o.Exe, Spawn: o.Spawn, After: o.After, Wait: serverStartWait}
 		if _, err := startServer(ctx, client, cfg.Port, start); err != nil {
 			return fail(stdio, fmt.Errorf("%w; run loadline serve to see why", err))
 		}
@@ -130,60 +130,6 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 		return fail(stdio, fmt.Errorf("open the dashboard: %w", err))
 	}
 	return exitOK
-}
-
-// serverStart is what starting a server takes.
-type serverStart struct {
-	// exe is the binary the server runs.
-	exe string
-	// spawn starts it. Nil means launch.SpawnDetached.
-	spawn func(exe string, args ...string) error
-	// after schedules the wait for it to answer. Nil means wall-clock timers.
-	after timer.AfterFunc
-	// wait bounds that wait.
-	wait time.Duration
-}
-
-// startServer starts the server, with --no-open so that it does not open a
-// window of its own, and waits until client finds it answering on port, for
-// up to start.wait. It returns what answered says of itself, which need not be
-// the server it started: another, or a demo, may have taken the port first.
-// What to run when it fails is the caller's to say.
-func startServer(ctx context.Context, client forward.Client, port int, start serverStart) (forward.Info, error) {
-	spawn := start.spawn
-	if spawn == nil {
-		spawn = launch.SpawnDetached
-	}
-	if err := spawn(start.exe, "serve", "--no-open"); err != nil {
-		return forward.Info{}, fmt.Errorf("start the server: %w", err)
-	}
-	server, answers, err := awaitAnswer(ctx, client, start.after, start.wait)
-	if err == nil && !answers {
-		err = fmt.Errorf("the server started on port %d did not answer within %v", port, start.wait)
-	}
-	return server, err
-}
-
-// awaitAnswer waits, up to wait on after, until client finds a server
-// answering. It returns what that server says of itself, and whether one
-// answered. It fails only when ctx ends first.
-func awaitAnswer(ctx context.Context, client forward.Client, after timer.AfterFunc, wait time.Duration) (server forward.Info, answers bool, err error) {
-	waiting, cancel := context.WithCancel(ctx)
-	defer cancel()
-	stop := after.Start(wait, cancel)
-	defer stop()
-	for {
-		if server, answers := client.ServerInfo(waiting); answers {
-			return server, true, nil
-		}
-		if after.Sleep(waiting, serverPollEvery) {
-			continue
-		}
-		if err := ctx.Err(); err != nil {
-			return forward.Info{}, false, fmt.Errorf("wait for the server: %w", err)
-		}
-		return forward.Info{}, false, nil
-	}
 }
 
 // loginCode asks the server on port for a login code, and takes only one of

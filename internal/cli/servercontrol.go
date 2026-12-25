@@ -1,0 +1,43 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/procwatch"
+	"github.com/dsj7419/loadline/internal/serverctl"
+	"github.com/dsj7419/loadline/internal/timer"
+)
+
+// watchProcess watches the processes of servers. Nil means procwatch.Watch.
+// Tests replace it: no process at hand refuses to be watched.
+var watchProcess procwatch.WatchFunc
+
+// stopWait bounds the wait for a server asked to stop to stop answering and
+// exit: its shutdown takes up to shutdownTimeout, and writing the history
+// after it as long again. Tests shorten it.
+var stopWait = 2 * shutdownTimeout
+
+// stopServer asks the server at client's address to stop, and waits up to
+// stopWait on after until it has.
+func stopServer(ctx context.Context, client forward.Client, after timer.AfterFunc) serverctl.Outcome {
+	return serverctl.Stop(ctx, client, serverctl.StopOptions{Wait: stopWait, After: after, Watch: watchProcess})
+}
+
+// startServer starts a server as start says, and returns what then answers on
+// port, where client asks, says of itself. What to run when it fails is the
+// caller's to say.
+func startServer(ctx context.Context, client forward.Client, port int, start serverctl.StartOptions) (forward.Info, error) {
+	server, err := serverctl.Start(ctx, client, start)
+	if errors.Is(err, serverctl.ErrNoAnswer) {
+		err = fmt.Errorf("the server started on port %d did not answer within %v", port, start.Wait)
+	}
+	return server, err
+}
+
+// historyAt is the history whose lock is at lockPath.
+func historyAt(lockPath string) serverctl.History {
+	return serverctl.History{LockPath: lockPath, Acquire: acquireLock, Watch: watchProcess}
+}

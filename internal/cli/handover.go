@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/timer"
 )
@@ -113,7 +114,7 @@ func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld 
 	// moment the port was free, and one started now would find it taken.
 	next, answers := client.ServerInfo(ctx)
 	if !answers {
-		start := serverStart{exe: o.exe, spawn: o.spawn, after: o.after, wait: handoverStartWait}
+		start := serverctl.StartOptions{Exe: o.exe, Spawn: o.spawn, After: o.after, Wait: handoverStartWait}
 		if next, err = startServer(ctx, client, o.port, start); err != nil {
 			return true, fmt.Errorf("the old server stopped, but the new one did not start: %w; %s", err, startAdvice(ctx, client, o))
 		}
@@ -201,7 +202,7 @@ type stopTarget struct {
 // server from 0.1.0, or one whose file system takes no lock. So is one whose
 // version is none that Loadline could have.
 func serverToStop(ctx context.Context, out *printer, o handoverOptions, client forward.Client, configured forward.PortAnswer) (target stopTarget, found bool, err error) {
-	holder, recorded := historyHolder(o.lockPath) //nolint:contextcheck // it asks for the lock without waiting
+	holder, recorded := historyAt(o.lockPath).Holder() //nolint:contextcheck // it asks for the lock without waiting
 	elsewhere := recorded && holder.Port != o.port
 	server := configured.Server
 	onPort := stopTarget{port: o.port}
@@ -252,16 +253,6 @@ func serverToStop(ctx context.Context, out *printer, o handoverOptions, client f
 	return onPort, true, nil
 }
 
-// historyHolder returns what the server holding the history's lock at
-// lockPath recorded of itself, or false when none holds it, whatever record
-// a server that crashed left there, or when its holder recorded nothing.
-func historyHolder(lockPath string) (serverlock.Holder, bool) {
-	if !historyHeld(lockPath) {
-		return serverlock.Holder{}, false
-	}
-	return serverlock.ReadHolder(lockPath)
-}
-
 // stopToHandOver asks target to stop, with the installation's token, and
 // reports whether it stopped. What the user can do about one that cannot be
 // asked, or does not take the token, it prints; what failed, it returns,
@@ -273,27 +264,27 @@ func stopToHandOver(ctx context.Context, out *printer, o handoverOptions, target
 		if !client.Healthy(ctx) {
 			return false, silentTargetError(ctx, o, target)
 		}
-		if refusesToken(ctx, client) {
+		if serverctl.RefusesToken(ctx, client) {
 			noteNotOurs(out, target)
 			return false, nil
 		}
 		return false, fmt.Errorf("the server on port %d was left running, since a new one could not start: %w; "+
 			"once that is put right, run loadline stop --port %d and then loadline open", port, o.cannotStart, port)
 	}
-	outcome := stopServer(ctx, client, o.after, stopWait)
-	switch outcome.kind {
-	case noServer:
+	outcome := stopServer(ctx, client, o.after)
+	switch outcome.Kind {
+	case serverctl.NoServer:
 		return false, silentTargetError(ctx, o, target)
-	case cannotAsk:
+	case serverctl.CannotAsk:
 		out.printf("%s", oldServerInstruction(runtime.GOOS, port))
 		return false, nil
-	case notOurs:
+	case serverctl.NotOurs:
 		noteNotOurs(out, target)
 		return false, nil
-	case stillRunning:
+	case serverctl.StillRunning:
 		return false, fmt.Errorf("%w; once it has stopped, run loadline open", stillRunningError(port, outcome))
-	case failed:
-		return false, fmt.Errorf("stop the server on port %d: %w; run loadline open", port, outcome.err)
+	case serverctl.Failed:
+		return false, fmt.Errorf("stop the server on port %d: %w; run loadline open", port, outcome.Err)
 	default:
 		return true, nil
 	}
@@ -318,7 +309,7 @@ func noteNotOurs(out *printer, target stopTarget) {
 // starting (silentHolderError). When ctx has ended, silence tells nothing: that
 // cuts the question short.
 func silentTargetError(ctx context.Context, o handoverOptions, target stopTarget) error {
-	holder, held := historyHolder(o.lockPath) //nolint:contextcheck // it asks for the lock without waiting
+	holder, held := historyAt(o.lockPath).Holder() //nolint:contextcheck // it asks for the lock without waiting
 	if ctx.Err() == nil && held && holder.PID == target.holderPID {
 		return silentHolderError(holder)
 	}

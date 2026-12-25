@@ -349,45 +349,13 @@ func listenRefusal(ctx context.Context, port int, o ServeOptions, err error) err
 		return fmt.Errorf("listen on port %d: %w", port, err)
 	case o.Demo:
 		return fmt.Errorf("port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere", port)
-	case client.Healthy(ctx), historyHeldFor(o.Paths.ServerLock, port): //nolint:contextcheck // it asks for the lock without waiting
+	case client.Healthy(ctx), historyAt(o.Paths.ServerLock).HeldFor(port): //nolint:contextcheck // it asks for the lock without waiting
 		return nil
-	case o.Port == 0 && !answered() && heldSincePortChange(o.Paths.ServerLock, port): //nolint:contextcheck // it asks for the lock without waiting
+	case o.Port == 0 && !answered() && historyAt(o.Paths.ServerLock).HeldSincePortChange(port): //nolint:contextcheck // it asks for the lock without waiting
 		return nil
 	default:
 		return takenPortError(port)
 	}
-}
-
-// heldSincePortChange reports whether the server that holds the history's
-// lock at lockPath took the port the config named when it started, and port,
-// which it names now, is another.
-func heldSincePortChange(lockPath string, port int) bool {
-	holder, recorded := historyHolder(lockPath)
-	return recorded && holder.Port != port && !holder.PortGiven
-}
-
-// historyHeldFor reports whether another server holds the history's lock at
-// lockPath, and may serve port: the lock is one per data directory, whatever
-// port its holder serves. A holder that has not recorded its port, as one
-// about to or one from before servers did, may serve any.
-func historyHeldFor(lockPath string, port int) bool {
-	if !historyHeld(lockPath) {
-		return false
-	}
-	holder, known := serverlock.ReadHolder(lockPath)
-	return !known || holder.Port == port
-}
-
-// historyHeld reports whether another server holds the history's lock at
-// lockPath. Taken, the lock is let go of at once. It takes no context, as it
-// never waits for the lock.
-func historyHeld(lockPath string) bool {
-	lock, err := acquireLock(context.Background(), lockPath, 0, nil)
-	if err != nil {
-		return errors.Is(err, serverlock.ErrHeld)
-	}
-	_ = lock.Release()
-	return false
 }
 
 // instance is one running server and the work it runs beside its routes.

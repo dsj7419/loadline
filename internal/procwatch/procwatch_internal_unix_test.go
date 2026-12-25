@@ -1,6 +1,6 @@
 //go:build linux || darwin
 
-package cli
+package procwatch
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 const (
 	// childEnv, when set, has this test binary run as a child of the tests
 	// here: it says childReading, reads its stdin to the end, and exits.
-	childEnv     = "LOADLINE_CLI_READ_STDIN"
+	childEnv     = "LOADLINE_PROCWATCH_READ_STDIN"
 	childReading = "reading\n"
 
 	// childHangBound is how long a child may take to start, or to start and
@@ -55,7 +55,7 @@ func newChild(t *testing.T) *exec.Cmd {
 // startUnreaped starts child and returns a watch on it. Nothing waits for the
 // child, so once it exits it stays a zombie until the test waits for it. The
 // test's end kills it, if it still runs, and waits for it, if nothing has.
-func startUnreaped(t *testing.T, child *exec.Cmd) *exitWatch {
+func startUnreaped(t *testing.T, child *exec.Cmd) *Process {
 	t.Helper()
 	if err := child.Start(); err != nil {
 		t.Fatalf("start the child: %v", err)
@@ -64,11 +64,11 @@ func startUnreaped(t *testing.T, child *exec.Cmd) *exitWatch {
 		_ = child.Process.Kill()
 		_ = child.Wait()
 	})
-	watch, err := watchExit(child.Process.Pid)
+	watch, err := Watch(child.Process.Pid)
 	if err != nil {
-		t.Fatalf("watchExit = %v", err)
+		t.Fatalf("Watch = %v", err)
 	}
-	t.Cleanup(watch.close)
+	t.Cleanup(watch.Close)
 	return watch
 }
 
@@ -86,10 +86,10 @@ func TestExitWatch_AZombieHasExited(t *testing.T) {
 // awaitExited fails the test unless watch says, before childHangBound has
 // passed, that its child has exited. The child must be about to exit by
 // itself.
-func awaitExited(t *testing.T, watch *exitWatch) {
+func awaitExited(t *testing.T, watch *Process) {
 	t.Helper()
 	for deadline := time.Now().Add(childHangBound); ; time.Sleep(10 * time.Millisecond) {
-		exited, err := watch.exited()
+		exited, err := watch.Exited()
 		if err != nil {
 			t.Fatalf("exited = %v", err)
 		}
@@ -134,7 +134,7 @@ func TestExitWatch_ALiveProcessRuns(t *testing.T) {
 		t.Fatalf("read that the child reads its stdin: %v", err)
 	}
 
-	if exited, err := watch.exited(); exited || err != nil {
+	if exited, err := watch.Exited(); exited || err != nil {
 		t.Errorf("exited = %v, %v for a child that reads its stdin; want false", exited, err)
 	}
 }

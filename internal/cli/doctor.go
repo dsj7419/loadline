@@ -68,7 +68,7 @@ func runDoctor(ctx context.Context, args []string, stdio IO) int {
 			if !configLoaded {
 				return serverlock.Holder{}, false
 			}
-			return recordedHolder(paths.ServerLock)
+			return historyAt(paths.ServerLock).Recorded()
 		},
 		ReplacesBinary: func() bool { return replacesBinary(paths.DataDir) },
 		Getenv:         os.Getenv,
