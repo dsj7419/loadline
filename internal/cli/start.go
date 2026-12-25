@@ -1,0 +1,214 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/dsj7419/loadline/internal/claudecli"
+	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/foreground"
+	"github.com/dsj7419/loadline/internal/startplan"
+	"github.com/dsj7419/loadline/internal/termtext"
+)
+
+// The exit codes of loadline start when claude does not run, as env and nohup
+// have them for the command they run. Otherwise it ends with claude's own.
+const (
+	exitRefused   = 125 // start did not try
+	exitCannotRun = 126 // claude is there, and cannot or may not be run
+	exitNotFound  = 127 // there is no claude
+)
+
+// What the errors of start add to say what to do.
+const (
+	adviceBrokenMap = ". Fix config.json, or run claude without Loadline, on the account your shell is set to: " +
+		"command claude (bash, zsh) or claude.exe (PowerShell on Windows)."
+	adviceNoClaude     = "; have claude on PATH, or set claudePath in config.json to its absolute path"
+	adviceWrongPath    = "; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH"
+	adviceNoBatch      = "use Claude Code's native installer, or run claude.cmd yourself, on the account your shell is set to"
+	adviceNoPathPrefix = `write that path without the \\?\ in front, in claudePath in config.json or in the PATH entry that leads there`
+)
+
+// runStart runs claude with args in the account that the working folder is
+// assigned to, and returns its exit code. When it is in doubt it runs nothing,
+// because a session on the wrong account is worse than none.
+//
+// The folder, the config and LOADLINE_ACCOUNT alone choose the account. How
+// much of an account is used has no part in it.
+//
+// Every argument is claude's, -h too, and so are the standard streams. What
+// start itself has to say goes to stderr.
+func runStart(ctx context.Context, args []string, stdio IO) int {
+	say := func(text string) { _, _ = fmt.Fprintf(stdio.Err, "loadline: %s\n", termtext.Cell(text)) }
+	code, err := startClaude(ctx, args, say)
+	if err != nil {
+		say(err.Error())
+	}
+	return code
+}
+
+// startClaude is runStart, but returns why claude did not run with the exit
+// code that says so.
+func startClaude(ctx context.Context, args []string, say func(text string)) (int, error) {
+	home, err := absoluteHome()
+	if err != nil {
+		return exitRefused, err
+	}
+	paths, err := config.DefaultPaths()
+	if err != nil {
+		return exitRefused, err
+	}
+	cfg, warning, err := config.LoadAccountMap(paths.ConfigFile, home)
+	if err != nil {
+		return exitRefused, fmt.Errorf("cannot read the account map: %w%s", err, adviceBrokenMap)
+	}
+	if warning != nil {
+		say(fmt.Sprintf("warning: %v; start goes on with the accounts and projects that the file does hold", warning))
+	}
+
+	claude, err := claudecli.Locate(cfg.ClaudePath)
+	switch {
+	case errors.Is(err, exec.ErrNotFound):
+		return exitNotFound, fmt.Errorf("%w%s", err, adviceNoClaude)
+	case err != nil:
+		return exitCannotRun, err
+	}
+
+	plan, err := planStart(cfg, home, args)
+	if err != nil {
+		return exitRefused, fmt.Errorf("%w (config.json is %s)", err, paths.ConfigFile)
+	}
+	if plan.By != startplan.ByNothing {
+		say(accountNotice(plan))
+	}
+	// A Ctrl+C from here on is claude's to act on. One that came before has to
+	// count now, as nothing asks for it later.
+	if ctx.Err() != nil {
+		return exitRefused, errors.New("interrupted before claude was started")
+	}
+	return runClaude(claude, plan, len(plan.Args)-len(args)) //nolint:contextcheck,nolintlint // ctx ends at the first Ctrl+C, which claude outlives; only on Windows is there anything to pass it to
+}
+
+// absoluteHome returns the user's home directory, which the folders of accounts
+// and projects can start from. If its path were relative, they would be other
+// folders wherever start runs.
+func absoluteHome() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("find the home directory: %w", err)
+	}
+	if !filepath.IsAbs(home) {
+		return "", fmt.Errorf("the path of the home directory, %s, is not absolute", home)
+	}
+	return home, nil
+}
+
+// planStart decides how to run claude in the working folder.
+//
+// It goes by the folder's path without links first. Where that cannot be found,
+// the path the user went there by could be a link into a project, and a folder
+// that could be one must not start on another account than the project's. So
+// planStart then refuses, unless the path without links makes no difference:
+// LOADLINE_ACCOUNT names the account, the other path is in a project itself, or
+// there are no projects.
+func planStart(cfg config.Config, home string, args []string) (startplan.Plan, error) {
+	physical, physicalErr := physicalWorkDir()
+	typed, typedErr := typedWorkDir()
+	plan, err := startplan.Make(startplan.Input{
+		// One that was not found is empty, and in no project.
+		WorkDirs:       []string{physical, typed},
+		Args:           args,
+		Environ:        os.Environ(),
+		Config:         cfg,
+		Home:           home,
+		Exists:         isFolder,
+		SharedSettings: sharedSettings(home),
+		FoldEnv:        runtime.GOOS == "windows",
+	})
+	switch {
+	case err != nil:
+		return startplan.Plan{}, err
+	case physicalErr == nil || plan.By != startplan.ByNothing:
+		return plan, nil
+	case typedErr != nil:
+		return startplan.Plan{}, fmt.Errorf(
+			"cannot find out which folder this is: %w; go to a folder that is there, or set %s to an account's label for this one start",
+			physicalErr, startplan.OverrideVar)
+	case len(cfg.Projects) == 0:
+		return plan, nil
+	default:
+		return startplan.Plan{}, fmt.Errorf(
+			"cannot find out whether %s is a link into a project: %w; set %s to an account's label for this one start, "+
+				"or add the folder to projects in config.json with the account it should use, which can be the default one",
+			typed, physicalErr, startplan.OverrideVar)
+	}
+}
+
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+// sharedSettings returns the path of the default account's settings file, which
+// every account uses, or nothing when there is no such file. One that is there
+// and cannot be read is for claude to complain of.
+func sharedSettings(home string) string {
+	path := filepath.Join(home, ".claude", "settings.json")
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return ""
+	}
+	return path
+}
+
+// accountNotice says which account plan runs claude in.
+func accountNotice(plan startplan.Plan) string {
+	notice := "account " + plan.Account.Label
+	if plan.Account.Purpose != "" {
+		notice += " (" + plan.Account.Purpose + ")"
+	}
+	if plan.By == startplan.ByOverride {
+		notice += ", from " + startplan.OverrideVar
+	}
+	return notice
+}
+
+// runClaude runs the claude at path as plan says. The first added arguments of
+// plan are not the user's.
+func runClaude(path string, plan startplan.Plan, added int) (int, error) {
+	code, err := foreground.Run(path, plan.Args, plan.Env)
+	refused, unsafe := errors.AsType[*foreground.BatchError](err)
+	switch {
+	case err == nil:
+		return code, nil
+	case unsafe:
+		return exitRefused, adviseOnBatch(*refused, plan.Args[:added])
+	case errors.Is(err, fs.ErrNotExist):
+		return exitNotFound, fmt.Errorf("%w%s", err, adviceWrongPath)
+	default:
+		return exitCannotRun, err
+	}
+}
+
+// adviseOnBatch adds to the refusal to run a claude.cmd what to do about it.
+// added are the arguments that start put before the user's own, who counts
+// theirs alone.
+func adviseOnBatch(refused foreground.BatchError, added []string) error {
+	switch {
+	case strings.HasPrefix(refused.Program, `\\?\`):
+		return fmt.Errorf("%w; %s", &refused, adviceNoPathPrefix)
+	case refused.Arg < 0:
+		return fmt.Errorf("%w; %s", &refused, adviceNoBatch)
+	case refused.Arg < len(added):
+		return fmt.Errorf("%w, which start adds: %s; claude's own claude.exe takes it: %s", &refused, added[refused.Arg], adviceNoBatch)
+	default:
+		refused.Arg -= len(added)
+		return fmt.Errorf("%w; claude's own claude.exe takes it: %s", &refused, adviceNoBatch)
+	}
+}

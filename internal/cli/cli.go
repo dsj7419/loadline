@@ -27,6 +27,7 @@ const (
 const usage = `Usage: loadline <command>
 
 Commands:
+  start      Run claude on the account this folder is assigned to
   serve      Run the dashboard server for this machine's sessions
   status     Summarize accounts and sessions from the running server
   open       Open the dashboard in the browser, starting the server if need be
@@ -41,7 +42,8 @@ Commands:
 `
 
 // Run executes the command named by args[0] and returns the process exit
-// code: 0 on success, 1 on failure and 2 for a usage error.
+// code: 0 on success, 1 on failure and 2 for a usage error. That of start is
+// claude's, or one that says why claude did not run.
 func Run(ctx context.Context, args []string, stdio IO) int {
 	if len(args) == 0 {
 		_, _ = io.WriteString(stdio.Err, usage)
@@ -49,6 +51,8 @@ func Run(ctx context.Context, args []string, stdio IO) int {
 	}
 
 	switch args[0] {
+	case "start":
+		return runStart(ctx, args[1:], stdio)
 	case "serve":
 		return RunServe(ctx, args[1:], stdio)
 	case "status":
