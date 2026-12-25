@@ -83,7 +83,7 @@ func TestSecure_RefusesAJunctionNamedLikeAFileBeingWritten(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			junction(t, link, project)
+			fspermtest.Junction(t, link, project)
 			beforeProject, beforeDoc := fspermtest.AccessList(t, project), fspermtest.AccessList(t, doc)
 
 			err := datadir.Secure(dir, parent)
@@ -107,7 +107,7 @@ func TestMake_RefusesAJunctionNamedLikeAFileBeingWritten(t *testing.T) {
 	project, doc := elsewhere(t, top)
 	dir, _ := openDataDir(t, top)
 	link := filepath.Join(dir, ".token-1234")
-	junction(t, link, project)
+	fspermtest.Junction(t, link, project)
 	before := fspermtest.AccessList(t, doc)
 
 	err := datadir.Make(dir)
@@ -125,7 +125,7 @@ func TestCheck_ReportsAJunctionNamedLikeAFileBeingWritten(t *testing.T) {
 	home, top := loadlineHome(t)
 	project, _ := elsewhere(t, top)
 	link := filepath.Join(home, ".token-1234")
-	junction(t, link, project)
+	fspermtest.Junction(t, link, project)
 
 	got, err := datadir.Check(home, top)
 
@@ -180,7 +180,7 @@ func TestVerify_RefusesAJunctionAboveThatOthersCanDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := filepath.Join(top, "tools")
-	junction(t, link, target)
+	fspermtest.Junction(t, link, target)
 	setListOfLink(t, link, "D:P(A;;FA;;;"+fspermtest.UserSID(t)+")(A;;SD;;;AU)")
 
 	err := datadir.Verify(filepath.Join(link, "loadline"), top)
@@ -210,7 +210,7 @@ func linkedHome(t *testing.T) (top, home, target string) {
 		t.Fatal(err)
 	}
 	home = filepath.Join(profile, "loadline")
-	junction(t, home, target)
+	fspermtest.Junction(t, home, target)
 	return top, home, target
 }
 
@@ -306,7 +306,7 @@ func TestSecure_RefusesALinkedDataDirectoryHoweverItIsWritten(t *testing.T) {
 func TestSecure_RefusesALinkToALink(t *testing.T) {
 	top, home, target := linkedHome(t)
 	second := filepath.Join(filepath.Dir(home), "second")
-	junction(t, second, home)
+	fspermtest.Junction(t, second, home)
 
 	refusedAsALink(t, second, top, true)
 
@@ -531,7 +531,7 @@ func TestSecure_RefusesAJunctionHiddenInAFolderThatKeepsTheUserOut(t *testing.T)
 	project, doc := elsewhere(t, top)
 	spool := filepath.Join(home, "spool")
 	hidden := filepath.Join(spool, "x")
-	junction(t, hidden, project)
+	fspermtest.Junction(t, hidden, project)
 	beforeProject, beforeDoc := fspermtest.AccessList(t, project), fspermtest.AccessList(t, doc)
 	fspermtest.SetAccessList(t, spool, "D:P(A;OICI;FA;;;SY)")
 	t.Cleanup(func() { _ = fsperm.ClearExplicit(spool) })

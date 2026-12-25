@@ -85,8 +85,9 @@ type Config struct {
 	IdleExitMinutes int `json:"idleExitMinutes"`
 	// RetentionDays is how long recorded history is kept.
 	RetentionDays int `json:"retentionDays"`
-	// ClaudePath is the claude executable to run. Empty means look it up on
-	// PATH.
+	// ClaudePath is the claude executable to run: an absolute path, or a name
+	// to look up on PATH. Empty means claude. Any other path loads, and is
+	// refused when claude is to run.
 	ClaudePath string           `json:"claudePath"`
 	Alerts     AlertSettings    `json:"alerts"`
 	Accounts   []AccountSetting `json:"accounts"`

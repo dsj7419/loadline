@@ -83,6 +83,32 @@ All notable changes to Loadline are recorded here. The format follows
   Before, `cmd.exe` could run another program in its place, or the dashboard did not open and
   Loadline did not say so. The refusal names the character and says to set `browser` to the
   browser's own program; moving the batch file to a folder with a plain name works too. (#92)
+- `claudePath` must be an absolute path, or a name to look up on `PATH`, such as `claude`. Any other
+  path, such as `bin/claude`, or `C:claude` and `\tools\claude.exe` on Windows, led to another file
+  from each folder Loadline ran in, and is now refused: set the absolute path. Nor does Loadline
+  ever run a `claude` that it finds through the folder it runs in: in that folder itself, where
+  Windows looks before `PATH`, or behind a `PATH` entry that is not absolute. `GODEBUG` set to
+  `execerrdot=0` used to allow that. `loadline.log` and `loadline doctor` name what was refused and
+  say what to set. (#135)
+- On Windows, a `claude.cmd`, such as npm's, runs with a bracket, a comma, a semicolon or an equals
+  sign in its path, as in `C:\Tools(x64)`, however `claudePath` leads to it. Before, with
+  `claudePath` empty or an absolute path, `cmd.exe`, which runs it, could end its path there and run
+  another program, and from a folder such as `C:\R&D` it went on to run what the rest of the path
+  led to from the folder Loadline ran in. A `claude.cmd` that Windows finds and `cmd.exe` did not,
+  such as `claude.cmd.` with a dot after it, runs now too. (#136)
+- On Windows, a `claude.cmd` with an `&`, a `^` or a `%` in its path is refused, since `cmd.exe`, or
+  npm's `claude.cmd` itself, still misreads these. That includes setups that ran before: a `%`, or
+  any of the three with `claudePath` set to `claude`. Set `claudePath` to claude's own `claude.exe`,
+  or have claude in a folder without that character. A `claude.cmd` behind a `PATH` entry that begins
+  with `\\?\` is refused too, although it ran with `claudePath` set to `claude`: write the entry
+  without the `\\?\`, and one on a share as `\\server\share`. `loadline.log` and `loadline doctor`
+  name the character and say what to do. (#136)
+- On Windows, what a `claude.cmd` calls by name, as npm's can call `node`, is no longer looked for
+  in the folder Loadline runs in, or behind a `PATH` entry that is not absolute; claude and what it
+  starts get `PATH` without those entries. The current folder is not searched at all, so a
+  `claude.cmd` that goes to a folder of its own and calls a program there needs `.\` in front of the
+  program's name. Nor does `cmd.exe` first run the commands in the registry's `AutoRun` value: a
+  `claude.cmd` that needs what they set, such as `node` on `PATH`, has to set it itself. (#136)
 - Between a change of `port` and the next `loadline install`, a server that a hook starts leaves
   quietly when the new port is taken and nothing answers there, instead of logging that another
   program has it: as a rule that is another server like it, waiting for the one on the old port. A

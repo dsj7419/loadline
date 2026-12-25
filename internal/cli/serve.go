@@ -517,14 +517,6 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, project
 	return s
 }
 
-// claudeRunner runs the claude binary the config names. Claude Code's
-// default config dir comes from the home directory alone: the server may
-// have been started by another account's hook, and inherited that
-// account's CLAUDE_CONFIG_DIR, which polling the default dir must clear.
-func claudeRunner(cfg config.Config, home string) claudecli.Exec {
-	return claudecli.Exec{Path: cfg.ClaudePath, DefaultDir: config.ResolveConfigDir("", home)}
-}
-
 // configuredAccounts is what the config says of its accounts: the config dir
 // of each, and the labels, purposes, plans, daily budgets and usage credits it
 // gives them, keyed by those dirs.

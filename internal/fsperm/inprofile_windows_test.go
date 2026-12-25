@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
 // profileAt makes InProfile take profile for the folder of the user's
@@ -52,8 +54,8 @@ func TestInProfile(t *testing.T) {
 		}
 	}
 	short := shortName(t, profile)
-	junction(t, filepath.Join(profile, "leads out"), outside)
-	junction(t, filepath.Join(outside, "leads in"), local)
+	fspermtest.Junction(t, filepath.Join(profile, "leads out"), outside)
+	fspermtest.Junction(t, filepath.Join(outside, "leads in"), local)
 
 	for _, tt := range []struct {
 		name, profile, path string
@@ -264,7 +266,7 @@ func TestResolved(t *testing.T) {
 		}
 	}
 	short := shortName(t, long)
-	junction(t, filepath.Join(root, "link"), target)
+	fspermtest.Junction(t, filepath.Join(root, "link"), target)
 	heldRoot := mustFinalPath(t, root)
 
 	for _, tt := range []struct {
