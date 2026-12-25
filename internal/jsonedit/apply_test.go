@@ -15,36 +15,13 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 var applyTime = time.Date(2026, 11, 21, 9, 30, 5, 0, time.UTC)
 
 const backupSuffix = ".loadline-20261121-093005.bak"
-
-// realTempDir returns a new temporary directory whose path is already the real
-// one, with every link followed and, on Windows, each short 8.3 name in its
-// long form. Apply names the real file it acts on, so a test that builds an
-// expected path or message from its temporary directory has to start from that
-// spelling: a CI runner's temporary folder has a second one (a short 8.3 name,
-// or /var beside /private/var) that t.TempDir does not resolve. It is cleaned
-// up as t.TempDir's directory is.
-func realTempDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	// Resolve it the way Apply resolves the path it is given (linkTarget):
-	// EvalSymlinks, which expands a short 8.3 name and follows a symlink, and
-	// the system's own answer (FinalPath) where EvalSymlinks cannot, as above
-	// a junction.
-	resolved, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		resolved, err = fsperm.FinalPath(dir)
-	}
-	if err != nil {
-		t.Fatalf("resolve the temporary directory %s: %v", dir, err)
-	}
-	return resolved
-}
 
 func readFile(t *testing.T, path string) []byte {
 	t.Helper()
@@ -512,7 +489,7 @@ var errNoRename = errors.New("the disk is full")
 func TestApply_AFailedEditTakesItsBackupWithIt(t *testing.T) {
 	for name, mode := range map[string]fs.FileMode{"writable": 0o600, "read-only": 0o400} {
 		t.Run(name, func(t *testing.T) {
-			dir := realTempDir(t)
+			dir := fspermtest.RealTempDir(t)
 			path := filepath.Join(dir, "settings.json")
 			original := []byte(`{"model": "opus"}`)
 			writeFile(t, path, original)
@@ -588,7 +565,7 @@ func TestApply_AFailedEditOfAFileThatChangedKeepsItsBackup(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := realTempDir(t)
+			dir := fspermtest.RealTempDir(t)
 			path := filepath.Join(dir, "settings.json")
 			writeFile(t, path, original)
 			jsonedit.SetRename(t, func(from, to string) error {
@@ -638,7 +615,7 @@ func TestApply_AFailedEditRemovesNoFileThatHasItsBackupsName(t *testing.T) {
 		{name: "a link of theirs there", theirs: original, settings: original, link: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := realTempDir(t)
+			dir := fspermtest.RealTempDir(t)
 			path := filepath.Join(dir, "settings.json")
 			writeFile(t, path, original)
 			jsonedit.SetRename(t, func(string, string) error {
