@@ -3,9 +3,10 @@
 // folder, and a hard link for a file.
 //
 // Taking a link out never touches what it leads to, and nothing here takes out
-// anything but a link. What a path is comes from fsperm.Inspect, which follows
-// no link. Every path must be absolute: a relative one, or an empty one, would
-// name whatever the working folder makes of it.
+// anything but a link, or one of several names of a file. What a path is comes
+// from fsperm.Inspect, which follows no link. Every path must be absolute: a
+// relative one, or an empty one, would name whatever the working folder makes
+// of it.
 package fslink
 
 import (
@@ -32,6 +33,9 @@ var ErrNetworkTarget = errors.New("a junction cannot lead to a network path")
 // give the file a second name: it has no hard links, or the two names would be
 // on two volumes.
 var ErrHardLinkUnsupported = errors.New("the file system cannot hard-link the file")
+
+// ErrOnlyName is RemoveName's answer for a file that has no other name.
+var ErrOnlyName = errors.New("it is the only name of what it stands for")
 
 var (
 	errRelative        = errors.New("the path is not absolute")
@@ -162,6 +166,34 @@ func RemoveLink(path string) error {
 	}
 	if err != nil {
 		return fmt.Errorf("remove the link %s: %w", path, err)
+	}
+	return nil
+}
+
+// RemoveName takes the name path from a file that has another, and changes
+// nothing else about the file. The only name of a file, or of a folder, gives
+// ErrOnlyName and stays.
+//
+// On Windows os.Remove would clear the read-only attribute, which all names of
+// the file have in common, before it takes one of them. RemoveName leaves it
+// set, or fails.
+//
+// Something else can take the name between the look at it and its removal. On
+// Windows both go through one handle, so what took the name stays. Elsewhere
+// the system removes by name alone, and a file that took the name in that
+// moment loses it. Everywhere a program that takes the file's other names in
+// that moment leaves it with none. So this is for a name that no other program
+// has a use for.
+//
+// On Windows a path such as file:stream names a stream of the file. RemoveName
+// would remove that from the file, under all its names, so path must not be one.
+func RemoveName(path string) error {
+	err := requireAbsolute(path)
+	if err == nil {
+		err = removeName(path)
+	}
+	if err != nil {
+		return fmt.Errorf("remove the name %s: %w", path, err)
 	}
 	return nil
 }

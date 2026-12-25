@@ -37,7 +37,22 @@ func linkDir(link, target string) error {
 // removeLink removes the name path with unlink, which refuses a folder.
 // os.Remove would go on to rmdir, and so remove an empty folder that had taken
 // the link's place.
-func removeLink(path string, _ fsperm.Entry) error {
+func removeLink(path string, _ fsperm.Entry) error { return unlink(path) }
+
+// removeName takes the name path from the file that has it. A folder counts
+// more than one name, for the folders in it, and has one.
+func removeName(path string) error {
+	entry, err := inspect(path)
+	if err != nil {
+		return err
+	}
+	if entry.Folder || entry.Names < 2 {
+		return ErrOnlyName
+	}
+	return unlink(path)
+}
+
+func unlink(path string) error {
 	for {
 		err := syscall.Unlink(path)
 		if !errors.Is(err, syscall.EINTR) {
