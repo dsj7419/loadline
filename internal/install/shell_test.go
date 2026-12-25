@@ -284,13 +284,14 @@ func TestDetectShell(t *testing.T) {
 const userGit = `C:\Users\example\AppData\Local\Programs\Git`
 
 // gitForWindows are the files of a Git for Windows at root that the shell
-// detection may look for: its git.exe in cmd, bin and mingw64\bin, its
-// bash.exe in bin and usr\bin, and the MSYS runtime beside the latter.
+// detection may look for: its git.exe in cmd, bin, mingw64\bin and
+// mingw64\libexec\git-core, its bash.exe in bin and usr\bin, and the MSYS
+// runtime beside the latter.
 func gitForWindows(root string) []string {
 	return []string{
 		root + `\cmd\git.exe`,
 		root + `\bin\git.exe`, root + `\bin\bash.exe`,
-		root + `\mingw64\bin\git.exe`,
+		root + `\mingw64\bin\git.exe`, root + `\mingw64\libexec\git-core\git.exe`,
 		root + `\usr\bin\bash.exe`, root + `\usr\bin\msys-2.0.dll`,
 	}
 }
@@ -467,6 +468,321 @@ func TestDetectShell_TheTerminalInstallRunsInDoesNotChangeTheShell(t *testing.T)
 			if fromMSYS != fromWindows {
 				t.Errorf("typed in an MSYS shell, install chose shell %d, and typed in PowerShell shell %d, on one machine",
 					fromMSYS, fromWindows)
+			}
+		})
+	}
+}
+
+// behindGitLauncher is the PATH that Git's own launcher, bin\bash.exe of the
+// Git for Windows at root, starts bash with when windowsPath is the PATH it
+// was started with. A login shell then puts its folders in front of these.
+func behindGitLauncher(root, windowsPath string) string {
+	return root + `\mingw64\bin;` + root + `\usr\bin;C:\Users\example\bin;` + windowsPath
+}
+
+// scoopShims is where Scoop keeps the shims of the programs it installs for
+// every user. It puts the folder in front of the machine's PATH, so ahead of
+// System32, and its git.exe has no bash.exe beside it.
+const scoopShims = `C:\ProgramData\scoop\shims`
+
+// One machine gets one answer: the one for a Claude Code started from
+// PowerShell, cmd or the Start menu, whether install is typed there or in an
+// MSYS shell. The rows whose two answers differ are the machines that look,
+// from inside the shell, like another one.
+func TestDetectShell_OneMachineOneAnswer(t *testing.T) {
+	const (
+		windowsPath = `C:\Windows\system32;C:\Windows`
+		gitPath     = windowsPath + `;` + userGit + `\cmd`
+		mingwFirst  = windowsPath + `;` + userGit + `\mingw64\bin;` + userGit + `\cmd`
+		mingwAhead  = userGit + `\mingw64\bin;` + userGit + `\cmd;` + windowsPath
+		unixTools   = gitPath + `;` + userGit + `\mingw64\bin;` + userGit + `\usr\bin`
+		portableGit = `D:\PortableGit`
+		msys2Path   = windowsPath + `;C:\msys64\usr\bin`
+		shimsAhead  = scoopShims + `;` + gitPath
+		hiddenShims = scoopShims + `;` + userGit + `\usr\bin;` + gitPath
+		profileGit  = `C:\Tools\minimal-git`
+	)
+	perUser := gitForWindows(userGit)
+	withMSYS2 := append(gitForWindows(userGit), `C:\msys64\usr\bin\bash.exe`, `C:\msys64\usr\bin\msys-2.0.dll`)
+	withShims := append(gitForWindows(userGit), scoopShims+`\git.exe`)
+	onlyPath := func(path string) map[string]string { return map[string]string{"MSYSTEM": "MINGW64", "PATH": path} }
+	inFront := func(folder string, env map[string]string) map[string]string {
+		return onlyPath(folder + `;` + env["PATH"])
+	}
+	system32InFront := inFront(`C:\Windows\System32\`, inGitBash(userGit, gitPath))
+
+	tests := []struct {
+		name        string
+		files       []string
+		windowsPath string
+		msys        map[string]string
+		want        install.Shell
+		// wantInShell is the answer inside the MSYS shell where it differs
+		// from want, the answer everywhere else.
+		wantInShell install.Shell
+	}{
+		{
+			name:        "Git installed for the user, its cmd folder on PATH",
+			files:       perUser,
+			windowsPath: gitPath,
+			msys:        inGitBash(userGit, behindGitLauncher(userGit, gitPath)),
+			want:        install.ShellBash,
+		},
+		{
+			name:        "the same, in a Git Bash that is not a login shell",
+			files:       perUser,
+			windowsPath: gitPath,
+			msys:        onlyPath(behindGitLauncher(userGit, gitPath)),
+			want:        install.ShellBash,
+		},
+		{
+			// git puts the folder of its own commands in front of the rest,
+			// and that folder holds a git.exe too.
+			name:        "the same, from a git alias",
+			files:       perUser,
+			windowsPath: gitPath,
+			msys:        onlyPath(userGit + `\mingw64\libexec\git-core;` + behindGitLauncher(userGit, gitPath)),
+			want:        install.ShellBash,
+		},
+		{
+			name:        "Git installed for the user, its Unix tools on PATH as well",
+			files:       perUser,
+			windowsPath: unixTools,
+			msys:        inGitBash(userGit, behindGitLauncher(userGit, unixTools)),
+			want:        install.ShellBash,
+		},
+		{
+			name:        "Git's mingw64\\bin put ahead of its cmd on PATH, behind System32",
+			files:       perUser,
+			windowsPath: mingwFirst,
+			msys:        inGitBash(userGit, behindGitLauncher(userGit, mingwFirst)),
+			want:        install.ShellPowerShell,
+		},
+		{
+			name:        "Git's mingw64\\bin and cmd put ahead of System32",
+			files:       perUser,
+			windowsPath: mingwAhead,
+			msys:        inGitBash(userGit, behindGitLauncher(userGit, mingwAhead)),
+			want:        install.ShellPowerShell,
+		},
+		{
+			name:        "Git Bash on ARM64, whose environment is CLANGARM64",
+			files:       append(gitForWindows(userGit), userGit+`\clangarm64\bin\git.exe`),
+			windowsPath: gitPath,
+			msys: map[string]string{
+				"MSYSTEM": "CLANGARM64",
+				"PATH":    userGit + `\clangarm64\bin;` + userGit + `\usr\local\bin;` + userGit + `\usr\bin;` + gitPath,
+			},
+			want: install.ShellBash,
+		},
+		{
+			name:        "a portable Git, not on PATH",
+			files:       gitForWindows(portableGit),
+			windowsPath: windowsPath,
+			msys:        inGitBash(portableGit, behindGitLauncher(portableGit, windowsPath)),
+			want:        install.ShellPowerShell,
+		},
+		{
+			name:        "a portable Git, its cmd folder on PATH",
+			files:       gitForWindows(portableGit),
+			windowsPath: windowsPath + `;` + portableGit + `\cmd`,
+			msys:        inGitBash(portableGit, behindGitLauncher(portableGit, windowsPath+`;`+portableGit+`\cmd`)),
+			want:        install.ShellBash,
+		},
+		{
+			name:        "an MSYS2 shell started from Git Bash",
+			files:       withMSYS2,
+			windowsPath: gitPath,
+			msys:        inMSYS2(inGitBash(userGit, gitPath)["PATH"]),
+			want:        install.ShellBash,
+		},
+		{
+			name:        "Git Bash started from an MSYS2 shell",
+			files:       withMSYS2,
+			windowsPath: gitPath,
+			msys:        inGitBash(userGit, inMSYS2(gitPath)["PATH"]),
+			want:        install.ShellBash,
+		},
+		{
+			name:        "Scoop's shims for every user ahead of System32, Git installed for the user behind it",
+			files:       withShims,
+			windowsPath: shimsAhead,
+			msys:        inGitBash(userGit, behindGitLauncher(userGit, shimsAhead)),
+			want:        install.ShellPowerShell,
+		},
+		{
+			// Neither a usr\bin without the MSYS runtime nor another
+			// program's folder that holds a copy of it is a shell's own.
+			name:        "the same, with folders that only resemble an MSYS usr\\bin between the two",
+			files:       append(gitForWindows(userGit), scoopShims+`\git.exe`, `C:\Tools\sync\bin\msys-2.0.dll`),
+			windowsPath: scoopShims + `;C:\Tools\unix\usr\bin;C:\Tools\sync\bin;` + gitPath,
+			msys:        inGitBash(userGit, behindGitLauncher(userGit, scoopShims+`;C:\Tools\unix\usr\bin;C:\Tools\sync\bin;`+gitPath)),
+			want:        install.ShellPowerShell,
+		},
+		{
+			name:        "System32 put in front of PATH by .bashrc",
+			files:       perUser,
+			windowsPath: gitPath,
+			msys:        system32InFront,
+			want:        install.ShellBash,
+		},
+		{
+			name:        "the same, in a Git Bash started from Git Bash",
+			files:       perUser,
+			windowsPath: gitPath,
+			msys:        inFront(`C:\Windows\System32\`, inGitBash(userGit, system32InFront["PATH"])),
+			want:        install.ShellBash,
+		},
+		{
+			name:        "a git without bash put in front of PATH by .bashrc",
+			files:       append(gitForWindows(userGit), profileGit+`\git.exe`),
+			windowsPath: gitPath,
+			msys:        inFront(profileGit, inGitBash(userGit, gitPath)),
+			want:        install.ShellBash,
+		},
+		{
+			// A user's PATH that was saved with the machine's in it names
+			// System32 a second time.
+			name:        "System32 twice on PATH, Git's usr\\bin between them, its cmd before",
+			files:       perUser,
+			windowsPath: gitPath + `;` + userGit + `\usr\bin;` + windowsPath,
+			msys:        inGitBash(userGit, behindGitLauncher(userGit, gitPath+`;`+userGit+`\usr\bin;`+windowsPath)),
+			want:        install.ShellBash,
+		},
+		{
+			name:        "System32 twice on PATH, Git's usr\\bin between them, its cmd after",
+			files:       perUser,
+			windowsPath: windowsPath + `;` + userGit + `\usr\bin;` + gitPath,
+			msys:        inGitBash(userGit, behindGitLauncher(userGit, windowsPath+`;`+userGit+`\usr\bin;`+gitPath)),
+			want:        install.ShellBash,
+		},
+		{
+			// PATH names no System32 that can be found, so the shell's own
+			// folders are those of the first MSYS usr\bin, Git's, not those
+			// of the MSYS2 that PATH holds as well.
+			name:        "%SystemRoot% not expanded on PATH, with Git's cmd and MSYS2's usr\\bin",
+			files:       withMSYS2,
+			windowsPath: `%SystemRoot%\system32;` + userGit + `\cmd;C:\msys64\usr\bin`,
+			msys:        inGitBash(userGit, behindGitLauncher(userGit, `%SystemRoot%\system32;`+userGit+`\cmd;C:\msys64\usr\bin`)),
+			want:        install.ShellBash,
+		},
+		{
+			name:        "MSYS2 alone, its git from pacman, its usr\\bin on PATH",
+			files:       msys2WithGit,
+			windowsPath: msys2Path,
+			msys:        inMSYS2(msys2Path),
+			want:        install.ShellBash,
+		},
+		{
+			name:        "the same, in MSYS2's default shell, which shows a minimal PATH",
+			files:       msys2WithGit,
+			windowsPath: msys2Path,
+			msys:        inMSYS2Default,
+			want:        install.ShellBash,
+		},
+		{
+			name:        "the same, with MSYS2_PATH_TYPE=strict, which shows nothing of PATH",
+			files:       msys2WithGit,
+			windowsPath: msys2Path,
+			msys:        onlyPath(`C:\msys64\mingw64\bin;C:\msys64\usr\local\bin;C:\msys64\usr\bin;C:\msys64\usr\bin`),
+			want:        install.ShellBash,
+		},
+		{
+			// MSYS2's default shell cannot tell this machine from the one
+			// above, so it gives the answer that is right there.
+			name:        "MSYS2 alone, its git from pacman, not on PATH",
+			files:       msys2WithGit,
+			windowsPath: windowsPath,
+			msys:        inMSYS2Default,
+			want:        install.ShellPowerShell,
+			wantInShell: install.ShellBash,
+		},
+		{
+			// That shell does not show the folder the user's Git is in.
+			name:        "Git installed for the user, in MSYS2's default shell",
+			files:       withMSYS2,
+			windowsPath: gitPath,
+			msys:        inMSYS2Default,
+			want:        install.ShellBash,
+			wantInShell: install.ShellPowerShell,
+		},
+		{
+			// PATH itself has a usr\bin of Git's ahead of System32, as a
+			// shell started from another one has, so what stands before it
+			// counts as a shell's own and the shims are passed over.
+			name:        "Scoop's shims and then Git's usr\\bin ahead of System32, Git's cmd behind it",
+			files:       withShims,
+			windowsPath: hiddenShims,
+			msys:        inGitBash(userGit, behindGitLauncher(userGit, hiddenShims)),
+			want:        install.ShellPowerShell,
+			wantInShell: install.ShellBash,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			exists := onWindowsDisk(tt.files)
+			wantInShell := tt.wantInShell
+			if wantInShell == 0 {
+				wantInShell = tt.want
+			}
+
+			fromWindows := install.DetectShellOn("windows", readsPath(tt.windowsPath), exists)
+			fromMSYS := install.DetectShellOn("windows", func(name string) string { return tt.msys[name] }, exists)
+
+			if fromWindows != tt.want {
+				t.Errorf("typed in PowerShell, install chose shell %d, want %d", fromWindows, tt.want)
+			}
+			if fromMSYS != wantInShell {
+				t.Errorf("typed in the MSYS shell, install chose shell %d, want %d", fromMSYS, wantInShell)
+			}
+		})
+	}
+}
+
+// readsPath is the environment of a program that PowerShell, cmd or the Start
+// menu starts with path as PATH.
+func readsPath(path string) func(string) string {
+	return func(name string) string {
+		if name == "PATH" {
+			return path
+		}
+		return ""
+	}
+}
+
+// The folders an MSYS shell puts in front of PATH are told from the ones PATH
+// had by the System32 after them, however PATH spells it. Here Git's
+// mingw64\bin is ahead of its cmd on the Windows PATH too, so the answer is
+// PowerShell, and Git Bash where System32 is not found.
+func TestDetectShell_InAnMSYSShellFindsSystem32(t *testing.T) {
+	tests := []struct {
+		name       string
+		systemRoot string
+		system32   string
+		want       install.Shell
+	}{
+		{name: "as Windows writes it", systemRoot: `C:\Windows`, system32: `C:\Windows\System32`, want: install.ShellPowerShell},
+		{name: "in another case", systemRoot: `C:\WINDOWS`, system32: `c:\windows\SYSTEM32`, want: install.ShellPowerShell},
+		{name: "with slashes and one at the end", systemRoot: `C:\Windows`, system32: `C:/Windows/System32/`, want: install.ShellPowerShell},
+		{name: "in quotes", systemRoot: `C:\Windows`, system32: `"C:\Windows\System32\"`, want: install.ShellPowerShell},
+		{name: "Windows on another drive", systemRoot: `D:\Windows\`, system32: `D:\Windows\System32`, want: install.ShellPowerShell},
+		{name: "SystemRoot not set", system32: `C:\Windows\System32`, want: install.ShellPowerShell},
+		{name: "SystemRoot relative", systemRoot: `Windows`, system32: `C:\Windows\System32`, want: install.ShellPowerShell},
+		{name: "SystemRoot without a drive", systemRoot: `\Windows`, system32: `C:\Windows\System32`, want: install.ShellPowerShell},
+		{name: "another drive's System32", systemRoot: `C:\Windows`, system32: `D:\Windows\System32`, want: install.ShellBash},
+		{name: "a variable left in it", systemRoot: `C:\Windows`, system32: `%SystemRoot%\System32`, want: install.ShellBash},
+		{name: "Sysnative", systemRoot: `C:\Windows`, system32: `C:\Windows\Sysnative`, want: install.ShellBash},
+		{name: "a folder below it", systemRoot: `C:\Windows`, system32: `C:\Windows\System32\Wbem`, want: install.ShellBash},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			env := inGitBash(userGit, tt.system32+`;`+userGit+`\mingw64\bin;`+userGit+`\cmd`)
+			env["SystemRoot"] = tt.systemRoot
+
+			got := install.DetectShellOn("windows", func(name string) string { return env[name] }, onWindowsDisk(gitForWindows(userGit)))
+
+			if got != tt.want {
+				t.Errorf("install chose shell %d, want %d", got, tt.want)
 			}
 		})
 	}
@@ -784,6 +1100,65 @@ func TestRelativeGitEntries(t *testing.T) {
 				`D:\work\project\tools\git.exe`, `C:\Git\cmd\git.exe`, `D:\work\project\bin\git.exe`,
 			},
 			want: []string{`tools`},
+		},
+		{
+			// A Claude Code started from PowerShell does not see what a
+			// profile puts in front of PATH, only what Windows has on it.
+			name:    "a relative entry put in front by .bashrc, and one on the Windows PATH",
+			workDir: workDir,
+			path:    `mine;C:\Git\mingw64\bin;C:\Git\usr\bin;tools;C:\Windows\System32;C:\Git\cmd;bin`,
+			msystem: "MINGW64",
+			files: []string{
+				`C:\Git\mingw64\bin\git.exe`, `C:\Git\usr\bin\msys-2.0.dll`, `C:\Git\cmd\git.exe`,
+				`D:\work\project\mine\git.exe`, `D:\work\project\tools\git.exe`, `D:\work\project\bin\git.exe`,
+			},
+			want: []string{`tools`},
+		},
+		{
+			// Windows resolves \cmd on the working directory's drive, where
+			// there is a Git with bash, but only this shell has the entry.
+			name:    "a root-relative entry put in front by .bashrc that leads to a Git with bash",
+			workDir: workDir,
+			path:    `\cmd;C:\Git\mingw64\bin;C:\Git\usr\bin;C:\Windows\System32;C:\Git\cmd`,
+			msystem: "MINGW64",
+			files: []string{
+				`C:\Git\mingw64\bin\git.exe`, `C:\Git\usr\bin\msys-2.0.dll`, `C:\Git\cmd\git.exe`,
+				`D:\cmd\git.exe`, `\cmd\git.exe`, `\bin\bash.exe`,
+			},
+		},
+		{
+			// A shell writes its own folders in full.
+			name:    "a root-relative usr\\bin on the Windows PATH, inside Git Bash",
+			workDir: workDir,
+			path:    `C:\Git\mingw64\bin;C:\Git\usr\bin;tools;\msys64\usr\bin;C:\Windows\System32;C:\Git\cmd`,
+			msystem: "MINGW64",
+			files: []string{
+				`C:\Git\mingw64\bin\git.exe`, `C:\Git\usr\bin\msys-2.0.dll`, `C:\Git\cmd\git.exe`,
+				`D:\work\project\tools\git.exe`, `\msys64\usr\bin\msys-2.0.dll`,
+			},
+			want: []string{`tools`},
+		},
+		{
+			// That usr\bin counts as a shell's own, with all that is ahead of
+			// it, so tools, which Claude Code does search, is left out.
+			name:    "a relative entry ahead of a usr\\bin of Git's ahead of System32 on the Windows PATH, inside Git Bash",
+			workDir: workDir,
+			path:    `C:\Git\mingw64\bin;C:\Git\usr\bin;tools;C:\Git\usr\bin;C:\Windows\System32;C:\Git\cmd`,
+			msystem: "MINGW64",
+			files: []string{
+				`C:\Git\mingw64\bin\git.exe`, `C:\Git\usr\bin\msys-2.0.dll`, `C:\Git\cmd\git.exe`,
+				`D:\work\project\tools\git.exe`,
+			},
+		},
+		{
+			name:    "a relative entry after Git's mingw64\\bin on the Windows PATH, inside Git Bash",
+			workDir: workDir,
+			path:    `C:\Git\mingw64\bin;C:\Git\usr\bin;C:\Windows\System32;C:\Git\mingw64\bin;tools;C:\Git\cmd`,
+			msystem: "MINGW64",
+			files: []string{
+				`C:\Git\mingw64\bin\git.exe`, `C:\Git\usr\bin\msys-2.0.dll`, `C:\Git\cmd\git.exe`,
+				`D:\work\project\tools\git.exe`,
+			},
 		},
 	}
 	for _, entry := range noFolderEntries {

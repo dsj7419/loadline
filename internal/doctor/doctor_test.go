@@ -578,6 +578,20 @@ func TestDoctor_WarnsOfARelativeGitOnPath(t *testing.T) {
 			env:   map[string]string{"PATH": `\cmd`},
 			files: []string{`D:\cmd\git.exe`, `C:\Program Files (x86)\Git\bin\bash.exe`},
 		},
+		{
+			// Only the entry that PATH holds outside Git Bash too reaches a
+			// Claude Code started from PowerShell, cmd or the Start menu.
+			name: "in Git Bash, an entry that .bashrc put in front and one of the Windows PATH",
+			env: map[string]string{
+				"MSYSTEM": "MINGW64",
+				"PATH":    `mine;C:\Git\mingw64\bin;C:\Git\usr\bin;tools;C:\Windows\System32;C:\Git\cmd`,
+			},
+			files: []string{
+				`C:\Git\mingw64\bin\git.exe`, `C:\Git\usr\bin\msys-2.0.dll`, `C:\Git\cmd\git.exe`, `C:\Git\bin\bash.exe`,
+				`D:\work\mine\git.exe`, `D:\work\tools\git.exe`,
+			},
+			warned: []string{`tools`},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
