@@ -55,7 +55,7 @@ func FuzzMake(f *testing.F) {
 			Config:         cfg,
 			Home:           home,
 			Exists:         func(string) (bool, error) { return exists, nil },
-			SharedSettings: sharedSettings,
+			SharedSettings: shared(sharedSettings),
 			FoldEnv:        foldEnv,
 		}
 		argsBefore, environBefore := slices.Clone(in.Args), slices.Clone(in.Environ)
@@ -89,6 +89,13 @@ func FuzzMake(f *testing.F) {
 			if sharedSettings != "" {
 				wantArgs = []string{"--settings", sharedSettings}
 			}
+		}
+		own := slices.ContainsFunc(in.Args, func(arg string) bool {
+			name, _, _ := strings.Cut(arg, "=")
+			return name == "--settings"
+		})
+		if replaced := plan.Replaced != ""; replaced != (own && wantArgs != nil) || replaced && plan.Replaced != sharedSettings {
+			t.Errorf("the shared settings that the user's replace are %q, with the arguments %q", plan.Replaced, plan.Args)
 		}
 		if want := slices.Concat(wantArgs, in.Args); !slices.Equal(plan.Args, want) {
 			t.Errorf("the arguments are %q, want %q", plan.Args, want)

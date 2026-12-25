@@ -1,6 +1,10 @@
 package batchfile
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"syscall"
+)
 
 // ErrUnsafe is what errors.Is finds in every UnsafeError.
 var ErrUnsafe = errors.New("cmd.exe would act on a batch file's path or argument")
@@ -26,6 +30,24 @@ func (e *UnsafeError) Error() string {
 func (*UnsafeError) Is(target error) bool {
 	return target == ErrUnsafe
 }
+
+// longestLine is how many UTF-16 units cmd.exe takes in a command line. Of a
+// longer one it runs nothing, and its exit code, 1, could be the program's.
+const longestLine = 8191
+
+// LineError is the refusal to run a batch file with a command line longer than
+// cmd.exe takes. errors.Is finds syscall.E2BIG in it.
+type LineError struct {
+	// Length is that of the line, in UTF-16 units.
+	Length int
+}
+
+func (e *LineError) Error() string {
+	return fmt.Sprintf("cmd.exe takes at most %d characters for a batch file, and this command line has %d", longestLine, e.Length)
+}
+
+// Unwrap returns syscall.E2BIG.
+func (*LineError) Unwrap() error { return syscall.E2BIG }
 
 // Check returns an UnsafeError when cmd.exe would act on a character in the
 // path of the batch file program, or in one of args, on the command line that

@@ -12,10 +12,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// longestLine is how many UTF-16 units cmd.exe takes in a command line. Of a
-// longer one it runs nothing, and its exit code, 1, could be the program's.
-const longestLine = 8191
-
 // Command returns the command that runs the batch file program with args, as
 // they are, and that the end of ctx kills. program is the name the file is
 // started by (FileRun). The line is the CmdLine of the command's SysProcAttr,
@@ -23,8 +19,8 @@ const longestLine = 8191
 //
 // The error is an UnsafeError when cmd.exe would act on the path or an
 // argument (Check). It wraps fs.ErrNotExist or fs.ErrPermission when there is
-// no such file to run (CheckFile), and is syscall.E2BIG when the line is longer
-// than cmd.exe takes.
+// no such file to run (CheckFile), and is a LineError when the line is longer than
+// cmd.exe takes.
 //
 // The command starts cmd.exe itself. Left to start the batch file, Windows
 // would run whatever program COMSPEC names, which need not read the line as
@@ -42,8 +38,8 @@ func Command(ctx context.Context, program string, args []string) (*exec.Cmd, err
 		return nil, err
 	}
 	// The last unit is the NUL that ends the string.
-	if len(units)-1 > longestLine {
-		return nil, syscall.E2BIG
+	if length := len(units) - 1; length > longestLine {
+		return nil, &LineError{Length: length}
 	}
 	system, err := windows.GetSystemDirectory()
 	if err != nil {

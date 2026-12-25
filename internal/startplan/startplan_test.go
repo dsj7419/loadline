@@ -63,8 +63,13 @@ func startIn(workDirs ...string) startplan.Input {
 		Config:         accountMap(),
 		Home:           home,
 		Exists:         func(string) (bool, error) { return true, nil },
-		SharedSettings: sharedSettings,
+		SharedSettings: shared(sharedSettings),
 	}
+}
+
+// shared is an Input's SharedSettings that finds path.
+func shared(path string) func() (string, error) {
+	return func() (string, error) { return path, nil }
 }
 
 func mustMake(t *testing.T, in startplan.Input) startplan.Plan {
@@ -395,7 +400,8 @@ func TestMake_UnknownOverrideIsAnError(t *testing.T) {
 		},
 		{
 			"no accounts", "Work", config.Defaults(),
-			`LOADLINE_ACCOUNT "Work" names no account; the accounts with labels are none` + correct,
+			`LOADLINE_ACCOUNT "Work" names no account; the accounts with labels are none` + correct +
+				`; to name the default account, add {"configDir": "~/.claude", "label": "Main"} to accounts`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -500,9 +506,28 @@ func TestMake_BrokenMapIsAnError(t *testing.T) {
 	checkChoice(t, mustMake(t, in), "Team", startplan.ByOverride)
 }
 
+// The default account has its settings anyway, and so has a claude that no
+// account was chosen for. A fault there is no reason to refuse them.
+func TestMake_AsksForTheSharedSettingsOnlyToAddThem(t *testing.T) {
+	broken := errors.New("made-up fault of the settings")
+	for _, tc := range []struct {
+		dir  string
+		want error
+	}{{mainProject, nil}, {noProject, nil}, {workProject, broken}} {
+		in := startIn(tc.dir)
+		in.SharedSettings = func() (string, error) { return "", broken }
+
+		plan, err := startplan.Make(in)
+
+		if !errors.Is(err, tc.want) || (tc.want != nil && !reflect.DeepEqual(plan, startplan.Plan{})) {
+			t.Errorf("in %s, Make = %+v, %v; want the error %v", tc.dir, plan, err, tc.want)
+		}
+	}
+}
+
 func TestMake_NoSharedSettingsLeavesTheFlagOut(t *testing.T) {
 	in := startIn(workProject)
-	in.SharedSettings = ""
+	in.SharedSettings = shared("")
 
 	checkPlan(t, mustMake(t, in), startplan.Plan{
 		Args:    in.Args,

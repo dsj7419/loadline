@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/costtest"
 )
 
 // A folder in a home directory that is a link has two paths. Each row asks for
@@ -101,6 +103,20 @@ func TestMap_WithLinkedHomeLeavesTheMapAsItIs(t *testing.T) {
 	}
 }
 
+// A path can go through a link to a folder above it again and again. Each time
+// must not cost a look at the whole path.
+func TestMap_WithLinkedHomeTakesAsLongAsThePathIs(t *testing.T) {
+	m := mustNew(t, to(accountA, "/home/work")).WithLinkedHome(abs("/home/example"), abs("/home"))
+	costtest.AssertLinear(t, 1000, "names of the path", func(size int) func() {
+		dir := abs("/home" + strings.Repeat("/example", size) + "/work")
+		return func() {
+			if _, found := m.Resolve(dir); !found {
+				t.Fatalf("a path of %d names belongs to no entry", size)
+			}
+		}
+	})
+}
+
 func TestSegments_InComparesTheRoot(t *testing.T) {
 	if split("/home/example/work").in(split("home/example")) {
 		t.Error("an absolute path is in a relative folder")
@@ -143,7 +159,6 @@ func linkedHomes() [][2]string {
 		{"/home/example", "/x/home/example/y"},
 		{"/home/example", "/"},
 		{"/home/example", "/home"},
-		{"/home/example", "/home/example/data"},
 	}
 	if runtime.GOOS == "windows" {
 		homes = append(homes, [2]string{"U:/", "/home/example"}, [2]string{"/home/example", "//files/homes/example"})

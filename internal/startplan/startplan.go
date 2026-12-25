@@ -1,7 +1,8 @@
 // Package startplan decides, for loadline start, which account Claude Code
 // runs in, and with which arguments and environment. It runs nothing, and it
 // reads no file and no environment of its own: what it decides follows from
-// its Input, and from where the home directory named there really is.
+// its Input, and from which folders the paths of the home directory and of the
+// accounts lead to.
 package startplan
 
 import (
@@ -21,6 +22,8 @@ const (
 	// OverrideVar names the variable that chooses an account by its label,
 	// whatever folder Claude Code starts in.
 	OverrideVar = "LOADLINE_ACCOUNT"
+
+	settingsFlag = "--settings"
 )
 
 // Why Make refuses to start Claude Code in the account that was chosen.
@@ -49,9 +52,11 @@ type Input struct {
 	// Exists reports whether there is a folder at path, or why the system does
 	// not say.
 	Exists func(path string) (bool, error)
-	// SharedSettings is the path of the settings file that every account
-	// uses, or empty when there is no such file.
-	SharedSettings string
+	// SharedSettings returns the path of the settings file that every account
+	// uses, or nothing when there is no such file, or why it cannot be found.
+	// Make asks for it only when the default account, which has it anyway, was
+	// not the one chosen.
+	SharedSettings func() (string, error)
 	// FoldEnv says that the names of environment variables ignore letter
 	// case, as they do on Windows.
 	FoldEnv bool
@@ -80,6 +85,10 @@ type Plan struct {
 	Account config.AccountSetting
 	// By says what chose Account.
 	By Reason
+	// Replaced is the path of the shared settings when Args hold them and the
+	// user's own --settings too, and otherwise empty. Claude Code reads the last
+	// one alone and merges nothing, so the shared ones then have no effect.
+	Replaced string
 }
 
 // Make returns the Plan for in. A label in OverrideVar chooses the account.
@@ -90,8 +99,12 @@ type Plan struct {
 // An account that was chosen but cannot be used is an error, and never a Plan
 // for another: its label may be unknown or stand for two accounts, or its
 // folder may be missing or out of the user's reach. Only the default account may
-// lack its folder, which Claude Code makes as it does without Loadline. A fault in the projects of
-// Config is an error as well, unless OverrideVar decides.
+// lack its folder, which Claude Code makes as it does without Loadline. A fault
+// in the projects of Config is an error as well, unless OverrideVar decides, and
+// so is that of SharedSettings, which Make returns as it is.
+//
+// The default account is the one whose folder is <Home>/.claude, by whatever
+// path its entry has it (config.SameConfigDir).
 //
 // Each error says what to correct. Its text can hold a path as the user wrote
 // it, so a caller makes it printable before it shows it on a terminal.
@@ -113,7 +126,7 @@ func Make(in Input) (Plan, error) {
 		Account: account,
 		By:      by,
 	}
-	if dir == config.ResolveConfigDir("", in.Home) {
+	if config.SameConfigDir(dir, config.ResolveConfigDir("", in.Home)) {
 		return plan, nil
 	}
 
@@ -130,10 +143,25 @@ func Make(in Input) (Plan, error) {
 			config.QuoteLabel(account.Label), ErrMissingFolder, folder, index)
 	}
 	plan.Env = append(plan.Env, ConfigDirVar+"="+folder)
-	if in.SharedSettings != "" {
-		plan.Args = slices.Concat([]string{"--settings", in.SharedSettings}, in.Args)
+
+	shared, err := in.SharedSettings()
+	if err != nil {
+		return Plan{}, err
+	}
+	if shared != "" {
+		plan.Args = slices.Concat([]string{settingsFlag, shared}, in.Args)
+		if slices.ContainsFunc(in.Args, givesSettings) {
+			plan.Replaced = shared
+		}
 	}
 	return plan, nil
+}
+
+// givesSettings reports whether arg looks like the option that gives Claude
+// Code its settings. After -- or as another option's value it is none, but to
+// know that would take Claude Code's own list of options.
+func givesSettings(arg string) bool {
+	return arg == settingsFlag || strings.HasPrefix(arg, settingsFlag+"=")
 }
 
 // choose returns the config dir of the account to run in, and what chose it.
@@ -147,8 +175,8 @@ func choose(in Input) (domain.ConfigDir, Reason, error) {
 			return "", ByNothing, fmt.Errorf("%s %w; give each a label of its own in config.json", OverrideVar, err)
 		case err != nil:
 			return "", ByNothing, fmt.Errorf(
-				"%s %w; set it to the label of an account in config.json (accounts[].label), or unset it to let the folder decide",
-				OverrideVar, err)
+				"%s %w; set it to the label of an account in config.json (accounts[].label), or unset it to let the folder decide%s",
+				OverrideVar, err, in.Config.NameDefault(in.Home))
 		}
 		return account.Dir(in.Home), ByOverride, nil
 	}

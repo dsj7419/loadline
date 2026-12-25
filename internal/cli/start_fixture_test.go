@@ -62,6 +62,9 @@ const (
 	// names, and says so just before the file goes.
 	asRobbed  = "robbed of claude"
 	robbedVar = "LOADLINE_TEST_ROBBED"
+	// asWordy is a loadline with an argument more, of four million characters,
+	// which no test could start it with.
+	asWordy = "wordy"
 	// waitedForDrive is the exit code of both when loadline does not end before
 	// the drive answers.
 	waitedForDrive = 119
@@ -81,6 +84,10 @@ var startParts = map[string]func() int{
 	},
 	asRobbed: func() int {
 		return loadline(context.Background(), afterWrite{os.Stderr, func() { _ = os.Remove(os.Getenv(robbedVar)) }})
+	},
+	asWordy: func() int {
+		os.Args = append(os.Args, strings.Repeat("a", 4_000_000))
+		return loadline(context.Background(), os.Stderr)
 	},
 	asLostPhysical: func() int {
 		defer cli.LosePhysicalWorkDir(errLost)()
