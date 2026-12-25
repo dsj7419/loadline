@@ -71,6 +71,11 @@ All notable changes to Loadline are recorded here. The format follows
 - On Windows, install and `loadline doctor` skip a `PATH` entry that names no folder, such as `\\`
   or `\\host`, when they look for Git Bash. They looked for a `git.exe` in it, and could wait for
   seconds while Windows searched the network for that host. (#92)
+- Typed in Git Bash or another MSYS shell, install and `loadline doctor` choose the shell that a
+  Claude Code started from PowerShell or cmd uses in more setups: with Git's `mingw64\bin` ahead of
+  its `cmd` on the Windows `PATH`, in an MSYS2 shell started from Git Bash, from a git alias, and
+  when `.bashrc` puts another git in front. Install could write a status line there that Claude Code
+  could not run. The README says which setups can still differ. (#92)
 - On Linux and macOS, `loadline stop` and `loadline install` count a server that has exited as
   stopped even when its parent process never reaped it, as happens in a container whose first
   process reaps nothing. They used to wait out their full time and say that it still ran. (#93)

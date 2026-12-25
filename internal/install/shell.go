@@ -136,8 +136,10 @@ func bashBesideGit(exists func(string) bool, volume, rest string) bool {
 // them, since Claude Code resolves them against each session's own working
 // directory. The list ends at the first absolute entry that holds git.exe
 // among those the shell detection searches: Claude Code stops at the first
-// git it finds, so it never reaches the entries after that one. It returns
-// nil when workDir is not an absolute Windows path.
+// git it finds, so it never reaches the entries after that one. Inside an
+// MSYS shell the list leaves out the entries in front of the Windows PATH, as
+// searchedEntries does. It returns nil when workDir is not an absolute
+// Windows path.
 func RelativeGitEntries(getenv func(string) string, exists func(string) bool, workDir string) []string {
 	if !isWindowsAbs(workDir) {
 		return nil
@@ -160,11 +162,15 @@ func RelativeGitEntries(getenv func(string) string, exists func(string) bool, wo
 // searchedEntries returns the entries of the Windows PATH that getenv reads,
 // as the shell detection searches them. Inside an MSYS shell, such as Git
 // Bash, it leaves out the folders that shell puts in front of PATH for its
-// own use (msysFolders). Among them is Git's mingw64\bin, with a git.exe
-// that has no bin\bash.exe beside its folder, and a Claude Code started from
-// PowerShell, cmd or the Start menu sees none of them. Without them, install
-// and doctor answer for that Claude Code from whichever terminal they run
-// in, and a status line written from Git Bash keeps working there.
+// own use. Among them is Git's mingw64\bin, with a git.exe that has no
+// bin\bash.exe beside its folder, and a Claude Code started from PowerShell,
+// cmd or the Start menu sees none of them. Without them, install and doctor
+// answer for that Claude Code from whichever terminal they run in, and a
+// status line written from Git Bash keeps working there.
+//
+// They are the entries before the end shellEntriesEnd finds, whichever shell
+// or profile put them there. Where it finds none, as in a shell that shows
+// nothing of the Windows PATH, they are msysFolders, wherever they stand.
 //
 // One of those folders whose git.exe has bash.exe beside it, as MSYS2's
 // usr\bin has with git from pacman, stays: that git leads to the
@@ -175,21 +181,79 @@ func RelativeGitEntries(getenv func(string) string, exists func(string) bool, wo
 // both the answer 0.1.0 gave.
 func searchedEntries(getenv func(string) string, exists func(string) bool) []string {
 	entries := pathEntries(getenv("PATH"))
-	own := msysFolders(getenv("MSYSTEM"), entries, exists)
-	if len(own) == 0 {
+	msystem := getenv("MSYSTEM")
+	if msystem == "" {
 		return entries
 	}
+	if end := shellEntriesEnd(entries, system32(getenv), exists); end > 0 {
+		withBash := slices.DeleteFunc(entries[:end], func(entry string) bool { return !leadsToBash(exists, entry) })
+		return slices.Concat(withBash, entries[end:])
+	}
+	own := msysFolders(msystem, entries, exists)
 	return slices.DeleteFunc(entries, func(entry string) bool {
 		if !isWindowsAbs(entry) {
 			return false
 		}
 		folder := cleanWindows(entry)
-		if !slices.ContainsFunc(own, func(o string) bool { return strings.EqualFold(folder, o) }) {
-			return false
-		}
-		volume, rest := splitWindowsVolume(entry)
-		return !holdsGit(exists, volume, rest) || !bashBesideGit(exists, volume, rest)
+		return slices.ContainsFunc(own, func(o string) bool { return strings.EqualFold(folder, o) }) &&
+			!leadsToBash(exists, entry)
 	})
+}
+
+// shellEntriesEnd returns how many of entries, from the first, MSYS shells
+// put in front of the Windows PATH: those up to the last usr\bin that holds
+// the MSYS runtime and has system32 after it. A shell puts its folders in
+// front with its usr\bin last, and every Windows PATH holds System32. A shell
+// started from another one has the other's folders behind its own, and a
+// profile may put more in front, System32 among them, so the last such
+// usr\bin counts and not the first System32. What stands between it and
+// System32 stays: installers put folders there, as Scoop does with its
+// git.exe for every user.
+//
+// It returns 0 when there is no such usr\bin.
+//
+// A Windows PATH that itself has such a usr\bin ahead of a System32 looks the
+// same as a shell started from another one, so the entries before that
+// usr\bin count as a shell's too.
+func shellEntriesEnd(entries []string, system32 string, exists func(string) bool) int {
+	beforeSystem32 := false
+	for i, entry := range slices.Backward(entries) {
+		if !isWindowsAbs(entry) {
+			continue
+		}
+		folder := cleanWindows(entry)
+		if strings.EqualFold(folder, system32) {
+			beforeSystem32 = true
+		}
+		if !beforeSystem32 {
+			continue
+		}
+		if _, ok := msysRoot(folder, exists); ok {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// system32 returns Windows' System32 folder, as cleanWindows writes it, under
+// the SystemRoot that getenv reads, or under C:\Windows when that is not set
+// to an absolute path.
+func system32(getenv func(string) string) string {
+	root := getenv("SystemRoot")
+	if !isWindowsAbs(root) {
+		root = `C:\Windows`
+	}
+	return cleanWindows(root + `\System32`)
+}
+
+// leadsToBash reports whether the folder that the PATH entry names holds
+// git.exe with bash.exe where Git for Windows keeps it for that git.
+func leadsToBash(exists func(string) bool, entry string) bool {
+	if !isWindowsAbs(entry) {
+		return false
+	}
+	volume, rest := splitWindowsVolume(entry)
+	return holdsGit(exists, volume, rest) && bashBesideGit(exists, volume, rest)
 }
 
 // msysRuntime is the MSYS runtime, which every MSYS shell, Git Bash's among
@@ -199,8 +263,7 @@ const msysRuntime = "msys-2.0.dll"
 // msysFolders returns the folders an MSYS shell puts in front of PATH for its
 // own use, as cleanWindows writes them: the bin folder of the environment
 // msystem names (mingw64\bin for MINGW64), usr\local\bin and usr\bin, under
-// the shell's root. msystem is MSYSTEM, which every MSYS shell sets, and
-// msysFolders returns nil when it is empty.
+// the shell's root. msystem is MSYSTEM, which every MSYS shell sets.
 //
 // The root is the folder above the first usr\bin among entries that holds
 // the MSYS runtime, since the shell puts its own usr\bin ahead of the PATH
@@ -208,20 +271,24 @@ const msysRuntime = "msys-2.0.dll"
 // and for MSYS2 too, which does not set EXEPATH as Git's own launcher does.
 // It returns nil when no entry is such a folder.
 func msysFolders(msystem string, entries []string, exists func(string) bool) []string {
-	if msystem == "" {
-		return nil
-	}
 	for _, entry := range entries {
 		if !isWindowsAbs(entry) {
 			continue
 		}
 		usrBin := cleanWindows(entry)
-		root, ok := cutSuffixFold(usrBin, `\usr\bin`)
-		if ok && exists(usrBin+`\`+msysRuntime) {
+		if root, ok := msysRoot(usrBin, exists); ok {
 			return []string{root + `\` + msystem + `\bin`, root + `\usr\local\bin`, usrBin}
 		}
 	}
 	return nil
+}
+
+// msysRoot returns the folder an MSYS shell is installed in when folder, as
+// cleanWindows writes it, is the usr\bin under it that holds the MSYS runtime,
+// and whether it is.
+func msysRoot(folder string, exists func(string) bool) (root string, found bool) {
+	root, found = cutSuffixFold(folder, `\usr\bin`)
+	return root, found && exists(folder+`\`+msysRuntime)
 }
 
 // cutSuffixFold returns s without suffix, matched without regard to case,
