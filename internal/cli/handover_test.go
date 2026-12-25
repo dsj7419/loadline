@@ -1195,7 +1195,7 @@ func TestInstall_MovesTheServerToAPortAProgramConnectsFromWhereTheSystemAllows(t
 // old running because port, the configured one, takes no server.
 func assertLeftForThePort(t *testing.T, got result, old *fakeLoadline, port int) {
 	t.Helper()
-	want := fmt.Sprintf("loadline: the configured port %d is in use by another program, so no server can start there, and the Loadline server on port %d was left running; "+
+	want := fmt.Sprintf("loadline: another program has the configured port %d, so no server can start there, and the Loadline server on port %d was left running; "+
 		"to move it, set another port in the config, then run loadline install again\n", port, old.port)
 	if got.code != 1 || got.stderr != want {
 		t.Errorf("install = %d, stderr %q\nwant 1 and %q", got.code, got.stderr, want)

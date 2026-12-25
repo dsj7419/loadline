@@ -207,6 +207,11 @@ type Info struct {
 func (c Client) ServerInfo(ctx context.Context) (Info, bool) {
 	ctx, cancel := context.WithTimeout(ctx, c.healthTimeout())
 	defer cancel()
+	return c.serverInfo(ctx)
+}
+
+// serverInfo is ServerInfo, bounded by ctx alone.
+func (c Client) serverInfo(ctx context.Context) (Info, bool) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+healthPath, http.NoBody)
 	if err != nil {
 		return Info{}, false
@@ -263,7 +268,7 @@ func (c Client) healthTimeout() time.Duration {
 }
 
 // PortAnswer is what came of asking a port for a Loadline server's health.
-// With none of the three set, nothing has the port.
+// With none of the four set, nothing has the port.
 type PortAnswer struct {
 	// Server is what a Loadline server says of itself.
 	Server     Info
@@ -273,6 +278,15 @@ type PortAnswer struct {
 	// IsSilent says that something has the port, but says nothing: another
 	// program, or a server that starts or waits for the history.
 	IsSilent bool
+	// IsUnclear says that no connection came about in the time given, as on
+	// a computer that stalls, so that something may have the port or not.
+	IsUnclear bool
+}
+
+// NothingMet reports that no connection to the port came about, refused or
+// not. Whether a server could start there, only trying the port then tells.
+func (a PortAnswer) NothingMet() bool {
+	return a == PortAnswer{} || a.IsUnclear
 }
 
 // AskPort asks what has the port at c's address. It is for a caller that is
@@ -304,7 +318,9 @@ func (c Client) askPortOnce(ctx context.Context) (answer PortAnswer, hungUp bool
 	asking = httptrace.WithClientTrace(asking, &httptrace.ClientTrace{
 		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
 	})
-	server, isLoadline := c.ServerInfo(asking)
+	// A second limit set in there could end the request before this one does,
+	// and the timeout would read as a refusal or a hang-up.
+	server, isLoadline := c.serverInfo(asking)
 	switch {
 	case isLoadline:
 		return PortAnswer{Server: server, IsLoadline: true}, false
@@ -312,7 +328,7 @@ func (c Client) askPortOnce(ctx context.Context) (answer PortAnswer, hungUp bool
 		return PortAnswer{IsOther: true}, false
 	}
 	gaveUp := ctx.Err() != nil
-	return PortAnswer{IsSilent: connected.Load() && gaveUp}, connected.Load() && !gaveUp
+	return PortAnswer{IsSilent: connected.Load() && gaveUp, IsUnclear: !connected.Load() && gaveUp}, connected.Load() && !gaveUp
 }
 
 func (c Client) httpClient() *http.Client {

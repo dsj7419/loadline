@@ -354,7 +354,7 @@ func listenRefusal(ctx context.Context, port int, o ServeOptions, err error) err
 	case o.Port == 0 && !answered() && heldSincePortChange(o.Paths.ServerLock, port): //nolint:contextcheck // it asks for the lock without waiting
 		return nil
 	default:
-		return fmt.Errorf("port %d is in use by another program", port)
+		return takenPortError(port)
 	}
 }
 

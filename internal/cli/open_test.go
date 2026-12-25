@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -375,6 +376,155 @@ func TestOpen_FailsWhenTheServerDoesNotAnswerWithin3s(t *testing.T) {
 	}
 	if n := f.opens.count(); n != 0 {
 		t.Errorf("open opened %d browsers without a server, want none", n)
+	}
+}
+
+// answerHealthAfter serves the fixture's port as a Loadline server that calls
+// wait before each health answer, and starts none of its own.
+func (f *openFixture) answerHealthAfter(wait func(r *http.Request)) {
+	f.t.Helper()
+	serveOnPort(f.t, f.port, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			wait(r)
+			_, _ = io.WriteString(w, `{"app":"loadline"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"code":"0123456789abcdef0123456789abcdef"}`)
+	})
+}
+
+// startsNone fails the test if open starts a server.
+func startsNone(t *testing.T) func(string, ...string) error {
+	t.Helper()
+	return func(string, ...string) error {
+		t.Error("open started a server, want none")
+		return nil
+	}
+}
+
+func TestOpen_GivesASlowServerTimeToAnswer(t *testing.T) {
+	cli.SetServerHealthTimeout(t, hangBound)
+	f := newOpenFixture(t)
+	f.answerHealthAfter(func(*http.Request) { time.Sleep(pastAHooksWait) })
+
+	got := runOpen(t.Context(), f.options(startsNone(t)))
+
+	if got.code != 0 || got.stderr != "" || f.opens.count() != 1 {
+		t.Errorf("open = %d, stderr %q, and opened %d browsers; want 0 and one", got.code, got.stderr, f.opens.count())
+	}
+}
+
+// The server open starts gets as long for each answer: on a computer so slow
+// that every answer takes longer than a hook would wait, asking again and
+// again with a hook's limit would never hear one.
+func TestOpen_GivesTheServerItStartedTimeToAnswer(t *testing.T) {
+	cli.SetServerHealthTimeout(t, hangBound)
+	f := newOpenFixture(t)
+	o := f.options(func(string, ...string) error {
+		f.answerHealthAfter(func(*http.Request) { time.Sleep(pastAHooksWait) })
+		return nil
+	})
+	o.After = f.clock.AfterFunc
+
+	got := runOpen(t.Context(), o)
+
+	if got.code != 0 || got.stderr != "" || f.opens.count() != 1 {
+		t.Errorf("open = %d, stderr %q, and opened %d browsers; want 0 and one", got.code, got.stderr, f.opens.count())
+	}
+}
+
+// A server that has the port but is still starting answers a little later, and
+// open waits for it as it does for one it started itself.
+func TestOpen_WaitsForAServerThatDoesNotAnswerYet(t *testing.T) {
+	cli.SetServerHealthTimeout(t, pastAHooksWait)
+	f := newOpenFixture(t)
+	var asked atomic.Int32
+	f.answerHealthAfter(func(r *http.Request) {
+		if asked.Add(1) == 1 {
+			<-r.Context().Done()
+		}
+	})
+	o := f.options(startsNone(t))
+	o.After = f.clock.AfterFunc
+	done := make(chan openResult, 1)
+	go func() { done <- runOpen(t.Context(), o) }()
+
+	select {
+	case got := <-done:
+		if got.code != 0 || got.stderr != "" || f.opens.count() != 1 {
+			t.Errorf("open = %d, stderr %q, and opened %d browsers; want 0 and one", got.code, got.stderr, f.opens.count())
+		}
+	case <-time.After(hangBound):
+		t.Fatal("open did not take the server's second answer")
+	}
+}
+
+// Without an answer open starts no server, as one may have the port already,
+// and says so when none has come 3 s later.
+func TestOpen_StartsNothingWhileNothingAnswers(t *testing.T) {
+	for name, tt := range map[string]struct {
+		take func(t *testing.T, port int)
+		// healthTimeout is how long open gives each question.
+		healthTimeout time.Duration
+		want          func(port int) string
+	}{
+		"what has the port says nothing": {
+			take:          listenSilently,
+			healthTimeout: pastAHooksWait,
+			want:          func(port int) string { return silentPort(port, pastAHooksWait+serverStartWait) },
+		},
+		"no connection comes about": {
+			take:          func(t *testing.T, _ int) { t.Helper(); cli.ConnectNever(t) },
+			healthTimeout: time.Millisecond,
+			want:          func(port int) string { return unclearPort(port, time.Millisecond) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli.SetServerHealthTimeout(t, tt.healthTimeout)
+			f := newOpenFixture(t)
+			tt.take(t, f.port)
+			o := f.options(startsNone(t))
+			o.After = f.clock.AfterFunc
+			done := make(chan openResult, 1)
+			go func() { done <- runOpen(t.Context(), o) }()
+
+			f.waitArmed(serverStartWait)
+			f.clock.Advance(serverStartWait)
+
+			select {
+			case got := <-done:
+				want := "loadline: " + tt.want(f.port) + "\n"
+				if got.code != 1 || got.stderr != want || f.opens.count() != 0 {
+					t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, %q and none", got.code, got.stderr, f.opens.count(), want)
+				}
+			case <-time.After(hangBound):
+				t.Fatal("open went on waiting after its 3 s")
+			}
+		})
+	}
+}
+
+func TestOpen_NamesAnotherProgramOnThePort(t *testing.T) {
+	f := newOpenFixture(t)
+	serveOnPort(t, f.port, http.NotFound)
+
+	got := runOpen(t.Context(), f.options(startsNone(t)))
+
+	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); got.code != 1 || got.stderr != want {
+		t.Errorf("open = %d, stderr %q; want 1 and %q", got.code, got.stderr, want)
+	}
+}
+
+// Interrupted before it could ask, open cannot tell whether the port is free.
+func TestOpen_StartsNothingOnceInterrupted(t *testing.T) {
+	f := newOpenFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	got := runOpen(ctx, f.options(startsNone(t)))
+
+	if got.code != 1 || !strings.Contains(got.stderr, context.Canceled.Error()) || f.opens.count() != 0 {
+		t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, that it was canceled, and none", got.code, got.stderr, f.opens.count())
 	}
 }
 

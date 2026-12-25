@@ -2414,7 +2414,6 @@ func TestServe_NamesAProgramThatAnswersOnTheNewPortAfterAPortChange(t *testing.T
 // miss it; TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer pins the
 // server's own.
 func TestServe_NamesAProgramThatIsSlowToAnswerOnTheNewPort(t *testing.T) {
-	const pastAHooksWait = 300 * time.Millisecond
 	f := newServeFixture(t)
 	holdHistory(t, f.paths.ServerLock, serverlock.Holder{Port: freePort(t), PID: os.Getpid()})
 	serveOnPort(t, f.port, func(w http.ResponseWriter, r *http.Request) {

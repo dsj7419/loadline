@@ -2,9 +2,9 @@ package cli_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -112,27 +112,119 @@ func TestStatus_NotRunning(t *testing.T) {
 	}
 }
 
-func TestStatus_AnotherProgramOnThePortIsNotLoadline(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("LOADLINE_HOME", home)
-	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	other := &http.Server{
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = io.WriteString(w, `{"app":"something-else"}`)
-		}),
-		ReadHeaderTimeout: time.Second,
-	}
-	go func() { _ = other.Serve(l) }()
-	t.Cleanup(func() { _ = other.Close() })
-	contents := fmt.Sprintf(`{"port":%d}`, portOf(t, l.Addr()))
-	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(contents), 0o600); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+// pastAHooksWait is how long a slow server here takes to answer: longer than
+// the 150 ms a hook gives one.
+const pastAHooksWait = 300 * time.Millisecond
 
-	if got := runStatus(t); got.code != 1 || got.stderr != "loadline is not running\n" {
-		t.Errorf("status = %d, stderr %q; want 1 and %q", got.code, got.stderr, "loadline is not running\n")
+// statusHome is a Loadline home whose config names a free port, and that
+// port.
+func statusHome(t *testing.T) int {
+	t.Helper()
+	port := freePort(t)
+	writeConfigPort(t, loadlineHome(t).DataDir, port)
+	return port
+}
+
+// A server on a busy computer runs, however long it takes to say so. The
+// limit is long here, so that a loaded machine cannot make the answer miss
+// it; TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer pins the commands'
+// own.
+func TestStatus_GivesASlowServerTimeToAnswer(t *testing.T) {
+	cli.SetServerHealthTimeout(t, hangBound)
+	port := statusHome(t)
+	serveOnPort(t, port, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			time.Sleep(pastAHooksWait)
+			_, _ = io.WriteString(w, `{"app":"loadline"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"accounts":[{"label":"Main"}]}`)
+	})
+
+	got := runStatus(t)
+
+	want := "" +
+		"ACCOUNT  WEEK  RESETS  SESSION  STATE  MODEL  CTX\n" +
+		"Main     -     -       -        -      -      -\n"
+	if got.code != 0 || got.stdout != want || got.stderr != "" {
+		t.Errorf("status = %d, stderr %q, stdout:\n%s\nwant 0 and:\n%s", got.code, got.stderr, got.stdout, want)
+	}
+}
+
+// What has the port and does not answer may be a server too busy to, so
+// status does not say that none runs.
+func TestStatus_SaysWhenWhatHasThePortDoesNotAnswer(t *testing.T) {
+	cli.SetServerHealthTimeout(t, pastAHooksWait)
+	port := statusHome(t)
+	listenSilently(t, port)
+
+	got := runStatus(t)
+
+	if want := "loadline: " + silentPort(port, pastAHooksWait) + "\n"; got.code != 1 || got.stderr != want || got.stdout != "" {
+		t.Errorf("status = %d, stdout %q, stderr %q; want 1 and %q", got.code, got.stdout, got.stderr, want)
+	}
+}
+
+// silentPort is what the commands say of a port whose holder has not
+// answered within waited.
+func silentPort(port int, waited time.Duration) string {
+	return fmt.Sprintf("port %d is in use, but what has it did not answer within %v: it may be a Loadline server that is busy, "+
+		"or another program; try again in a moment, or run loadline doctor", port, waited)
+}
+
+// unclearPort is what the commands say of a port that no connection came
+// about to within waited.
+func unclearPort(port int, waited time.Duration) string {
+	return fmt.Sprintf("cannot tell whether a Loadline server runs on port %d: no connection to it came about within %v; "+
+		"try again in a moment, or run loadline doctor", port, waited)
+}
+
+// A computer that stalls can keep even a connection from coming about, while
+// the server runs.
+func TestStatus_SaysWhenItCannotTellWhetherAServerRuns(t *testing.T) {
+	cli.SetServerHealthTimeout(t, time.Millisecond)
+	cli.ConnectNever(t)
+	port := statusHome(t)
+
+	got := runStatus(t)
+
+	if want := "loadline: " + unclearPort(port, time.Millisecond) + "\n"; got.code != 1 || got.stderr != want || got.stdout != "" {
+		t.Errorf("status = %d, stdout %q, stderr %q; want 1 and %q", got.code, got.stdout, got.stderr, want)
+	}
+}
+
+func TestStatus_NamesAnotherProgramOnThePort(t *testing.T) {
+	for name, answer := range map[string]http.HandlerFunc{
+		"it answers": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"app":"something-else"}`)
+		},
+		"it hangs up each time": func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli.SetServerHealthTimeout(t, hangBound)
+			port := statusHome(t)
+			serveOnPort(t, port, answer)
+
+			got := runStatus(t)
+
+			if want := fmt.Sprintf("loadline: port %d is in use by another program\n", port); got.code != 1 || got.stderr != want || got.stdout != "" {
+				t.Errorf("status = %d, stdout %q, stderr %q; want 1 and %q", got.code, got.stdout, got.stderr, want)
+			}
+		})
+	}
+}
+
+// Ctrl+C while status waits is no word on the server.
+func TestStatus_SaysNothingOfAServerItDidNotWaitFor(t *testing.T) {
+	port := statusHome(t)
+	listenSilently(t, port)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var stdout, stderr bytes.Buffer
+
+	code := cli.RunStatus(ctx, cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+
+	if code != 1 || !strings.Contains(stderr.String(), context.Canceled.Error()) || strings.Contains(stderr.String(), "did not answer") {
+		t.Errorf("status = %d, stderr %q; want 1, and that it was canceled alone", code, stderr.String())
 	}
 }

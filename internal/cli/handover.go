@@ -227,11 +227,11 @@ func serverToStop(ctx context.Context, out *printer, o handoverOptions, client f
 		return stopTarget{}, false, fmt.Errorf("another program has the configured port %d, so no server can start there, and the Loadline server on port %d was left running; "+
 			"to move it, stop that program or set another port in the config, then run loadline install again", o.port, holder.Port)
 	case elsewhere:
-		if configured == (forward.PortAnswer{}) && ctx.Err() == nil {
+		if configured.NothingMet() && ctx.Err() == nil {
 			if refusal := tryPort(ctx, o.port); refusal != nil {
 				// A server that a hook has started since may have the port.
 				configured = client.AskPort(ctx)
-				if configured == (forward.PortAnswer{}) {
+				if configured.NothingMet() {
 					return stopTarget{}, false, noServerThereError(o.port, holder.Port, refusal)
 				}
 				return serverToStop(ctx, out, o, client, configured)
@@ -401,13 +401,13 @@ func tryPort(ctx context.Context, port int) error {
 // nothing answers there, for the reason err gives, and that the server on
 // holderPort was left running for it.
 func noServerThereError(port, holderPort int, err error) error {
-	why := fmt.Sprintf("cannot be used (%v)", err)
+	why := fmt.Sprintf("the configured port %d cannot be used (%v)", port, err)
 	switch {
 	case isAccessDenied(err):
-		why = accessDeniedReason
+		why = fmt.Sprintf("the configured port %d %s", port, accessDeniedReason)
 	case isAddrInUse(err):
-		why = "is in use by another program"
+		why = fmt.Sprintf("another program has the configured port %d", port)
 	}
-	return fmt.Errorf("the configured port %d %s, so no server can start there, and the Loadline server on port %d was left running; "+
-		"to move it, set another port in the config, then run loadline install again", port, why, holderPort)
+	return fmt.Errorf("%s, so no server can start there, and the Loadline server on port %d was left running; "+
+		"to move it, set another port in the config, then run loadline install again", why, holderPort)
 }

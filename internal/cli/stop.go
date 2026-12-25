@@ -30,11 +30,16 @@ const (
 	// maxStopAnswer is far more than the server's answer, a small JSON
 	// object.
 	maxStopAnswer = 1 << 10
-	// serverHealthTimeout bounds each check that a server answers, off the
-	// hooks' hot path: a server busy shutting down or starting may take
-	// longer than a hook can wait.
-	serverHealthTimeout = 2 * time.Second
 )
+
+// serverHealthTimeout bounds each check that a server answers, off the
+// hooks' hot path: a server on a busy computer, or one shutting down or
+// starting, may take longer than a hook can wait. Tests replace it.
+var serverHealthTimeout = 2 * time.Second
+
+// serverHTTP sends the requests of status and open. Nil means forward's own
+// client. Tests replace it.
+var serverHTTP *http.Client
 
 // errCannotWatch is why a process cannot be watched to see it exit.
 var errCannotWatch = errors.New("the process cannot be watched")

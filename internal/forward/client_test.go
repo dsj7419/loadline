@@ -768,7 +768,7 @@ func TestAskPort(t *testing.T) {
 			gone := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { _ = listener.Close() }})
 			return gone, "http://" + listener.Addr().String()
 		}, timeout: long},
-		"nothing": {ask: at(closedPortURL(t))},
+		"nothing": {ask: at(closedPortURL(t)), timeout: long},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, url := tt.ask(t)
@@ -777,6 +777,43 @@ func TestAskPort(t *testing.T) {
 			if got := client.AskPort(ctx); got != tt.want {
 				t.Errorf("AskPort() = %+v, want %+v", got, tt.want)
 			}
+		})
+	}
+}
+
+// When the time given is up, no answer tells nothing: neither that the port is
+// free, while no connection came about, as on a computer that stalls, nor
+// that another program hung up. The clock stands still between the waits
+// here, so every limit set for one ask ends at the same instant.
+func TestAskPort_TellsATimeoutFromARefusalAndAHangUp(t *testing.T) {
+	for name, tt := range map[string]struct {
+		connects bool
+		want     forward.PortAnswer
+	}{
+		"no connection comes about":              {want: forward.PortAnswer{IsUnclear: true}},
+		"what takes the connection says nothing": {connects: true, want: forward.PortAnswer{IsSilent: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// The transport goes on waiting for a connection after the
+				// request has given up.
+				ended := t.Context()
+				transport := &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+					if tt.connects {
+						ours, _ := net.Pipe()
+						return ours, nil
+					}
+					<-ended.Done()
+					return nil, ended.Err()
+				}}
+				client := forward.Client{BaseURL: forward.LoopbackURL(1), HTTP: &http.Client{Transport: transport}}
+
+				for range 100 {
+					if got := client.AskPort(t.Context()); got != tt.want {
+						t.Fatalf("AskPort() = %+v, want %+v", got, tt.want)
+					}
+				}
+			})
 		})
 	}
 }
