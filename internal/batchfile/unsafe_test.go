@@ -2,10 +2,19 @@ package batchfile_test
 
 import (
 	"errors"
+	"syscall"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/batchfile"
 )
+
+func TestLineError(t *testing.T) {
+	err := error(&batchfile.LineError{Length: 9000})
+
+	if want := "cmd.exe takes at most 8191 characters for a batch file, and this command line has 9000"; err.Error() != want || !errors.Is(err, syscall.E2BIG) {
+		t.Errorf("the error is %q, want %q, which wraps %v", err, want, syscall.E2BIG)
+	}
+}
 
 func TestCheck(t *testing.T) {
 	const program = `C:\npm\claude.cmd`

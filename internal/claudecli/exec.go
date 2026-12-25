@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/batchfile"
+	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/sessionenv"
 )
@@ -160,12 +161,13 @@ func describe(args []string) string {
 // Loadline, as sessionenv.Strip does, CLAUDE_CONFIG_DIR among them: that
 // session's API key or token would sign claude in as its account, whichever
 // account claude runs for. It then sets CLAUDE_CONFIG_DIR to dir unless dir
-// is defaultDir, where claude looks without being told. A claude that leads
-// back to loadline start, which would choose an account itself, is stopped
-// there by sessionenv.StartsVar. ExecEnv does not modify base.
+// is the folder defaultDir (config.SameConfigDir), where claude looks without
+// being told. A claude that leads back to loadline start, which would choose an
+// account itself, is stopped there by sessionenv.StartsVar. ExecEnv does not
+// modify base.
 func ExecEnv(base []string, dir, defaultDir domain.ConfigDir) []string {
 	env := append(sessionenv.Strip(base), sessionenv.StartsVar+"="+strconv.Itoa(sessionenv.StartLimit))
-	if dir != defaultDir {
+	if !config.SameConfigDir(dir, defaultDir) {
 		env = append(env, configDirVar+"="+string(dir))
 	}
 	return env

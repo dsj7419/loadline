@@ -179,7 +179,7 @@ func Load(path, home string) (Config, error) {
 func readConfig(path string) (data []byte, found bool, err error) {
 	data, err = os.ReadFile(filepath.Clean(path))
 	if errors.Is(err, fs.ErrNotExist) {
-		err = checkAbsent(path)
+		err = CheckAbsent(path)
 		if err == nil {
 			return nil, false, nil
 		}
@@ -190,12 +190,13 @@ func readConfig(path string) (data []byte, found bool, err error) {
 	return data, true, nil
 }
 
-// checkAbsent returns an error when the config file at path, where the system
-// finds nothing, may well be there: behind a link whose target is gone, or on a
-// drive that is. Going on without it could start Claude Code in the wrong
-// account. The errors do not match fs.ErrNotExist, as they stand for no
-// missing config.
-func checkAbsent(path string) error {
+// CheckAbsent returns an error when the file at path, where the system finds
+// nothing, may well be there: behind a link whose target is gone, or on a drive
+// that is. Going on without config.json could start Claude Code in the wrong
+// account, and without the settings that accounts share it would have none of
+// their deny rules. The errors do not match fs.ErrNotExist, as they stand for
+// no missing file.
+func CheckAbsent(path string) error {
 	for {
 		if _, err := os.Lstat(path); err == nil {
 			// The first name on the way up that is there.

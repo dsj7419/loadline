@@ -34,7 +34,9 @@ import (
 // fs.ErrNotExist when there is no such program, and fs.ErrPermission when it
 // may not be run. It wraps neither when, on Unix, the program is there but the
 // interpreter that its #! line names, or the loader of a binary, is missing;
-// the error then says that.
+// the error then says that. It wraps syscall.E2BIG when the arguments are more
+// than the system takes, or than cmd.exe does: then it wraps a BatchLineError
+// too.
 func Run(path string, args, env []string) (int, error) {
 	if !filepath.IsAbs(path) {
 		return 0, fmt.Errorf("start %q: not an absolute path", path)

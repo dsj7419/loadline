@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/pathkey"
 )
 
@@ -78,6 +79,36 @@ func layout(dataDir, configDir string) Paths {
 // that every spelling of one directory maps to the same one.
 func ResolveConfigDir(envValue, home string) domain.ConfigDir {
 	return domain.ConfigDir(pathkey.Key(absConfigDir(envValue, home)))
+}
+
+// SameConfigDir reports whether the keys a and b, as ResolveConfigDir makes
+// them, lead to one folder: they are the same, or the folders are, by a link or
+// an 8.3 name for instance. Folders that cannot be looked at are not the same.
+//
+// It is for whoever runs Claude Code. For any CLAUDE_CONFIG_DIR, that of its
+// default folder too, Claude Code keeps its state in another file than without
+// one, and doesn't know the user's MCP servers there.
+func SameConfigDir(a, b domain.ConfigDir) bool {
+	if a == b {
+		return true
+	}
+	first, err := folderID(string(a))
+	if err != nil {
+		return false
+	}
+	second, err := folderID(string(b))
+	return err == nil && first == second
+}
+
+// folderID returns the ID of the folder that path leads to. os.SameFile would
+// not do: it compares half of the number that ReFS gives a file.
+func folderID(path string) (fsperm.FileID, error) {
+	final, err := finalPath(path)
+	if err != nil {
+		return fsperm.FileID{}, err
+	}
+	entry, err := fsperm.Inspect(final)
+	return entry.ID, err
 }
 
 // absConfigDir returns dir absolute and clean, or <home>/.claude when dir is

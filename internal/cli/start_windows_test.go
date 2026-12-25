@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
@@ -24,14 +26,37 @@ var folderLinks = map[string]func(t *testing.T, f *startFixture, target string) 
 	},
 }
 
-// hide has the system refuse to say anything of folder, though it is there. The
+// otherNames are the ways to write the name of a folder that the system takes
+// for the same one. Each returns the path so written.
+var otherNames = map[string]func(t *testing.T, folder string) string{
+	"another letter case": func(_ *testing.T, folder string) string { return strings.ToUpper(folder) },
+	"an 8.3 name": func(t *testing.T, folder string) string {
+		t.Helper()
+		long, err := windows.UTF16PtrFromString(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		short := make([]uint16, 1024)
+		n, err := windows.GetShortPathName(long, &short[0], uint32(len(short)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := windows.UTF16ToString(short[:n])
+		if strings.EqualFold(filepath.Base(path), filepath.Base(folder)) {
+			skipButInCI(t, "the drive gives %s no 8.3 name", folder)
+		}
+		return path
+	},
+}
+
+// hide has the system refuse to say anything of path, though it is there. The
 // folder above it is for the test alone.
-func hide(t *testing.T, folder string) {
+func hide(t *testing.T, path string) {
 	t.Helper()
-	// The right to read a folder's attributes comes with it, or with the right
-	// to list the folder above.
-	deny(t, folder, "0x80")
-	deny(t, filepath.Dir(folder), "0x1")
+	// The right to read a path's attributes comes with it, or with the right to
+	// list the folder above.
+	deny(t, path, "0x80")
+	deny(t, filepath.Dir(path), "0x1")
 }
 
 // deny takes right, an access mask, from everyone in path's own access list
@@ -139,6 +164,39 @@ func TestStart_RefusesABatchClaudeWithUnsafeArguments(t *testing.T) {
 				"in claudePath in config.json or in the PATH entry that leads there")
 		}
 	})
+}
+
+// It would end with exit code 1, which could be claude's.
+func TestStart_ACommandLineThatIsTooLongForABatchClaude(t *testing.T) {
+	f := newStartFixture(t)
+	shim := f.npmClaude(f.folder("npm"))
+	f.configure(map[string]any{"claudePath": shim})
+
+	got := f.start(f.work, "-p", strings.Repeat("a", 8500))
+
+	f.checkAdvised(got, 126, "; give the prompt on stdin, which claude -p reads, or use Claude Code's native installer and set claudePath in config.json to its claude.exe",
+		"loadline: start "+shim+": cmd.exe takes at most 8191 characters for a batch file, and this command line has ")
+	if len(got.stderr) > 2000 {
+		t.Errorf("start said %d characters, want the prompt left out", len(got.stderr))
+	}
+}
+
+// linkedDefaultFolder puts the default account's folder somewhere else, and in
+// its place a link to it.
+func linkedDefaultFolder(t *testing.T, f *startFixture) (link, target string) {
+	t.Helper()
+	link, target = filepath.Join(f.home, ".claude"), filepath.Join(f.none, "claude-settings")
+	if err := os.Rename(link, target); err != nil {
+		t.Fatal(err)
+	}
+	fspermtest.Junction(t, link, target)
+	return link, target
+}
+
+// settingsLinks are the ways to have the shared settings behind a link. Each
+// returns the link and what it leads to.
+var settingsLinks = map[string]func(t *testing.T, f *startFixture) (link, target string){
+	"the default account's folder": linkedDefaultFolder,
 }
 
 // cmd.exe would run a claude.cmd in the Windows folder instead.

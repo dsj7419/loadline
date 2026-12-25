@@ -226,6 +226,20 @@ func TestTracker_ValuePerPctStartsAgainWhenTheWindowStartsOver(t *testing.T) {
 	w.assertValue(0.2, 1210)
 }
 
+// After a restart an idle session can repeat, once more, a reading from before
+// its window started over. That says nothing against a lower one that is known
+// to be fresher than the count.
+func TestTracker_ValuePerPctStartsAgainBesideAnIdleSessionAfterARestart(t *testing.T) {
+	w := restoredWeek(t, tracker.Config{}, thirtyTo45())
+	w.line(weeklyFrom(5, s2, 45))
+	w.heard(8, 3, 8, s1, 0.5)
+	w.line(weekly(10, 2))
+
+	w.call(1000, s1, 1)
+	w.line(weekly(1001, 12))
+	w.assertValue(0.1, 10)
+}
+
 func TestTracker_ValuePerPctKeepsItsBaseWhenAReadingRepeats(t *testing.T) {
 	w := newWeek(t, tracker.Config{})
 	w.call(5, s1, 5)
@@ -582,6 +596,22 @@ func TestTracker_ValuePerPctDoesNotBeginAtAStalerReading(t *testing.T) {
 
 	w.heard(200, 195, 200, s2, 1)
 	w.lineAfter(201, 12, s2, 910, 51)
+	w.assertValue(0.2, 101)
+}
+
+// A response that came at the very moment of a higher reading is no newer than
+// it.
+func TestTracker_ValuePerPctDoesNotBeginAtAResponseOfThatMoment(t *testing.T) {
+	w := newWeek(t, tracker.Config{})
+	w.line(weeklyFrom(5, s2, 45))
+	w.heard(8, 5, 8, s1, 0.1)
+	w.line(weekly(10, 40))
+	w.call(100, s1, 1)
+	w.line(weekly(101, 46))
+	w.assertNoValue("at the first reading that is newer")
+
+	w.call(200, s1, 1)
+	w.line(weekly(201, 51))
 	w.assertValue(0.2, 101)
 }
 
