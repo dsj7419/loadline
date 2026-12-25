@@ -1,0 +1,25 @@
+{
+  "port": 9000,
+  "openOnStart": "never",
+  "browser": "brave",
+  "appWindow": false,
+  "browserProfile": "default",
+  "idleExitMinutes": 0,
+  "retentionDays": 7,
+  "claudePath": "/opt/example/bin/claude",
+  "alerts": { "weeklyPct": 75.5, "contextPct": 60, "needsYouSeconds": 45 },
+  "accounts": [
+    {
+      "configDir": "~/.claude",
+      "label": " Main ",
+      "plan": "Ultra",
+      "credits": [
+        { "usd": 20, "addedAt": "2026-11-21T12:00:00-08:00" },
+        { "usd": 7.5, "addedAt": "2026-11-22T09:30:00Z" }
+      ]
+    },
+    { "configDir": "~/.claude-work", "label": "Work", "dailyBudgetUSD": 25.5 },
+    { "configDir": "~/.claude-batch", "label": "work" },
+    { "configDir": "~/.claude-other" }
+  ]
+}

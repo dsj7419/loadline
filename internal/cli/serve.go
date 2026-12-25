@@ -146,7 +146,7 @@ func RunServe(ctx context.Context, args []string, stdio IO) int {
 func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 	trust := cmp.Or(o.TrustFrom, trustFrom)
 	failToStart := func(err error) int { return startFailed(stdio, o.Paths.DataDir, trust, err) }
-	cfg, err := config.Load(o.Paths.ConfigFile, o.Home)
+	cfg, err := loadConfigFile(o.Paths.ConfigFile, o.Home)
 	if err != nil {
 		return failToStart(err)
 	}

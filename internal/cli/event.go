@@ -75,9 +75,9 @@ func claudePID(getenv func(string) string) int {
 // loadConfig reads the config file, or gives the defaults when it cannot: a
 // broken config file must not cost Claude Code its hooks or status line.
 func loadConfig(paths config.Paths, home string) config.Config {
-	cfg, err := config.Load(paths.ConfigFile, home)
+	cfg, err := loadConfigFile(paths.ConfigFile, home)
 	if err != nil {
-		return config.Defaults()
+		return defaultConfig()
 	}
 	return cfg
 }
