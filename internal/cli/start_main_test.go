@@ -50,6 +50,12 @@ var (
 // Loadline's or Claude Code's, and writes only the program.
 func builtLoadline(t *testing.T) string {
 	t.Helper()
+	// The go command repeats a test's last result until something that the test
+	// read has changed. It doesn't know what the build below reads, but for the
+	// packages that the test has in it, and those are all but this file.
+	if _, err := os.ReadFile(filepath.Join("..", "..", "cmd", "loadline", "main.go")); err != nil {
+		t.Fatal(err)
+	}
 	buildLoadline.Do(func() {
 		dir, err := os.MkdirTemp("", "built-")
 		if err != nil {
@@ -61,7 +67,8 @@ func builtLoadline(t *testing.T) string {
 		}
 		ctx, cancel := context.WithTimeout(t.Context(), buildLimit)
 		defer cancel()
-		build := exec.CommandContext(ctx, "go", "build", "-o", exe, "github.com/dsj7419/loadline/cmd/loadline") //nolint:gosec // G204: the go command, building this module
+		// GOFLAGS can hold -race, which needs cgo.
+		build := exec.CommandContext(ctx, "go", "build", "-race=false", "-o", exe, "github.com/dsj7419/loadline/cmd/loadline") //nolint:gosec // G204: the go command, building this module
 		build.Env = append(sessionenv.Strip(unsealedEnv), "CGO_ENABLED=0")
 		if output, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("build loadline: %v\n%s", err, output)

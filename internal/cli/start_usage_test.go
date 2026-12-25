@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -55,7 +56,7 @@ func TestStart_ChoiceIgnoresUsage(t *testing.T) {
 				f.env["LOADLINE_ACCOUNT"] = tc.override
 			}
 			usage := serveUsage(t, f, map[string]float64{".claude-work": 100, ".claude-team": 5})
-			requests := usage.requests.Load()
+			connections := usage.countConnections(t)
 
 			// Both have the same config, and the first has nothing else.
 			withUsage := f.loadlineHome
@@ -70,8 +71,8 @@ func TestStart_ChoiceIgnoresUsage(t *testing.T) {
 				t.Errorf("with usage at hand, start ended as\n%+v, claude given %+v, want as without\n%+v, claude given %+v",
 					with.result, with.claude, without.result, without.claude)
 			}
-			if got := usage.requests.Load(); got != requests {
-				t.Errorf("start sent the server %d requests, want none", got-requests)
+			if got := usage.countConnections(t) - connections; got != 1 {
+				t.Errorf("start connected to the server %d times, want never", got-1)
 			}
 			usage.checkShown(t)
 		})
@@ -82,8 +83,28 @@ func TestStart_ChoiceIgnoresUsage(t *testing.T) {
 type usageServer struct {
 	// home is the LOADLINE_HOME that holds the server's token, its history and
 	// a config that names its port.
-	home     string
-	requests atomic.Int64
+	home string
+	// url is where it listens, and connections how many it has taken there.
+	url         string
+	connections atomic.Int64
+}
+
+// countConnections returns how many connections the server has taken, with the
+// one that this makes. It takes them in the order they are made, so when it
+// answers that one it has taken every earlier one.
+func (u *usageServer) countConnections(t *testing.T) int64 {
+	t.Helper()
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, u.url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Close = true
+	response, err := http.DefaultClient.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+	return u.connections.Load()
 }
 
 // serveUsage puts a history in f's LOADLINE_HOME in which each account, by the
@@ -133,12 +154,14 @@ func serveUsage(t *testing.T, f *startFixture, week map[string]float64) *usageSe
 	}
 	listening := httptest.NewUnstartedServer(nil)
 	f.port = portOf(t, listening.Listener.Addr())
-	loadline := server.New(server.Deps{State: state, Token: token, Port: f.port}).Handler()
-	listening.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		u.requests.Add(1)
-		loadline.ServeHTTP(w, r)
-	})
+	listening.Config.Handler = server.New(server.Deps{State: state, Token: token, Port: f.port}).Handler()
+	listening.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			u.connections.Add(1)
+		}
+	}
 	listening.Start()
+	u.url = listening.URL
 	t.Cleanup(listening.Close)
 	f.configure(nil)
 	return u
@@ -152,7 +175,7 @@ func (u *usageServer) checkShown(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(u.home, "loadline.db")); err != nil {
 		t.Errorf("there is no history to read: %v", err)
 	}
-	before := u.requests.Load()
+	before := u.connections.Load()
 
 	got := run(t, "status")
 
@@ -161,7 +184,7 @@ func (u *usageServer) checkShown(t *testing.T) {
 			t.Errorf("status = %d, stderr %q, stdout\n%s\nwant a row like %s", got.code, got.stderr, got.stdout, row)
 		}
 	}
-	if u.requests.Load() == before {
-		t.Error("status sent the server no request, so the count shows nothing")
+	if u.connections.Load() == before {
+		t.Error("status did not connect to the server, so the count shows nothing")
 	}
 }

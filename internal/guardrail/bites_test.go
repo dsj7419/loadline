@@ -419,6 +419,31 @@ func TestCLIProblems_CatchesAHelperTwoHopsAway(t *testing.T) {
 	wantProblem(t, got, "accounts", "runAccounts > creds", "signin.go", "internal/x/doctorlike")
 }
 
+// The running server answers whoever has its token, and package config, which
+// reads it, has the accounts too.
+func TestCLIProblems_CatchesACommandThatReadsTheToken(t *testing.T) {
+	for _, reader := range []string{"ReadToken", "EnsureToken"} {
+		got := cliProblemsOf(cliWithHole(t, map[string]string{
+			"start.go": `package cli
+
+			func runStart([]string) int { return greet() }`,
+			"greet.go": `package cli
+
+			import settings "github.com/dsj7419/loadline/internal/config"
+
+			func greet() int {
+				token, _ := settings.` + reader + `("token")
+				return len(token)
+			}`,
+		}), nil, nil)
+
+		wantProblem(t, got, "start", "runStart > greet", "greet.go", "config."+reader)
+		if len(got) != 1 {
+			t.Errorf("problems %q, want the one for start", got)
+		}
+	}
+}
+
 func TestCLIProblems_CatchesALocalNameThatHidesAFunction(t *testing.T) {
 	got := cliProblemsOf(cliWithHole(t, map[string]string{"start.go": `package cli
 

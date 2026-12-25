@@ -62,10 +62,10 @@ const (
 )
 
 // cliProblems reports each command that Run, in the files of package cli,
-// lets reach a file that imports a package in taint, unless it is exempt; the
-// same of code that runs before every command; each required command that Run
-// lacks, unless it is in notYetBuilt; and each command in notYetBuilt that Run
-// has.
+// lets reach a file that imports a package in taint, or that reads the running
+// server's token, unless it is exempt; the same of code that runs before every
+// command; each required command that Run lacks, unless it is in notYetBuilt;
+// and each command in notYetBuilt that Run has.
 func cliProblems(files map[string]*ast.File, taint map[string]bool, exempt, required, notYetBuilt []string) []string {
 	index := indexDecls(files, taint)
 	run, runFile := index.function("Run")
@@ -82,7 +82,7 @@ func cliProblems(files map[string]*ast.File, taint map[string]bool, exempt, requ
 	// of what the case takes straight from an import.
 	if runFile.usage != "" {
 		problems = append(problems, fmt.Sprintf(
-			"Run is in %s, which imports %s, so any of its cases could read usage: move what needs the import to another file", runFile.name, short(runFile.usage)))
+			"Run is in %s, which %s, so any of its cases could read usage: move what needs that to another file", runFile.name, runFile.usage))
 	}
 	for _, d := range index.startup {
 		what := fmt.Sprintf("%s in %s, which runs before every command,", d.name, d.file.name)
@@ -184,7 +184,9 @@ type cliFile struct {
 	name string
 	// imports are the names the file's imports go by.
 	imports map[string]bool
-	// usage is a package the file imports that reaches usage, or empty.
+	// usage says how the file can reach usage: with a package that it imports,
+	// or with the token that has the running server answer. It is empty when the
+	// file does neither.
 	usage string
 }
 
@@ -214,8 +216,11 @@ func indexDecls(files map[string]*ast.File, taint map[string]bool) declIndex {
 		for _, spec := range files[name].Imports {
 			file.imports[importName(spec)] = true
 			if pkg := unquoted(spec.Path); taint[pkg] {
-				file.usage = pkg
+				file.usage = "imports " + short(pkg)
 			}
+		}
+		if reader := tokenReader(files[name]); reader != "" && file.usage == "" {
+			file.usage = "reads the server's token with " + reader
 		}
 		runsFirst := func(d *decl) {
 			if file.usage == "" {
@@ -252,6 +257,28 @@ func indexDecls(files map[string]*ast.File, taint map[string]bool) declIndex {
 		}
 	}
 	return index
+}
+
+// tokenReader returns the function of package config that file takes to read the
+// running server's token, or nothing.
+func tokenReader(file *ast.File) string {
+	config, reader := "", ""
+	for _, spec := range file.Imports {
+		if unquoted(spec.Path) == module+"internal/config" {
+			config = importName(spec)
+		}
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		use, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if of, ok := use.X.(*ast.Ident); ok && of.Name == config && (use.Sel.Name == "ReadToken" || use.Sel.Name == "EnsureToken") {
+			reader = "config." + use.Sel.Name
+		}
+		return true
+	})
+	return reader
 }
 
 // importName is the name an import goes by: its own, or the last part of the
@@ -423,7 +450,7 @@ func (x declIndex) uses(node ast.Node, file *cliFile, skip map[ast.Node]bool) (s
 }
 
 // usageProblems reports each declaration that node, in file, leads to in a
-// file that imports usage. It goes no further than that file. The code in
+// file that can reach usage. It goes no further than that file. The code in
 // skip is left out, and what names it as the command, or the code, at fault.
 func (x declIndex) usageProblems(what string, node ast.Node, file *cliFile, skip map[ast.Node]bool) []string {
 	type step struct {
@@ -471,8 +498,8 @@ func (x declIndex) usageProblems(what string, node ast.Node, file *cliFile, skip
 		if at.guessed {
 			advice = matchedByName
 		}
-		problems = append(problems, fmt.Sprintf("%s may not reach usage, but leads to %s in %s, which imports %s (%s): %s",
-			what, at.name, at.file.name, short(at.file.usage), strings.TrimPrefix(at.path, " > "), advice))
+		problems = append(problems, fmt.Sprintf("%s may not reach usage, but leads to %s in %s, which %s (%s): %s",
+			what, at.name, at.file.name, at.file.usage, strings.TrimPrefix(at.path, " > "), advice))
 	}
 	return problems
 }

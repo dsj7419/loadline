@@ -19,9 +19,10 @@
 //     package is checked without being listed anywhere.
 //   - The commands. From each command in cli.Run, and from the code that runs
 //     before it, the tests follow every name through package cli, and fail
-//     when one leads to a file that imports a package that reaches usage. A
-//     new command is checked as soon as Run has it. cmd/loadline may take
-//     usage from nowhere but package cli's own commands.
+//     when one leads to a file that imports a package that reaches usage, or
+//     that reads the token which has the running server answer. A new command
+//     is checked as soon as Run has it. cmd/loadline may take usage from
+//     nowhere but package cli's own commands.
 //   - The wording. No text a user reads, in the product or its documents,
 //     matches a phrase in testdata/phrases.txt. That is every string in Go and
 //     in a stylesheet, everything but comments and class attributes in
