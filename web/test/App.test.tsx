@@ -655,15 +655,31 @@ describe('App', () => {
     expect(card.textContent).not.toMatch(/Haiku/);
   });
 
-  it('shows when the session was last active in the detail panel', async () => {
+  it("shows the last activity from the session's own events", async () => {
     const user = userEvent.setup();
     const { send } = renderApp();
-    send(viewOf({ sessions: [sessionOf({ ...waiting, lastSeenAt: '2026-11-21T17:59:30Z' })] }));
+    // A poll listed it just now, long after it last did something.
+    const seen = { lastActivityAt: '2026-11-21T17:59:30Z', lastSeenAt: '2026-11-21T18:00:00Z' };
+    send(viewOf({ sessions: [sessionOf({ ...waiting, ...seen })] }));
     await user.click(screen.getByRole('button', { name: /copper-lantern/ }));
 
-    const dialog = screen.getByRole('dialog');
-    const term = within(dialog).getByText('Last activity');
-    expect(term.parentElement?.textContent).toBe('Last activity17:59 · 30s ago');
+    const fact = within(screen.getByRole('dialog')).getByText('Last activity').parentElement;
+    expect(fact?.textContent).toBe('Last activity17:59 · 30s ago');
+    expect(fact?.querySelector('time')?.dateTime).toBe('2026-11-21T17:59:30Z');
+  });
+
+  it.each([
+    ['exited instead of a process ID', { pid: 0, exited: true }, 'exited'],
+    ['the process ID of a session that runs', { pid: 4242, exited: false }, '4242'],
+    ['a dash while the process is unknown', { pid: 0, exited: false }, '—'],
+  ])('shows %s', async (_, process, text) => {
+    const user = userEvent.setup();
+    const { send } = renderApp();
+    send(viewOf({ sessions: [sessionOf({ ...waiting, state: 'error', ...process })] }));
+    await user.click(screen.getByRole('button', { name: /copper-lantern/ }));
+
+    const fact = within(screen.getByRole('dialog')).getByText('Process').parentElement;
+    expect(fact?.textContent).toBe(`Process${text}`);
   });
 
   it('counts the time in state up each second without a new view', () => {

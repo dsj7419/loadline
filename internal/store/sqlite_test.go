@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -116,8 +117,12 @@ func fullAccount(dir domain.ConfigDir) domain.Account {
 	}
 }
 
-// fullSession is a session with every exported field set, and running and
-// stopped subagent IDs.
+// notKept are the fields of a session that the history leaves out, since the
+// tracker works them out from the others when it restores the session.
+var notKept = []string{"Session.LastActivityAt", "Session.Exited"}
+
+// fullSession is a session with every exported field set but those notKept
+// names, and running and stopped subagent IDs.
 func fullSession(id domain.SessionID) domain.Session {
 	s := domain.Session{
 		ID: id, Dir: dirA, Kind: domain.KindBackground, PID: 4242, Name: "copper-lantern",
@@ -136,8 +141,9 @@ func fullSession(id domain.SessionID) domain.Session {
 
 // assertEveryFieldSet fails the test when a field of v, or of a struct
 // field of v, is its zero value, so that a field added to the domain later
-// cannot slip past the round trip unstored.
-func assertEveryFieldSet(t *testing.T, v any) {
+// cannot slip past the round trip unstored. The fields that except names are
+// known not to be stored.
+func assertEveryFieldSet(t *testing.T, v any, except ...string) {
 	t.Helper()
 	var walk func(rv reflect.Value, path string)
 	walk = func(rv reflect.Value, path string) {
@@ -150,6 +156,9 @@ func assertEveryFieldSet(t *testing.T, v any) {
 				continue
 			}
 			name := path + "." + field.Name
+			if slices.Contains(except, name) {
+				continue
+			}
 			if value.IsZero() {
 				t.Fatalf("the fixture leaves %s unset", name)
 			}
@@ -166,7 +175,7 @@ func TestSQLite_RoundTripRestored(t *testing.T) {
 	ctx := t.Context()
 	account, session := fullAccount(dirA), fullSession(s1)
 	assertEveryFieldSet(t, account)
-	assertEveryFieldSet(t, session)
+	assertEveryFieldSet(t, session, notKept...)
 	request := domain.APIRequest{
 		At: at(17), Session: s1, Model: opus, Input: 1200, Output: 340, CacheRead: 56_000, CacheWrite: 7800, CostUSD: 0.4275,
 		DurationMS: 42_500,

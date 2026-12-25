@@ -179,6 +179,11 @@ type Session struct {
 	StartedAt time.Time
 	// LastSeenAt is the newest hook, poll or status line about the session.
 	LastSeenAt time.Time
+	// LastActivityAt is when the session last did something: its newest hook
+	// or status line, or the poll that last changed its state. A poll that
+	// only lists it, or misses it, does not count. A session known only from
+	// polls was active when it was first seen. The history does not keep it.
+	LastActivityAt time.Time
 	// LastStatusAt is the newest status line.
 	LastStatusAt time.Time
 	// EndedAt is when the session ended; zero unless State is StateEnded.
@@ -187,6 +192,16 @@ type Session struct {
 	// Lost marks a session that ended because it vanished from the poll
 	// and its status line went quiet, rather than through SessionEnd.
 	Lost bool
+	// Exited marks a session whose process has gone. An ended session always
+	// has, a parked one or one in StateError may have, and a session in any
+	// other state has not. PID keeps the process it last ran in, until the
+	// session runs again. The history does not keep it.
+	Exited bool
+	// exitPresumed marks an Exited that nothing has shown yet. The history
+	// does not say whether the process of a failed background session lives
+	// on, so after a restart it is taken to have gone until an event settles
+	// that.
+	exitPresumed bool
 	// Subagents is the number of subagents running.
 	Subagents int
 	// running and stopped are the IDs of the subagents counted as running,

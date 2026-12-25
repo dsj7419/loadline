@@ -498,7 +498,7 @@ func TestApplyPoll_WorkingRecordIsShownHowEverOld(t *testing.T) {
 func TestApplyPoll_ExpiredRecordIsNotRecreated(t *testing.T) {
 	// `claude agents --all` keeps listing a finished background session after
 	// it has left the view.
-	for _, bgState := range []string{"done", "blocked"} {
+	for _, bgState := range []string{"done", "blocked", "failed"} {
 		t.Run(bgState, func(t *testing.T) {
 			h := newHarness(t, tracker.Config{})
 			startedAt := at(0).Add(-time.Hour)
@@ -513,7 +513,7 @@ func TestApplyPoll_ExpiredRecordIsNotRecreated(t *testing.T) {
 				t.Fatal("the record of a session that just finished is not shown")
 			}
 			if _, ok := findSession(pollAt(24*time.Hour), s1); ok {
-				t.Fatal("the session is still shown a day after it was parked")
+				t.Fatal("the session is still shown a day after it finished")
 			}
 			if _, ok := findSession(pollAt(24*time.Hour+5*time.Second), s1); ok {
 				t.Error("the next poll brought the expired session back")
@@ -531,7 +531,8 @@ func TestTracker_FinishedSessionsLeaveADayAfterTheyFinish(t *testing.T) {
 	h.tr.Apply(onDir(hook(0, s3, "Stop"), dirB))
 
 	// The poll keeps listing the parked session, so its LastSeenAt stays
-	// fresh; only the time it finished counts.
+	// fresh; only the time it finished counts, which is also when it was last
+	// active.
 	pollAt := func(d time.Duration) {
 		h.clock.Set(at(0).Add(d))
 		record := backgroundRecord(0, s1, "done", startedAt)
@@ -542,6 +543,10 @@ func TestTracker_FinishedSessionsLeaveADayAfterTheyFinish(t *testing.T) {
 	pollAt(24*time.Hour - time.Second)
 	if got := sessionIDs(h.tr.Snapshot()); len(got) != 3 {
 		t.Fatalf("just under a day later: sessions %v, want all three", got)
+	}
+	if got := h.session(s1); !got.LastSeenAt.Equal(h.clock.Now()) || !got.LastActivityAt.Equal(at(0)) {
+		t.Errorf("the parked session was last seen at %s and last active at %s, want %s and %s",
+			got.LastSeenAt, got.LastActivityAt, h.clock.Now(), at(0))
 	}
 	pollAt(24 * time.Hour)
 	if got := sessionIDs(h.tr.Snapshot()); !slices.Equal(got, []domain.SessionID{s3, s2}) {

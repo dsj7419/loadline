@@ -137,15 +137,23 @@ type SessionView struct {
 	AssignedBy      string `json:"assignedBy"`
 	// Mismatch says that the session runs in another account than the one
 	// Project is assigned to.
-	Mismatch   bool      `json:"mismatch"`
-	PID        int       `json:"pid"`
-	StartedAt  time.Time `json:"startedAt"`
-	StateAt    time.Time `json:"stateAt"`
-	LastSeenAt time.Time `json:"lastSeenAt"`
-	Subagents  int       `json:"subagents"`
-	Model      string    `json:"model"`
-	Effort     string    `json:"effort"`
-	ContextPct float64   `json:"contextPct"`
+	Mismatch bool `json:"mismatch"`
+	// PID is 0 when the process is unknown or has exited.
+	PID int `json:"pid"`
+	// Exited says that the session's process has gone. Of a failed background
+	// session it is taken for granted after a restart, until a poll tells.
+	Exited    bool      `json:"exited"`
+	StartedAt time.Time `json:"startedAt"`
+	StateAt   time.Time `json:"stateAt"`
+	// LastSeenAt is the newest event of any kind about the session, a poll
+	// that only lists it included, and LastActivityAt when it last did
+	// something itself.
+	LastSeenAt     time.Time `json:"lastSeenAt"`
+	LastActivityAt time.Time `json:"lastActivityAt"`
+	Subagents      int       `json:"subagents"`
+	Model          string    `json:"model"`
+	Effort         string    `json:"effort"`
+	ContextPct     float64   `json:"contextPct"`
 	// ContextLeft is how many tokens the context window has left; 0 when its
 	// size is unknown.
 	ContextLeft   int64   `json:"contextLeft"`
@@ -296,7 +304,7 @@ func (t *Tracker) buildView(now time.Time) View {
 	}
 
 	shares := domain.Shares(t.usage.spend, now, t.cfg.ShareWindow)
-	shown := t.shownSessions()
+	shown := t.shownSessions(now)
 	sessions := make([]SessionView, 0, len(shown))
 	alerting.Sessions = make([]domain.Session, 0, len(shown))
 	for _, e := range shown {
@@ -339,12 +347,15 @@ func (t *Tracker) plan(a domain.Account) string {
 	return cmp.Or(t.cfg.Plans[a.Dir], a.Plan)
 }
 
-// shownSessions returns the sessions the view lists, in its order: by state,
-// then the most recently seen first. A session that /clear replaced is left
-// out; its successor continues its row.
-func (t *Tracker) shownSessions() []*sessionEntry {
+// shownSessions returns the sessions the view lists at now, in its order: by
+// state, then the most recently seen first. A session that /clear replaced is
+// left out, as its successor continues its row, and so is a hidden one.
+func (t *Tracker) shownSessions(now time.Time) []*sessionEntry {
 	shown := make([]*sessionEntry, 0, len(t.sessions))
 	for _, e := range t.sessions {
+		if isHidden(e.session, now) {
+			continue
+		}
 		if e.replacedBy != "" && e.session.State == domain.StateEnded {
 			continue
 		}
@@ -417,37 +428,43 @@ func sessionView(e *sessionEntry, account string, share float64, models []ModelT
 	if m.ContextSize > 0 {
 		contextLeft = max(0, m.ContextSize-m.ContextUsed)
 	}
+	pid := s.PID
+	if s.Exited {
+		pid = 0
+	}
 	timeline := make([]TransitionView, len(e.timeline))
 	for i, tr := range e.timeline {
 		timeline[i] = TransitionView{At: viewTime(tr.At), State: tr.State, Reason: tr.Reason}
 	}
 	return SessionView{
-		ID:            s.ID,
-		Dir:           s.Dir,
-		Account:       account,
-		Kind:          s.Kind,
-		State:         s.State,
-		WaitReason:    s.WaitReason,
-		Name:          s.Name,
-		Project:       s.ProjectDir,
-		PID:           s.PID,
-		StartedAt:     viewTime(s.StartedAt),
-		StateAt:       viewTime(s.StateAt),
-		LastSeenAt:    viewTime(s.LastSeenAt),
-		Subagents:     s.Subagents,
-		Model:         cmp.Or(m.Model, m.ModelID),
-		Effort:        m.Effort,
-		ContextPct:    m.ContextPct,
-		ContextLeft:   contextLeft,
-		CostUSD:       m.CostUSD,
-		CacheHitRatio: m.CacheHitRatio,
-		LinesAdded:    m.LinesAdded,
-		LinesRemoved:  m.LinesRemoved,
-		Share:         share,
-		Lost:          s.Lost,
-		Replaces:      e.replaces,
-		Models:        models,
-		Timeline:      timeline,
+		ID:             s.ID,
+		Dir:            s.Dir,
+		Account:        account,
+		Kind:           s.Kind,
+		State:          s.State,
+		WaitReason:     s.WaitReason,
+		Name:           s.Name,
+		Project:        s.ProjectDir,
+		PID:            pid,
+		Exited:         s.Exited,
+		StartedAt:      viewTime(s.StartedAt),
+		StateAt:        viewTime(s.StateAt),
+		LastSeenAt:     viewTime(s.LastSeenAt),
+		LastActivityAt: viewTime(s.LastActivityAt),
+		Subagents:      s.Subagents,
+		Model:          cmp.Or(m.Model, m.ModelID),
+		Effort:         m.Effort,
+		ContextPct:     m.ContextPct,
+		ContextLeft:    contextLeft,
+		CostUSD:        m.CostUSD,
+		CacheHitRatio:  m.CacheHitRatio,
+		LinesAdded:     m.LinesAdded,
+		LinesRemoved:   m.LinesRemoved,
+		Share:          share,
+		Lost:           s.Lost,
+		Replaces:       e.replaces,
+		Models:         models,
+		Timeline:       timeline,
 	}
 }
 

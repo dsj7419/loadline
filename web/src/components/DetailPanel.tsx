@@ -113,11 +113,11 @@ export function DetailPanel({ session, now, stale, notice, onClose }: DetailPane
             <span class="fact-aside"> · {formatRelative(session.startedAt, at)}</span>
           </Fact>
           <Fact term="Last activity">
-            <time dateTime={session.lastSeenAt}>{formatWhen(session.lastSeenAt, at)}</time>
-            <span class="fact-aside"> · {formatRelative(session.lastSeenAt, at)}</span>
+            <time dateTime={session.lastActivityAt}>{formatWhen(session.lastActivityAt, at)}</time>
+            <span class="fact-aside"> · {formatRelative(session.lastActivityAt, at)}</span>
           </Fact>
           <Fact term="Kind">{kindLabels[session.kind]}</Fact>
-          <Fact term="Process">{session.pid > 0 ? String(session.pid) : '—'}</Fact>
+          <Fact term="Process">{processText(session)}</Fact>
           <Fact term="Session ID" wide>
             <code>{session.id}</code>
           </Fact>
@@ -136,6 +136,13 @@ export function DetailPanel({ session, now, stale, notice, onClose }: DetailPane
       </div>
     </div>
   );
+}
+
+function processText({ exited, pid }: SessionView): string {
+  if (exited) {
+    return 'exited';
+  }
+  return pid > 0 ? String(pid) : '—';
 }
 
 // Moves focus round to the other end of the dialog when Tab would leave it.

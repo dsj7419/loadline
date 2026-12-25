@@ -2,8 +2,10 @@ package store_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -382,6 +384,405 @@ func TestRestart_ASessionWhoseRowCouldNotBeReadMeanwhile(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The history keeps no time of the last activity. A run that restores a session
+// dates it by what the session itself did, however long it was listed after.
+func TestTracker_RestoredSessionsTakeTheirLastActivityFromTheirOwnEvents(t *testing.T) {
+	record := func(sec int) domain.Poll {
+		return domain.Poll{At: at(sec), Dir: dirA, Session: s1, Kind: domain.KindBackground, BgState: "failed", StartedAt: at(-3600)}
+	}
+	for name, tc := range map[string]struct {
+		play func(tr *tracker.Tracker)
+		want time.Time
+	}{
+		"its last status line came before it failed": {
+			play: func(tr *tracker.Tracker) {
+				tr.Apply(domain.Status{At: at(-90), Dir: dirA, Session: s1})
+				tr.ApplyPoll(dirA, at(-60), []domain.Poll{record(-60)})
+				tr.ApplyPoll(dirA, at(0), []domain.Poll{record(0)})
+			},
+			want: at(-60),
+		},
+		"its last status line came after its state changed": {
+			play: func(tr *tracker.Tracker) {
+				tr.Apply(domain.Hook{At: at(-60), Dir: dirA, Session: s1, PID: 4242, Name: "UserPromptSubmit"})
+				tr.Apply(domain.Status{At: at(-30), Dir: dirA, Session: s1})
+				tr.ApplyPoll(dirA, at(0), []domain.Poll{{At: at(0), Dir: dirA, Session: s1, PID: 4242, Status: "busy"}})
+			},
+			want: at(-30),
+		},
+		"it ended by its own hook": {
+			play: func(tr *tracker.Tracker) {
+				tr.Apply(domain.Hook{At: at(-90), Dir: dirA, Session: s1, PID: 4242, Name: "UserPromptSubmit"})
+				tr.Apply(domain.Hook{At: at(-60), Dir: dirA, Session: s1, PID: 4242, Name: "SessionEnd"})
+				tr.ApplyPoll(dirA, at(0), []domain.Poll{{At: at(0), Dir: dirA, Session: s1, PID: 4242, Status: "idle"}})
+			},
+			want: at(-60),
+		},
+		"it never had a status line": {
+			play: func(tr *tracker.Tracker) {
+				tr.ApplyPoll(dirA, at(-60), []domain.Poll{record(-60)})
+				tr.ApplyPoll(dirA, at(0), []domain.Poll{record(0)})
+			},
+			want: at(-60),
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			ranOn := run(t, s, 0, tc.play)
+			restarted := run(t, s, 3600, func(*tracker.Tracker) {})
+
+			for when, v := range map[string]tracker.View{"before the restart": ranOn, "after it": restarted} {
+				if len(v.Sessions) != 1 {
+					t.Fatalf("%s: sessions %+v, want s1", when, v.Sessions)
+				}
+				got := v.Sessions[0]
+				if !got.LastActivityAt.Equal(tc.want) || !got.LastSeenAt.Equal(at(0)) {
+					t.Errorf("%s: last active at %s and last seen at %s, want %s and %s",
+						when, got.LastActivityAt, got.LastSeenAt, tc.want, at(0))
+				}
+			}
+		})
+	}
+}
+
+// failedADayAgo has a background session with a high context fail 25 hours
+// before 0 s, its process living on, and has a second run of the server find
+// it a minute before 0 s.
+func failedADayAgo(t *testing.T, s *store.SQLite) {
+	t.Helper()
+	const failed = -25 * 3600
+	run(t, s, failed, func(tr *tracker.Tracker) {
+		tr.Apply(domain.Status{At: at(failed - 10), Dir: dirA, Session: s1, PID: 4242, Metrics: domain.Metrics{ContextPct: 90, CostUSD: 3}})
+		tr.ApplyPoll(dirA, at(failed-5), []domain.Poll{backgroundEntry(failed-5, 4242, "working", "busy")})
+		tr.Apply(domain.Hook{At: at(failed), Dir: dirA, Session: s1, PID: 4242, Name: "StopFailure"})
+	})
+	v := run(t, s, -60, func(tr *tracker.Tracker) {
+		tr.ApplyPoll(dirA, at(-60), []domain.Poll{backgroundEntry(-60, 4242, "working", "idle")})
+	})
+	assertFailedADayAgo(t, "before the restart", v)
+}
+
+// backgroundEntry is s1 as a poll of dirA at sec lists it: a background
+// session that started 26 hours before 0 s.
+func backgroundEntry(sec, pid int, bgState, status string) domain.Poll {
+	return domain.Poll{
+		At: at(sec), Dir: dirA, Session: s1, Kind: domain.KindBackground, PID: pid,
+		BgState: bgState, Status: status, StartedAt: at(-26 * 3600),
+	}
+}
+
+// assertFailedADayAgo checks that v shows the session of failedADayAgo as it
+// was, in process 4242 and with its context alert.
+func assertFailedADayAgo(t *testing.T, when string, v tracker.View) {
+	t.Helper()
+	if len(v.Sessions) != 1 {
+		t.Fatalf("%s: %d sessions, want one", when, len(v.Sessions))
+	}
+	got := v.Sessions[0]
+	if got.State != domain.StateError || !got.StateAt.Equal(at(-25*3600)) || !got.LastActivityAt.Equal(at(-25*3600)) ||
+		got.ContextPct != 90 || got.CostUSD != 3 {
+		t.Errorf("%s: %v since %s, last active at %s, context %v%%, cost $%v; want it failed and last active at %s, 90%% and $3",
+			when, got.State, got.StateAt, got.LastActivityAt, got.ContextPct, got.CostUSD, at(-25*3600))
+	}
+	if got.PID != 4242 || got.Exited {
+		t.Errorf("%s: process %d, exited %t; want it running in process 4242", when, got.PID, got.Exited)
+	}
+	if len(v.Alerts) != 1 || v.Alerts[0].Kind != domain.AlertContextHigh || v.Alerts[0].Session != s1 {
+		t.Errorf("%s: alerts %+v, want one, for its context", when, v.Alerts)
+	}
+}
+
+// assertNothingShown checks that v has no session and no alert.
+func assertNothingShown(t *testing.T, when string, v tracker.View) {
+	t.Helper()
+	if len(v.Sessions) != 0 || len(v.Alerts) != 0 {
+		t.Errorf("%s: sessions %+v and alerts %+v, want none", when, v.Sessions, v.Alerts)
+	}
+}
+
+// Whether the process of a failed session lives on is not in the history. A
+// restart must not take the session for finished before a poll has said.
+func TestRestart_KeepsALivingSessionThatFailedOverADayAgo(t *testing.T) {
+	for _, tc := range []struct{ name, bgState, status string }{
+		{"listed as working, its turn over", "working", "idle"},
+		{"listed as idle", "", "idle"},
+		{"listed as working, in an unknown status", "working", "paused"},
+		{"listed as failed", "failed", "idle"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, _ := openStore(t)
+			failedADayAgo(t, s)
+			listed := func(sec int) func(*tracker.Tracker) {
+				return func(tr *tracker.Tracker) {
+					tr.ApplyPoll(dirA, at(sec), []domain.Poll{backgroundEntry(sec, 4242, tc.bgState, tc.status)})
+				}
+			}
+
+			assertFailedADayAgo(t, "after the first poll", run(t, s, 5, listed(5)))
+			assertNothingShown(t, "restarted again, before a poll", run(t, s, 60, func(*tracker.Tracker) {}))
+			assertFailedADayAgo(t, "after the poll that followed", run(t, s, 65, listed(65)))
+		})
+	}
+
+	t.Run("at work again", func(t *testing.T) {
+		s, _ := openStore(t)
+		failedADayAgo(t, s)
+		atWork := func(sec int) func(*tracker.Tracker) {
+			return func(tr *tracker.Tracker) {
+				tr.ApplyPoll(dirA, at(sec), []domain.Poll{backgroundEntry(sec, 4242, "working", "busy")})
+			}
+		}
+		run(t, s, 5, atWork(5))
+		v := run(t, s, 65, atWork(65))
+		if len(v.Sessions) != 1 || len(v.Alerts) != 1 {
+			t.Fatalf("%d sessions and alerts %+v, want one of each", len(v.Sessions), v.Alerts)
+		}
+		if got := v.Sessions[0]; got.State != domain.StateWorking || !got.StateAt.Equal(at(5)) || got.ContextPct != 90 || got.CostUSD != 3 {
+			t.Errorf("%v since %s, context %v%%, cost $%v; want it working since the first poll, 90%% and $3",
+				got.State, got.StateAt, got.ContextPct, got.CostUSD)
+		}
+	})
+}
+
+// While no poll succeeds, no run shows the session and each keeps it, so the
+// first poll that lists its process finds all it had.
+func TestRestart_KeepsAFailedSessionUntilAPollSucceeds(t *testing.T) {
+	for name, tc := range map[string]struct {
+		listed []domain.Poll
+		lives  bool
+	}{
+		"its process lives on":      {[]domain.Poll{backgroundEntry(185, 4242, "failed", "idle")}, true},
+		"its record has no process": {[]domain.Poll{backgroundEntry(185, 0, "failed", "")}, false},
+		"its record is gone":        {nil, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			failedADayAgo(t, s)
+			for _, sec := range []int{5, 65, 125} {
+				assertNothingShown(t, "with no poll", run(t, s, sec, func(*tracker.Tracker) {}))
+			}
+
+			v := run(t, s, 185, func(tr *tracker.Tracker) { tr.ApplyPoll(dirA, at(185), tc.listed) })
+			if tc.lives {
+				assertFailedADayAgo(t, "after the first poll", v)
+			} else {
+				assertNothingShown(t, "after the first poll", v)
+			}
+		})
+	}
+}
+
+// assertKeptItsHistory checks that s1, which failedADayAgo left, is the only
+// session shown, with the start, context and cost it had.
+func assertKeptItsHistory(t *testing.T, when string, v tracker.View) {
+	t.Helper()
+	if len(v.Sessions) != 1 {
+		t.Fatalf("%s: %d sessions, want one", when, len(v.Sessions))
+	}
+	if got := v.Sessions[0]; !got.StartedAt.Equal(at(-26*3600)) || got.ContextPct != 90 || got.CostUSD != 3 || got.Exited {
+		t.Errorf("%s: %v, exited %t, started at %s, context %v%%, cost $%v; want it running, started at %s, 90%% and $3",
+			when, got.State, got.Exited, got.StartedAt, got.ContextPct, got.CostUSD, at(-26*3600))
+	}
+}
+
+// Resumed in another account while no server ran, a session is still listed by
+// the old one, as a failure without a process. The accounts are polled side by
+// side, and whichever answers first must not cost it its history.
+func TestRestart_KeepsAnOldFailureThatRunsInAnotherAccount(t *testing.T) {
+	oldAccount := func(tr *tracker.Tracker) {
+		tr.ApplyPoll(dirA, at(5), []domain.Poll{backgroundEntry(5, 0, "failed", "")})
+	}
+	itsAccount := func(tr *tracker.Tracker) {
+		resumed := backgroundEntry(5, 77, "working", "idle")
+		resumed.Dir, resumed.StartedAt = dirB, at(-600)
+		tr.ApplyPoll(dirB, at(5), []domain.Poll{resumed})
+	}
+	for name, polls := range map[string][]func(*tracker.Tracker){
+		"the old account answers first": {oldAccount, itsAccount},
+		"its own account answers first": {itsAccount, oldAccount},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			failedADayAgo(t, s)
+			play := func(tr *tracker.Tracker) {
+				for _, poll := range polls {
+					poll(tr)
+					tr.Snapshot()
+				}
+			}
+			for _, when := range []string{"after a restart", "after another"} {
+				v := run(t, s, 5, play)
+				assertKeptItsHistory(t, when, v)
+				if got := v.Sessions[0]; got.Dir != dirB || got.PID != 77 {
+					t.Errorf("%s: process %d in %s, want 77 in %s", when, got.PID, got.Dir, dirB)
+				}
+			}
+		})
+	}
+}
+
+// One listing can miss a session that lives.
+func TestRestart_KeepsAnOldFailureThatOnePollMissed(t *testing.T) {
+	s, _ := openStore(t)
+	failedADayAgo(t, s)
+	v := run(t, s, 35, func(tr *tracker.Tracker) {
+		tr.ApplyPoll(dirA, at(5), nil)
+		assertNothingShown(t, "after the poll that missed it", tr.Snapshot())
+		tr.ApplyPoll(dirA, at(35), []domain.Poll{backgroundEntry(35, 4242, "failed", "idle")})
+	})
+	assertFailedADayAgo(t, "after the next poll", v)
+}
+
+// The record of a resumed session starts when it was resumed. If its process
+// went without a turn, that makes an old failure look young, and no poll may
+// take it for a session that has failed just now.
+func TestRestart_ShowsNoOldFailureWithAYoungRecord(t *testing.T) {
+	const resumed = -2 * 3600
+	record := func(sec, pid int, status string) []domain.Poll {
+		p := backgroundEntry(sec, pid, "failed", status)
+		p.StartedAt = at(resumed)
+		return []domain.Poll{p}
+	}
+	s, _ := openStore(t)
+	failedADayAgo(t, s)
+	run(t, s, resumed, func(tr *tracker.Tracker) {
+		tr.Apply(domain.Hook{At: at(resumed), Dir: dirA, Session: s1, PID: 88, Name: "SessionStart", Source: "resume"})
+		tr.ApplyPoll(dirA, at(resumed+5), record(resumed+5, 88, "idle"))
+	})
+	run(t, s, 65, func(tr *tracker.Tracker) {
+		for _, sec := range []int{5, 35, 65} {
+			tr.ApplyPoll(dirA, at(sec), record(sec, 0, ""))
+			assertNothingShown(t, fmt.Sprintf("after the poll at %d s", sec), tr.Snapshot())
+		}
+	})
+	kept := load(t, s, at(-60*days)).Sessions
+	if len(kept) != 1 || !kept[0].StateAt.Equal(at(-25*3600)) || kept[0].Metrics.ContextPct != 90 || kept[0].Metrics.CostUSD != 3 {
+		t.Errorf("the history holds %+v, want its row failed since %s, at 90%% and $3", kept, at(-25*3600))
+	}
+}
+
+// The history keeps a failed session for its whole retention, and Claude Code
+// lists its record for as long. Neither may bring back a month of failures.
+func TestRestart_ShowsNoOldFailureUntilItsProcessShows(t *testing.T) {
+	const month = 30
+	oldID := func(day int) domain.SessionID { return domain.SessionID(fmt.Sprintf("old-%02d", day)) }
+	failedAgo := func(id domain.SessionID, hours int) domain.Session {
+		s := domain.NewSession(id, dirA, at(-(hours+1)*3600))
+		s.Kind, s.PID, s.State, s.StateAt = domain.KindBackground, 4242, domain.StateError, at(-hours*3600)
+		s.LastSeenAt, s.LastStatusAt = at(-hours*3600), at(-hours*3600-60)
+		s.Metrics = domain.Metrics{ContextPct: 90, CostUSD: 3}
+		return s
+	}
+	record := func(sec int, s domain.Session) domain.Poll {
+		return domain.Poll{At: at(sec), Dir: dirA, Session: s.ID, Kind: domain.KindBackground, BgState: "failed", StartedAt: s.StartedAt}
+	}
+	recent := failedAgo("recent", 1)
+	withMonth := func(t *testing.T) (*store.SQLite, []domain.Session) {
+		t.Helper()
+		s, _ := openStore(t)
+		must(t, s.UpsertSession(t.Context(), recent))
+		old := make([]domain.Session, 0, month)
+		for day := range month {
+			old = append(old, failedAgo(oldID(day), day*24+25))
+			must(t, s.UpsertSession(t.Context(), old[day]))
+		}
+		return s, old
+	}
+	assertOnlyRecent := func(t *testing.T, when string, v tracker.View) {
+		t.Helper()
+		if len(v.Sessions) != 1 || v.Sessions[0].ID != recent.ID || !v.Sessions[0].Exited || len(v.Alerts) != 0 {
+			t.Errorf("%s: %d sessions and alerts %+v, want only the one that failed an hour ago, and no alert", when, len(v.Sessions), v.Alerts)
+		}
+	}
+
+	t.Run("the first poll finds one of them alive", func(t *testing.T) {
+		s, old := withMonth(t)
+		alive := old[12]
+		v := run(t, s, 0, func(tr *tracker.Tracker) {
+			assertOnlyRecent(t, "before a poll", tr.Snapshot())
+			polls := []domain.Poll{record(5, recent)}
+			for _, o := range old {
+				p := record(5, o)
+				if o.ID == alive.ID {
+					p.PID, p.Status = 4242, "idle"
+				}
+				polls = append(polls, p)
+			}
+			tr.ApplyPoll(dirA, at(5), polls)
+		})
+		if len(v.Sessions) != 2 || len(v.Alerts) != 1 {
+			t.Fatalf("after the poll: %d sessions and alerts %+v, want the recent one and %s, with its alert", len(v.Sessions), v.Alerts, alive.ID)
+		}
+		got := v.Sessions[slices.IndexFunc(v.Sessions, func(s tracker.SessionView) bool { return s.ID != recent.ID })]
+		if got.ID != alive.ID || !got.StateAt.Equal(alive.StateAt) || got.ContextPct != 90 || got.CostUSD != 3 || got.Exited || got.PID != 4242 {
+			t.Errorf("shown again: %+v, want %s failed since %s, in process 4242, at 90%% and $3", got, alive.ID, alive.StateAt)
+		}
+		if a := v.Alerts[0]; a.Kind != domain.AlertContextHigh || a.Session != alive.ID {
+			t.Errorf("alert %+v, want the context of %s", a, alive.ID)
+		}
+		// Seen anew at each restart, the others would never leave the history.
+		must(t, s.Prune(t.Context(), at(-10*days)))
+		if kept := load(t, s, at(-60*days)).Sessions; len(kept) != 11 {
+			t.Errorf("%d sessions kept of the last ten days, want 11: the recent one, nine of those days and %s", len(kept), alive.ID)
+		}
+	})
+
+	t.Run("no poll succeeds", func(t *testing.T) {
+		s, old := withMonth(t)
+		for _, sec := range []int{0, 60} {
+			assertOnlyRecent(t, "with no poll", run(t, s, sec, func(*tracker.Tracker) {}))
+		}
+		run(t, s, days, func(tr *tracker.Tracker) {
+			assertNothingShown(t, "a day later", tr.Snapshot())
+			if tr.HasLive() || tr.HasLiveIn(dirA) {
+				t.Error("old failures count as live, which would keep the server up for good")
+			}
+			if got := tr.KnownDirs(); !slices.Equal(got, []domain.ConfigDir{dirA}) {
+				t.Errorf("known dirs %v, want their account polled still", got)
+			}
+		})
+		if kept := load(t, s, at(-60*days)).Sessions; len(kept) != len(old)+1 {
+			t.Errorf("%d sessions kept, want all %d", len(kept), len(old)+1)
+		}
+	})
+}
+
+// A session that vanished was last active when it last did something, and not
+// when a poll missed it, however often the server restarts.
+func TestRestart_KeepsTheLastActivityOfALostSession(t *testing.T) {
+	const active = -14 * 3600
+	hookAt := func(sec int, name string) domain.Hook {
+		return domain.Hook{At: at(sec), Dir: dirA, Session: s1, PID: 4242, Name: name}
+	}
+	for name, events := range map[string][]domain.Event{
+		"a status line was its last act":     {hookAt(active-60, "UserPromptSubmit"), domain.Status{At: at(active), Dir: dirA, Session: s1}},
+		"a change of state was its last act": {domain.Status{At: at(active - 60), Dir: dirA, Session: s1}, hookAt(active, "PermissionRequest")},
+		"its start is all that is known":     {hookAt(active, "SessionStart")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			run(t, s, active, func(tr *tracker.Tracker) {
+				for _, e := range events {
+					tr.Apply(e)
+				}
+			})
+			missed := run(t, s, 0, func(tr *tracker.Tracker) { tr.ApplyPoll(dirA, at(0), nil) })
+			restarted := run(t, s, 600, func(*tracker.Tracker) {})
+
+			for when, v := range map[string]tracker.View{"missed by a poll": missed, "after a restart": restarted} {
+				if len(v.Sessions) != 1 {
+					t.Fatalf("%s: %d sessions, want one", when, len(v.Sessions))
+				}
+				got := v.Sessions[0]
+				if !got.Lost || !got.StateAt.Equal(at(0)) || !got.LastActivityAt.Equal(at(active)) || !got.LastSeenAt.Equal(at(active)) {
+					t.Errorf("%s: lost %t since %s, last active at %s and last seen at %s; want lost since %s, and both %s",
+						when, got.Lost, got.StateAt, got.LastActivityAt, got.LastSeenAt, at(0), at(active))
+				}
+			}
+		})
 	}
 }
 
