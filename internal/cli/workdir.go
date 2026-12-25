@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -38,19 +40,50 @@ func findTypedWorkDir() (string, error) {
 		return "", err
 	}
 	path := filepath.Clean(typed)
-	if path == typed {
-		return path, nil
+	if path != typed {
+		if err := leadsHere(path); err != nil {
+			return "", fmt.Errorf("%s reads as another folder than the one it leads to: %w", typed, err)
+		}
 	}
-	here, err := os.Stat(".")
+	return path, nil
+}
+
+// errUntold is why nobody knows whether a path leads here.
+var errUntold = errors.New("the system does not say which folder it is")
+
+// pathOfHere returns path, which was found with err for the folder this process
+// works in, unless it is known to lead to no folder or to another one. When a
+// folder is deleted or renamed while a process works in it, macOS goes on to
+// give the path that it had, and another folder can be there by now.
+func pathOfHere(path string, err error) (string, error) {
 	if err != nil {
 		return "", err
+	}
+	err = leadsHere(path)
+	if err == nil || errors.Is(err, fs.ErrPermission) || errors.Is(err, errUntold) {
+		return path, nil
+	}
+	return "", err
+}
+
+// leadsHere returns why path does not lead to the folder this process works in,
+// or why nobody can tell.
+func leadsHere(path string) error {
+	here, err := os.Stat(".")
+	if err != nil {
+		return err
 	}
 	there, err := os.Stat(path)
 	if err != nil {
-		return "", err
+		return err
 	}
-	if !os.SameFile(here, there) {
-		return "", fmt.Errorf("%s reads as another folder than the one it leads to", typed)
+	if os.SameFile(here, there) {
+		return nil
 	}
-	return path, nil
+	// Windows lets a process work in a folder that the user may not open. Then
+	// SameFile takes it for another folder than itself.
+	if again, err := os.Stat("."); err != nil || !os.SameFile(here, again) {
+		return fmt.Errorf("%s: %w", path, errUntold)
+	}
+	return fmt.Errorf("%s leads to another folder", path)
 }

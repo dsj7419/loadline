@@ -4,6 +4,7 @@ package cli_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -60,23 +61,76 @@ func TestStart_ReadsPWDAsAPath(t *testing.T) {
 	checkRan(t, f.start(f.none), plain(link+"/.."), "")
 }
 
-// asDeletedFolder is the part of a loadline whose folder was deleted under it.
-const asDeletedFolder = "deleted folder"
+// These are the parts of a loadline whose folder is deleted under it, whose
+// folder is deleted and made again, whose folder is moved to movedVar and made
+// again, and whose folder's own path is closed to the user.
+const (
+	asDeletedFolder  = "deleted folder"
+	asReplacedFolder = "replaced folder"
+	asMovedFolder    = "moved folder"
+	asClosedFolder   = "closed folder"
+
+	movedVar = "LOADLINE_TEST_MOVED"
+)
 
 func init() {
-	startParts[asDeletedFolder] = func() int {
-		if err := os.Remove(os.Getenv("PWD")); err != nil { //nolint:gosec // G703: a folder of the test's own
-			fmt.Fprintln(os.Stderr, err)
-			return 1
+	for part, change := range map[string]func(dir string) error{
+		asDeletedFolder: os.Remove,
+		asReplacedFolder: func(dir string) error {
+			return errors.Join(os.Remove(dir), os.Mkdir(dir, 0o700)) //nolint:gosec // G703: a folder of the test's own
+		},
+		asMovedFolder: func(dir string) error {
+			return errors.Join(os.Rename(dir, os.Getenv(movedVar)), os.Mkdir(dir, 0o700)) //nolint:gosec // G703: folders of the test's own
+		},
+		asClosedFolder: func(dir string) error {
+			return os.Chmod(filepath.Dir(dir), 0) //nolint:gosec // G703: a folder of the test's own
+		},
+	} {
+		startParts[part] = func() int {
+			if err := change(os.Getenv("PWD")); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				return 1
+			}
+			return loadline(context.Background(), os.Stderr)
 		}
-		return loadline(context.Background(), os.Stderr)
 	}
 }
 
+// Only on Linux and macOS: Windows lets nobody delete or rename a folder that a
+// process works in.
 func TestStart_InADeletedFolderRefuses(t *testing.T) {
 	f := newStartFixture(t)
 
 	checkRefused(t, f.startAs(asDeletedFolder, f.work), 125, "no such file or directory")
+
+	f.folder("srv", "acme", "harbor-api")
+	// The folder that has its name by then is another one.
+	checkRefused(t, f.startAs(asReplacedFolder, f.work), 125, "cannot find out which folder this is: ")
+}
+
+// The folder has gone from Work's projects, whatever took its place there.
+func TestStart_InAMovedFolder(t *testing.T) {
+	f := newStartFixture(t)
+	moved := filepath.Join(f.none, "moved")
+	f.env[movedVar] = moved
+
+	checkRan(t, f.startAs(asMovedFolder, f.work), plain(moved), "")
+}
+
+// Nothing says then that the path leads elsewhere. Only Linux is sure to name
+// such a folder at all.
+func TestStart_InAFolderThatCannotBeLookedAt(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the system may not name a folder that the user may not look at")
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("root can look at every file")
+	}
+	f := newStartFixture(t)
+	above := filepath.Dir(f.work)
+	t.Cleanup(func() { _ = os.Chmod(above, 0o700) })
+
+	checkRan(t, f.startAs(asClosedFolder, f.work), f.on(".claude-work", f.work), "loadline: account Work (Client work)\n")
 }
 
 // Only the settings file itself says that there is none. One that start cannot

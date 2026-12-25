@@ -159,7 +159,8 @@ func absoluteHome() (string, error) {
 	return home, nil
 }
 
-// planStart decides how to run claude in the working folder.
+// planStart decides how to run claude in the working folder. A path of the
+// folder that no longer leads to it is as good as not found.
 //
 // It goes by the folder's path without links first. Where that cannot be found,
 // the path the user went there by could be a link into a project, and a folder
@@ -168,8 +169,8 @@ func absoluteHome() (string, error) {
 // LOADLINE_ACCOUNT names the account, the other path is in a project itself, or
 // there are no projects.
 func planStart(cfg config.Config, home string, args []string) (startplan.Plan, error) {
-	physical, physicalErr := physicalWorkDir()
-	typed, typedErr := typedWorkDir()
+	physical, physicalErr := pathOfHere(physicalWorkDir())
+	typed, typedErr := pathOfHere(typedWorkDir())
 	plan, err := startplan.Make(startplan.Input{
 		// One that was not found is empty, and in no project.
 		WorkDirs:       []string{physical, typed},

@@ -36,6 +36,8 @@ const (
 	// startPortVar is the port that process takes where a command would take
 	// the default one.
 	startPortVar = "LOADLINE_TEST_PORT"
+	physicalVar  = "LOADLINE_TEST_PHYSICAL"
+	typedVar     = "LOADLINE_TEST_TYPED"
 )
 
 const (
@@ -48,6 +50,9 @@ const (
 	// folder without links, and asLost of one that finds no path at all.
 	asLostPhysical = "lost physical folder"
 	asLost         = "lost folder"
+	// asMisled is that of a loadline that finds the paths in physicalVar and
+	// typedVar for its folder, wherever they lead.
+	asMisled = "misled"
 	// asStuck is that of a loadline that Ctrl+C reaches as it looks for the
 	// path of its folder without links, on a drive that never answers. For
 	// asAnsweredLate the drive does answer, once loadline has ended.
@@ -77,6 +82,10 @@ var startParts = map[string]func() int{
 	asLost: func() int {
 		defer cli.LosePhysicalWorkDir(errLost)()
 		defer cli.LoseTypedWorkDir(errLost)()
+		return loadline(context.Background(), os.Stderr)
+	},
+	asMisled: func() int {
+		defer cli.SetWorkDirs(os.Getenv(physicalVar), os.Getenv(typedVar))()
 		return loadline(context.Background(), os.Stderr)
 	},
 	asStuck: func() int { return interruptedAtTheDrive(nil) },

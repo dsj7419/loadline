@@ -265,6 +265,16 @@ func LosePhysicalWorkDir(err error) (restore func()) {
 	return func() { physicalWorkDir = previous }
 }
 
+// SetWorkDirs makes loadline start find physical as the path of its folder
+// without links, and typed as the one the user went there by, and returns what
+// undoes it.
+func SetWorkDirs(physical, typed string) (restore func()) {
+	previousPhysical, previousTyped := physicalWorkDir, typedWorkDir
+	physicalWorkDir = func() (string, error) { return physical, nil }
+	typedWorkDir = func() (string, error) { return typed, nil }
+	return func() { physicalWorkDir, typedWorkDir = previousPhysical, previousTyped }
+}
+
 // BeforePhysicalWorkDir makes loadline start call f before it looks for the
 // path of its folder without links, and returns what undoes it.
 func BeforePhysicalWorkDir(f func()) (restore func()) {

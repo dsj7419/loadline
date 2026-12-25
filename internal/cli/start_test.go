@@ -211,6 +211,41 @@ func TestStart_AFolderThatCannotBeFoundRefuses(t *testing.T) {
 	checkRefused(t, f.startAs(asLost, f.work), 125, errLost.Error())
 }
 
+// A folder can be deleted or renamed while a shell is in it, and another one
+// made in its place. macOS then goes on to give the path that the folder had.
+func TestStart_APathThatNoLongerLeadsHere(t *testing.T) {
+	f := newStartFixture(t)
+	gone := filepath.Join(filepath.Dir(f.work), "gone")
+	for _, tc := range []struct {
+		name, dir, physical, typed string
+		// want is what claude is given, or nil when it is not to run, and
+		// notice what start says of it.
+		want   *fakeclaude.Report
+		notice string
+	}{
+		{name: "both lead nowhere", dir: f.none, physical: gone, typed: gone},
+		{name: "both lead to another folder", dir: f.none, physical: f.work, typed: f.work},
+		{name: "each leads to another folder", dir: f.main, physical: f.work, typed: f.team},
+		{name: "the one without links leads to another folder", dir: f.work, physical: f.team, typed: f.work, want: new(f.on(".claude-work", f.work)), notice: "loadline: account Work (Client work)\n"},
+		{name: "the one without links leads nowhere", dir: f.team, physical: gone, typed: f.team, want: new(f.on(".claude-team", f.team)), notice: "loadline: account Team\n"},
+		{name: "the user's leads to another folder", dir: f.none, physical: f.none, typed: f.work, want: new(plain(f.none))},
+		{name: "the user's leads nowhere", dir: f.none, physical: f.none, typed: gone, want: new(plain(f.none))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f.t = t
+			f.env[physicalVar], f.env[typedVar] = tc.physical, tc.typed
+
+			got := f.startAs(asMisled, tc.dir)
+
+			if tc.want == nil {
+				checkRefused(t, got, 125, "cannot find out which folder this is: ", tc.physical, "LOADLINE_ACCOUNT")
+				return
+			}
+			checkRan(t, got, *tc.want, tc.notice)
+		})
+	}
+}
+
 // Without the user's home directory or Loadline's own, the accounts could be
 // other ones than the user's.
 func TestStart_WithoutAHomeRefuses(t *testing.T) {

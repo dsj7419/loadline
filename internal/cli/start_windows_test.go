@@ -1,7 +1,9 @@
 package cli_test
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
@@ -26,13 +28,40 @@ var folderLinks = map[string]func(t *testing.T, f *startFixture, target string) 
 // folder above it is for the test alone.
 func hide(t *testing.T, folder string) {
 	t.Helper()
-	open := "(A;OICI;FA;;;" + fspermtest.UserSID(t) + ")"
 	// The right to read a folder's attributes comes with it, or with the right
 	// to list the folder above.
-	for path, right := range map[string]string{folder: "0x80", filepath.Dir(folder): "0x1"} {
-		fspermtest.SetAccessList(t, path, "D:P(D;;"+right+";;;WD)"+open)
-		t.Cleanup(func() { fspermtest.SetAccessList(t, path, "D:P"+open) })
+	deny(t, folder, "0x80")
+	deny(t, filepath.Dir(folder), "0x1")
+}
+
+// deny takes right, an access mask, from everyone in path's own access list
+// until the test ends, and leaves the user the rest.
+func deny(t *testing.T, path, right string) {
+	t.Helper()
+	rest := "(A;OICI;FA;;;" + fspermtest.UserSID(t) + ")"
+	fspermtest.SetAccessList(t, path, "D:P(D;;"+right+";;;WD)"+rest)
+	t.Cleanup(func() { fspermtest.SetAccessList(t, path, "D:P"+rest) })
+}
+
+// Windows lets a process work in a folder that the user may not open, and then
+// does not tell which folder it is. Nothing says that its path leads elsewhere.
+func TestStart_InAFolderThatCannotBeOpened(t *testing.T) {
+	f := newStartFixture(t)
+	const synchronize = "0x100000"
+	deny(t, f.work, synchronize)
+
+	checkRan(t, f.start(f.work), f.on(".claude-work", f.work), "loadline: account Work (Client work)\n")
+}
+
+func TestStart_InAFolderOnAShare(t *testing.T) {
+	f := newStartFixture(t)
+	share := `\\localhost\` + strings.Replace(f.work, ":", "$", 1)
+	if _, err := os.Stat(share); err != nil {
+		t.Skipf("this computer does not share its drives with the user: %v", err)
 	}
+	f.configure(map[string]any{"projects": []map[string]string{project(share, "Work")}})
+
+	checkRan(t, f.start(share), f.on(".claude-work", share), "loadline: account Work (Client work)\n")
 }
 
 // npmClaude makes a claude.cmd as npm installs it, which runs the stand-in for
