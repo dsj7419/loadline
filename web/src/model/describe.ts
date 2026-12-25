@@ -1,7 +1,8 @@
 import { isTimestamp } from '../api/guard';
 import type { SessionState, SessionView, WindowView } from '../api/types';
 import { needsYouSince } from './alerts';
-import { formatDuration, formatPct, formatRelative, formatReset } from './format';
+import { formatDuration, formatPct, formatRelative, formatReset, formatTokens } from './format';
+import { modelLabel } from './models';
 
 // The words the page puts to sessions and rate-limit windows.
 
@@ -37,6 +38,32 @@ const idLength = 8;
 /** What the page calls a session: its name, or the start of its ID. */
 export function sessionTitle(session: SessionView): string {
   return session.name !== '' ? session.name : session.id.slice(0, idLength);
+}
+
+/** A session's model, and its effort as it follows the model; null when it has none. */
+export type ModelText = {
+  readonly model: string;
+  readonly effort: string | null;
+};
+
+/**
+ * What the page says of a session's model: Opus 5.5, then · xhigh, or a dash
+ * for a model not known yet. The two are apart because a row sets the effort
+ * in a quieter colour.
+ */
+export function modelText(session: SessionView): ModelText {
+  return {
+    model: session.model !== '' ? modelLabel(session.model) : '—',
+    effort: session.effort !== '' ? `· ${session.effort}` : null,
+  };
+}
+
+/**
+ * The tokens left in a context window, as they follow its percentage: · 138k
+ * left. Null for 0, which stands for a window of unknown size.
+ */
+export function contextLeftText(left: number): string | null {
+  return left > 0 ? `· ${formatTokens(left)} left` : null;
 }
 
 /**

@@ -21,6 +21,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/batchfile"
+	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
@@ -197,6 +199,8 @@ func checkClaude(ctx context.Context, claudeVersion func(context.Context) (strin
 	switch {
 	case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):
 		return Check{Name: name, Status: Fail, Detail: "not found; install Claude Code, or set claudePath in the Loadline config"}
+	case errors.Is(err, claudecli.ErrRelativeClaudePath), errors.Is(err, claudecli.ErrClaudeInWorkDir), errors.Is(err, batchfile.ErrUnsafe):
+		return Check{Name: name, Status: Fail, Detail: err.Error()}
 	case err != nil:
 		return Check{Name: name, Status: Fail, Detail: fmt.Sprintf("failed: %v", err)}
 	}

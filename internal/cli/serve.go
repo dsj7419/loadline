@@ -146,7 +146,7 @@ func RunServe(ctx context.Context, args []string, stdio IO) int {
 func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 	trust := cmp.Or(o.TrustFrom, trustFrom)
 	failToStart := func(err error) int { return startFailed(stdio, o.Paths.DataDir, trust, err) }
-	cfg, err := config.Load(o.Paths.ConfigFile, o.Home)
+	cfg, err := loadConfigFile(o.Paths.ConfigFile, o.Home)
 	if err != nil {
 		return failToStart(err)
 	}
@@ -497,14 +497,6 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, port in
 	s.srv = server.New(deps)
 	s.poller.OnPoll = s.srv.NotePoll
 	return s
-}
-
-// claudeRunner runs the claude binary the config names. Claude Code's
-// default config dir comes from the home directory alone: the server may
-// have been started by another account's hook, and inherited that
-// account's CLAUDE_CONFIG_DIR, which polling the default dir must clear.
-func claudeRunner(cfg config.Config, home string) claudecli.Exec {
-	return claudecli.Exec{Path: cfg.ClaudePath, DefaultDir: config.ResolveConfigDir("", home)}
 }
 
 // configuredAccounts is what the config says of its accounts: the config dir

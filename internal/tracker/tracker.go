@@ -439,7 +439,7 @@ func (t *Tracker) applyToSession(e domain.Event, id domain.SessionID, dir domain
 	if after.State == domain.StateEnded && before.State != domain.StateEnded {
 		entry.responses.ended()
 	}
-	if h, ok := e.(domain.Hook); ok && startsProcess(h) {
+	if h, ok := e.(domain.Hook); ok && h.StartsProcess() {
 		entry.responses.started(h.PID)
 	}
 	if !known {
@@ -449,14 +449,6 @@ func (t *Tracker) applyToSession(e domain.Event, id domain.SessionID, dir domain
 	}
 	t.link(entry)
 	return entry
-}
-
-// startsProcess reports whether h is the session's own SessionStart from a
-// process that has just begun it, starting up or resuming it. Claude Code also
-// fires SessionStart when a process clears or compacts its session, and goes
-// on as the same process.
-func startsProcess(h domain.Hook) bool {
-	return h.Name == "SessionStart" && h.AgentID == "" && (h.Source == "startup" || h.Source == "resume")
 }
 
 // subjectOf returns the session, account and time an event is about, and
@@ -493,15 +485,7 @@ func opensSession(e domain.Event) bool {
 }
 
 func finishedLongAgo(p domain.Poll) bool {
-	if p.PID != 0 || p.StartedAt.IsZero() {
-		return false
-	}
-	switch p.BgState {
-	case "done", "blocked", "stopped", "failed":
-		return p.At.Sub(p.StartedAt) > finishedKeep
-	default:
-		return false
-	}
+	return p.Finished() && p.PID == 0 && !p.StartedAt.IsZero() && p.At.Sub(p.StartedAt) > finishedKeep
 }
 
 func appendTransition(timeline []domain.Transition, tr domain.Transition) []domain.Transition {

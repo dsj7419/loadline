@@ -20,7 +20,12 @@ import (
 
 const (
 	stopPath = "/api/stop"
-	// stopAskTimeout bounds the stop request itself.
+	diagPath = "/api/diag"
+	// maxDiagAnswer is far more than the server's diagnostics, a few hundred
+	// bytes.
+	maxDiagAnswer = 64 << 10
+	// stopAskTimeout bounds the stop request itself, and the one that finds
+	// out whether the server would take it.
 	stopAskTimeout = 5 * time.Second
 	// maxStopAnswer is far more than the server's answer, a small JSON
 	// object.
@@ -97,6 +102,18 @@ func stopServer(ctx context.Context, client forward.Client, after timer.AfterFun
 		return stopOutcome{kind: failed, err: err}
 	}
 	return awaitStop(ctx, client, pid, after, wait)
+}
+
+// refusesToken reports whether the server at client's address refuses
+// client's token, as one of another installation does, and stops nothing to
+// find out: it asks for the server's diagnostics, which every version gives
+// for its own token alone.
+func refusesToken(ctx context.Context, client forward.Client) bool {
+	ctx, cancel := context.WithTimeout(ctx, stopAskTimeout)
+	defer cancel()
+	_, err := client.Get(ctx, diagPath, maxDiagAnswer)
+	var refused *forward.StatusError
+	return errors.As(err, &refused) && refused.Code == http.StatusUnauthorized
 }
 
 // askToStop asks the server to stop, and returns the process its answer
@@ -187,10 +204,10 @@ func runStopCommand(ctx context.Context, args []string, stdio IO) int {
 		return fail(stdio, err)
 	}
 	if *port == 0 {
-		// Without a home directory, Load refuses only an account that names
-		// its config dir from home, and says so.
+		// Without a home directory, Load refuses only a config that names a
+		// folder from home, and says so.
 		home, _ := os.UserHomeDir()
-		cfg, err := config.Load(paths.ConfigFile, home)
+		cfg, err := loadConfigFile(paths.ConfigFile, home)
 		if err != nil {
 			return fail(stdio, err)
 		}

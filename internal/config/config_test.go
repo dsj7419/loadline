@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -9,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dsj7419/loadline/internal/config"
 )
@@ -160,6 +163,46 @@ func TestLoad_ReadsEveryDocumentedKey(t *testing.T) {
 	}
 }
 
+// testdata/config-0.1.json sets every key that 0.1.x reads. Two of its
+// accounts share a label but for its case, which 0.1.x takes.
+func TestLoad_ZeroOneConfigLoadsUnchanged(t *testing.T) {
+	want := config.Config{
+		Port:            9000,
+		OpenOnStart:     config.OpenNever,
+		Browser:         "brave",
+		AppWindow:       false,
+		BrowserProfile:  config.ProfileDefault,
+		IdleExitMinutes: 0,
+		RetentionDays:   7,
+		ClaudePath:      "/opt/example/bin/claude",
+		Alerts:          config.AlertSettings{WeeklyPct: 75.5, ContextPct: 60, NeedsYouSeconds: 45},
+		Accounts: []config.AccountSetting{
+			{ConfigDir: "~/.claude", Label: "Main", Plan: "Ultra", Credits: []config.CreditGrant{
+				{USD: 20, AddedAt: time.Date(2026, 11, 21, 20, 0, 0, 0, time.UTC)},
+				{USD: 7.5, AddedAt: time.Date(2026, 11, 22, 9, 30, 0, 0, time.UTC)},
+			}},
+			{ConfigDir: "~/.claude-work", Label: "Work", DailyBudgetUSD: 25.5},
+			{ConfigDir: "~/.claude-batch", Label: "work"},
+			{ConfigDir: "~/.claude-other"},
+		},
+	}
+
+	got, err := config.Load(filepath.Join("testdata", "config-0.1.json"), home)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	// A time read from JSON keeps the offset it was written with, which
+	// DeepEqual would compare; the moment is what matters.
+	for _, account := range got.Accounts {
+		for i := range account.Credits {
+			account.Credits[i].AddedAt = account.Credits[i].AddedAt.UTC()
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Load = %+v, want %+v", got, want)
+	}
+}
+
 func TestLoad_PartialFileOverridesOnlySetKeys(t *testing.T) {
 	got := mustLoad(t, `{"accounts":[{"configDir":`+q(t, abs(".claude"))+`,"label":"Main"}],"browser":"brave","appWindow":true}`)
 
@@ -218,6 +261,7 @@ func TestLoad_RejectsUnknownKey(t *testing.T) {
 		"inside alerts":   {`{"alerts":{"weekly":90}}`, "weekly"},
 		"inside accounts": {`{"accounts":[{"configDir":"/x","lable":"X"}]}`, "lable"},
 		"inside credits":  {`{"accounts":[{"configDir":"/x","credits":[{"usd":5,"added":"2026-11-21T12:00:00Z"}]}]}`, "added"},
+		"inside projects": {`{"projects":[{"path":"~/x","acount":"X"}]}`, "acount"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := config.Load(writeConfig(t, tc.contents), home)
@@ -280,10 +324,18 @@ func TestLoad_CreditGrantValidation(t *testing.T) {
 		"a null date":      {`[{"usd":20,"addedAt":null}]`, "accounts[1].credits[0].addedAt must be set"},
 		"a date with no offset": {
 			`[{"usd":20,"addedAt":"2026-11-21T12:00:00"}]`,
-			`credit addedAt "2026-11-21T12:00:00" is not a time with its offset, such as "2026-11-21T12:00:00-08:00"`,
+			`accounts[1].credits[0].addedAt: "2026-11-21T12:00:00" is not a time with its offset, such as "2026-11-21T12:00:00-08:00"`,
 		},
-		"a date alone":     {`[{"usd":20,"addedAt":"2026-11-21"}]`, `credit addedAt "2026-11-21" is not a time`},
-		"a number of days": {`[{"usd":20,"addedAt":3}]`, "credit addedAt 3 is not a time"},
+		"a date alone":     {`[{"usd":20,"addedAt":"2026-11-21"}]`, `accounts[1].credits[0].addedAt: "2026-11-21" is not a time with its offset`},
+		"a number of days": {`[{"usd":20,"addedAt":3}]`, "accounts[1].credits[0].addedAt: must be a string, not a number"},
+		"a second grant": {
+			`[{"usd":20,"addedAt":"2026-11-21T12:00:00Z"},{"usd":20,"addedAt":["` + "\u202e" + `"]}]`,
+			"accounts[1].credits[1].addedAt: must be a string, not an array",
+		},
+		"characters that act on the terminal": {
+			`[{"usd":20,"addedAt":"` + "\u009b2J\u202e" + `\u001b"}]`,
+			`accounts[1].credits[0].addedAt: "\u009b2J\u202e\x1b" is not a time with its offset`,
+		},
 		"text for dollars": {`[{"usd":"20","addedAt":"2026-11-21T12:00:00Z"}]`, "usd"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -293,6 +345,9 @@ func TestLoad_CreditGrantValidation(t *testing.T) {
 			}
 			if !strings.Contains(err.Error(), tc.wantMessage) {
 				t.Errorf("error %q does not contain %q", err, tc.wantMessage)
+			}
+			if strings.ContainsFunc(err.Error(), func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf) }) {
+				t.Errorf("error %q prints a control or format character as it is", err)
 			}
 		})
 	}
@@ -366,6 +421,122 @@ func TestLoad_AccountLabel(t *testing.T) {
 	_, err := config.Load(writeConfig(t, account(strings.Repeat("é", 33))), home)
 	if want := "accounts[1].label is 33 characters, more than 32"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("Load of a 33-character label: error %v, want one containing %q", err, want)
+	}
+}
+
+// secondAccount returns a config whose second account has value for key.
+func secondAccount(t *testing.T, key, value string) string {
+	t.Helper()
+	return `{"accounts":[{"configDir":` + q(t, abs(".claude")) + `},{"configDir":` + q(t, abs(".claude-b")) + `,"` + key + `":` + q(t, value) + `}]}`
+}
+
+// A purpose is one line on the account's card, read as its label is.
+func TestLoad_PurposeTrimmedAndCapped(t *testing.T) {
+	for name, tc := range map[string]struct{ purpose, want string }{
+		"a phrase":                     {"Client work, in the EU", "Client work, in the EU"},
+		"a phrase in spaces":           {" \tClient work \n", "Client work"},
+		"blank":                        {" \t\n", ""},
+		"40 characters":                {strings.Repeat("é", 40), strings.Repeat("é", 40)},
+		"40 characters inside spaces":  {"  " + strings.Repeat("x", 40) + "  ", strings.Repeat("x", 40)},
+		"a no-break space around them": {"\u00a0Research\u00a0", "Research"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := mustLoad(t, secondAccount(t, "purpose", tc.purpose))
+			if got := cfg.Accounts[1].Purpose; got != tc.want {
+				t.Errorf("purpose %q loads as %q, want %q", tc.purpose, got, tc.want)
+			}
+		})
+	}
+
+	_, err := config.Load(writeConfig(t, `{"accounts":[{"configDir":"~/.claude","purpose":`+q(t, strings.Repeat("é", 41))+`}]}`), home)
+	if want := "accounts[0].purpose is 41 characters, more than 40"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("Load of a 41-character purpose: error %v, want one containing %q", err, want)
+	}
+	assertRefusesInvisibleCharacters(t, "purpose")
+	assertTakesJoiners(t, "purpose", 40)
+}
+
+func TestLoad_LabelRefusesControlCharacters(t *testing.T) {
+	assertRefusesInvisibleCharacters(t, "label")
+	assertTakesJoiners(t, "label", 32)
+}
+
+const (
+	// familyEmoji is one picture on the screen, made of four emoji and the
+	// three zero-width joiners between them.
+	familyEmoji = "\U0001f468\u200d\U0001f469\u200d\U0001f467\u200d\U0001f466"
+	// persianWord is an ordinary word that is spelled with a zero-width
+	// non-joiner.
+	persianWord = "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"
+)
+
+// assertTakesJoiners fails the test unless the text of key may hold the two
+// zero-width joiners, which count towards limit as every character does.
+func assertTakesJoiners(t *testing.T, key string, limit int) {
+	t.Helper()
+	fill := strings.Repeat("x", limit-utf8.RuneCountInString(familyEmoji))
+	for name, text := range map[string]string{
+		"a family emoji":                familyEmoji,
+		"a Persian word":                persianWord,
+		"a family emoji at the limit":   fill + familyEmoji,
+		"a joiner that nothing is with": "\u200d",
+	} {
+		t.Run("accepts "+name, func(t *testing.T) {
+			account := mustLoad(t, secondAccount(t, key, text)).Accounts[1]
+			if got := account.Label + account.Purpose; got != text {
+				t.Errorf("the %s %q loads as %q, want it unchanged", key, text, got)
+			}
+		})
+	}
+	t.Run("counts each part of a family emoji", func(t *testing.T) {
+		_, err := config.Load(writeConfig(t, secondAccount(t, key, "x"+fill+familyEmoji)), home)
+
+		want := fmt.Sprintf("accounts[1].%s is %d characters, more than %d", key, limit+1, limit)
+		if err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("Load: error %v, want one that ends in %q", err, want)
+		}
+	})
+}
+
+// assertRefusesInvisibleCharacters fails the test unless a config is refused
+// whose second account has a character within the text of key that shows as
+// none, and that could break or reorder the line it is shown in.
+func assertRefusesInvisibleCharacters(t *testing.T, key string) {
+	t.Helper()
+	for name, char := range map[string]rune{
+		"a line feed":                   '\n',
+		"a tab":                         '\t',
+		"an escape":                     0x1b,
+		"a delete":                      0x7f,
+		"a next line":                   0x85,
+		"a soft hyphen":                 0xad,
+		"a zero-width space":            0x200b,
+		"a left-to-right mark":          0x200e,
+		"a word joiner":                 0x2060,
+		"a line separator":              0x2028,
+		"a paragraph separator":         0x2029,
+		"a right-to-left override":      0x202e,
+		"a byte-order mark":             0xfeff,
+		"a tag outside the first plane": 0xe0041,
+	} {
+		t.Run("refuses "+name, func(t *testing.T) {
+			_, err := config.Load(writeConfig(t, secondAccount(t, key, "Work"+string(char)+"day")), home)
+
+			want := fmt.Sprintf("accounts[1].%s holds the invisible character %U", key, char)
+			if err == nil || !strings.HasSuffix(err.Error(), want) {
+				t.Errorf("Load: error %v, want one that ends in %q", err, want)
+			}
+		})
+	}
+	for name, text := range map[string]string{
+		"letters of other scripts": "Büro 仕事 работа",
+		"an emoji":                 "Work 💼",
+		"a no-break space":         "Client\u00a0work",
+		"a combining accent":       "Cafe\u0301",
+	} {
+		t.Run("accepts "+name, func(t *testing.T) {
+			mustLoad(t, secondAccount(t, key, text))
+		})
 	}
 }
 

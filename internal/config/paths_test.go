@@ -301,7 +301,7 @@ func TestDefaultPaths_TheDataDirectoryOwnsEveryFileTheLayoutPutsThere(t *testing
 		t.Fatalf("DefaultPaths: %v", err)
 	}
 
-	for _, path := range []string{paths.ConfigFile, paths.TokenFile, paths.SpoolDir, paths.DBFile, paths.BrowserProfileDir} {
+	for _, path := range []string{paths.ConfigFile, paths.TokenFile, paths.SpoolDir, paths.DBFile, paths.BrowserProfileDir, paths.ServerLock} {
 		if !datadir.Owns(filepath.Base(path)) {
 			t.Errorf("datadir.Owns(%q) = false, want true", filepath.Base(path))
 		}

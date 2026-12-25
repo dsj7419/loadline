@@ -43,10 +43,11 @@ import (
 //
 // The run is sealed: claude on PATH is a stand-in that fails the run, and
 // the home directory, Claude Code's config dir and Loadline's files are in
-// that folder, with a config naming a port nothing listens on, which is also
-// what the doctor falls back on when it cannot load a config. A test that
-// loses its fake claude or its port, as a mutant of the code under test can
-// make it, then reaches neither the user's claude nor the user's server.
+// that folder, with a config naming a port nothing listens on. Every command
+// takes that port where it would take the default one, as with a config that is
+// missing or cannot be loaded. A test that loses its fake claude or its port, as
+// a mutant of the code under test can make it, then reaches neither the user's
+// claude nor the user's server.
 func TestMain(m *testing.M) {
 	hermetictest.StandIn()
 	exetest.Hold()
@@ -65,10 +66,10 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	restore := cli.TrustFoldersFrom(root)
-	restoreFallback := cli.DoctorFallsBackOn(sealed.Defaults())
+	unsealConfig := cli.SealConfig(sealed.Defaults())
 	goleak.VerifyTestMain(m, goleak.Cleanup(func(code int) {
 		code = sealed.Finish(code)
-		restoreFallback()
+		unsealConfig()
 		restore()
 		_ = os.RemoveAll(root)
 		os.Exit(code)

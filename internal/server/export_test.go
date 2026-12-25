@@ -16,3 +16,14 @@ func SetStreamWriteTimeout(s *Server, d time.Duration) { s.streamWriteTimeout = 
 // ResetNoDeadlineWarning lets the next stream without write deadlines warn
 // again. Call it only while no stream is being served.
 func ResetNoDeadlineWarning() { noDeadlineWarning = sync.Once{} }
+
+// Feeds returns when each feed last delivered something the server accepted,
+// keyed hook, status, otlp and poll. A feed not heard from has the zero time.
+func (s *Server) Feeds() map[string]time.Time {
+	last := s.feeds.times()
+	feeds := make(map[string]time.Time, len(last))
+	for f, at := range last {
+		feeds[feedNames[f]] = at
+	}
+	return feeds
+}

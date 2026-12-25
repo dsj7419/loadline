@@ -49,6 +49,59 @@ func TestInstall_TakesGroupAndOthersOffTheDataDir(t *testing.T) {
 	assertMode0700(t, home)
 }
 
+// Making the data directory private changes its mode and no file's, so it does
+// not let the user read a config whose own mode keeps them out.
+func TestInstall_LeavesTheDataDirWithAConfigItsModeKeepsFromTheUser(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("no mode keeps root out")
+	}
+	for name, flag := range map[string]string{"install": "--yes", "install --dry-run": "--dry-run"} {
+		t.Run(name, func(t *testing.T) {
+			home := sharedHome(t)
+			path := filepath.Join(home, "config.json")
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+			_, denied := os.ReadFile(path)
+
+			got := run(t, "install", "--config-dir", t.TempDir(), flag)
+
+			if want := fmt.Sprintf("loadline: read config %s: %v\n", path, denied); got.code != 1 || got.stderr != want {
+				t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", got.code, got.stderr, want)
+			}
+			if info, err := os.Stat(home); err != nil || info.Mode().Perm() != 0o755 {
+				t.Errorf("%s is %v (%v), want its mode left at 0755", home, info, err)
+			}
+		})
+	}
+}
+
+// A data directory whose own mode keeps the user from what it holds is one
+// that install puts right.
+func TestInstall_RepairsADataDirThatKeepsTheConfigFromTheUser(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("no mode keeps root out")
+	}
+	home := sharedHome(t)
+	path := filepath.Join(home, "config.json")
+	if err := os.Chmod(home, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(home, 0o700) })
+	_, denied := os.ReadFile(path)
+	dir := t.TempDir()
+
+	dry := run(t, "install", "--config-dir", dir, "--dry-run")
+
+	if want := fmt.Sprintf("loadline: read config %s: %v; loadline install puts this right first\n", path, denied); dry.code != 1 || dry.stderr != want {
+		t.Errorf("the dry run = %d, stderr:\n%s\nwant 1 and:\n%s", dry.code, dry.stderr, want)
+	}
+	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
+		t.Errorf("install = %d, stderr %q; want 0", got.code, got.stderr)
+	}
+	assertMode0700(t, home)
+}
+
 func TestServe_TakesGroupAndOthersOffTheDataDir(t *testing.T) {
 	f := newServeFixture(t)
 	data := f.paths.DataDir

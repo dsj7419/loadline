@@ -12,6 +12,7 @@ import (
 
 	"go.uber.org/goleak"
 
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/launch"
 )
@@ -142,7 +143,7 @@ func readPublished(t *testing.T, path, what string) []byte {
 		if err == nil {
 			return data
 		}
-		if !isSharingViolation(err) || time.Now().After(deadline) {
+		if !fspermtest.IsSharingViolation(err) || time.Now().After(deadline) {
 			t.Fatalf("read %s: %v", path, err)
 		}
 		time.Sleep(5 * time.Millisecond)

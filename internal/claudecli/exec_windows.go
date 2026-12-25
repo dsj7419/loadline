@@ -1,20 +1,90 @@
 package claudecli
 
 import (
+	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dsj7419/loadline/internal/batchfile"
 )
 
 // createNoWindow is the CREATE_NO_WINDOW process creation flag.
 const createNoWindow = 0x08000000
 
-// hideWindow keeps claude, or the cmd.exe that runs its npm shim, from
-// flashing a console window each time Loadline polls.
-func hideWindow(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+// skipWorkDirVar is the variable that, set to anything, keeps cmd.exe from
+// looking for a program in the working folder before it looks on PATH.
+const skipWorkDirVar = "NoDefaultCurrentDirectoryInExePath"
+
+// newCommand returns the command that runs the claude at path with args and env,
+// and that the end of ctx kills. It has no console window, which would flash
+// each time Loadline polls.
+//
+// A batch file, such as npm's claude.cmd, runs in cmd.exe, by the line that
+// package batchfile writes, and in the environment that batchEnv makes of env.
+func newCommand(ctx context.Context, path string, args, env []string) (*exec.Cmd, error) {
+	attr := &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	if file := batchfile.FileRun(path); batchfile.Is(file) {
+		cmd, err := batchfile.Command(ctx, file, args)
+		if err != nil {
+			return nil, err
+		}
+		attr.CmdLine = cmd.SysProcAttr.CmdLine
+		cmd.SysProcAttr, cmd.Env = attr, batchEnv(env)
+		return cmd, nil
+	}
+	// Callers pass fixed arguments and the path comes from Loadline's own
+	// configuration, so nothing here is attacker-controlled.
+	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // G204: see above
+	cmd.SysProcAttr, cmd.Env = attr, env
+	return cmd, nil
+}
+
+// batchEnv returns env for a batch file, whose own calls of programs by name,
+// such as npm's of node, cmd.exe looks up. It keeps cmd.exe out of the working
+// folder as Locate keeps out of it: with skipWorkDirVar, and with none but the
+// absolute entries in PATH.
+//
+// Once that variable is set, cmd.exe finds nothing at all on a PATH that begins
+// with an empty entry, and reads one that begins with a blank without it. Both
+// go with the entries that are not absolute.
+func batchEnv(env []string) []string {
+	narrowed := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		if name, value, _ := strings.Cut(entry, "="); strings.EqualFold(name, "PATH") {
+			entry = name + "=" + absoluteEntries(value)
+		}
+		narrowed = append(narrowed, entry)
+	}
+	return append(narrowed, skipWorkDirVar+"=1")
+}
+
+// absoluteEntries returns path, a value of PATH, without the entries that are
+// not absolute. It leaves the others as they are written, in quotes or not. A
+// semicolon in quotes does not end an entry, as filepath.SplitList has it too.
+func absoluteEntries(path string) string {
+	var absolute []string
+	keep := func(entry string) {
+		if filepath.IsAbs(strings.ReplaceAll(entry, `"`, "")) {
+			absolute = append(absolute, entry)
+		}
+	}
+	start, inQuotes := 0, false
+	for i, char := range path {
+		switch {
+		case char == '"':
+			inQuotes = !inQuotes
+		case char == os.PathListSeparator && !inQuotes:
+			keep(path[start:i])
+			start = i + 1
+		}
+	}
+	keep(path[start:])
+	return strings.Join(absolute, string(os.PathListSeparator))
 }
 
 // processTree is a job object that holds a child and everything it starts.
