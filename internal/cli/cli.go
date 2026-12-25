@@ -69,7 +69,7 @@ func Run(ctx context.Context, args []string, stdio IO) int {
 	case "install":
 		return runInstall(ctx, args[1:], stdio)
 	case "uninstall":
-		return runUninstall(args[1:], stdio)
+		return runUninstall(ctx, args[1:], stdio)
 	case "doctor":
 		return runDoctor(ctx, args[1:], stdio)
 	case "shell-init":

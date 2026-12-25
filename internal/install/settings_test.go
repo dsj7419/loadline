@@ -83,7 +83,7 @@ func TestApply_SaysThatTheSettingsFileChanged(t *testing.T) {
 				writeFile(t, path, tc.onDisk)
 			}
 
-			backup, err := install.Apply(path, tc.original, []byte(`{}`), applyTime)
+			backup, err := install.Apply(t.Context(), path, tc.original, []byte(`{}`), applyTime)
 
 			assertRefusal(t, "Apply", err, path+": the settings file changed after it was read", install.ErrChangedSincePlan, jsonedit.ErrChangedSincePlan)
 			if backup != "" {
@@ -98,7 +98,7 @@ func TestApply_WritesAndReportsTheBackup(t *testing.T) {
 	original, out := []byte(`{"model": "opus"}`), []byte(`{}`)
 	writeFile(t, path, original)
 
-	backup, err := install.Apply(path, original, out, applyTime)
+	backup, err := install.Apply(t.Context(), path, original, out, applyTime)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestApply_SaysThatASecondHasNoBackupNameLeft(t *testing.T) {
 		writeFile(t, fmt.Sprintf("%s.loadline-20261121-093005-%d.bak", path, n), original)
 	}
 
-	_, err := install.Apply(path, original, []byte(`{}`), applyTime)
+	_, err := install.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
 
 	assertRefusal(t, "Apply", err, "create backup of "+path+": 100 backups from this second already exist")
 }
@@ -132,7 +132,7 @@ func TestApply_SaysThatTheSettingsFileCannotBeRead(t *testing.T) {
 	}
 	_, cause := os.ReadFile(path)
 
-	_, err := install.Apply(path, []byte(`{}`), []byte(`{}`), applyTime)
+	_, err := install.Apply(t.Context(), path, []byte(`{}`), []byte(`{}`), applyTime)
 
 	assertRefusal(t, "Apply", err, "read "+path+": "+cause.Error())
 }

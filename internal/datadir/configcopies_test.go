@@ -85,7 +85,7 @@ func TestSecure_AcceptsTheConfigFilesBackups(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := jsonedit.Apply(config, held, []byte(content), time.Date(2026, 11, 21, 9, 30, 5, 0, time.UTC)); err != nil {
+		if _, err := jsonedit.Apply(t.Context(), config, held, []byte(content), time.Date(2026, 11, 21, 9, 30, 5, 0, time.UTC)); err != nil {
 			t.Fatal(err)
 		}
 	}

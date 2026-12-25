@@ -175,7 +175,10 @@ What it defends against:
   rate-limited. The hook handler drops every field outside a short allowlist before anything leaves
   its process.
 - **Damage to your settings.** Install and uninstall refuse a settings file that is not valid JSON,
-  back it up first, write it atomically, and write nothing if it changed after you saw the diff.
+  back it up first, write it atomically, and leave it alone if it changed after you saw the diff. A
+  change saved in the instant between their last check and the replacement is still overwritten, and
+  an edit that had to wait for a program to let go of the file can overwrite, or be overwritten by,
+  what that program saves.
 
 ## Out of scope, and known limits
 
@@ -233,8 +236,13 @@ What it defends against:
 - **Backups of the settings.** Each backup holds the token the file held. Of the files beside a
   settings file that have the name of a backup of it (`settings.json.loadline-20261121-093005.bak`),
   install and uninstall keep three: the one they just made, if they made one, and the newest others
-  by the time in the name. They remove the older ones. They go by the name alone, so a file of your
-  own with such a name is removed like a backup.
+  by the time in the name. They go by the name alone, so a file of your own with such a name is
+  removed like a backup. An edit that fails removes no backup but its own, and keeps that one when the
+  settings file has changed meanwhile or cannot be read, so there can be more than three until the
+  next edit goes through. The error names every file that stays, also the new settings
+  (`.settings.json.loadline-….tmp`) when another program kept them from being removed. On Windows,
+  all these files have the permissions that their folder passes down, even where the settings file
+  has stricter ones of its own.
 - **The shell Claude Code uses on Windows.** Install quotes the status line for Git Bash when it
   finds Git Bash where Claude Code looks for it, in this order: the file `CLAUDE_CODE_GIT_BASH_PATH`
   names if it is a bash or sh that exists, `C:\Program Files\Git` or `C:\Program Files (x86)\Git`

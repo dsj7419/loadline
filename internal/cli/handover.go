@@ -152,14 +152,21 @@ func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld 
 // none either.
 func interruptedError(o handoverOptions, port int) error {
 	const inPlace = "the binary and the settings are in place, but install was interrupted before it could hand the server over"
-	advice := fmt.Sprintf("if one runs on port %d, run loadline stop --port %d and then loadline open", port, port)
-	if o.elevated {
-		advice += " from a normal shell"
-	}
+	advice := fmt.Sprintf("if one runs on port %d, %s", port, stopThenOpen(port, o.elevated))
 	if o.cannotStart != nil {
 		return fmt.Errorf("%s, and a new one could not start: %w; once that is put right, %s", inPlace, o.cannotStart, advice)
 	}
 	return fmt.Errorf("%s; %s", inPlace, advice)
+}
+
+// stopThenOpen says how the user replaces the server on port, when install
+// runs elevated or not.
+func stopThenOpen(port int, elevated bool) string {
+	advice := fmt.Sprintf("run loadline stop --port %d and then loadline open", port)
+	if elevated {
+		advice += " from a normal shell"
+	}
+	return advice
 }
 
 // stopTarget is the server that a hand-over asks to stop.

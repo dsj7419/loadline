@@ -99,7 +99,7 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 	if err != nil {
 		return fail(stdio, err)
 	}
-	edits, err := planEdits(files, installPlanner(opts))
+	edits, err := planEdits(ctx, files, installPlanner(opts))
 	if err != nil {
 		return fail(stdio, err)
 	}
@@ -157,7 +157,16 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 			return fail(stdio, err)
 		}
 	}
-	if err := writeEdits(out, edits); err != nil {
+	says := ifInterrupted{before: "the binary is in place", next: runAgain}
+	if install.HasEdits(binary) {
+		// The next run finds no binary to replace, so it takes a server that
+		// has the same version for one that runs this binary.
+		says.next += fmt.Sprintf("; if that says nothing of a server and one runs on port %d, %s", cfg.Port, stopThenOpen(cfg.Port, isElevated()))
+		if err := checkHome(); err != nil {
+			says.next = fmt.Sprintf("a new server could not start: %v; once that is put right, %s", err, says.next)
+		}
+	}
+	if err := writeEdits(ctx, out, edits, says); err != nil {
 		return fail(stdio, err)
 	}
 	handoverErr := handOverAndTidy(ctx, out, stdio, paths, cfg.Port, opts, install.HasEdits(binary))

@@ -6,8 +6,8 @@ import "testing"
 // Windows tests cannot observe on disk.
 var PrivateMode = privateMode
 
-// SetBeforeRecheck runs f, for the rest of the test, just before Apply reads
-// the file one last time ahead of replacing it.
+// SetBeforeRecheck runs f, for the rest of the test, before each of Apply's
+// tries to replace the file, just before it reads the file again.
 func SetBeforeRecheck(t *testing.T, f func()) {
 	t.Helper()
 
@@ -24,4 +24,14 @@ func SetFinalPath(t *testing.T, f func(path string) (string, error)) {
 	previous := finalPath
 	finalPath = f
 	t.Cleanup(func() { finalPath = previous })
+}
+
+// SetRename replaces, for the rest of the test, the rename that puts the new
+// file in place, so a test can make it fail.
+func SetRename(t *testing.T, f func(from, to string) error) {
+	t.Helper()
+
+	previous := rename
+	rename = f
+	t.Cleanup(func() { rename = previous })
 }

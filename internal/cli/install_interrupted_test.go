@@ -116,7 +116,7 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhatToRun(t *testing.T) {
 					serveOnPort(t, configured, http.NotFound)
 				}
 			}
-			stdout := &interruptedAt{line: "Installed ", interrupt: interrupt}
+			stdout := &interruptedAt{line: "Updated ", interrupt: interrupt}
 			if tt.asked {
 				stdout.interrupt = func() {}
 			}
@@ -169,6 +169,48 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhenAndWhereToOpen(t *testing.T
 					"once that is put right, if one runs on port %d, run loadline stop --port %d and then %s\n",
 					inPlace, tt.home(t), old.port, old.port, tt.open)
 			}
+			stdout := &interruptedAt{line: "Updated ", interrupt: interrupt}
+			var stderr bytes.Buffer
+
+			code := cli.Run(ctx, []string{"install", "--config-dir", dir, "--yes"}, cli.IO{In: strings.NewReader(""), Out: stdout, Err: &stderr})
+
+			if code != 1 || stderr.String() != want {
+				t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", code, stderr.String(), want)
+			}
+			if n := old.stopsAsked(); n != 0 || !old.answers() {
+				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.answers())
+			}
+		})
+	}
+}
+
+// The same holds for an install that stops before the settings and says what
+// to run about a server that the next run would not mention.
+func TestInstall_InterruptedBeforeTheSettingsSaysWhenAndWhereToOpen(t *testing.T) {
+	for name, tt := range map[string]struct {
+		home     func(*testing.T) error
+		elevated bool
+		open     string
+	}{
+		"without a home directory":              {home: noHomeDir, open: "loadline open"},
+		"with a home directory not there":       {home: homeDirGone, open: "loadline open"},
+		"elevated":                              {elevated: true, open: "loadline open from a normal shell"},
+		"elevated and without a home directory": {home: noHomeDir, elevated: true, open: "loadline open from a normal shell"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, interrupt := context.WithCancel(t.Context())
+			defer interrupt()
+			home, dir, old := handOverHome(t)
+			cli.SetElevated(t, tt.elevated)
+			holdHistoryUntilGone(t, home, old)
+			noStarts(t)
+			first := ""
+			if tt.home != nil {
+				first = fmt.Sprintf("a new server could not start: find the home directory: %v; once that is put right, ", tt.home(t))
+			}
+			want := fmt.Sprintf("loadline: interrupted; the binary is in place; not changed: %s; %srun the command again; "+
+				"if that says nothing of a server and one runs on port %d, run loadline stop --port %d and then %s\n",
+				filepath.Join(dir, "settings.json"), first, old.port, old.port, tt.open)
 			stdout := &interruptedAt{line: "Installed ", interrupt: interrupt}
 			var stderr bytes.Buffer
 
@@ -205,5 +247,64 @@ func TestInstall_InterruptedWithNothingToInstallSaysWhatToRun(t *testing.T) {
 
 	if want := interruptedBeforeHandOver(port); code != 1 || stderr.String() != want {
 		t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", code, stderr.String(), want)
+	}
+}
+
+// Install stops before the settings when Ctrl+C comes as the binary is in
+// place, and the old server goes on with the old binary. The next run finds no
+// binary to replace, so only its version says that the server is an old one.
+// Of one that has the same version, as after a build from source, that run
+// says nothing, and what the first said is enough to replace it.
+func TestInstall_RunAgainAfterAnInterruptFinishesTheUpgrade(t *testing.T) {
+	for name, tt := range map[string]struct {
+		version    string
+		handedOver bool
+	}{
+		"over a server of an earlier version": {version: "0.2.0-test", handedOver: true},
+		"over a server of the same version":   {version: "0.1.1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setVersion(t, tt.version)
+			home, dir, old := handOverHome(t)
+			holdHistoryUntilGone(t, home, old)
+			starts := noStarts(t)
+			ctx, interrupt := context.WithCancel(t.Context())
+			defer interrupt()
+			var stderr bytes.Buffer
+			code := cli.Run(ctx, []string{"install", "--config-dir", dir, "--yes"}, cli.IO{
+				In: strings.NewReader(""), Out: &interruptedAt{line: "Installed ", interrupt: interrupt}, Err: &stderr,
+			})
+			want := fmt.Sprintf("loadline: interrupted; the binary is in place; not changed: %s; run the command again; "+
+				"if that says nothing of a server and one runs on port %d, run loadline stop --port %d and then loadline open\n",
+				filepath.Join(dir, "settings.json"), old.port, old.port)
+			if code != 1 || stderr.String() != want || old.stopsAsked() != 0 || len(starts.started()) != 0 {
+				t.Fatalf("the first install = %d, stderr:\n%s\nand asked the old server to stop %d times; want 1, never, and:\n%s",
+					code, stderr.String(), old.stopsAsked(), want)
+			}
+			var next *fakeLoadline
+			cli.SetServerSpawn(t, func(string, ...string) error {
+				next = fakeAt(t, old.port, named(tt.version))
+				return nil
+			})
+
+			got := run(t, "install", "--config-dir", dir, "--yes")
+
+			if got.code != 0 || got.stderr != "" || !gjson.Get(readSettings(t, dir), "hooks.SessionStart").Exists() {
+				t.Errorf("install, run again = %d, stderr %q; want 0, nothing, and the settings written", got.code, got.stderr)
+			}
+			if !tt.handedOver {
+				if strings.Contains(got.stdout, "server") || old.stopsAsked() != 0 {
+					t.Errorf("install, run again, asked the old server to stop %d times and says:\n%s\nwant nothing of a server", old.stopsAsked(), got.stdout)
+				}
+				return
+			}
+			want = "Restarted the Loadline server on 0.2.0-test, in place of 0.1.1 from an earlier install; reload an open dashboard.\n"
+			if !strings.Contains(got.stdout, want) || old.stopsAsked() != 1 {
+				t.Errorf("install, run again, asked the old server to stop %d times and says:\n%s\nwant once and %q", old.stopsAsked(), got.stdout, want)
+			}
+			if next == nil || !next.answers() {
+				t.Error("no new server answers")
+			}
+		})
 	}
 }

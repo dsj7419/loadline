@@ -105,7 +105,7 @@ func TestIsBackup_ReadsAStampInAnyTimeZone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	writeFile(t, path, []byte("0"))
 
-	backup, err := jsonedit.Apply(path, []byte("0"), []byte("1"), time.Date(2026, 11, 21, 4, 30, 5, 0, newYork))
+	backup, err := jsonedit.Apply(t.Context(), path, []byte("0"), []byte("1"), time.Date(2026, 11, 21, 4, 30, 5, 0, newYork))
 
 	if want := path + ".loadline-20261121-043005.bak"; err != nil || backup != want {
 		t.Errorf("Apply = %q, %v; want the backup %q", backup, err, want)
@@ -127,7 +127,7 @@ func TestApply_NamesItsFilesAsTheParserReadsThem(t *testing.T) {
 			jsonedit.SetBeforeRecheck(t, func() { while = dirEntries(t, dir) })
 
 			for i, content := range []string{"1", "2", "3"} {
-				backup, err := jsonedit.Apply(path, readFile(t, path), []byte(content), applyTime)
+				backup, err := jsonedit.Apply(t.Context(), path, readFile(t, path), []byte(content), applyTime)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -181,7 +181,7 @@ func TestApply_KeepsAFileNamedMuchLikeALeftover(t *testing.T) {
 		}
 	}
 
-	if _, err := jsonedit.Apply(path, []byte("{}"), []byte(`{"model":"sonnet"}`), applyTime); err != nil {
+	if _, err := jsonedit.Apply(t.Context(), path, []byte("{}"), []byte(`{"model":"sonnet"}`), applyTime); err != nil {
 		t.Fatal(err)
 	}
 
