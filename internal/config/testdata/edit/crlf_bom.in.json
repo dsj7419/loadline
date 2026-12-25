@@ -1,0 +1,12 @@
+﻿{
+	"accounts": [
+		{
+			"configDir": "~/.claude",
+			"label": "Main",
+			"credits": [
+				{ "usd": 20, "addedAt": "2026-11-21T12:00:00-08:00" }
+			]
+		}
+	],
+	"alerts": { "weeklyPct": 75.50 }
+}

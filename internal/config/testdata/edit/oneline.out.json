@@ -1,0 +1,1 @@
+{"port":9000,"accounts":[{"configDir":"~/.claude","label":"Main"},{"configDir":"~/.claude-b","label":"B","purpose":"Client <work> & more"}],"appWindow":false}
