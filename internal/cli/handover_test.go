@@ -33,7 +33,7 @@ import (
 // fakeAt starts a fake on port, which must be free, as edit sets it up.
 func fakeAt(t *testing.T, port int, edit ...func(*fakeLoadline)) *fakeLoadline {
 	t.Helper()
-	f := &fakeLoadline{t: t, version: "0.1.1", gone: make(chan struct{}), port: port}
+	f := &fakeLoadline{t: t, version: "0.1.1", port: port}
 	for _, e := range edit {
 		e(f)
 	}
@@ -632,17 +632,10 @@ func holdHistoryGivenPort(t *testing.T, home string, fake *fakeLoadline) {
 }
 
 // holdHistoryFor holds the history's lock of the installation in home,
-// recorded as holder, until fake has stopped.
+// recorded as holder, until fake ends.
 func holdHistoryFor(t *testing.T, home string, fake *fakeLoadline, holder serverlock.Holder) {
 	t.Helper()
-	letGo := holdLock(t, home, holder)
-	go func() {
-		select {
-		case <-fake.gone:
-			letGo()
-		case <-t.Context().Done():
-		}
-	}()
+	fake.letGo = holdLock(t, home, holder)
 }
 
 // The README has the user set another port in the config and run install
@@ -1078,8 +1071,7 @@ func TestInstall_LeadsOutOfAServerWhoseTokenFileWasReplaced(t *testing.T) {
 			}
 
 			old.stopAnswering(t.Context())
-			old.process.End()
-			close(old.gone)
+			old.end()
 			lock, err := serverlock.Acquire(t.Context(), filepath.Join(home, "server.lock"), hangBound, nil)
 			if err != nil {
 				t.Fatalf("the history is still held: %v", err)
