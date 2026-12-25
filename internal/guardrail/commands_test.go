@@ -22,7 +22,6 @@ var (
 	// notYetBuilt are the commands planned for this release that Run does not
 	// have yet.
 	notYetBuilt = []string{
-		"shell-init",
 		"accounts",
 	}
 )

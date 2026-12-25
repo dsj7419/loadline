@@ -30,6 +30,15 @@ jobs:
           - ubuntu-latest
           - windows-latest
           - macos-latest
+        # The shells that each runner has, and that loadline shell-init must
+        # work in there.
+        include:
+          - os: ubuntu-latest
+            shells: bash
+          - os: windows-latest
+            shells: bash
+          - os: macos-latest
+            shells: bash,zsh
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -201,6 +210,11 @@ jobs:
         # one shell, to stay inside CI time; without it they run every case
         # under every shell.
         run: go test -timeout 10m -run 'TestBashForm_KeepsTheOriginalsMeaning|TestBashForm_RealTapBeforeOriginalsThatNeverRead|TestReadHookInput_' ./internal/install/ ./internal/protocol/
+      - name: Test claude in bash and zsh
+        # A shell named here that the runner does not have fails the tests.
+        env:
+          LOADLINE_REQUIRE_SHELLS: ${{ matrix.shells }}
+        run: go test -count=1 -timeout 10m -run 'TestShellInit_' ./internal/cli/
       - name: Test the linear costs at a larger scale, and the views' allocation budgets
         # Under the race detector these tests hold the credit estimate and the
         # tracker's views to a cost that grows linearly at a small scale, to
