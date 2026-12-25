@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -263,17 +262,6 @@ func TestMovableAncestor_TakesTheOwnersThatMayTakeAnyFolderAnyway(t *testing.T) 
 	}
 }
 
-// junction makes link a directory junction to target, as any user may in a
-// folder they can create directories in.
-func junction(t *testing.T, link, target string) {
-	t.Helper()
-	//nolint:gosec // G204: the paths are the test's own temporary folders
-	if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-		t.Skipf("mklink /J: %v %s", err, out)
-	}
-	t.Cleanup(func() { _ = os.Remove(link) })
-}
-
 // A folder found among those that really hold the directory, through a
 // junction, is named as the system resolves it, as is its owner, and the
 // report says where the directory really is.
@@ -291,7 +279,7 @@ func TestMovableAncestor_NamesAFolderThatReallyHoldsTheDirectory(t *testing.T) {
 		}
 	}
 	local := filepath.Join(profile, "Local")
-	junction(t, local, target)
+	fspermtest.Junction(t, local, target)
 	dir := filepath.Join(local, "loadline")
 	users := wellKnown(t, windows.WinAuthenticatedUserSid)
 	ownedBySID(t, holder, users)
@@ -327,7 +315,7 @@ func TestMovableAncestor_JudgesTheFoldersThatReallyHoldTheDirectoryWhenTheirName
 				t.Fatal(err)
 			}
 			local := filepath.Join(given, "Local")
-			junction(t, local, target)
+			fspermtest.Junction(t, local, target)
 			dir := filepath.Join(local, "loadline")
 			fspermtest.Grant(t, holder, fileDeleteChild, windows.NO_INHERITANCE)
 

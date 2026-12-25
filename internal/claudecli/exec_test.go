@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
 
@@ -300,7 +301,7 @@ func readPublished(t *testing.T, path, what string) []byte {
 		if err == nil {
 			return data
 		}
-		if !isSharingViolation(err) || time.Now().After(deadline) {
+		if !fspermtest.IsSharingViolation(err) || time.Now().After(deadline) {
 			t.Fatalf("read %s: %v", what, err)
 		}
 		time.Sleep(5 * time.Millisecond)

@@ -21,10 +21,6 @@ func inspect(r *helperReport) {
 	r.Detached = err == nil && sid == os.Getpid()
 }
 
-// isSharingViolation is false everywhere but Windows, where an open file can
-// refuse other opens.
-func isSharingViolation(error) bool { return false }
-
 // A browser that has exited stays a zombie, holding its process ID, until
 // the process that started it waits for it, and the server that opened it
 // may run for hours. A zombie still answers signal 0, so only a reaped

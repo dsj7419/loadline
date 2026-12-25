@@ -76,7 +76,7 @@ func TestVerify_ChecksTheFoldersThatReallyHoldTheDataDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	local := filepath.Join(profile, "Local")
-	junction(t, local, target)
+	fspermtest.Junction(t, local, target)
 	home := filepath.Join(local, "loadline")
 
 	err := datadir.Secure(home, top)

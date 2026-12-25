@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -197,17 +196,6 @@ func TestCheck_ADataDirectoryItCannotReadIsNoneNotMadeYet(t *testing.T) {
 	if got != "" || err == nil || errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Check = %q, %v; want an error that is not fs.ErrNotExist", got, err)
 	}
-}
-
-// junction makes link a directory junction to target, as any user may in a
-// folder they can create directories in.
-func junction(t *testing.T, link, target string) {
-	t.Helper()
-	//nolint:gosec // G204: the paths are the test's own temporary folders
-	if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-		t.Skipf("mklink /J: %v %s", err, out)
-	}
-	t.Cleanup(func() { _ = os.Remove(link) })
 }
 
 func writeFile(t *testing.T, path string) {
@@ -752,7 +740,7 @@ func TestSecure_RefusesALinkAmongLoadlinesFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(home, "bin")
-	junction(t, bin, theirs)
+	fspermtest.Junction(t, bin, theirs)
 
 	err := datadir.Secure(home, top)
 
@@ -802,7 +790,7 @@ func TestSecure_DoesNotFollowASystemNamedJunction(t *testing.T) {
 	shared := filepath.Join(outside, "shared.txt")
 	writeFile(t, shared)
 	before := fspermtest.AccessList(t, shared)
-	junction(t, filepath.Join(home, "desktop.ini"), outside)
+	fspermtest.Junction(t, filepath.Join(home, "desktop.ini"), outside)
 
 	err := datadir.Secure(home, top)
 
