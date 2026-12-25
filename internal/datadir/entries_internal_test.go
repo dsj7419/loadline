@@ -94,6 +94,53 @@ func TestJudgeNames_RefusesANameElsewhereBesideTheTokensOwnLeftover(t *testing.T
 	}
 }
 
+// Unlike the token's, the config file's temporary name is no leftover beside
+// what it is linked to: no edit links it. It is not Loadline's to remove, and
+// excuses no second name. The walk refuses such a name where it comes to it,
+// before the other, so this is for one that is made meanwhile.
+func TestJudgeNames_RefusesTheConfigFilesTemporaryNameAsASecondOne(t *testing.T) {
+	for _, name := range []string{"config.json", "token", "config.json.loadline-20261121-093005.bak"} {
+		for _, tidy := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, tidy %t", name, tidy), func(t *testing.T) {
+				dir := t.TempDir()
+				path, second := filepath.Join(dir, name), filepath.Join(dir, ".config.json.loadline-1234.tmp")
+				writeAt(t, path)
+				if err := os.Link(path, second); err != nil {
+					t.Skipf("cannot make a hard link here: %v", err)
+				}
+
+				if _, err := judgeNames(path, tidy); !errors.Is(err, errMoreNames) {
+					t.Errorf("judgeNames = %v; want the second name refused", err)
+				}
+				if _, err := os.Lstat(second); err != nil {
+					t.Errorf("%s is gone (%v)", second, err)
+				}
+			})
+		}
+	}
+}
+
+// A folder named like a copy of the config file is refused when the data
+// directory is listed for what is not Loadline's. One made after that is left
+// out of the walk, so that nothing is done to what it holds.
+func TestOwnPaths_LeaveOutAFolderNamedLikeACopyOfTheConfigFile(t *testing.T) {
+	for _, name := range []string{"config.json.loadline-20261121-093005.bak", ".config.json.loadline-1234.tmp"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeAt(t, filepath.Join(dir, "config.json"))
+			writeAt(t, filepath.Join(dir, name, "notes.txt"))
+
+			found, err := ownPaths(dir, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{filepath.Join(dir, "config.json")}; !slices.Equal(found.paths, want) || len(found.temporary) != 0 {
+				t.Errorf("the walk found %q and %q being written, want %q alone", found.paths, found.temporary, want)
+			}
+		})
+	}
+}
+
 // The token's writer removes a name of the token's, or links one into place,
 // whenever it likes: here the token's own name goes between the look at its
 // temporary name, which found two names, and the count of them in its

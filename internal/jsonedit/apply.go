@@ -9,8 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
@@ -24,10 +22,6 @@ const (
 	// newFileMode keeps a file that Apply creates private, as it may hold a
 	// secret.
 	newFileMode fs.FileMode = 0o600
-	// backupTimeLayout stamps backups to the second.
-	backupTimeLayout = "20060102-150405"
-	// maxBackupsPerSecond bounds the search for a free backup name.
-	maxBackupsPerSecond = 100
 	// keptBackups is how many of its backups of a file Apply keeps. Each
 	// holds whatever secret the file held, so they are not kept for ever.
 	keptBackups = 3
@@ -58,8 +52,9 @@ var finalPath = fsperm.FinalPath
 // backup keep the owner's permissions, but Apply strips every permission of
 // group and others, as both may hold a secret. Temporary files that an
 // earlier, crashed Apply left beside the file are removed once they are an
-// hour old, and once the file is written, only the newest three of the backups
-// Apply made of it are kept, the one it has just made among them.
+// hour old, and once the file is written, only the newest three of its backups
+// are kept, the one Apply has just made among them. Both go by the name alone
+// (IsTemporary, IsBackup).
 func Apply(path string, original, out []byte, now time.Time) (string, error) {
 	current, err := os.ReadFile(filepath.Clean(path))
 	switch {
@@ -148,12 +143,8 @@ func unchanged(path string, original []byte) error {
 }
 
 func writeBackup(path string, data []byte, mode fs.FileMode, now time.Time) (string, error) {
-	stem := path + ".loadline-" + now.Format(backupTimeLayout)
 	for n := 1; n <= maxBackupsPerSecond; n++ {
-		name := stem + ".bak"
-		if n > 1 {
-			name = fmt.Sprintf("%s-%d.bak", stem, n)
-		}
+		name := backupName(path, backupStamp{at: now, n: n})
 		file, err := os.OpenFile(filepath.Clean(name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 		if errors.Is(err, fs.ErrExist) {
 			continue
@@ -175,7 +166,7 @@ func writeBackup(path string, data []byte, mode fs.FileMode, now time.Time) (str
 // which is "" when there is none, and the newest of the others. Their names
 // say how new they are, and a clock that was set back can leave older ones
 // that look newer than made. It knows them by the names writeBackup gives
-// them, so it never removes any other file.
+// them (IsBackup), so it never removes a file of any other name.
 func pruneBackups(path, made string) {
 	dir, base := filepath.Dir(path), filepath.Base(path)
 	entries, err := os.ReadDir(dir)
@@ -183,9 +174,13 @@ func pruneBackups(path, made string) {
 		return
 	}
 	keep := keptBackups
-	var backups []backupName
+	type backup struct {
+		name string
+		backupStamp
+	}
+	var backups []backup
 	for _, entry := range entries {
-		b, ok := parseBackupName(base, entry.Name())
+		stamp, ok := parseBackupName(base, entry.Name())
 		if !ok || !entry.Type().IsRegular() {
 			continue
 		}
@@ -193,57 +188,22 @@ func pruneBackups(path, made string) {
 			keep--
 			continue
 		}
-		backups = append(backups, b)
+		backups = append(backups, backup{entry.Name(), stamp})
 	}
-	slices.SortFunc(backups, func(a, b backupName) int {
-		return cmp.Or(strings.Compare(b.stamp, a.stamp), cmp.Compare(b.n, a.n))
+	slices.SortFunc(backups, func(a, b backup) int {
+		return cmp.Or(b.at.Compare(a.at), cmp.Compare(b.n, a.n))
 	})
 	for _, b := range backups[min(keep, len(backups)):] {
 		_ = os.Remove(filepath.Join(dir, b.name))
 	}
 }
 
-// backupName is the name of a backup writeBackup made: its time stamp, and
-// which backup of that second it is, counting from 1.
-type backupName struct {
-	name  string
-	stamp string
-	n     int
-}
-
-// parseBackupName reads name as writeBackup names a backup of the file
-// called base, <base>.loadline-<stamp>.bak or <base>.loadline-<stamp>-<n>.bak
-// with n from 2 to maxBackupsPerSecond, and reports whether it is one.
-func parseBackupName(base, name string) (backupName, bool) {
-	rest, ok := strings.CutPrefix(name, base+".loadline-")
-	if !ok {
-		return backupName{}, false
-	}
-	rest, ok = strings.CutSuffix(rest, ".bak")
-	if !ok || len(rest) < len(backupTimeLayout) {
-		return backupName{}, false
-	}
-	stamp, suffix := rest[:len(backupTimeLayout)], rest[len(backupTimeLayout):]
-	if _, err := time.Parse(backupTimeLayout, stamp); err != nil {
-		return backupName{}, false
-	}
-	if suffix == "" {
-		return backupName{name: name, stamp: stamp, n: 1}, true
-	}
-	digits, ok := strings.CutPrefix(suffix, "-")
-	n, err := strconv.Atoi(digits)
-	if !ok || err != nil || n < 2 || n > maxBackupsPerSecond || strconv.Itoa(n) != digits {
-		return backupName{}, false
-	}
-	return backupName{name: name, stamp: stamp, n: n}, true
-}
-
 // writeAtomically replaces the file at path with data by renaming a
 // temporary file over it, once recheck finds nothing changed.
 func writeAtomically(path string, data []byte, mode fs.FileMode, now time.Time, recheck func() error) error {
-	dir, prefix := filepath.Dir(path), "."+filepath.Base(path)+".loadline-"
-	removeLeftovers(dir, prefix, now)
-	temp, err := os.CreateTemp(dir, prefix+"*"+tempSuffix)
+	dir, base := filepath.Dir(path), filepath.Base(path)
+	removeLeftovers(dir, base, now)
+	temp, err := os.CreateTemp(dir, tempPrefix(base)+"*"+tempSuffix)
 	if err != nil {
 		return fmt.Errorf("create a temporary file beside %s: %w", path, err)
 	}
@@ -262,22 +222,20 @@ func writeAtomically(path string, data []byte, mode fs.FileMode, now time.Time, 
 	return nil
 }
 
-const tempSuffix = ".tmp"
-
-// removeLeftovers removes, as well as it can, the temporary files in dir
-// whose names start with prefix and that are older than leftoverAge.
-func removeLeftovers(dir, prefix string, now time.Time) {
+// removeLeftovers removes, as well as it can, the temporary files in dir that
+// were written for the file called base (IsTemporary) and are leftoverAge old
+// or older.
+func removeLeftovers(dir, base string, now time.Time) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
 	for _, entry := range entries {
-		name := entry.Name()
-		if !entry.Type().IsRegular() || !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, tempSuffix) {
+		if !entry.Type().IsRegular() || !IsTemporary(base, entry.Name()) {
 			continue
 		}
 		if info, err := entry.Info(); err == nil && now.Sub(info.ModTime()) >= leftoverAge {
-			_ = os.Remove(filepath.Join(dir, name))
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
 		}
 	}
 }

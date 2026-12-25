@@ -132,7 +132,7 @@ the file when it starts.
   every other key as they were. It refuses a file that is not valid JSON, saves a backup beside it
   as `settings.json.loadline-<YYYYMMDD-HHMMSS>.bak`, and replaces the file atomically. It writes
   nothing if the file changed after it showed you the diff. Each backup holds the token, so it keeps
-  only the newest three it made of each file.
+  only the newest three files with such a name beside each settings file. It goes by the name alone.
 
 The settings edits:
 

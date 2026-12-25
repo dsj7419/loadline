@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/datadir"
@@ -65,19 +66,46 @@ func TestSecure_RefusesASymlinkAmongLoadlinesFiles(t *testing.T) {
 // A symlink named like a file Loadline writes before it puts it in place is
 // no such file, and is refused like any link among Loadline's paths.
 func TestSecure_RefusesASymlinkNamedLikeAFileBeingWritten(t *testing.T) {
-	home := filepath.Join(t.TempDir(), "loadline")
-	if err := os.Mkdir(home, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(home, ".token-1234")
-	if err := os.Symlink(t.TempDir(), link); err != nil {
-		t.Fatal(err)
-	}
+	for _, name := range []string{".token-1234", configTemporary, configBackup} {
+		for kind, target := range map[string]string{"a folder": t.TempDir(), "a file": put(t, t.TempDir(), "theirs", "x")} {
+			t.Run(name+" to "+kind, func(t *testing.T) {
+				home := filepath.Join(t.TempDir(), "loadline")
+				if err := os.Mkdir(home, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				link := filepath.Join(home, name)
+				if err := os.Symlink(target, link); err != nil {
+					t.Fatal(err)
+				}
 
-	err := datadir.Secure(home, filepath.Dir(home))
+				err := datadir.Secure(home, filepath.Dir(home))
 
-	if err == nil || !strings.Contains(err.Error(), link+" is a link") {
-		t.Errorf("Secure = %v, want it refused, naming %s as a link", err, link)
+				if err == nil || !strings.Contains(err.Error(), link+" is a link") {
+					t.Errorf("Secure = %v, want it refused, naming %s as a link", err, link)
+				}
+			})
+		}
+	}
+}
+
+// Nor is a pipe a file that an edit of the config file wrote.
+func TestSecure_RefusesAPipeNamedLikeABackupOfTheConfigFile(t *testing.T) {
+	for _, name := range []string{configBackup, configTemporary} {
+		t.Run(name, func(t *testing.T) {
+			home := filepath.Join(t.TempDir(), "loadline")
+			if err := os.Mkdir(home, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := syscall.Mkfifo(filepath.Join(home, name), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			err := datadir.Secure(home, filepath.Dir(home))
+
+			if want := home + " holds " + name + ", which is not Loadline's"; err == nil || !strings.HasPrefix(err.Error(), want) {
+				t.Errorf("Secure = %v, want it refused, starting %q", err, want)
+			}
+		})
 	}
 }
 
