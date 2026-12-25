@@ -2,9 +2,10 @@
 // The output is committed, so the build is deterministic: fixed file names,
 // no content hashes, timestamps or source maps, and LF line endings.
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { bundleProblems, packagesOf } from './bundled.mjs';
 
 const web = fileURLToPath(new URL('.', import.meta.url));
 const dist = join(web, '..', 'internal', 'web', 'dist');
@@ -39,6 +40,11 @@ function resolvePackageFile(specifier) {
   return fileURLToPath(import.meta.resolve(specifier));
 }
 
+/** @returns {Record<string, import('./bundled.mjs').LockedPackage>} */
+function lockedPackages() {
+  return JSON.parse(readFileSync(join(web, 'package-lock.json'), 'utf8')).packages;
+}
+
 /**
  * @param {string} path
  * @param {string} text
@@ -52,7 +58,8 @@ mkdirSync(join(dist, 'fonts'), { recursive: true });
 mkdirSync(join(dist, 'licenses'), { recursive: true });
 
 // The CSS that main.tsx imports comes out beside app.js as app.css.
-await build({
+const { metafile } = await build({
+  absWorkingDir: web,
   entryPoints: [join(web, 'src', 'main.tsx')],
   outfile: join(dist, 'app.js'),
   bundle: true,
@@ -64,7 +71,21 @@ await build({
   // The stylesheet's font URLs name the copies made below.
   external: ['/fonts/*'],
   logLevel: 'warning',
+  metafile: true,
 });
+
+const copiedFiles = [...fonts, ...Object.values(fontLicenses)].map((specifier) =>
+  relative(web, resolvePackageFile(specifier)).replaceAll('\\', '/'),
+);
+const problems = bundleProblems({
+  bundled: packagesOf(Object.keys(metafile.inputs)),
+  copied: packagesOf(copiedFiles),
+  noticed: Object.values(bundleLicenses),
+  locked: lockedPackages(),
+});
+if (problems.length > 0) {
+  throw new Error(`The dashboard cannot be released with these packages:\n${problems.join('\n')}`);
+}
 
 for (const font of fonts) {
   copyFileSync(resolvePackageFile(font), join(dist, 'fonts', basename(font)));
