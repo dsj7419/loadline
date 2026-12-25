@@ -171,6 +171,10 @@ All notable changes to Loadline are recorded here. The format follows
 - Loadline is built with Go 1.27.5, which fixes two faults in Go's `net/http`, GO-2026-7051 and
   GO-2026-7052. The hooks, the status line and the commands use that package to reach the server.
   (#105)
+- Each release lists what its archives are built from, in an attested SBOM for each, as SPDX 2.3
+  JSON: the Go modules in the binary, and, in a document of its own, the npm packages in the
+  dashboard. The release also has a source archive, with an SBOM too. `gh attestation verify` checks
+  them, as the README shows. (#66)
 
 ### Notes
 

@@ -8,6 +8,14 @@
 # record in the binary, go.mod, npm's lock file, and the workflows. The packages
 # named here have to be listed whatever those say, so that nothing passes
 # because both sides came out empty.
+#
+# release.yml names the archives one by one to attest their SBOMs. It is
+# compared with what was built, because a release whose workflow lacks one can
+# only be repaired with a new tag.
+#
+# npm's lock file also says which packages are needed for development only, and
+# Syft and this script both leave those out. That none of them is in the
+# dashboard after all is for web/build.mjs to check, which bundles it.
 set -euo pipefail
 
 # Every problem is reported before the step fails.
@@ -105,6 +113,28 @@ actions=$(sed -nE '
   s/^[- ]*uses: (\.[^@ ]+)$/\1@UNKNOWN/p' .github/workflows/*.yml)
 source=${release}_source.tar.gz
 check "$source.sbom.json" "dist/$source" "$required"$'\n'"$locked"$'\n'"$actions" "${modules%$'\n'stdlib}"$'\n'"$npm"
+
+# Each archive has its own SBOM attested, and the dashboard's if a binary is in
+# it. The steps of release.yml are read as pairs of an archive and an SBOM, with
+# the patterns of the dashboard's step filled in from dist.
+wanted="dist/$source dist/$source.sbom.json"
+for archive in $archives; do
+  wanted+=$'\n'"dist/$archive dist/$archive.sbom.json"$'\n'"dist/$archive dist/$dashboard"
+done
+attested=$(awk -v prefix="dist/$release" '
+  { sub(/[$][{][{] steps\.files\.outputs\.prefix [}][}]/, prefix) }
+  $1 == "subject-path:" { subjects = $2 == "|" ? "" : $2; next }
+  $1 == "sbom-path:" { print $2, subjects; subjects = "" }
+  { subjects = subjects " " $1 }' .github/workflows/release.yml |
+  while read -r sbom subjects; do
+    for archive in $subjects; do echo "$archive $sbom"; done
+  done)
+while read -r archive sbom; do
+  fail "release.yml has no step that attests $sbom for $archive."
+done < <(grep -Fxv -e "$attested" <<< "$wanted")
+while read -r archive sbom; do
+  fail "release.yml attests $sbom for $archive, which is not built or has another SBOM."
+done < <(grep -Fxv -e "$wanted" -e '' <<< "$attested")
 
 # Nothing may lie in dist that no check above is about, and checksums.txt has
 # to name all that is there.

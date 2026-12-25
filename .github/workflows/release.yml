@@ -20,7 +20,7 @@ jobs:
     permissions:
       # Publishes the GitHub release and its assets.
       contents: write
-      # Signs and stores the build provenance attestations.
+      # Signs and stores the attestations of build provenance and of the SBOMs.
       id-token: write
       attestations: write
     steps:
@@ -34,8 +34,10 @@ jobs:
           # A release is built from nothing that another workflow could have
           # left in the cache.
           cache: false
+      - name: Install Syft
+        run: .github/scripts/install-syft.sh
       # GoReleaser creates the release as a draft, so nobody can download an
-      # archive before its attestation exists.
+      # archive before its attestations exist.
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         with:
           distribution: goreleaser
@@ -43,12 +45,74 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # dist/*.tar.gz includes the source archive. checksums.txt names every
+      # SBOM, so its attestation covers them as well.
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             dist/*.zip
             dist/*.tar.gz
             dist/checksums.txt
+      # GoReleaser names the release's files after the tag without its v.
+      - name: Find the release's files
+        id: files
+        run: echo "prefix=dist/loadline_${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      # An attestation binds one SBOM to the files it is about, so each archive
+      # takes a step of its own. A file that is missing fails its step, and the
+      # release stays a draft.
+      - name: Attest the SBOM of the Windows amd64 archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.files.outputs.prefix }}_windows_amd64.zip
+          sbom-path: ${{ steps.files.outputs.prefix }}_windows_amd64.zip.sbom.json
+      - name: Attest the SBOM of the Windows arm64 archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.files.outputs.prefix }}_windows_arm64.zip
+          sbom-path: ${{ steps.files.outputs.prefix }}_windows_arm64.zip.sbom.json
+      - name: Attest the SBOM of the macOS amd64 archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.files.outputs.prefix }}_darwin_amd64.tar.gz
+          sbom-path: ${{ steps.files.outputs.prefix }}_darwin_amd64.tar.gz.sbom.json
+      - name: Attest the SBOM of the macOS arm64 archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.files.outputs.prefix }}_darwin_arm64.tar.gz
+          sbom-path: ${{ steps.files.outputs.prefix }}_darwin_arm64.tar.gz.sbom.json
+      - name: Attest the SBOM of the Linux amd64 archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.files.outputs.prefix }}_linux_amd64.tar.gz
+          sbom-path: ${{ steps.files.outputs.prefix }}_linux_amd64.tar.gz.sbom.json
+      - name: Attest the SBOM of the Linux arm64 archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.files.outputs.prefix }}_linux_arm64.tar.gz
+          sbom-path: ${{ steps.files.outputs.prefix }}_linux_arm64.tar.gz.sbom.json
+      - name: Attest the SBOM of the source archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ steps.files.outputs.prefix }}_source.tar.gz
+          sbom-path: ${{ steps.files.outputs.prefix }}_source.tar.gz.sbom.json
+      # The dashboard is in every binary, so its SBOM is about all six archives.
+      # The source archive's own SBOM lists the same npm packages already.
+      - name: Attest the SBOM of the dashboard
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ steps.files.outputs.prefix }}_windows_*.zip
+            ${{ steps.files.outputs.prefix }}_darwin_*.tar.gz
+            ${{ steps.files.outputs.prefix }}_linux_*.tar.gz
+          sbom-path: ${{ steps.files.outputs.prefix }}_dashboard.sbom.json
+      # The second command in the README takes any SBOM for the archive, so for
+      # an archive without a step of its own above it would take the
+      # dashboard's. This asks for the archive's own, by name. A new attestation
+      # may take a moment to be found.
+      - name: Check that every archive's own SBOM can be verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/check-attested.sh
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
