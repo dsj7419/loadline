@@ -181,6 +181,7 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhenAndWhereToOpen(t *testing.T
 
 // Run again, install may have nothing to write and still a server to move.
 func TestInstall_InterruptedWithNothingToInstallSaysWhatToRun(t *testing.T) {
+	cli.SetElevated(t, false)
 	home, dir := sandbox(t, ownerSettings)
 	noStarts(t)
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
