@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 // Revert returns settings with everything of Loadline's taken out, and the
@@ -23,7 +25,7 @@ import (
 // in the form Claude Code writes. Invalid JSON, or an object with a key
 // twice, is ErrInvalidSettings.
 func Revert(settings []byte, exe string) ([]byte, []Change, error) {
-	doc, err := parseDocument(settings)
+	doc, err := parseSettings(settings)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -34,11 +36,11 @@ func Revert(settings []byte, exe string) ([]byte, []Change, error) {
 			return nil, nil, err
 		}
 	}
-	return doc.bytes(), r.changes, nil
+	return doc.Bytes(), r.changes, nil
 }
 
 type reverter struct {
-	doc     *document
+	doc     *jsonedit.Document
 	exe     string
 	changes []Change
 }
@@ -48,7 +50,7 @@ func (r *reverter) record(path, action, detail string) {
 }
 
 func (r *reverter) hooks() error {
-	hooks := r.doc.get("hooks")
+	hooks := r.doc.Get("hooks")
 	if !hooks.IsObject() {
 		return nil
 	}
@@ -66,8 +68,8 @@ func (r *reverter) hooks() error {
 		}
 		removed = removed || n > 0
 	}
-	if removed && r.doc.isEmpty("hooks") {
-		return r.doc.removeMember("", "hooks")
+	if removed && r.doc.IsEmpty("hooks") {
+		return r.doc.RemoveMember("", "hooks")
 	}
 	return nil
 }
@@ -77,10 +79,10 @@ func (r *reverter) hooks() error {
 // event when it has no groups left.
 func (r *reverter) hookEvent(event string) (int, error) {
 	path := "hooks." + gjson.Escape(event)
-	groups := elements(r.doc.get(path))
+	groups := jsonedit.Elements(r.doc.Get(path))
 	removed := 0
 	for gi := len(groups) - 1; gi >= 0; gi-- {
-		handlers := elements(groups[gi].Get("hooks"))
+		handlers := jsonedit.Elements(groups[gi].Get("hooks"))
 		var own []int
 		for hi, handler := range handlers {
 			if isOwnHandler(handler, r.exe) {
@@ -92,12 +94,12 @@ func (r *reverter) hookEvent(event string) (int, error) {
 		}
 
 		if len(own) == len(handlers) {
-			if err := r.doc.removeElement(path, gi); err != nil {
+			if err := r.doc.RemoveElement(path, gi); err != nil {
 				return 0, err
 			}
 		} else {
 			for i := len(own) - 1; i >= 0; i-- {
-				if err := r.doc.removeElement(fmt.Sprintf("%s.%d.hooks", path, gi), own[i]); err != nil {
+				if err := r.doc.RemoveElement(fmt.Sprintf("%s.%d.hooks", path, gi), own[i]); err != nil {
 					return 0, err
 				}
 			}
@@ -108,8 +110,8 @@ func (r *reverter) hookEvent(event string) (int, error) {
 		removed += len(own)
 	}
 
-	if removed > 0 && r.doc.isEmpty(path) {
-		if err := r.doc.removeMember("hooks", event); err != nil {
+	if removed > 0 && r.doc.IsEmpty(path) {
+		if err := r.doc.RemoveMember("hooks", event); err != nil {
 			return 0, err
 		}
 	}
@@ -117,7 +119,7 @@ func (r *reverter) hookEvent(event string) (int, error) {
 }
 
 func (r *reverter) statusLine() error {
-	line := r.doc.get("statusLine")
+	line := r.doc.Get("statusLine")
 	command := line.Get("command")
 	if !line.IsObject() || command.Type != gjson.String {
 		return nil
@@ -134,14 +136,14 @@ func (r *reverter) statusLine() error {
 	}
 
 	if tap.print {
-		if err := r.doc.removeMember("", "statusLine"); err != nil {
+		if err := r.doc.RemoveMember("", "statusLine"); err != nil {
 			return err
 		}
 		r.record("statusLine", ActionRemove, command.Str)
 		return nil
 	}
 	original := tap.originalLiteral()
-	if err := r.doc.set("statusLine.command", []byte(original)); err != nil {
+	if err := r.doc.Set("statusLine.command", []byte(original)); err != nil {
 		return err
 	}
 	r.record("statusLine.command", ActionUpdate, decodeString(original))
@@ -149,23 +151,23 @@ func (r *reverter) statusLine() error {
 }
 
 func (r *reverter) env() error {
-	env := r.doc.get("env")
+	env := r.doc.Get("env")
 	if !env.IsObject() || !ownsTelemetry(env) {
 		return nil
 	}
 
 	for _, v := range telemetryEnv(0, "") {
-		current := r.doc.get("env." + v.key)
+		current := r.doc.Get("env." + v.key)
 		if !current.Exists() {
 			continue
 		}
-		if err := r.doc.removeMember("env", v.key); err != nil {
+		if err := r.doc.RemoveMember("env", v.key); err != nil {
 			return err
 		}
 		r.record("env."+v.key, ActionRemove, string(MaskToken([]byte(current.String()))))
 	}
-	if r.doc.isEmpty("env") {
-		return r.doc.removeMember("", "env")
+	if r.doc.IsEmpty("env") {
+		return r.doc.RemoveMember("", "env")
 	}
 	return nil
 }

@@ -1,4 +1,4 @@
-package install_test
+package jsonedit_test
 
 import (
 	"fmt"
@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 // numbered returns lines 1..n, one per line, with line i replaced by
@@ -143,7 +143,7 @@ func TestDiff(t *testing.T) {
 			// Diff takes microseconds here. One whose hunks stopped moving
 			// forward would never return, and would append hunks until
 			// memory ran out.
-			within(10*time.Second, "Diff", func() { got = install.Diff("f", []byte(tt.before), []byte(tt.after)) })
+			within(10*time.Second, "Diff", func() { got = jsonedit.Diff("f", []byte(tt.before), []byte(tt.after)) })
 
 			if got != tt.want {
 				t.Errorf("Diff =\n%s\nwant\n%s", got, tt.want)
@@ -153,10 +153,10 @@ func TestDiff(t *testing.T) {
 }
 
 func TestDiff_IsMinimalOnGoldenFiles(t *testing.T) {
-	before := readFile(t, "testdata/settings_owner.in.json")
-	after := readFile(t, "testdata/settings_owner.out.json")
+	before := readFile(t, "../install/testdata/settings_owner.in.json")
+	after := readFile(t, "../install/testdata/settings_owner.out.json")
 
-	got := install.Diff("settings.json", before, after)
+	got := jsonedit.Diff("settings.json", before, after)
 
 	added, removed := 0, 0
 	for _, line := range strings.Split(got, "\n") {
@@ -204,7 +204,7 @@ func TestDiff_StaysCorrectWhenFilesAreTooLargeToMatch(t *testing.T) {
 	}
 	before, after := numbered(lines, nil), numbered(lines, changed)
 
-	got := install.Diff("f", []byte(before), []byte(after))
+	got := jsonedit.Diff("f", []byte(before), []byte(after))
 
 	if !strings.HasPrefix(got, "--- f\n+++ f (loadline)\n@@ -1,3000 +1,") {
 		t.Fatalf("diff does not cover the whole file in one hunk:\n%.200s", got)
@@ -225,7 +225,7 @@ func TestDiff_MatchesLinesUpToTheBoundAndReplacesPastIt(t *testing.T) {
 			changed[i] = fmt.Sprintf("changed %d", i)
 		}
 
-		got := install.Diff("f", []byte(numbered(lines, nil)), []byte(numbered(lines, changed)))
+		got := jsonedit.Diff("f", []byte(numbered(lines, nil)), []byte(numbered(lines, changed)))
 
 		removed, addedBeforeLastRemoval := 0, false
 		for _, line := range strings.Split(got, "\n") {
@@ -243,25 +243,6 @@ func TestDiff_MatchesLinesUpToTheBoundAndReplacesPastIt(t *testing.T) {
 		if !minimal && (removed != lines || addedBeforeLastRemoval) {
 			t.Errorf("%d lines: diff removes %d lines, adding some before the last: %v; want all %d removed, then added",
 				lines, removed, addedBeforeLastRemoval, lines)
-		}
-	}
-}
-
-func TestMaskToken(t *testing.T) {
-	tests := map[string]string{ //nolint:gosec // G101: made-up tokens that MaskToken must hide
-		`"OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=0123abcd"`:   `"OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=****"`,
-		`x-loadline-token=<created-on-install>`:                            `x-loadline-token=****`,
-		"-x-loadline-token=aa\n+x-loadline-token=bb\n":                     "-x-loadline-token=****\n+x-loadline-token=****\n",
-		`"OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=ab,other=1"`: `"OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=****,other=1"`,
-		`no token here`: `no token here`,
-		// Whatever the value holds, all of it is masked.
-		`"x-loadline-token=ab\"cdAef\\gh"`:  `"x-loadline-token=****"`,
-		`"x-loadline-token=ab cd	ef"`:       `"x-loadline-token=****"`,
-		"x-loadline-token=ab cd\nnext line": "x-loadline-token=****\nnext line",
-	}
-	for in, want := range tests {
-		if got := string(install.MaskToken([]byte(in))); got != want {
-			t.Errorf("MaskToken(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

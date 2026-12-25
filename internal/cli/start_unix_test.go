@@ -26,6 +26,47 @@ var folderLinks = map[string]func(t *testing.T, f *startFixture, target string) 
 	},
 }
 
+// otherNames are the ways to write the name of a folder that the system takes
+// for the same one. Each returns the path so written.
+var otherNames = map[string]func(t *testing.T, folder string) string{
+	"another letter case": func(t *testing.T, folder string) string {
+		t.Helper()
+		if runtime.GOOS != "darwin" {
+			t.Skip("only on macOS do a folder's paths differ in case alone")
+		}
+		path := filepath.Join(filepath.Dir(folder), strings.ToUpper(filepath.Base(folder)))
+		if _, err := os.Stat(path); err != nil {
+			skipButInCI(t, "the file system tells letter case apart: %v", err)
+		}
+		return path
+	},
+}
+
+// linkedDefaultFolder puts the default account's folder somewhere else, and in
+// its place a link to it.
+func linkedDefaultFolder(t *testing.T, f *startFixture) (link, target string) {
+	t.Helper()
+	link, target = filepath.Join(f.home, ".claude"), filepath.Join(f.none, "claude-settings")
+	if err := errors.Join(os.Rename(link, target), os.Symlink(target, link)); err != nil {
+		t.Fatal(err)
+	}
+	return link, target
+}
+
+// settingsLinks are the ways to have the shared settings behind a link. Each
+// returns the link and what it leads to.
+var settingsLinks = map[string]func(t *testing.T, f *startFixture) (link, target string){
+	"the default account's folder": linkedDefaultFolder,
+	"the file itself": func(t *testing.T, f *startFixture) (link, target string) {
+		t.Helper()
+		link, target = f.settingsFile(), filepath.Join(f.folder("dotfiles"), "settings.json")
+		if err := errors.Join(os.Rename(link, target), os.Symlink(target, link)); err != nil {
+			t.Fatal(err)
+		}
+		return link, target
+	},
+}
+
 // hide has the system refuse to say anything of path, though it is there. The
 // folder above it is for the test alone.
 func hide(t *testing.T, path string) {
@@ -151,15 +192,6 @@ func TestStart_InAFolderThatCannotBeLookedAt(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(above, 0o700) })
 
 	checkRan(t, f.startAs(asClosedFolder, f.work), f.on(".claude-work", f.work), "loadline: account Work (Client work)\n")
-}
-
-// Only the settings file itself says that there is none. One that start cannot
-// look at is there for all it knows, and claude says what is wrong with it.
-func TestStart_PassesSettingsThatItCannotLookAt(t *testing.T) {
-	f := newStartFixture(t)
-	hide(t, f.settingsFile())
-
-	checkRan(t, f.start(f.work), f.on(".claude-work", f.work), "loadline: account Work (Client work)\n")
 }
 
 // The file system of macOS finds a folder in any letter case, and patterns

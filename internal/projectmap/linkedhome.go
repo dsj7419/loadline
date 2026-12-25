@@ -38,16 +38,24 @@ func (h *linkedHome) pathsOf(path segments) []segments {
 	if h == nil {
 		return []segments{path}
 	}
-	// A link that leads to a folder above it is in that folder too, so a path
-	// can go through it more than once. Each time makes the path shorter.
-	through := len(h.named.names) > len(h.physical.names)
-	for path.in(h.named) && (through || !path.in(h.physical)) {
-		path = path.moved(h.named, h.physical)
-	}
-	if !path.in(h.physical) {
+	var below []string // the names of path below the home directory
+	switch {
+	case path.in(h.named):
+		below = path.names[len(h.named.names):]
+		if h.named.in(h.physical) {
+			// The link leads to a folder above it, so it is in that folder too,
+			// and a path can go through it again and again.
+			link := segments{names: h.named.names[len(h.physical.names):]}
+			for (segments{names: below}).in(link) {
+				below = below[len(link.names):]
+			}
+		}
+	case path.in(h.physical):
+		below = path.names[len(h.physical.names):]
+	default:
 		return []segments{path}
 	}
-	return []segments{path, path.moved(h.physical, h.named)}
+	return []segments{h.physical.with(below), h.named.with(below)}
 }
 
 // in reports whether the path s is folder or one below it.
@@ -56,8 +64,7 @@ func (s segments) in(folder segments) bool {
 		slices.Equal(s.names[:len(folder.names)], folder.names)
 }
 
-// moved returns s, which is in the folder from, as the same path in the folder
-// to.
-func (s segments) moved(from, to segments) segments {
-	return segments{root: to.root, names: slices.Concat(to.names, s.names[len(from.names):])}
+// with returns the path of what has the names below in the folder s.
+func (s segments) with(below []string) segments {
+	return segments{root: s.root, names: slices.Concat(s.names, below)}
 }

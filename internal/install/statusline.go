@@ -12,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 // The status-line commands install writes. The user's own command stays in
@@ -113,7 +115,7 @@ func (t tapCommand) literal(exe string, shell Shell) (string, string) {
 	var body string
 	switch {
 	case t.print || strings.TrimSpace(original) == "":
-		body = escapeJSON(launcher + printSuffix)
+		body = jsonedit.Escape(launcher + printSuffix)
 	case hasNoCommand(original):
 		// Only an earlier build wrapped such an original: a wrap of nothing
 		// but comments does not parse, and the print form would lose the
@@ -125,9 +127,9 @@ func (t tapCommand) literal(exe string, shell Shell) (string, string) {
 			return "", fmt.Sprintf("would be longer than the %d characters a Windows command line safely holds "+
 				"once wrapped for PowerShell", maxPowerShellCommand)
 		}
-		body = escapeJSON(command)
+		body = jsonedit.Escape(command)
 	case isPlainCommand(original):
-		body = escapeJSON(launcher+tapPipe) + raw(t.original)
+		body = jsonedit.Escape(launcher+tapPipe) + raw(t.original)
 	case strings.HasSuffix(original, `\`):
 		// Escaped or not: on Windows the command line that reaches Git Bash
 		// may have one backslash where the file has two.
@@ -136,7 +138,7 @@ func (t tapCommand) literal(exe string, shell Shell) (string, string) {
 		return "", "holds a here-document, which would take the line Loadline adds after it as its own " +
 			"unless it is terminated"
 	default:
-		body = escapeJSON(launcher+tapPipe+wrapOpen) + raw(t.original) + escapeJSON(wrapClose)
+		body = jsonedit.Escape(launcher+tapPipe+wrapOpen) + raw(t.original) + jsonedit.Escape(wrapClose)
 	}
 	return `"` + body + `"`, ""
 }
@@ -231,7 +233,7 @@ func parseTapCommand(literal, exe string) (tapCommand, tapMatch) {
 // starts PowerShell to run that command on every refresh. Settings that are
 // not valid JSON report false.
 func UsesPowerShellWrapper(settings []byte, exe string) bool {
-	body := bytes.TrimPrefix(settings, []byte(utf8BOM))
+	body := bytes.TrimPrefix(settings, []byte(jsonedit.UTF8BOM))
 	if !gjson.ValidBytes(body) {
 		return false
 	}
@@ -430,7 +432,7 @@ func parseRunB64(rest []char) (tapCommand, tapMatch) {
 	if err != nil || !utf8.Valid(decoded) || base64.RawURLEncoding.EncodeToString(decoded) != text(encoded) {
 		return tapCommand{}, edited
 	}
-	return tappedOriginal(splitString(jsonString(string(decoded))))
+	return tappedOriginal(splitString(jsonedit.Quote(string(decoded))))
 }
 
 // cutText reports whether chars start with prefix, and returns the rest.

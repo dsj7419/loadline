@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/dsj7419/loadline/internal/batchfile"
 )
 
@@ -51,6 +53,10 @@ func run(program string, args, env []string) (int, error) {
 		// What os/exec says of a missing file with no extension, which it
 		// takes for a command to look up.
 		return 0, fs.ErrNotExist
+	case errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE):
+		// CreateProcess says this of a command line of more than 32,767
+		// characters. A program's path is never as long.
+		return 0, syscall.E2BIG
 	default:
 		return 0, err
 	}

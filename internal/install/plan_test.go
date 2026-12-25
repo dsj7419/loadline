@@ -17,6 +17,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 const (
@@ -45,6 +46,30 @@ func readFile(t *testing.T, path string) []byte {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return data
+}
+
+func writeFile(t *testing.T, path string, data []byte) {
+	t.Helper()
+
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// dirEntries lists the names in dir, sorted.
+func dirEntries(t *testing.T, dir string) []string {
+	t.Helper()
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("read dir %s: %v", dir, err)
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	slices.Sort(names)
+	return names
 }
 
 // goldenInputs returns the input fixtures, each of which has a matching
@@ -105,7 +130,7 @@ func TestPlan_Golden(t *testing.T) {
 			got, _, _ := plan(t, readFile(t, input), options(install.ShellBash))
 
 			if !bytes.Equal(got, want) {
-				t.Errorf("Plan output differs from %s:\n%s", goldenOutput(input), install.Diff("want", want, got))
+				t.Errorf("Plan output differs from %s:\n%s", goldenOutput(input), jsonedit.Diff("want", want, got))
 			}
 		})
 	}
@@ -188,7 +213,7 @@ func TestPlan_Idempotent(t *testing.T) {
 				twice, changes, _ := plan(t, once, options(shell))
 
 				if !bytes.Equal(twice, once) {
-					t.Errorf("re-planning changed the output:\n%s", install.Diff("once", once, twice))
+					t.Errorf("re-planning changed the output:\n%s", jsonedit.Diff("once", once, twice))
 				}
 				if edits := editing(changes); len(edits) != 0 {
 					t.Errorf("re-planning gave edits %+v, want none", edits)
@@ -225,7 +250,7 @@ func TestPlan_DifferentExeUpdatesInPlace(t *testing.T) {
 	}
 	reverted, _ := revert(t, out, otherExe)
 	if !bytes.Equal(reverted, original) {
-		t.Errorf("reverting after the move did not restore the original:\n%s", install.Diff("original", original, reverted))
+		t.Errorf("reverting after the move did not restore the original:\n%s", jsonedit.Diff("original", original, reverted))
 	}
 }
 
@@ -701,7 +726,7 @@ func TestPlan_LeavesALoadlineStatusLineInGuillemetsAlone(t *testing.T) {
 							t.Errorf("shell %d: changes %+v and warnings %q, want a skip with a warning", shell, changes, warnings)
 						}
 						if !bytes.Equal(twice, once) || install.HasEdits(again) {
-							t.Errorf("shell %d: installing again made changes %+v:\n%s", shell, again, install.Diff("once", once, twice))
+							t.Errorf("shell %d: installing again made changes %+v:\n%s", shell, again, jsonedit.Diff("once", once, twice))
 						}
 					}
 					if reverted, changes := revert(t, settings, goldenExe); !bytes.Equal(reverted, settings) ||

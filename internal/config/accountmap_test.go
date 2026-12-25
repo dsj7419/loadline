@@ -358,6 +358,44 @@ func TestAccountByLabel(t *testing.T) {
 	}
 }
 
+func TestConfig_NameDefault(t *testing.T) {
+	accounts := func(accounts ...config.AccountSetting) config.Config {
+		cfg := config.Defaults()
+		cfg.Accounts = accounts
+		return cfg
+	}
+	add := func(label string) string {
+		return `; to name the default account, add {"configDir": "~/.claude", "label": "` + label + `"} to accounts`
+	}
+	for _, tt := range []struct {
+		name string
+		cfg  config.Config
+		want string
+	}{
+		{"no accounts", accounts(), add("Main")},
+		{"only others", accounts(config.AccountSetting{ConfigDir: "~/.claude-work", Label: "Work"}), add("Main")},
+		{"another has the usual label", accounts(config.AccountSetting{ConfigDir: "~/.claude-work", Label: "MAIN"}), add("Main 2")},
+		{
+			"two others share the usual label and one has the next",
+			accounts(
+				config.AccountSetting{ConfigDir: "~/.claude-b", Label: "Main"}, config.AccountSetting{ConfigDir: "~/.claude-c", Label: "main"},
+				config.AccountSetting{ConfigDir: "~/.claude-d", Label: "main 2"},
+			),
+			add("Main 3"),
+		},
+		{
+			"it is listed without a label",
+			accounts(config.AccountSetting{ConfigDir: "~/.claude-work", Label: "Work"}, config.AccountSetting{ConfigDir: "~/.claude/", Label: "\u200d"}),
+			"; to name the default account, give accounts[1] a label",
+		},
+		{"it has one", accounts(config.AccountSetting{ConfigDir: "~/.claude", Label: "Home"}), ""},
+	} {
+		if got := tt.cfg.NameDefault(home); got != tt.want {
+			t.Errorf("%s: NameDefault = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
 // Two labels that differ only in a zero-width joiner look alike, so neither
 // is chosen over the other. The error shows a label as it is.
 func TestAccountByLabel_PassesOverJoiners(t *testing.T) {
