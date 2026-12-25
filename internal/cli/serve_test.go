@@ -33,6 +33,7 @@ import (
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/poll"
@@ -456,6 +457,23 @@ func (f *serveFixture) statusLine(dir domain.ConfigDir, session string) {
 	f.t.Helper()
 	payload := fmt.Sprintf(`{"session_id":%q,"model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"}}`, session)
 	f.send(forward.StatusPath, f.envelope(protocol.KindStatus, dir, f.clock.Now(), payload))
+}
+
+// statusLineIn sends a status line of the default account's session s1 in
+// folder.
+func (f *serveFixture) statusLineIn(folder string) {
+	f.t.Helper()
+	f.statusLineOf(f.defaultDir(), folder, "s1")
+}
+
+// statusLineOf sends a status line of a session of dir's account in folder.
+func (f *serveFixture) statusLineOf(dir domain.ConfigDir, folder, session string) {
+	f.t.Helper()
+	payload, err := json.Marshal(protocol.StatusInput{SessionID: session, Workspace: &protocol.StatusWorkspace{ProjectDir: folder}})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.send(forward.StatusPath, f.envelope(protocol.KindStatus, dir, f.clock.Now(), string(payload)))
 }
 
 func (f *serveFixture) spool(env protocol.Envelope) {
@@ -1160,6 +1178,146 @@ func TestServe_ListsEveryConfiguredAccountFromTheStart(t *testing.T) {
 		return f.claude.callsFor(work, agentsCommand) > 0 && f.claude.callsFor(work, authCommand) > 0
 	})
 	assertListed("after claude failed for Work")
+}
+
+// The view shows what the config says each account is for, and which account
+// each session's project folder belongs to. An account's label in projects is
+// written in any letter case, and shown as the account has it.
+func TestServe_ShowsPurposesAndAssignments(t *testing.T) {
+	f := newServeFixture(t)
+	main, b := f.defaultDir(), f.dir(".claude-b")
+	f.mkdirs(b)
+	f.writeConfig(`{
+		"accounts": [
+			{"configDir": "~/.claude", "label": "Main", "purpose": "Client work"},
+			{"configDir": "~/.claude-b", "label": "B"}
+		],
+		"projects": [
+			{"path": "~/work/**", "account": "main"},
+			{"path": "~/work/tide-tables", "account": "B"}
+		]
+	}`)
+	f.start()
+
+	for dir, want := range map[domain.ConfigDir]string{main: "Client work", b: ""} {
+		if a, ok := accountByDir(f.snapshot(), dir); !ok || a.Purpose != want {
+			t.Errorf("account %s listed %t with the purpose %q, want %q", dir, ok, a.Purpose, want)
+		}
+	}
+
+	for _, tc := range []struct {
+		session, project string
+		dir              domain.ConfigDir
+		account, by      string
+		mismatch         bool
+	}{
+		{session: "s1", project: "work/harbor-api", dir: main, account: "Main", by: "~/work/**"},
+		{session: "s2", project: "work/harbor-api", dir: b, account: "Main", by: "~/work/**", mismatch: true},
+		{session: "s3", project: "work/tide-tables", dir: b, account: "B", by: "~/work/tide-tables"},
+		{session: "s4", project: "notes", dir: b},
+	} {
+		f.statusLineOf(tc.dir, filepath.Join(f.home, filepath.FromSlash(tc.project)), tc.session)
+
+		s, ok := sessionByID(f.snapshot(), domain.SessionID(tc.session))
+		if !ok || s.AssignedAccount != tc.account || s.AssignedBy != tc.by || s.Mismatch != tc.mismatch {
+			t.Errorf("session %s in %s: listed %t, assigned to %q by %q, mismatch %t; want %q by %q, %t",
+				tc.session, tc.project, ok, s.AssignedAccount, s.AssignedBy, s.Mismatch, tc.account, tc.by, tc.mismatch)
+		}
+	}
+}
+
+// A session's folder is assigned by the path it really has: here Claude Code
+// reports a link to it, and the pattern names the folder itself.
+func TestServe_AssignsAFolderReachedThroughALink(t *testing.T) {
+	f := newServeFixture(t)
+	folder, linked := filepath.Join(f.home, "work", "harbor-api"), filepath.Join(f.home, "shortcut")
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	linkFolder(t, linked, folder)
+	// The home directory can itself be reached through a link, as the
+	// temporary folder is on macOS.
+	really, err := fsperm.FinalPath(f.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pattern := filepath.Join(really, "work", "**")
+	f.writeConfig(fmt.Sprintf(`{"accounts":[{"configDir":"~/.claude","label":"Main"}],"projects":[{"path":%q,"account":"Main"}]}`, pattern))
+	f.start()
+
+	f.statusLineIn(linked)
+
+	waitFor(t, "the session to be assigned by the folder's own path", func() bool {
+		s, ok := sessionByID(f.snapshot(), "s1")
+		return ok && s.AssignedAccount == "Main" && s.AssignedBy == pattern && s.Project == linked
+	})
+}
+
+// A folder on a drive whose server is gone can take longer to look up than the
+// server runs. The server starts, takes events, shows its view and stops all
+// the same, and so does the next one, which finds the session in its history.
+func TestServe_AFolderThatCannotBeReachedHoldsNothingUp(t *testing.T) {
+	f := newServeFixture(t)
+	f.writeConfig(`{"accounts":[{"configDir":"~/.claude","label":"Main"}],"projects":[{"path":"~/work/**","account":"Main"}]}`)
+	folder := filepath.Join(f.home, "work", "harbor-api")
+	release := make(chan struct{})
+	var asked atomic.Int32
+	hang := func(o *cli.ServeOptions) {
+		o.PhysicalPath = func(string) (string, error) {
+			asked.Add(1)
+			<-release
+			return "", errors.New("the network path was not found")
+		}
+	}
+	// Once both servers have stopped.
+	t.Cleanup(func() { close(release) })
+	assertAssigned := func(when string) {
+		t.Helper()
+		if s, ok := sessionByID(f.snapshot(), "s1"); !ok || s.AssignedAccount != "Main" {
+			t.Errorf("%s: session listed %t, assigned to %q; want it assigned to Main by its reported path", when, ok, s.AssignedAccount)
+		}
+	}
+
+	first := f.start(hang)
+	f.statusLineIn(folder)
+	waitFor(t, "the folder to be looked up", func() bool { return asked.Load() == 1 })
+	f.statusLineIn(folder)
+	assertAssigned("while the look-up hangs")
+	if code := first.stop(t); code != 0 {
+		t.Errorf("the server stopped with %d, want 0", code)
+	}
+
+	second := f.start(hang)
+	waitFor(t, "the restored session's folder to be looked up", func() bool { return asked.Load() == 2 })
+	assertAssigned("restored")
+	if code := second.stop(t); code != 0 {
+		t.Errorf("the next server stopped with %d, want 0", code)
+	}
+}
+
+// Without projects no folder can belong to an account, so the server leaves
+// the folders alone, network drives among them.
+func TestServe_LooksUpNoFolderWithoutProjects(t *testing.T) {
+	f := newServeFixture(t)
+	asked := make(chan string, 1)
+	f.start(func(o *cli.ServeOptions) {
+		o.PhysicalPath = func(path string) (string, error) {
+			select {
+			case asked <- path:
+			default:
+			}
+			return path, nil
+		}
+	})
+	f.statusLineIn(filepath.Join(f.home, "work", "harbor-api"))
+	if _, ok := sessionByID(f.snapshot(), "s1"); !ok {
+		t.Fatal("the session is not listed")
+	}
+	select {
+	case path := <-asked:
+		t.Errorf("looked %q up, want nothing looked up", path)
+	default:
+	}
 }
 
 func TestServe_CreditsComeFromTheConfig(t *testing.T) {

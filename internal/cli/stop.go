@@ -245,16 +245,24 @@ func runStopCommand(ctx context.Context, args []string, stdio IO) int {
 
 // noServerMessage says that no server runs on port, and names the one on
 // another port that holds the data directory, as recorded at lockPath, if
-// any: while it runs, none starts on port. It goes by the record without
-// checking who else the data directory lets in: whoever could plant one there
-// could replace the binary that every hook runs.
+// any: while it runs, none starts on port. One recorded on port itself does
+// not answer, so the message names its process. That may be another program's
+// by now, as recordedHolder tells, so the user is to look first. It goes by
+// the record without checking who else the data directory lets in: whoever
+// could plant one there could replace the binary that every hook runs.
 func noServerMessage(port int, lockPath string) string {
-	message := fmt.Sprintf("No Loadline server is running on port %d.\n", port)
-	if holder, runs := recordedHolder(lockPath); runs && holder.Port != port {
-		message += fmt.Sprintf("The Loadline server on port %d holds the data directory; stop it with loadline stop --port %d.\n",
-			holder.Port, holder.Port)
+	holder, runs := recordedHolder(lockPath)
+	switch {
+	case !runs:
+		return fmt.Sprintf("No Loadline server is running on port %d.\n", port)
+	case holder.Port == port:
+		return fmt.Sprintf("No Loadline server answers on port %d.\n"+
+			"The data directory's record names process %d as the server there, which may be starting or stopping. "+
+			"If that is a loadline process and still runs in a moment, end it, and a running session starts the next server.\n", port, holder.PID)
+	default:
+		return fmt.Sprintf("No Loadline server is running on port %d.\n"+
+			"The Loadline server on port %d holds the data directory; stop it with loadline stop --port %d.\n", port, holder.Port, holder.Port)
 	}
-	return message
 }
 
 // unwatchedError says that the server on port went silent, but that its

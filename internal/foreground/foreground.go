@@ -20,11 +20,15 @@ import (
 // Windows one.
 //
 // A batch file, such as the claude.cmd that npm installs, runs through
-// cmd.exe, which reads the command line again. Its arguments arrive as they
-// are, or Run refuses it with a BatchError and runs nothing. It also runs
-// nothing from a working folder that cmd.exe cannot work in, such as one on a
-// network share that no drive letter is mapped to; the error then wraps a
-// WorkDirError. Any other program runs there.
+// cmd.exe, which reads the command line again. The batch file gets its
+// arguments as they are, or Run refuses it with a BatchError and runs nothing.
+// What it hands on is its own doing: one that switches delayed expansion on, as
+// npm's does not, loses an exclamation mark and what is between two, as it does
+// when the command is typed.
+//
+// Run also runs no batch file from a working folder that cmd.exe cannot work
+// in, such as one on a network share that no drive letter is mapped to; the
+// error then wraps a WorkDirError. Any other program runs there.
 //
 // Any other error says why the program could not start. It wraps
 // fs.ErrNotExist when there is no such program, and fs.ErrPermission when it

@@ -75,6 +75,28 @@ func TestStatus_PrintsOneRowPerSessionAndPerAccountWithout(t *testing.T) {
 	}
 }
 
+// Some terminals break the line at a line or a paragraph separator, so each
+// becomes a space, as a line feed does.
+func TestStatus_PrintsLineSeparatorsAsSpaces(t *testing.T) {
+	f := statusFixture(t, `[{"configDir":"~/.claude","label":"Main"}]`)
+	f.claude.setAgents(f.defaultDir(), `[{"sessionId":"s1","kind":"interactive","pid":101,"status":"waiting",`+
+		`"waitingFor":"permission prompt","name":"copper\u2028lantern\u2029two","cwd":"/p","startedAt":1795299000000}]`)
+	f.start()
+	waitFor(t, "the poll of s1", func() bool {
+		_, ok := sessionByID(f.snapshot(), "s1")
+		return ok
+	})
+
+	got := runStatus(t)
+
+	want := "" +
+		"ACCOUNT  WEEK  RESETS  SESSION             STATE      MODEL  CTX\n" +
+		"Main     -     -       copper lantern two  needs_you  -      -\n"
+	if got.code != 0 || got.stdout != want || got.stderr != "" {
+		t.Errorf("status = %d, stderr %q, stdout:\n%+q\nwant 0 and:\n%+q", got.code, got.stderr, got.stdout, want)
+	}
+}
+
 func TestStatus_NotRunning(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("LOADLINE_HOME", home)
@@ -132,24 +154,14 @@ func TestStatus_GivesASlowServerTimeToAnswer(t *testing.T) {
 // What has the port and does not answer may be a server too busy to, so
 // status does not say that none runs.
 func TestStatus_SaysWhenWhatHasThePortDoesNotAnswer(t *testing.T) {
-	for name, listen := range map[string]func(t *testing.T, port int){
-		"it says nothing": listenSilently,
-		"it hangs up": func(t *testing.T, port int) {
-			t.Helper()
-			serveOnPort(t, port, func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) })
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			cli.SetServerHealthTimeout(t, pastAHooksWait)
-			port := statusHome(t)
-			listen(t, port)
+	cli.SetServerHealthTimeout(t, pastAHooksWait)
+	port := statusHome(t)
+	listenSilently(t, port)
 
-			got := runStatus(t)
+	got := runStatus(t)
 
-			if want := "loadline: " + silentPort(port, pastAHooksWait) + "\n"; got.code != 1 || got.stderr != want || got.stdout != "" {
-				t.Errorf("status = %d, stdout %q, stderr %q; want 1 and %q", got.code, got.stdout, got.stderr, want)
-			}
-		})
+	if want := "loadline: " + silentPort(port, pastAHooksWait) + "\n"; got.code != 1 || got.stderr != want || got.stdout != "" {
+		t.Errorf("status = %d, stdout %q, stderr %q; want 1 and %q", got.code, got.stdout, got.stderr, want)
 	}
 }
 
@@ -161,15 +173,23 @@ func silentPort(port int, waited time.Duration) string {
 }
 
 func TestStatus_NamesAnotherProgramOnThePort(t *testing.T) {
-	port := statusHome(t)
-	serveOnPort(t, port, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"app":"something-else"}`)
-	})
+	for name, answer := range map[string]http.HandlerFunc{
+		"it answers": func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, `{"app":"something-else"}`)
+		},
+		"it hangs up each time": func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli.SetServerHealthTimeout(t, hangBound)
+			port := statusHome(t)
+			serveOnPort(t, port, answer)
 
-	got := runStatus(t)
+			got := runStatus(t)
 
-	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", port); got.code != 1 || got.stderr != want || got.stdout != "" {
-		t.Errorf("status = %d, stdout %q, stderr %q; want 1 and %q", got.code, got.stdout, got.stderr, want)
+			if want := fmt.Sprintf("loadline: port %d is in use by another program\n", port); got.code != 1 || got.stderr != want || got.stdout != "" {
+				t.Errorf("status = %d, stdout %q, stderr %q; want 1 and %q", got.code, got.stdout, got.stderr, want)
+			}
+		})
 	}
 }
 

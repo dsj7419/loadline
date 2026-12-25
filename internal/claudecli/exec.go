@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/batchfile"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/sessionenv"
 )
@@ -34,9 +35,9 @@ const (
 
 // Exec is a Runner that runs the claude binary.
 type Exec struct {
-	// Path is the claude executable. Empty means whatever "claude" resolves to
-	// on PATH when Run is called, so an install or upgrade after Loadline
-	// starts is picked up.
+	// Path is the claude executable, as Locate takes it. A name, or claude when
+	// it is empty, is looked up each time Run is called, so an install or
+	// upgrade after Loadline starts is picked up.
 	Path string
 	// DefaultDir is the configuration directory that claude uses with no
 	// CLAUDE_CONFIG_DIR set. Running for it clears the variable, so that a
@@ -60,13 +61,17 @@ type Exec struct {
 // claude is a script that runs the real program as a child of its own. A child
 // that exits by itself is not followed: what it left running stays.
 //
+// A claude that Locate refuses is not run. Nor is a batch file, such as npm's
+// claude.cmd, when cmd.exe, which runs it, would act on a character in its path
+// or in args. The error then wraps batchfile.ErrUnsafe, and says what to do.
+//
 // When claude exits with a non-zero code Run returns its output along with an
 // error that wraps the *exec.ExitError, because some commands report through
 // the exit code and the output together. For every other failure (a start
 // that failed, a timeout, a canceled context, output beyond four MiB) it
 // returns no output.
 func (e Exec) Run(ctx context.Context, dir domain.ConfigDir, args ...string) ([]byte, error) {
-	path, err := e.binary()
+	path, err := Locate(e.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -77,14 +82,17 @@ func (e Exec) Run(ctx context.Context, dir domain.ConfigDir, args ...string) ([]
 	stdout := cappedBuffer{limit: maxOutputBytes, onOverflow: cancel}
 	stderr := cappedBuffer{limit: maxStderrBytes}
 
-	// Callers pass fixed arguments and Path comes from Loadline's own
-	// configuration, so nothing here is attacker-controlled.
-	cmd := exec.CommandContext(ctx, path, args...) //nolint:gosec // G204: see above
-	cmd.Env = ExecEnv(os.Environ(), dir, e.DefaultDir)
+	command := describe(args)
+	cmd, err := newCommand(ctx, path, args, ExecEnv(os.Environ(), dir, e.DefaultDir))
+	if refused, ok := errors.AsType[*batchfile.UnsafeError](err); ok {
+		return nil, adviseOn(refused)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", command, err)
+	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	cmd.WaitDelay = e.waitDelayOrDefault()
-	hideWindow(cmd)
 	tree := newProcessTree(cmd)
 	defer tree.close()
 
@@ -94,7 +102,6 @@ func (e Exec) Run(ctx context.Context, dir domain.ConfigDir, args ...string) ([]
 		runErr = cmd.Wait()
 	}
 
-	command := describe(args)
 	switch {
 	case stdout.truncated:
 		return nil, fmt.Errorf("%s: output exceeds %d bytes", command, maxOutputBytes)
@@ -111,15 +118,22 @@ func (e Exec) Run(ctx context.Context, dir domain.ConfigDir, args ...string) ([]
 	}
 }
 
-func (e Exec) binary() (string, error) {
-	if e.Path != "" {
-		return e.Path, nil
+// adviseOn adds to the refusal of a batch file what to do about it.
+func adviseOn(refused *batchfile.UnsafeError) error {
+	advice := "set claudePath in the Loadline config to claude's own claude.exe"
+	switch {
+	case refused.Arg >= 0:
+		// No other path helps.
+	case strings.HasPrefix(refused.Program, `\\?\`):
+		change := `write that path without the \\?\ in front`
+		if strings.HasPrefix(strings.ToUpper(refused.Program), `\\?\UNC\`) {
+			change = `begin that path with \\ and the server's name in place of the \\?\UNC\`
+		}
+		advice = change + ", in claudePath in the Loadline config or in the PATH entry that leads there"
+	default:
+		advice += ", or have claude in a folder without that character"
 	}
-	path, err := exec.LookPath(binaryName)
-	if err != nil {
-		return "", fmt.Errorf("locate %s: %w", binaryName, err)
-	}
-	return path, nil
+	return fmt.Errorf("%w; %s", refused, advice)
 }
 
 func (e Exec) timeout() time.Duration {

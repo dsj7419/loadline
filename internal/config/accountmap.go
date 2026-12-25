@@ -45,21 +45,21 @@ func (c Config) AccountByLabel(label string) (AccountSetting, error) {
 		if accountKey == "" {
 			continue
 		}
-		labels = append(labels, quoteLabel(account.Label))
+		labels = append(labels, QuoteLabel(account.Label))
 		if strings.EqualFold(accountKey, key) {
 			found = account
-			sameLabel = append(sameLabel, fmt.Sprintf("accounts[%d] %s", i, quoteLabel(account.Label)))
+			sameLabel = append(sameLabel, fmt.Sprintf("accounts[%d] %s", i, QuoteLabel(account.Label)))
 		}
 	}
 	switch {
 	case len(sameLabel) == 1:
 		return found, nil
 	case len(sameLabel) > 1:
-		return AccountSetting{}, fmt.Errorf("%s %w: %s", quoteLabel(label), ErrAmbiguousLabel, strings.Join(sameLabel, ", "))
+		return AccountSetting{}, fmt.Errorf("%s %w: %s", QuoteLabel(label), ErrAmbiguousLabel, strings.Join(sameLabel, ", "))
 	case len(labels) == 0:
 		labels = []string{"none"}
 	}
-	return AccountSetting{}, fmt.Errorf("%s %w; the accounts with labels are %s", quoteLabel(label), ErrNoSuchAccount, strings.Join(labels, ", "))
+	return AccountSetting{}, fmt.Errorf("%s %w; the accounts with labels are %s", QuoteLabel(label), ErrNoSuchAccount, strings.Join(labels, ", "))
 }
 
 // labelKey returns the part of label that tells it from others, but for its
@@ -77,9 +77,8 @@ func labelKey(label string) string {
 // an escaped backslash first, so that the letters after one are left alone.
 var joinersAsTheyAre = strings.NewReplacer(`\\`, `\\`, `\u200c`, "\u200c", `\u200d`, "\u200d")
 
-// quoteLabel quotes label for an error as %q does, but shows the joiners in it
-// as they are, so that an emoji or a word reads as the user wrote it.
-func quoteLabel(label string) string { return joinersAsTheyAre.Replace(strconv.Quote(label)) }
+// QuoteLabel quotes label for an error as %q does, but shows the joiners in it as they are.
+func QuoteLabel(label string) string { return joinersAsTheyAre.Replace(strconv.Quote(label)) }
 
 // ProjectMap returns the map of Projects, which says which account a folder
 // belongs to. home is the user's home directory, which a project's path may

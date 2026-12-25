@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -204,11 +205,7 @@ type Info struct {
 // ServerInfo returns what the Loadline server at BaseURL says of itself in
 // its health answer, and whether one answers, as Healthy finds it.
 func (c Client) ServerInfo(ctx context.Context) (Info, bool) {
-	timeout := c.HealthTimeout
-	if timeout <= 0 {
-		timeout = defaultHealthTimeout
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(ctx, c.healthTimeout())
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+healthPath, http.NoBody)
 	if err != nil {
@@ -235,6 +232,87 @@ func (c Client) ServerInfo(ctx context.Context) (Info, bool) {
 		return Info{}, false
 	}
 	return Info{Version: health.Version, Demo: health.Demo}, true
+}
+
+// versionForm is the form of a Loadline version, such as 0.1.1 or
+// 0.2.0-rc.1+build.7.
+var versionForm = regexp.MustCompile(`^[0-9A-Za-z.+-]{1,64}$`)
+
+// VersionForm reports whether version, as a health answer names it, has the
+// form of a Loadline version. Whatever answers on a port names its own.
+func VersionForm(version string) bool { return versionForm.MatchString(version) }
+
+// ShownVersion is version as the commands name a server's to the user: as it
+// is when it has the form of a version, and "another version" otherwise. Up
+// to 4 KiB of the answering program's own text, words that read as
+// Loadline's or sequences that act on the terminal, would otherwise reach
+// the command's line.
+func ShownVersion(version string) string {
+	if VersionForm(version) {
+		return version
+	}
+	return "another version"
+}
+
+// healthTimeout is how long a server is given to say how it is.
+func (c Client) healthTimeout() time.Duration {
+	if c.HealthTimeout <= 0 {
+		return defaultHealthTimeout
+	}
+	return c.HealthTimeout
+}
+
+// PortAnswer is what came of asking a port for a Loadline server's health.
+// With none of the three set, nothing has the port.
+type PortAnswer struct {
+	// Server is what a Loadline server says of itself.
+	Server     Info
+	IsLoadline bool
+	// IsOther says that another program has the port.
+	IsOther bool
+	// IsSilent says that something has the port, but says nothing: another
+	// program, or a server that starts or waits for the history.
+	IsSilent bool
+}
+
+// AskPort asks what has the port at c's address. It is for a caller that is
+// to put a server there, and so must tell another program from a server that
+// waits for the history, which takes connections and leaves them be. It
+// hears more than NoteAnswer: a program that hangs up is another one too. So
+// is one that speaks before it is asked, whose words net/http drops together
+// with the connection.
+//
+// A server that gives up its wait drops its connections as well, but then
+// has no port any more. So a port that hung up is asked once more, and is
+// another program's if it does so again.
+func (c Client) AskPort(ctx context.Context) PortAnswer {
+	answer, hungUp := c.askPortOnce(ctx)
+	if hungUp {
+		answer, hungUp = c.askPortOnce(ctx)
+		answer.IsOther = answer.IsOther || hungUp
+	}
+	return answer
+}
+
+// askPortOnce is one ask of AskPort's. hungUp reports that something took
+// the connection and let go of it with nothing heard.
+func (c Client) askPortOnce(ctx context.Context) (answer PortAnswer, hungUp bool) {
+	ctx, cancel := context.WithTimeout(ctx, c.healthTimeout())
+	defer cancel()
+	asking, answered := NoteAnswer(ctx)
+	var connected atomic.Bool
+	asking = httptrace.WithClientTrace(asking, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
+	})
+	server, isLoadline := c.ServerInfo(asking)
+	switch {
+	case isLoadline:
+		return PortAnswer{Server: server, IsLoadline: true}, false
+	case answered():
+		return PortAnswer{IsOther: true}, false
+	}
+	gaveUp := ctx.Err() != nil
+	return PortAnswer{IsSilent: connected.Load() && gaveUp}, connected.Load() && !gaveUp
 }
 
 func (c Client) httpClient() *http.Client {

@@ -10,7 +10,20 @@ All notable changes to Loadline are recorded here. The format follows
 
 - When no server answers on the configured port, but one on another port holds the data directory,
   `loadline doctor` and `loadline stop` name that one and say how to stop it. For one that a change
-  of `port` left on the old port, the doctor says to run `loadline install`, which moves it. (#91)
+  of `port` left on the old port, the doctor says to run `loadline install`, which moves it or says
+  what to do instead. (#91)
+- `loadline install` hands over a server that an earlier install left running on the configured
+  port, even when it has nothing else to do. It knows such a server by its version. A server that
+  may be a demo from 0.1.1 or earlier, or another installation's, is left running, and install says
+  so, and what to do instead. `loadline doctor` warns about a server of another version, and says
+  what install will do with it. (#33)
+- When a server does not take the installation's token, install says how to go on, and not only that
+  it left the server running. If that server holds the data directory, as your own does when its token
+  file was replaced while it ran, install names the process to end. (#33)
+- `loadline doctor` warns when a demo answers on the configured port, where it keeps the server from
+  starting, and says how to stop it. It used to report the demo as the running server. (#33)
+- `loadline doctor` names another program that answers on the configured port, and says what to do.
+  It used to say that the next session starts the server there. (#33)
 - An account's `label` in `config.json` can no longer hold a control character, such as a line break
   within it, or a hidden format character, such as a zero-width space or a right-to-left override:
   it could make the text around it read as something else. Loadline refuses such a config and names
@@ -31,6 +44,9 @@ All notable changes to Loadline are recorded here. The format follows
 - `loadline status` and `loadline doctor` print a name with a joined emoji, such as a family, or a
   Persian word as it is. They left out the joiners in it, U+200C and U+200D, which took the emoji
   apart and misspelled the word. (#133)
+- The table of `loadline status` and the checks of `loadline doctor` show a space for a line
+  separator, U+2028, or a paragraph separator, U+2029, in a name or a folder. They printed the
+  character itself, at which some terminals break the line. (#149)
 - `loadline install` installs nothing when the `port` in `config.json` changes while it waits for your
   answer, and says to run it again. It used to move the server to the new port and point the settings
   at the old one. When the environment names no home directory, or one that is not there, it leaves
@@ -80,6 +96,32 @@ All notable changes to Loadline are recorded here. The format follows
   Before, `cmd.exe` could run another program in its place, or the dashboard did not open and
   Loadline did not say so. The refusal names the character and says to set `browser` to the
   browser's own program; moving the batch file to a folder with a plain name works too. (#92)
+- `claudePath` must be an absolute path, or a name to look up on `PATH`, such as `claude`. Any other
+  path, such as `bin/claude`, or `C:claude` and `\tools\claude.exe` on Windows, led to another file
+  from each folder Loadline ran in, and is now refused: set the absolute path. Nor does Loadline
+  ever run a `claude` that it finds through the folder it runs in: in that folder itself, where
+  Windows looks before `PATH`, or behind a `PATH` entry that is not absolute. `GODEBUG` set to
+  `execerrdot=0` used to allow that. `loadline.log` and `loadline doctor` name what was refused and
+  say what to set. (#135)
+- On Windows, a `claude.cmd`, such as npm's, runs with a bracket, a comma, a semicolon or an equals
+  sign in its path, as in `C:\Tools(x64)`, however `claudePath` leads to it. Before, with
+  `claudePath` empty or an absolute path, `cmd.exe`, which runs it, could end its path there and run
+  another program, and from a folder such as `C:\R&D` it went on to run what the rest of the path
+  led to from the folder Loadline ran in. A `claude.cmd` that Windows finds and `cmd.exe` did not,
+  such as `claude.cmd.` with a dot after it, runs now too. (#136)
+- On Windows, a `claude.cmd` with an `&`, a `^` or a `%` in its path is refused, since `cmd.exe`, or
+  npm's `claude.cmd` itself, still misreads these. That includes setups that ran before: a `%`, or
+  any of the three with `claudePath` set to `claude`. Set `claudePath` to claude's own `claude.exe`,
+  or have claude in a folder without that character. A `claude.cmd` behind a `PATH` entry that begins
+  with `\\?\` is refused too, although it ran with `claudePath` set to `claude`: write the entry
+  without the `\\?\`, and one on a share as `\\server\share`. `loadline.log` and `loadline doctor`
+  name the character and say what to do. (#136)
+- On Windows, what a `claude.cmd` calls by name, as npm's can call `node`, is no longer looked for
+  in the folder Loadline runs in, or behind a `PATH` entry that is not absolute; claude and what it
+  starts get `PATH` without those entries. The current folder is not searched at all, so a
+  `claude.cmd` that goes to a folder of its own and calls a program there needs `.\` in front of the
+  program's name. Nor does `cmd.exe` first run the commands in the registry's `AutoRun` value: a
+  `claude.cmd` that needs what they set, such as `node` on `PATH`, has to set it itself. (#136)
 - Between a change of `port` and the next `loadline install`, a server that a hook starts leaves
   quietly when the new port is taken and nothing answers there, instead of logging that another
   program has it: as a rule that is another server like it, waiting for the one on the old port. A
@@ -87,12 +129,33 @@ All notable changes to Loadline are recorded here. The format follows
 - When install stops a `loadline serve --demo` on the configured port to start the server there, it
   says so, instead of saying that it restarted the server. A demo's `/healthz` answer now says
   `"demo": true`. (#91)
+- After a change of `port`, install no longer stops the server on the old port when a demo, another
+  Loadline server or another program answers on the new one. It used to leave no server running, and
+  with a demo or another server there it said that it had moved it. It now leaves both running and
+  says what to do. With another program there it still exits 1. A program that hangs up on install,
+  or greets it before it asks, counts as one that answers. One that says nothing cannot be told from
+  a server that is starting, so install still stops the old server then, but when the new one does
+  not start, it now names the port and says what to do instead of `loadline open`. A new port that
+  takes no server though nothing answers there, such as one that Windows reserves, leaves the old
+  server running as well. (#33)
+- When install is to stop the server that holds the data directory, after a change of `port` or an
+  upgrade, and that server does not answer, install names its process, says what to do and exits 1.
+  It used to leave the server running without a word. `loadline stop` names the process too, instead
+  of saying that no server is running. (#33)
+- When a demo takes the port while install stops the old server or starts the new one, install says
+  so and exits 1. It used to report the demo as the server it had moved or restarted. (#33)
+- Install leaves a demo on the configured port running while a server started with `serve --port`
+  holds the data directory. It used to stop the demo, wait 13 seconds for a server that could not
+  start, and fail. (#33)
 - Ctrl+C stops `loadline serve` at once while it waits for another server to let go of the data
   directory. Before, it exited only once that wait, of up to ten seconds, was over. (#65)
 - `loadline status` and `loadline open` give a server two seconds to answer, as the other commands
   do. On a busy computer, `status` could say "loadline is not running" while the server ran, and
   `open` could start a second one. When something has the port but does not answer in time, or is
   another program, both now say so, and `open` starts no server beside it. (#154)
+- On Windows, a computer that stalls for a moment while one of Loadline's files is being deleted no
+  longer makes the server or `loadline install` refuse the data directory with "Access is denied".
+  A stall used to count as time spent waiting for the file. (#147)
 
 ### Security
 

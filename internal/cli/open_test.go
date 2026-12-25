@@ -397,7 +397,7 @@ func (f *openFixture) answerHealthAfter(wait func(r *http.Request)) {
 func startsNone(t *testing.T) func(string, ...string) error {
 	t.Helper()
 	return func(string, ...string) error {
-		t.Error("open started a server while something had the port, which a second one could not take")
+		t.Error("open started a server, want none")
 		return nil
 	}
 }
@@ -490,6 +490,19 @@ func TestOpen_NamesAnotherProgramOnThePort(t *testing.T) {
 
 	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); got.code != 1 || got.stderr != want {
 		t.Errorf("open = %d, stderr %q; want 1 and %q", got.code, got.stderr, want)
+	}
+}
+
+// Interrupted before it could ask, open cannot tell whether the port is free.
+func TestOpen_StartsNothingOnceInterrupted(t *testing.T) {
+	f := newOpenFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	got := runOpen(ctx, f.options(startsNone(t)))
+
+	if got.code != 1 || !strings.Contains(got.stderr, context.Canceled.Error()) || f.opens.count() != 0 {
+		t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, that it was canceled, and none", got.code, got.stderr, f.opens.count())
 	}
 }
 

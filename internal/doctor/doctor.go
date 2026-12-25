@@ -5,6 +5,7 @@
 package doctor
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/batchfile"
+	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
@@ -61,7 +64,8 @@ type Check struct {
 }
 
 // Deps is the setup Run checks and the means to reach it. Shell,
-// ClaudeVersion, CheckDataDir, Holder, Getenv and IsFile must be set.
+// ClaudeVersion, CheckDataDir, Holder, ReplacesBinary, Getenv and IsFile must
+// be set.
 type Deps struct {
 	// SettingsFiles are the Claude Code settings files Loadline should be
 	// wired into.
@@ -71,9 +75,15 @@ type Deps struct {
 	Exe string
 	// Port is the port the settings should send telemetry to.
 	Port int
+	// PortGuessed says that the config could not be loaded, so that Port is
+	// the default and the config may name another.
+	PortGuessed bool
 	// Shell reports the shell Claude Code runs the status line of a settings
 	// file with.
 	Shell func(settings []byte) install.Shell
+	// Version is this loadline's own, which a server left running from
+	// another install does not name.
+	Version string
 	// Client reaches the server. Run gives it the token from TokenFile and
 	// its own, longer health probe.
 	Client forward.Client
@@ -92,10 +102,14 @@ type Deps struct {
 	CheckDataDir func(dir string) (string, error)
 	// Holder returns the running server that the data directory's lock file
 	// records as holding it, or false when it records none. It only reads.
-	// Run asks it when no server answers on Port, and only of a data
-	// directory that passed CheckDataDir: in one that lets others in, the
-	// record may be theirs.
+	// Run asks it unless a server of Version answers on Port, and only of a
+	// data directory that passed CheckDataDir: in one that lets others in,
+	// the record may be theirs.
 	Holder func() (serverlock.Holder, bool)
+	// ReplacesBinary reports whether `loadline install`, run from this
+	// loadline, would replace the binary at Exe. Install then hands over
+	// whatever server it finds on Port. It only reads.
+	ReplacesBinary func() bool
 	// Getenv reads the environment Claude Code starts in, which each settings
 	// file's env overrides, and IsFile reports whether a file exists. Run
 	// looks with them for a git that PATH may lead Claude Code to from some
@@ -175,20 +189,20 @@ func Run(ctx context.Context, d Deps) []Check {
 
 	client := d.Client
 	client.Token, client.HealthTimeout = token, healthProbe
-	healthy := client.Healthy(ctx)
-	if healthy {
-		checks = append(checks, Check{Name: "server", Status: OK, Detail: "running at " + client.BaseURL})
-	} else {
-		checks = append(checks, noServerCheck(client.BaseURL, d.Port, holderElsewhere(d, dataDirCheck)))
-	}
-	switch {
-	case !healthy:
+	asking, answered := forward.NoteAnswer(ctx)
+	running, healthy := client.ServerInfo(asking)
+	if !healthy {
 		// Whatever else answers on the port must not be sent the token.
-		return append(checks, Check{Name: "feeds", Status: Fail, Detail: "cannot be checked while the server is down"})
-	case token == nil:
-		return append(checks, Check{Name: "feeds", Status: Fail, Detail: "cannot be checked without the token file"})
+		return append(checks, noServerCheck(d, client.BaseURL, answered(), recordedHolder(d, dataDirCheck)),
+			Check{Name: "feeds", Status: Fail, Detail: "cannot be checked while the server is down"})
 	}
-	return append(checks, checkFeeds(ctx, client, now(), d.TokenFile)...)
+	// Read before the server check is worded: what install does with a server
+	// depends on whether that takes the token.
+	feeds, took := []Check{{Name: "feeds", Status: Fail, Detail: "cannot be checked without the token file"}}, tokenUnknown
+	if token != nil {
+		feeds, took = checkFeeds(ctx, client, now(), d.TokenFile)
+	}
+	return append(append(checks, serverCheck(d, client.BaseURL, running, dataDirCheck, took)), feeds...)
 }
 
 func checkClaude(ctx context.Context, claudeVersion func(context.Context) (string, error)) Check {
@@ -197,6 +211,8 @@ func checkClaude(ctx context.Context, claudeVersion func(context.Context) (strin
 	switch {
 	case errors.Is(err, exec.ErrNotFound), errors.Is(err, fs.ErrNotExist):
 		return Check{Name: name, Status: Fail, Detail: "not found; install Claude Code, or set claudePath in the Loadline config"}
+	case errors.Is(err, claudecli.ErrRelativeClaudePath), errors.Is(err, claudecli.ErrClaudeInWorkDir), errors.Is(err, batchfile.ErrUnsafe):
+		return Check{Name: name, Status: Fail, Detail: err.Error()}
 	case err != nil:
 		return Check{Name: name, Status: Fail, Detail: fmt.Sprintf("failed: %v", err)}
 	}
@@ -524,35 +540,155 @@ func checkBinary(exe string) Check {
 	return Check{Name: name, Status: OK, Detail: path}
 }
 
-// holderElsewhere returns the server that holds the data directory while it
-// serves another port than the one checked, or nil when none is known to.
-func holderElsewhere(d Deps, dataDir Check) *serverlock.Holder {
+// serverCheck is the server check when a server that says running of itself
+// answers at url, and did with the installation's token what took says. A
+// demo there shows no session, and keeps the port from the server. A server
+// of another version than this loadline's runs on from another install's
+// binary, and the check says whether install hands it over (installAdvice).
+// While the data directory fails its check, the record there is not read, and
+// what install will do cannot be told.
+func serverCheck(d Deps, url string, running forward.Info, dataDir Check, took tokenAnswer) Check {
+	const name = "server"
+	if !running.Demo && running.Version == d.Version {
+		return Check{Name: name, Status: OK, Detail: "running at " + url}
+	}
+	found := fmt.Sprintf("running at %s, on %s, not this loadline's %s: ", url, forward.ShownVersion(running.Version), d.Version)
+	if running.Demo {
+		found = "a demo answers at " + url + ", so no server can start there: "
+	}
+	holder := recordedHolder(d, dataDir)
+	var advice string
+	switch {
+	case took == tokenRefused:
+		advice = "loadline install and loadline stop leave it running, as it holds a different token than this installation's: " +
+			"end its process if it is yours, " + afterRefusal(holder, d.Port)
+	case running.Demo:
+		advice = afterStop("run loadline stop", holder, d.Port, "the server")
+	case dataDir.Status != OK:
+		advice = "fix the data directory first, then run loadline doctor again"
+	default:
+		advice = installAdvice(d, running, holder, took)
+	}
+	return Check{Name: name, Status: Warn, Detail: found + advice}
+}
+
+// otherPortHint is the way out when what has the configured port cannot make
+// way for the server.
+const otherPortHint = "set another port in the config, then run loadline install again"
+
+// afterRefusal says what else to do about a server on port that refuses the
+// token, while holder, if known, holds the data directory. When that is the
+// server itself, no other starts on another port either while it runs. The
+// check does not name its process, as install does: a record that outlived
+// its server may name another program's.
+func afterRefusal(holder *serverlock.Holder, port int) string {
+	if holder != nil && holder.Port == port {
+		return "then run loadline install again"
+	}
+	return "or " + otherPortHint + endServePort(holder, port)
+}
+
+// endServePort goes on to say what ends holder when it was started with serve
+// --port on another port than port, and is "" when it was not: no other server
+// starts while it runs, on whatever port, and install leaves it running.
+func endServePort(holder *serverlock.Holder, port int) string {
+	if holder == nil || !holder.PortGiven || holder.Port == port {
+		return ""
+	}
+	return "; " + makeWay(holder, port)
+}
+
+// installAdvice says what install does with the server on the configured port
+// that says running of itself, one of another version, while holder, if known,
+// holds the data directory. It goes by install's own rule: install takes on
+// none while the holder serves another port, any once it replaces the binary,
+// and else the one that is the holder, if it names a version that Loadline
+// could have. The last can be asked to stop, as every server that records
+// itself can, so with the token taken it is handed over. Of the others that
+// is not certain: a server of 0.1.0 cannot be asked.
+func installAdvice(d Deps, running forward.Info, holder *serverlock.Holder, took tokenAnswer) string {
+	elsewhere := holder != nil && holder.Port != d.Port
+	recorded := holder != nil && !elsewhere && forward.VersionForm(running.Version)
+	switch {
+	case recorded && took == tokenTaken:
+		return "run loadline install to hand the server over"
+	case recorded, !elsewhere && d.ReplacesBinary():
+		return "run loadline install, which hands the server over or says what to do instead"
+	}
+	return "loadline install leaves it running, as it may be a demo, or belong to another installation; to replace it, " +
+		afterStop("run loadline stop, which stops it or says how to end it", holder, d.Port, "the new one") +
+		"; if stop says that it belongs to another installation, " + otherPortHint
+}
+
+// afterStop says, after stop, which says to stop what has port, what then
+// starts there: a session starts next, unless a server elsewhere holds the
+// data directory.
+func afterStop(stop string, holder *serverlock.Holder, port int, next string) string {
+	if way := makeWay(holder, port); way != "" {
+		return stop + "; " + way
+	}
+	return stop + ", and a running session starts " + next
+}
+
+// recordedHolder returns the server that holds the data directory, or nil
+// when none is known to.
+func recordedHolder(d Deps, dataDir Check) *serverlock.Holder {
 	if dataDir.Status != OK {
 		return nil
 	}
 	holder, runs := d.Holder()
-	if !runs || holder.Port == d.Port {
+	if !runs {
 		return nil
 	}
 	return &holder
 }
 
-// noServerCheck is the server check when nothing answers as Loadline at url,
-// on port. A server elsewhere that holds the data directory keeps any other
-// from starting, so the check says what makes way for one on port: install
-// moves a server that a port change left behind, but not one that was given
-// its port.
-func noServerCheck(url string, port int, elsewhere *serverlock.Holder) Check {
-	var why string
+// heldElsewhere says that holder holds the data directory from another port
+// than port, which keeps any other server from starting, and how it got that
+// port, or is "" when that is not so.
+func heldElsewhere(holder *serverlock.Holder, port int) string {
+	if holder == nil || holder.Port == port {
+		return ""
+	}
+	origin := "from before the port changed"
+	if holder.PortGiven {
+		origin = "started with serve --port"
+	}
+	return fmt.Sprintf("the server on port %d, %s, holds the data directory", holder.Port, origin)
+}
+
+// makeWay says what makes way for a server on port while holder serves
+// another, and is "" when it does not. Install moves a server that a port
+// change left behind, unless that refuses the token, but not one that was
+// given its port.
+func makeWay(holder *serverlock.Holder, port int) string {
+	held := heldElsewhere(holder, port)
 	switch {
-	case elsewhere == nil:
-		why = "the next Claude Code session starts it, or run loadline serve"
-	case elsewhere.PortGiven:
-		why = fmt.Sprintf("the server on port %d, started with serve --port, holds the data directory, "+
-			"so none starts on port %d while it runs: run loadline stop --port %d", elsewhere.Port, port, elsewhere.Port)
+	case held == "":
+		return ""
+	case holder.PortGiven:
+		return held + fmt.Sprintf(", so none starts on port %d while it runs: run loadline stop --port %d", port, holder.Port)
 	default:
-		why = fmt.Sprintf("the server on port %d, from before the port changed, holds the data directory: "+
-			"run loadline install to move it to port %d", elsewhere.Port, port)
+		return held + fmt.Sprintf(": run loadline install, which moves it to port %d or says what to do instead", port)
+	}
+}
+
+// noServerCheck is the server check when nothing answers as Loadline at url,
+// on d.Port, while holder, if known, holds the data directory. otherProgram
+// says that something else answers there: no session then starts a server on
+// that port, and install moves none to it.
+func noServerCheck(d Deps, url string, otherProgram bool, holder *serverlock.Holder) Check {
+	why := cmp.Or(makeWay(holder, d.Port), "the next Claude Code session starts it, or run loadline serve")
+	switch {
+	case otherProgram && d.PortGuessed:
+		why = fmt.Sprintf("another program has the default port %d, and the config, which cannot be read, may name another: "+
+			"fix the config first, then run loadline doctor again", d.Port)
+	case otherProgram:
+		why = fmt.Sprintf("another program has the configured port %d, so no server can start there", d.Port)
+		if held := heldElsewhere(holder, d.Port); held != "" && !holder.PortGiven {
+			why += ", and " + held
+		}
+		why += ": stop that program or " + otherPortHint + endServePort(holder, d.Port)
 	}
 	return Check{Name: "server", Status: Fail, Detail: "no Loadline server answers at " + url + "; " + why}
 }
@@ -590,16 +726,33 @@ func (s session) active() bool {
 	}
 }
 
-func checkFeeds(ctx context.Context, client forward.Client, now time.Time, tokenFile string) []Check {
+// tokenAnswer is what a server made of the installation's token.
+type tokenAnswer int
+
+const (
+	// tokenUnknown: the server was not sent it, or gave no clear answer.
+	tokenUnknown tokenAnswer = iota
+	tokenTaken
+	// tokenRefused: the server holds another, and refuses a request to stop
+	// as well.
+	tokenRefused
+)
+
+// checkFeeds reads the server's state and judges its feeds. It also returns
+// what the server made of the token.
+func checkFeeds(ctx context.Context, client forward.Client, now time.Time, tokenFile string) ([]Check, tokenAnswer) {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
 	d, err := getJSON[diag](ctx, client, diagPath, maxDiag)
-	if err != nil {
-		return []Check{unreadable("diagnostics", err, tokenFile)}
+	switch {
+	case refusedToken(err):
+		return []Check{unreadable("diagnostics", err, tokenFile)}, tokenRefused
+	case err != nil:
+		return []Check{unreadable("diagnostics", err, tokenFile)}, tokenUnknown
 	}
 	s, err := getJSON[snapshot](ctx, client, snapshotPath, maxSnapshot)
 	if err != nil {
-		return []Check{unreadable("sessions", err, tokenFile)}
+		return []Check{unreadable("sessions", err, tokenFile)}, tokenTaken
 	}
 
 	active := slices.ContainsFunc(s.Sessions, session.active)
@@ -608,14 +761,20 @@ func checkFeeds(ctx context.Context, client forward.Client, now time.Time, token
 		feedCheck("status line feed", time.Time(d.Feeds.Status), now, active),
 		feedCheck("OpenTelemetry feed", time.Time(d.Feeds.OTLP), now, active),
 		feedCheck("poll feed", time.Time(d.Feeds.Poll), now, active),
-	}
+	}, tokenTaken
+}
+
+// refusedToken reports whether err is a server's refusal of the token.
+func refusedToken(err error) bool {
+	refused, ok := errors.AsType[*forward.StatusError](err)
+	return ok && refused.Code == http.StatusUnauthorized
 }
 
 // unreadable is the feed check when the server would not give the doctor
 // the state it reads. A server that refuses the token in tokenFile holds
 // another one, most likely because it started before the file was replaced.
 func unreadable(what string, err error, tokenFile string) Check {
-	if refused, ok := errors.AsType[*forward.StatusError](err); ok && refused.Code == http.StatusUnauthorized {
+	if refusedToken(err) {
 		return Check{
 			Name:   "feeds",
 			Status: Fail,

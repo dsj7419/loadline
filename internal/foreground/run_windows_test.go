@@ -79,7 +79,7 @@ func TestRun_PassesTheExitCode(t *testing.T) {
 // No cmd.exe reads the arguments of an executable, so it takes any.
 func TestRun_ArgumentsArriveVerbatim(t *testing.T) {
 	args := []string{
-		"-p", "fix the bug", "", " ", `a"&calc`, `"`, `a\"b`, `\`, `\\`, `C:\x\`, `C:\a b\`, "%PATH%", "!PATH!", "^", "a|b>c<d",
+		"-p", "fix the bug", "", " ", `a"&loadline-planted`, `"`, `a\"b`, `\`, `\\`, `C:\x\`, `C:\a b\`, "%PATH%", "!PATH!", "^", "a|b>c<d",
 		"a\r\nb", "\t", "*", "'a'", "é", "\U0001f600", loneSurrogate, "a\u00a0b", "/?", "--",
 	}
 
@@ -131,7 +131,7 @@ const loneSurrogate = "a\xed\xa0\x80b"
 // promptArgs are arguments that a batch file must get as they are: a prompt
 // holds blanks, and any of the others.
 var promptArgs = []string{
-	"fix the bug", "(urgent)", "a,b;c=d", "é", `C:\x\`, "", `C:\a b\`, "why?", "a\tb", "a@b", "a\u00a0b", loneSurrogate, "/?",
+	"fix the bug", "(urgent)", "a,b;c=d", "é", `C:\x\`, "", `C:\a b\`, "why?", "a\tb", "a@b", "a\u00a0b", loneSurrogate, "/?", "fix it!", "a!OS!b",
 }
 
 // cmd.exe reads the command line of a batch file again, by rules of its own.
@@ -149,6 +149,7 @@ func TestRun_ABatchFileGetsItsArguments(t *testing.T) {
 		{name: "a no-break space", folder: "a\u00a0b", standIn: "a.cmd"},
 		{name: "an ideographic space", folder: "a\u3000b", standIn: "a.cmd"},
 		{name: "a blank and an at sign", folder: "a b@c", standIn: "a.cmd"},
+		{name: "a variable between exclamation marks", folder: "a!OS!b", standIn: "a.cmd"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -173,14 +174,21 @@ func TestRun_ABatchFileGetsItsArguments(t *testing.T) {
 }
 
 // A batch file may also take its arguments by number. cmd.exe splits what is
-// not in quotes at a comma, a semicolon or an equals sign, not only at a blank.
+// not in quotes at a comma, a semicolon, an equals sign or a vertical tab, not
+// only at a blank. And the program takes a backslash before a quote, which the
+// batch file can write around an argument, for a part of the text.
 func TestRun_ABatchFileGetsEachArgumentByItsNumber(t *testing.T) {
 	shim := filepath.Join(t.TempDir(), "claude.cmd")
 	writeBatch(t, shim, `@"`+fakeclaude.Install(t, t.TempDir())+`" "%~1" "%~2" "%~3"`)
-	args := []string{"a,b;c=d", "fix the bug", "(urgent)"}
-
-	if _, got := runClaude(t, shim, args); !slices.Equal(got.Args, args) {
-		t.Errorf("the program got the arguments %q, want %q", got.Args, args)
+	for _, args := range [][]string{
+		{"a,b;c=d", "fix the bug", "(urgent)"},
+		{`D:\work\`, `D:\my work\`, "hello"},
+		{`\`, `D:\work\harbor-api`, `D:\work\\`},
+		{"a\vb", "a\fb", "hello"},
+	} {
+		if _, got := runClaude(t, shim, args); !slices.Equal(got.Args, args) {
+			t.Errorf("the program got the arguments %q, want %q", got.Args, args)
+		}
 	}
 }
 
@@ -331,6 +339,16 @@ func TestRun_AnExecutableRunsInAnyFolder(t *testing.T) {
 	})
 }
 
+// A missing claude is what is wrong wherever it was to run.
+func TestRun_AMissingBatchFileIsNamedBeforeTheFolderIs(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "claude.cmd")
+	t.Chdir(`\\?\` + t.TempDir())
+
+	if code, err := Run(missing, nil, os.Environ()); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Run gave exit code %d and %v, want an error that wraps fs.ErrNotExist", code, err)
+	}
+}
+
 // A share that is mapped to a drive letter is a folder like any other. No test
 // maps one, which would change the PC it runs on.
 func TestCmdWorksIn(t *testing.T) {
@@ -384,7 +402,7 @@ func TestRun_ABatchFilesLineIsNoLongerThanCmdTakes(t *testing.T) {
 	shim := filepath.Join(dir, "a longer folder than the stand-in's", "claude.cmd")
 	writeShim(t, shim, fakeclaude.Install(t, dir))
 	// The emoji counts twice, as it does in UTF-16.
-	around := len(`cmd.exe /d /s /c ""` + shim + `" "` + `""`)
+	around := len(`cmd.exe /d /v:off /s /c ""` + shim + `" "` + `""`)
 	args := []string{strings.Repeat("a", longest-around-2) + "\U0001f600"}
 
 	code, got := runClaude(t, shim, args)

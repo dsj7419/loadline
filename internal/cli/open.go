@@ -79,21 +79,26 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 		return fail(stdio, err)
 	}
 	client := forward.Client{BaseURL: forward.LoopbackURL(cfg.Port), HealthTimeout: serverHealthTimeout}
-	switch lookAtPort(ctx, client) {
-	case portServing:
-	case portTaken:
+	found := client.AskPort(ctx)
+	// Interrupted, the question tells nothing of the port.
+	if err := ctx.Err(); err != nil {
+		return fail(stdio, askInterruptedError(cfg.Port, err))
+	}
+	switch {
+	case found.IsLoadline:
+	case found.IsOther:
 		return fail(stdio, takenPortError(cfg.Port))
-	case portSilent:
-		answers, err := awaitAnswer(ctx, client, o.After, serverStartWait)
+	case found.IsSilent:
+		_, answers, err := awaitAnswer(ctx, client, o.After, serverStartWait)
 		if err != nil {
 			return fail(stdio, err)
 		}
 		if !answers {
 			return fail(stdio, silentPortError(cfg.Port, serverHealthTimeout+serverStartWait))
 		}
-	case portFree:
+	default:
 		start := serverStart{exe: o.Exe, spawn: o.Spawn, after: o.After, wait: serverStartWait}
-		if err := startServer(ctx, client, cfg.Port, start); err != nil {
+		if _, err := startServer(ctx, client, cfg.Port, start); err != nil {
 			return fail(stdio, fmt.Errorf("%w; run loadline serve to see why", err))
 		}
 	}
@@ -136,39 +141,44 @@ type serverStart struct {
 
 // startServer starts the server, with --no-open so that it does not open a
 // window of its own, and waits until client finds it answering on port, for
-// up to start.wait. What to run when it fails is the caller's to say.
-func startServer(ctx context.Context, client forward.Client, port int, start serverStart) error {
+// up to start.wait. It returns what answered says of itself, which need not be
+// the server it started: another, or a demo, may have taken the port first.
+// What to run when it fails is the caller's to say.
+func startServer(ctx context.Context, client forward.Client, port int, start serverStart) (forward.Info, error) {
 	spawn := start.spawn
 	if spawn == nil {
 		spawn = launch.SpawnDetached
 	}
 	if err := spawn(start.exe, "serve", "--no-open"); err != nil {
-		return fmt.Errorf("start the server: %w", err)
+		return forward.Info{}, fmt.Errorf("start the server: %w", err)
 	}
-	answers, err := awaitAnswer(ctx, client, start.after, start.wait)
+	server, answers, err := awaitAnswer(ctx, client, start.after, start.wait)
 	if err == nil && !answers {
 		err = fmt.Errorf("the server started on port %d did not answer within %v", port, start.wait)
 	}
-	return err
+	return server, err
 }
 
 // awaitAnswer waits, up to wait on after, until client finds a server
-// answering, and reports whether one did. It fails only when ctx ends first.
-func awaitAnswer(ctx context.Context, client forward.Client, after timer.AfterFunc, wait time.Duration) (bool, error) {
+// answering. It returns what that server says of itself, and whether one
+// answered. It fails only when ctx ends first.
+func awaitAnswer(ctx context.Context, client forward.Client, after timer.AfterFunc, wait time.Duration) (server forward.Info, answers bool, err error) {
 	waiting, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := after.Start(wait, cancel)
 	defer stop()
-	for !client.Healthy(waiting) {
+	for {
+		if server, answers := client.ServerInfo(waiting); answers {
+			return server, true, nil
+		}
 		if after.Sleep(waiting, serverPollEvery) {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return false, fmt.Errorf("wait for the server: %w", err)
+			return forward.Info{}, false, fmt.Errorf("wait for the server: %w", err)
 		}
-		return false, nil
+		return forward.Info{}, false, nil
 	}
-	return true, nil
 }
 
 // loginCode asks the server on port for a login code, and takes only one of

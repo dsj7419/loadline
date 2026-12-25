@@ -2,10 +2,12 @@ package cli_test
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -131,11 +133,13 @@ func silentHome(t *testing.T) (home string, port int) {
 func serverLine(t *testing.T, stdout string) string {
 	t.Helper()
 	for line := range strings.Lines(stdout) {
-		if detail, ok := strings.CutPrefix(line, "✖ server: "); ok {
-			return strings.TrimSuffix(detail, "\n")
+		for _, mark := range []string{"✖", "!"} {
+			if detail, ok := strings.CutPrefix(line, mark+" server: "); ok {
+				return strings.TrimSuffix(detail, "\n")
+			}
 		}
 	}
-	t.Fatalf("no failed server check in:\n%s", stdout)
+	t.Fatalf("no server check that failed or warned in:\n%s", stdout)
 	return ""
 }
 
@@ -194,7 +198,7 @@ func TestDoctor_NamesAServePortServerThatHoldsTheDataDirectory(t *testing.T) {
 func TestDoctor_NamesTheOldPortsServerAfterAPortChange(t *testing.T) {
 	assertDoctorNamesHolder(t, false, func(port, elsewhere int) string {
 		return fmt.Sprintf("no Loadline server answers at %s; the server on port %d, from before the port changed, holds the data directory: "+
-			"run loadline install to move it to port %d", forward.LoopbackURL(port), elsewhere, port)
+			"run loadline install, which moves it to port %d or says what to do instead", forward.LoopbackURL(port), elsewhere, port)
 	})
 }
 
@@ -312,6 +316,35 @@ func TestDoctor_PrintsALabelWithJoinersAsItIs(t *testing.T) {
 	}
 }
 
+// A folder's name can hold a line or a paragraph separator, at which some
+// terminals break the line, so each becomes a space, in the name of a check
+// as in what it found.
+func TestDoctor_PrintsLineSeparatorsInAFolderAsSpaces(t *testing.T) {
+	parent := t.TempDir()
+	home, configDir := filepath.Join(parent, "load\u2028line\u2029home"), filepath.Join(parent, "con\u2028fig\u2029dir")
+	for _, dir := range []string{home, configDir} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("LOADLINE_HOME", home)
+	writeConfigPort(t, home, freePort(t))
+	if err := fsperm.Private(home); err != nil {
+		t.Fatal(err)
+	}
+
+	got := run(t, "doctor", "--config-dir", configDir)
+
+	for _, want := range []string{
+		"✔ data directory: " + filepath.Join(parent, "load line home") + "\n",
+		"✖ settings " + filepath.Join(parent, "con fig dir", "settings.json") + ": not wired",
+	} {
+		if !strings.Contains(got.stdout, want) {
+			t.Errorf("doctor printed:\n%+q\nwant a line with\n%+q", got.stdout, want)
+		}
+	}
+}
+
 // A label that 0.1.1 took and this version refuses is named with the
 // character in it, which the user cannot see.
 func TestDoctor_NamesTheInvisibleCharacterInALabel(t *testing.T) {
@@ -330,6 +363,182 @@ func TestDoctor_NamesTheInvisibleCharacterInALabel(t *testing.T) {
 	want := "✖ config: invalid config " + path + ": " + refusedLabel + "; the checks below use the defaults\n"
 	if got.code != 1 || !strings.HasPrefix(got.stdout, want) {
 		t.Errorf("doctor = %d, stdout:\n%s\nwant 1 and first:\n%s", got.code, got.stdout, want)
+	}
+}
+
+// What the doctor says install will do with a server of another version is
+// what install then does.
+func TestDoctor_SaysWhatInstallDoesWithAServerOfAnotherVersion(t *testing.T) {
+	const handsOver = "run loadline install to hand the server over"
+	const handsOverOrSays = "run loadline install, which hands the server over or says what to do instead"
+	const leaves = "loadline install leaves it running, as it may be a demo, or belong to another installation; " +
+		"to replace it, run loadline stop, which stops it or says how to end it, and a running session starts the new one; " +
+		"if stop says that it belongs to another installation, set another port in the config, then run loadline install again"
+	const refuses = "loadline install and loadline stop leave it running, as it holds a different token than this installation's: " +
+		"end its process if it is yours, "
+	another := ours(tokenFor(2))
+	for _, tc := range []struct {
+		name string
+		edit []func(*fakeLoadline)
+		// recorded says the server holds the history, recorded on its port.
+		recorded bool
+		// newBinary says the installed binary is not the one that runs.
+		newBinary   bool
+		shown, says string
+		// asked is how often install asks the server to stop.
+		asked       int
+		installSays string
+	}{
+		{
+			name: "a server that holds the history", edit: []func(*fakeLoadline){named("0.0.1")}, recorded: true,
+			shown: "0.0.1", says: handsOver, asked: 1, installSays: "in place of 0.0.1 from an earlier install",
+		},
+		{
+			name: "a demo of an earlier version", edit: []func(*fakeLoadline){named("0.1.1")},
+			shown: "0.1.1", says: leaves, installSays: "and was left running",
+		},
+		{
+			name: "a version Loadline could not have", edit: []func(*fakeLoadline){named("0.1.1\x1b[2K")}, recorded: true,
+			shown: "another version", says: leaves, installSays: "and was left running",
+		},
+		{
+			name: "a demo of an earlier version, with a new binary", edit: []func(*fakeLoadline){named("0.1.1")}, newBinary: true,
+			shown: "0.1.1", says: handsOverOrSays, asked: 1, installSays: "Restarted the Loadline server on 0.2.0-test",
+		},
+		{
+			name: "0.1.0's server, with a new binary", edit: []func(*fakeLoadline){earlier(http.StatusMethodNotAllowed)}, newBinary: true,
+			shown: "0.1.0", says: handsOverOrSays, asked: 1, installSays: "which cannot be asked to stop",
+		},
+		{
+			name: "another installation's server, with a new binary", edit: []func(*fakeLoadline){named("0.1.1"), another}, newBinary: true,
+			shown: "0.1.1", says: refuses + "or set another port in the config, then run loadline install again", asked: 1, installSays: "did not take this installation's token",
+		},
+		{
+			name: "a server that holds the history and another token", edit: []func(*fakeLoadline){named("0.1.1"), another}, recorded: true,
+			shown: "0.1.1", says: refuses + "then run loadline install again", asked: 1, installSays: "did not take this installation's token",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, dir, fake := installedHome(t, tc.edit...)
+			if tc.recorded {
+				holdHistoryUntilGone(t, home, fake)
+			}
+			if tc.newBinary {
+				if err := os.WriteFile(filepath.FromSlash(install.InstalledPath(home)), []byte("an earlier loadline"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cli.SetServerSpawn(t, func(string, ...string) error {
+				fakeAt(t, fake.port, named("0.2.0-test"))
+				return nil
+			})
+
+			checked := run(t, "doctor", "--config-dir", dir)
+			installed := run(t, "install", "--config-dir", dir, "--yes")
+
+			want := fmt.Sprintf("! server: running at %s, on %s, not this loadline's 0.2.0-test: %s\n", forward.LoopbackURL(fake.port), tc.shown, tc.says)
+			if !strings.Contains(checked.stdout, want) {
+				t.Errorf("doctor's stdout lacks %q:\n%s", want, checked.stdout)
+			}
+			if installed.code != 0 || !strings.Contains(installed.stdout, tc.installSays) || fake.stopsAsked() != tc.asked {
+				t.Errorf("install = %d, asked the server to stop %d times, stdout:\n%s\nwant 0, %d and %q",
+					installed.code, fake.stopsAsked(), installed.stdout, tc.asked, tc.installSays)
+			}
+		})
+	}
+}
+
+// After a change of port, install moves no server to a port where another
+// program answers. The doctor names that program too, as install does,
+// instead of sending the user to an install that only then says so.
+func TestDoctor_NamesAnotherProgramOnTheNewPortAsInstallDoes(t *testing.T) {
+	_, dir, old, port := portChangeHome(t, ownerSettings)
+	serveOnPort(t, port, http.NotFound)
+	noStarts(t)
+
+	checked := run(t, "doctor", "--config-dir", dir)
+	installed := run(t, "install", "--config-dir", dir, "--yes")
+
+	taken := fmt.Sprintf("another program has the configured port %d, so no server can start there, and the ", port)
+	const makeWay = "stop that program or set another port in the config, then run loadline install again\n"
+	want := fmt.Sprintf("✖ server: no Loadline server answers at %s; %sserver on port %d, from before the port changed, holds the data directory: %s",
+		forward.LoopbackURL(port), taken, old.port, makeWay)
+	if checked.code != 1 || !strings.Contains(checked.stdout, want) {
+		t.Errorf("doctor = %d, stdout lacks %q:\n%s", checked.code, want, checked.stdout)
+	}
+	if installed.code != 1 || !strings.Contains(installed.stderr, taken) || !strings.HasSuffix(installed.stderr, makeWay) {
+		t.Errorf("install = %d, stderr %q; want 1 and the same words", installed.code, installed.stderr)
+	}
+}
+
+// A server started with serve --port holds the history, so another port in the
+// config is not enough when something else has the configured one. The doctor
+// says what ends that server too, and whoever follows it is done.
+func TestDoctor_SaysWhatEndsAServePortServerWhileThePortIsTaken(t *testing.T) {
+	for name, take := range map[string]func(t *testing.T, port int){
+		"by another program": func(t *testing.T, port int) {
+			t.Helper()
+			serveOnPort(t, port, http.NotFound)
+		},
+		"by another installation's server": func(t *testing.T, port int) {
+			t.Helper()
+			fakeAt(t, port, named("0.1.1"), ours(tokenFor(2)))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setVersion(t, "0.2.0-test")
+			cli.SetElevated(t, false)
+			home, dir := sandbox(t, ownerSettings)
+			if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
+				t.Fatalf("the first install: %s", got.stderr)
+			}
+			chosen := newFakeLoadline(t, ours(installToken(t, home)), named("0.2.0-test"))
+			holdHistoryGivenPort(t, home, chosen)
+			port := freePort(t)
+			writeConfigPort(t, home, port)
+			take(t, port)
+			noStarts(t)
+
+			line := serverLine(t, run(t, "doctor", "--config-dir", dir).stdout)
+
+			for _, want := range []string{
+				"set another port in the config, then run loadline install again; ",
+				fmt.Sprintf("the server on port %d, started with serve --port, holds the data directory, so none starts on port %d while it runs: run loadline stop --port %d",
+					chosen.port, port, chosen.port),
+			} {
+				if !strings.Contains(line, want) {
+					t.Errorf("the doctor's line on the server:\n%s\nlacks %q", line, want)
+				}
+			}
+			writeConfigPort(t, home, freePort(t))
+			if got := run(t, "stop", "--port", strconv.Itoa(chosen.port)); got.code != 0 {
+				t.Errorf("stop = %d, stderr %q", got.code, got.stderr)
+			}
+			if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 || got.stderr != "" || strings.Contains(got.stdout, "Note:") {
+				t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and nothing left in the way", got.code, got.stderr, got.stdout)
+			}
+		})
+	}
+}
+
+// When the config does not load, the doctor checks the default port. That is
+// not the configured one: the config may name another.
+func TestDoctor_CallsAPortItGuessedTheDefault(t *testing.T) {
+	home, dir := sandbox(t, ownerSettings)
+	fallback := config.Defaults()
+	fallback.Port, fallback.ClaudePath = freePort(t), filepath.Join(home, "no-claude")
+	t.Cleanup(cli.DoctorFallsBackOn(fallback))
+	serveOnPort(t, fallback.Port, http.NotFound)
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"port": 4242,}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := run(t, "doctor", "--config-dir", dir)
+
+	want := fmt.Sprintf("no Loadline server answers at %s; another program has the default port %d, and the config, which cannot be read, may name another: "+
+		"fix the config first, then run loadline doctor again", forward.LoopbackURL(fallback.Port), fallback.Port)
+	if line := serverLine(t, got.stdout); got.code != 1 || line != want {
+		t.Errorf("doctor = %d, its line on the server:\n%s\nwant 1 and:\n%s", got.code, line, want)
 	}
 }
 

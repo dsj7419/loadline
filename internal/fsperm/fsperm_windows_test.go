@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -767,17 +766,6 @@ func TestClearExplicit_LeavesOnlyWhatThePrivateFolderPassesDown(t *testing.T) {
 	}
 }
 
-// junction makes link a directory junction to target, as any user may in a
-// folder they can create directories in.
-func junction(t *testing.T, link, target string) {
-	t.Helper()
-	//nolint:gosec // G204: the paths are the test's own temporary folders
-	if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-		t.Skipf("mklink /J: %v %s", err, out)
-	}
-	t.Cleanup(func() { _ = os.Remove(link) })
-}
-
 // A settings file below a home folder linked into a dotfiles repository by a
 // junction is where the system opens it. filepath.EvalSymlinks cannot say
 // where that is: it fails at the junction, which it takes for neither a
@@ -791,7 +779,7 @@ func TestFinalPath_FollowsAJunctionOnTheWay(t *testing.T) {
 	}
 	write(t, file)
 	home := filepath.Join(dir, "home")
-	junction(t, home, dotfiles)
+	fspermtest.Junction(t, home, dotfiles)
 	want, err := filepath.EvalSymlinks(file)
 	if err != nil {
 		t.Fatal(err)
@@ -811,10 +799,7 @@ func TestIsLink_TellsAJunctionFromAFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := filepath.Join(dir, "bin")
-	//nolint:gosec // G204: the paths are the test's own temporary folders
-	if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-		t.Skipf("mklink /J: %v %s", err, out)
-	}
+	fspermtest.Junction(t, link, target)
 	file := filepath.Join(dir, "token")
 	write(t, file)
 
@@ -854,7 +839,7 @@ func TestInspect_TellsWhatAPathIsEvenOneThatKeepsTheUserOut(t *testing.T) {
 		t.Errorf("Inspect of the file's second name = %+v, %v; want the file %+v", got, err, created)
 	}
 	link := filepath.Join(root, "bin")
-	junction(t, link, t.TempDir())
+	fspermtest.Junction(t, link, t.TempDir())
 	for _, path := range []string{file, link} {
 		fspermtest.SetAccessListAsIs(t, path, "D:P(A;;FA;;;SY)")
 		t.Cleanup(func() { _ = fsperm.ClearExplicit(path) })
@@ -918,7 +903,7 @@ func TestInspect_SortsReparsePointsByKind(t *testing.T) {
 	// A junction is a folder.
 	junctionTo := func(t *testing.T, path string, _ bool) {
 		t.Helper()
-		junction(t, path, targetFolder)
+		fspermtest.Junction(t, path, targetFolder)
 	}
 
 	for _, tt := range []struct {
@@ -1039,8 +1024,8 @@ func TestSyncRoot_AnswersForWhereALinkLeads(t *testing.T) {
 	plainEntry(t, inside, true)
 	plainEntry(t, outside, true)
 	intoRoot, outOfRoot := filepath.Join(base, "into"), filepath.Join(root, "out")
-	junction(t, intoRoot, inside)
-	junction(t, outOfRoot, outside)
+	fspermtest.Junction(t, intoRoot, inside)
+	fspermtest.Junction(t, outOfRoot, outside)
 
 	for path, wantUnder := range map[string]bool{
 		intoRoot: true, filepath.Join(intoRoot, "loadline"): true,

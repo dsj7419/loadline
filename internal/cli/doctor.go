@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/termtext"
 )
 
 // runDoctor checks the setup against the settings.json in each config dir
@@ -48,7 +49,9 @@ func runDoctor(ctx context.Context, args []string, stdio IO) int {
 		SettingsFiles: files,
 		Exe:           install.InstalledPath(paths.DataDir),
 		Port:          cfg.Port,
+		PortGuessed:   !configLoaded,
 		Shell:         statusLineShell,
+		Version:       Version,
 		Client:        forward.Client{BaseURL: forward.LoopbackURL(cfg.Port)},
 		ClaudeVersion: func(ctx context.Context) (string, error) {
 			out, err := claude.Run(ctx, claude.DefaultDir, "--version")
@@ -67,12 +70,25 @@ func runDoctor(ctx context.Context, args []string, stdio IO) int {
 			}
 			return recordedHolder(paths.ServerLock)
 		},
-		Getenv:  os.Getenv,
-		IsFile:  isFile,
-		WorkDir: workDir,
-		Now:     time.Now,
+		ReplacesBinary: func() bool { return replacesBinary(paths.DataDir) },
+		Getenv:         os.Getenv,
+		IsFile:         isFile,
+		WorkDir:        workDir,
+		Now:            time.Now,
 	})...)
 	return printChecks(stdio, checks)
+}
+
+// replacesBinary reports whether install, run from this binary, would replace
+// the one installed in dataDir. When that cannot be read, install fails and
+// replaces nothing.
+func replacesBinary(dataDir string) bool {
+	src, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	changes, err := install.PlanSelfInstall(src, dataDir)
+	return err == nil && install.HasEdits(changes)
 }
 
 // doctorConfig loads the config file at path. A broken file must not hide
@@ -100,7 +116,7 @@ func printChecks(stdio IO, checks []doctor.Check) int {
 			code = exitFailure
 		}
 		// Names and details hold file paths and what claude printed.
-		_, _ = fmt.Fprintf(&out, "%s %s: %s\n", mark(c.Status), printable(c.Name), printable(c.Detail))
+		_, _ = fmt.Fprintf(&out, "%s %s: %s\n", mark(c.Status), termtext.Cell(c.Name), termtext.Cell(c.Detail))
 	}
 	if printStdout(stdio, out.String()) != exitOK {
 		return exitFailure

@@ -31,7 +31,7 @@ func networkSandbox(t *testing.T) *windows.SID {
 // they can create folders in.
 func linkFolder(t *testing.T, link, target string) {
 	t.Helper()
-	junction(t, link, target)
+	fspermtest.Junction(t, link, target)
 }
 
 // lookPrivate gives path, a file, the protected list Loadline gives its
@@ -93,7 +93,7 @@ func plantWhatABrowserLeaves(t *testing.T, profile string) (unchanged func(*test
 	}
 	project, _ := elsewhere(t, t.TempDir())
 	link := filepath.Join(profile, "Default", "Project")
-	junction(t, link, project)
+	fspermtest.Junction(t, link, project)
 
 	before, beforeProject := accessLists(t, profile), accessLists(t, project)
 	return func(t *testing.T) {

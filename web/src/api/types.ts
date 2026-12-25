@@ -78,6 +78,8 @@ export type View = {
 export type AccountView = {
   readonly dir: string;
   readonly label: string;
+  /** What the account is for, in the user's words, or empty. */
+  readonly purpose: string;
   readonly email: string;
   readonly plan: string;
   readonly auth: AuthKind;
@@ -153,6 +155,15 @@ export type SessionView = {
   readonly waitReason: string;
   readonly name: string;
   readonly project: string;
+  /**
+   * The label of the account that the config assigns project to, and the
+   * pattern that does so, as the user wrote it. Both are empty when project
+   * belongs to none.
+   */
+  readonly assignedAccount: string;
+  readonly assignedBy: string;
+  /** The session runs in another account than the one project is assigned to. */
+  readonly mismatch: boolean;
   readonly pid: Int;
   readonly startedAt: Timestamp;
   readonly stateAt: Timestamp;

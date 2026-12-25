@@ -2,7 +2,6 @@ package doctor_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -24,11 +23,7 @@ func linkFolder(t *testing.T, link, target string) {
 			t.Fatal(err)
 		}
 	}
-	//nolint:gosec // G204: the paths are the test's own temporary folders
-	if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-		t.Skipf("mklink /J: %v %s", err, out)
-	}
-	t.Cleanup(func() { _ = os.Remove(link) })
+	fspermtest.Junction(t, link, target)
 }
 
 // A config dir that is itself a link into a dotfiles repository, a junction

@@ -151,7 +151,7 @@ func TestDrain_ShutdownLeavesTheRestSpooled(t *testing.T) {
 	}
 	clock := clocktest.New(idleT0)
 	s := newInstance(t.Context(), ServeOptions{Paths: paths, Home: dir, Runner: noClaude{t}, Clock: clock.Now, Ticker: clock},
-		config.Defaults(), closedPort(t), []byte(strings.Repeat("ab", 32)), slog.New(slog.DiscardHandler))
+		config.Defaults(), nil, closedPort(t), []byte(strings.Repeat("ab", 32)), slog.New(slog.DiscardHandler))
 	defer s.tracker.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -170,23 +170,6 @@ func TestDrain_ShutdownLeavesTheRestSpooled(t *testing.T) {
 	}
 }
 
-// The server can be started by an account-B hook, and so inherit B's
-// CLAUDE_CONFIG_DIR. Claude Code's default dir still comes from the home
-// directory alone, so that polling it unsets the variable.
-func TestClaudeRunner_DefaultDirComesFromTheHomeDirAlone(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-b"))
-
-	runner := claudeRunner(config.Config{ClaudePath: filepath.Join(home, "bin", "claude")}, home)
-
-	if want := config.ResolveConfigDir("", home); runner.DefaultDir != want {
-		t.Errorf("DefaultDir = %q, want %q", runner.DefaultDir, want)
-	}
-	if want := filepath.Join(home, "bin", "claude"); runner.Path != want {
-		t.Errorf("Path = %q, want the configured %q", runner.Path, want)
-	}
-}
-
 // A stop request repeated while the server stops is answered as the first
 // was, and asks nothing more of it.
 func TestInstance_AnswersAStopRequestRepeatedWhileItStops(t *testing.T) {
@@ -194,7 +177,7 @@ func TestInstance_AnswersAStopRequestRepeatedWhileItStops(t *testing.T) {
 	token := []byte(strings.Repeat("ab", 32))
 	dir := t.TempDir()
 	o := ServeOptions{Paths: config.Paths{DataDir: dir, SpoolDir: filepath.Join(dir, "spool")}, Demo: true, NoOpen: true}
-	s := newInstance(t.Context(), o, config.Defaults(), port, token, slog.New(slog.DiscardHandler))
+	s := newInstance(t.Context(), o, config.Defaults(), nil, port, token, slog.New(slog.DiscardHandler))
 	t.Cleanup(s.tracker.Close)
 
 	for i := range 2 {

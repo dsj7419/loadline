@@ -188,7 +188,7 @@ func TestServe_TakesNoEventUntilTheHistoryIsRestored(t *testing.T) {
 	clock := clocktest.New(restartT0)
 	runner := listingClaude{agents: `[{"sessionId":"s1","kind":"interactive","pid":4242,"status":"busy","cwd":"/work"}]`}
 	s := newInstance(t.Context(), ServeOptions{Paths: paths, Home: home, NoOpen: true, Runner: runner, Clock: clock.Now, Ticker: clock},
-		config.Defaults(), port, token, slog.New(slog.DiscardHandler))
+		config.Defaults(), nil, port, token, slog.New(slog.DiscardHandler))
 	if s.history == nil {
 		t.Fatal("the history did not open")
 	}
@@ -442,7 +442,7 @@ func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(fo
 	cfg := config.Defaults()
 	cfg.Accounts = []config.AccountSetting{{ConfigDir: string(r.account)}}
 	var logged bytes.Buffer
-	s = newInstance(ctx, o, cfg, addr.Port, r.token, slog.New(slog.NewTextHandler(&logged, nil)))
+	s = newInstance(ctx, o, cfg, nil, addr.Port, r.token, slog.New(slog.NewTextHandler(&logged, nil)))
 	if s.history == nil {
 		t.Fatalf("the history did not open:\n%s", logged.String())
 	}

@@ -3,7 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
-	"regexp"
+	"net"
 	"runtime"
 	"time"
 
@@ -16,10 +16,6 @@ import (
 // answer: it may first wait out the lock on the history, which the server
 // before it lets go of last. Tests shorten it.
 var handoverStartWait = lockWait + serverStartWait
-
-// versionForm is the form of a version a hand-over names, such as 0.1.1 or
-// 0.2.0-rc.1+build.7.
-var versionForm = regexp.MustCompile(`^[0-9A-Za-z.+-]{1,64}$`)
 
 const (
 	// asideSettleBudget bounds how long install keeps trying to remove the
@@ -37,8 +33,7 @@ type handoverOptions struct {
 	port int
 	// token is the installation's.
 	token []byte
-	// exe is the binary install has just put in place, which the new
-	// server runs.
+	// exe is the installed binary, which the new server runs.
 	exe string
 	// lockPath is the history's lock, whose holder records the port it
 	// serves.
@@ -59,23 +54,13 @@ type handoverOptions struct {
 }
 
 // handOver hands the running server over to the server the hooks start: one
-// that runs the binary install has just put in place, on the configured
-// port. Until it exits, a server keeps the binary it started from and the
-// port it listens on, and while sessions keep it busy it never exits. So
-// handOver asks the server that holds the history to stop when it was
-// started on its configured port and that is no longer the configured one,
-// as after the port changed in the config, since no server can start beside
-// it; failing that, once install has replaced the binary, it asks the
-// server on the configured port. A server the user started on a port of
-// their choosing, with serve --port, often because the configured one
-// cannot take a server, is left where it is, with the line that stops it:
-// install cannot tell whether a server can start on the configured port. It
-// waits until that server's process is gone, and starts the new one itself:
-// only a session's start starts one, and OpenTelemetry posts sent in the gap
-// would be lost. That server waits for the lock on the history, which covers
-// the old one's last writes. A demo on the configured port is stopped as a
-// server there is, since the hooks' server needs that port, and named for
-// what it was.
+// that runs the installed binary, on the configured port. Until it exits, a
+// server keeps the binary it started from and the port it listens on, and
+// while sessions keep it busy it never exits. So handOver asks the one
+// serverToStop names, if any, to stop. It waits until that server's process
+// is gone, and starts the new one itself: only a session's start starts one,
+// and OpenTelemetry posts sent in the gap would be lost. That server waits
+// for the lock on the history, which covers the old one's last writes.
 //
 // Install elevated, it stops the old server but starts none: a server it
 // started would run elevated for as long as it lived, and it runs the
@@ -84,48 +69,39 @@ type handoverOptions struct {
 // ends a process itself. A server that does not take the installation's
 // token is left alone, and so is any server while the new one could not
 // start (cannotStart). What fails is returned, saying what to run: the
-// settings and the binary are in place by then. That a ctx has ended before
-// a server stopped is returned too: it cuts every question to a server
-// short, and one that runs then looks like none. stoppedOld reports that the
-// old server stopped answering, so that the binary it ran is about to be let
-// go of.
+// settings and the binary are in place by then. A demo that took the port
+// meanwhile is such a failure, as it leaves no server running. That a ctx
+// has ended before a server stopped is returned too: it cuts every question
+// to a server short, and one that runs then looks like none. stoppedOld
+// reports that the old server stopped answering, so that the binary it ran
+// is about to be let go of.
 //
 // A server whose process Windows will not let be watched counts as stopped
 // once it is silent: the new server's wait for the lock on the history
 // covers whatever it still writes.
 func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld bool, err error) {
-	from := o.port
-	holder, elsewhere := holderElsewhere(o.lockPath, o.port) //nolint:contextcheck // it asks for the lock without waiting
-	switch {
-	case elsewhere && holder.PortGiven:
-		out.printf("Note: the Loadline server on port %d was started with serve --port, and was left running; "+
-			"while it runs, no server starts on the configured port %d. Stop it with loadline stop --port %d to let one start there.\n",
-			holder.Port, o.port, holder.Port)
-	case elsewhere:
-		if stoppedOld, err = stopToHandOver(ctx, out, o, holder.Port); err != nil {
-			return false, err
-		}
-		if stoppedOld {
-			from = holder.Port
-		}
-	}
 	client := forward.Client{BaseURL: forward.LoopbackURL(o.port), Token: o.token, HealthTimeout: serverHealthTimeout}
-	stoppedDemo := false
-	if !stoppedOld && o.replaced {
-		// Asked first: once it has stopped, it says nothing.
-		old, _ := client.ServerInfo(ctx)
-		if stoppedOld, err = stopToHandOver(ctx, out, o, o.port); err != nil {
+	// Asked before anything stops: once it has stopped, a server says nothing,
+	// and once the old one has, a program that keeps the new one from the port
+	// leaves none running.
+	configured := client.AskPort(ctx)
+	old := configured.Server
+	target, found, err := serverToStop(ctx, out, o, client, configured)
+	if err != nil {
+		return false, err
+	}
+	if found {
+		if stoppedOld, err = stopToHandOver(ctx, out, o, target); err != nil {
 			return false, err
 		}
-		stoppedDemo = old.Demo
 	}
 	if !stoppedOld {
 		if ctx.Err() == nil {
 			return false, nil
 		}
 		port := o.port
-		if elsewhere && !holder.PortGiven {
-			port = holder.Port
+		if found {
+			port = target.port
 		}
 		return false, interruptedError(o, port)
 	}
@@ -135,27 +111,36 @@ func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld 
 	}
 	// A session's hook or status line may have started the next server the
 	// moment the port was free, and one started now would find it taken.
-	version, answers := client.ServerVersion(ctx)
-	switch {
-	case !answers:
+	next, answers := client.ServerInfo(ctx)
+	if !answers {
 		start := serverStart{exe: o.exe, spawn: o.spawn, after: o.after, wait: handoverStartWait}
-		if err := startServer(ctx, client, o.port, start); err != nil {
-			return true, fmt.Errorf("the old server stopped, but the new one did not start: %w; run loadline open", err)
+		if next, err = startServer(ctx, client, o.port, start); err != nil {
+			return true, fmt.Errorf("the old server stopped, but the new one did not start: %w; %s", err, startAdvice(ctx, client, o))
 		}
-	case version != Version:
+	}
+	// Whatever took the port first answers, also in place of a server install
+	// has started, and a demo answers as a server does.
+	switch {
+	case next.Demo:
+		return true, fmt.Errorf("the old server stopped, but a demo now has port %d, so no server can start there; "+
+			"run loadline stop, and a running session starts the server", o.port)
+	case next.Version != Version:
 		out.printf("Stopped the old server, but the server that now answers on port %d runs %s, not %s; "+
-			"run loadline stop, and a running session starts the new one; then reload an open dashboard.\n", o.port, versionShown(version), Version)
+			"run loadline stop, and a running session starts the new one; then reload an open dashboard.\n", o.port, forward.ShownVersion(next.Version), Version)
 		return true, nil
 	}
 	switch {
-	case from != o.port:
-		out.printf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", from, o.port)
-	case stoppedDemo:
+	case target.port != o.port:
+		out.printf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", target.port, o.port)
+	case old.Demo:
 		out.printf("Stopped the demo on port %d and started the Loadline server on %s; run loadline open to see its dashboard.\n", o.port, Version)
-	default:
-		// A page never reloads itself. One left open from 0.2.0 or later says
-		// when it needs to be reloaded, but one from before that does not.
+	// A page never reloads itself. One left open from 0.2.0 or later says when
+	// it needs to be reloaded, but one from before that does not.
+	case o.replaced:
 		out.printf("Restarted the Loadline server on %s; reload an open dashboard.\n", Version)
+	default:
+		out.printf("Restarted the Loadline server on %s, in place of %s from an earlier install; reload an open dashboard.\n",
+			Version, forward.ShownVersion(old.Version))
 	}
 	return true, nil
 }
@@ -176,43 +161,120 @@ func interruptedError(o handoverOptions, port int) error {
 	return fmt.Errorf("%s; %s", inPlace, advice)
 }
 
-// versionShown is version as install names it: as it is when it has the
-// form of a version, and "another version" otherwise. Whatever answers on
-// the port names its version, and may have taken the port first: up to 4 KiB
-// of text of its own, words that read as install's or sequences that act on
-// the terminal, would otherwise reach install's line.
-func versionShown(version string) string {
-	if versionForm.MatchString(version) {
-		return version
-	}
-	return "another version"
+// stopTarget is the server that a hand-over asks to stop.
+type stopTarget struct {
+	port int
+	// holderPID is its process when it holds the history, as the lock's
+	// record names it, and 0 when it does not.
+	holderPID int
 }
 
-// holderElsewhere returns what the server holding the history's lock at
-// lockPath recorded of itself, when it serves another port than port.
-func holderElsewhere(lockPath string, port int) (serverlock.Holder, bool) {
+// serverToStop returns the server that a hand-over asks to stop, or false
+// when it asks none. configured is what answers on the configured
+// port. It asks the first of these:
+//
+//   - The server that holds the history, when it was started on its
+//     configured port and that is no longer the configured one, as after the
+//     port changed in the config: no server can start beside it.
+//   - Whatever server is on the configured port, once install has replaced
+//     the binary. That may be a demo: the hooks' server needs the port.
+//   - The server on the configured port, when it names another version than
+//     the installed binary's: an earlier install left it running.
+//
+// It asks none, and says why, when no server could start in its place. That
+// is so while a server that the user started with serve --port holds the
+// history. They chose its port, often because the configured one cannot take
+// a server, and install cannot tell whether it now can. It is so too while a
+// demo, another Loadline server or another program answers on the port that
+// the history's holder would move to; another program is an error, as only
+// the user can make way then. What has that port but says nothing, and does
+// not hang up, may be a server that a hook started, which waits for the
+// history, so the holder is moved all the same. A port that nothing answers
+// on is tried first: one that the system reserves, or that a program has
+// without listening, takes no server either.
+//
+// A demo of 0.1.1 or earlier gives the same health answer as a server, but
+// holds no history, while every server since 0.1.1 holds it and records its
+// port. So a server that names another version is asked only when the
+// history's holder is recorded on its port. Any other is left alone, and the
+// user told: it may be such a demo or another installation's, though also a
+// server from 0.1.0, or one whose file system takes no lock. So is one whose
+// version is none that Loadline could have.
+func serverToStop(ctx context.Context, out *printer, o handoverOptions, client forward.Client, configured forward.PortAnswer) (target stopTarget, found bool, err error) {
+	holder, recorded := historyHolder(o.lockPath) //nolint:contextcheck // it asks for the lock without waiting
+	elsewhere := recorded && holder.Port != o.port
+	server := configured.Server
+	onPort := stopTarget{port: o.port}
+	if recorded && !elsewhere {
+		onPort.holderPID = holder.PID
+	}
+	switch {
+	case elsewhere && holder.PortGiven:
+		out.printf("Note: the Loadline server on port %d was started with serve --port, and was left running; "+
+			"while it runs, no server starts on the configured port %d. Stop it with loadline stop --port %d to let one start there.\n",
+			holder.Port, o.port, holder.Port)
+		return stopTarget{}, false, nil
+	case elsewhere && configured.IsLoadline:
+		taker := "another Loadline server, or an earlier version's demo,"
+		if server.Demo {
+			taker = "a demo"
+		}
+		out.printf("Note: %s has the configured port %d, so no server can start there, and the Loadline server on port %d was left running. "+
+			"To move it, run loadline stop --port %d, or, if stop says that it belongs to another installation, set another port in the config, "+
+			"then run loadline install again.\n", taker, o.port, holder.Port, o.port)
+		return stopTarget{}, false, nil
+	case elsewhere && configured.IsOther:
+		return stopTarget{}, false, fmt.Errorf("another program has the configured port %d, so no server can start there, and the Loadline server on port %d was left running; "+
+			"to move it, stop that program or set another port in the config, then run loadline install again", o.port, holder.Port)
+	case elsewhere:
+		if configured == (forward.PortAnswer{}) && ctx.Err() == nil {
+			if refusal := tryPort(ctx, o.port); refusal != nil {
+				// A server that a hook has started since may have the port.
+				configured = client.AskPort(ctx)
+				if configured == (forward.PortAnswer{}) {
+					return stopTarget{}, false, noServerThereError(o.port, holder.Port, refusal)
+				}
+				return serverToStop(ctx, out, o, client, configured)
+			}
+		}
+		return stopTarget{port: holder.Port, holderPID: holder.PID}, true, nil
+	case o.replaced:
+		return onPort, true, nil
+	case !configured.IsLoadline || server.Demo || server.Version == Version:
+		return stopTarget{}, false, nil
+	case !recorded || !forward.VersionForm(server.Version):
+		out.printf("Note: the Loadline server on port %d runs %s, not %s, and was left running: it may be a demo, or belong to another installation. "+
+			"To replace it, run loadline stop, which stops it or says how to end it, and a running session starts the new one; "+
+			"if stop says that it belongs to another installation, set another port in the config, then run loadline install again.\n",
+			o.port, forward.ShownVersion(server.Version), Version)
+		return stopTarget{}, false, nil
+	}
+	return onPort, true, nil
+}
+
+// historyHolder returns what the server holding the history's lock at
+// lockPath recorded of itself, or false when none holds it, whatever record
+// a server that crashed left there, or when its holder recorded nothing.
+func historyHolder(lockPath string) (serverlock.Holder, bool) {
 	if !historyHeld(lockPath) {
 		return serverlock.Holder{}, false
 	}
-	holder, known := serverlock.ReadHolder(lockPath)
-	if !known || holder.Port == port {
-		return serverlock.Holder{}, false
-	}
-	return holder, true
+	return serverlock.ReadHolder(lockPath)
 }
 
-// stopToHandOver asks the server on port to stop, with the installation's
-// token, and reports whether it stopped. What install can do about one that
-// cannot be asked, or does not take the token, it prints; what it cannot,
-// it returns, saying what to run.
-func stopToHandOver(ctx context.Context, out *printer, o handoverOptions, port int) (bool, error) {
+// stopToHandOver asks target to stop, with the installation's token, and
+// reports whether it stopped. What the user can do about one that cannot be
+// asked, or does not take the token, it prints; what failed, it returns,
+// saying what to run.
+func stopToHandOver(ctx context.Context, out *printer, o handoverOptions, target stopTarget) (bool, error) {
+	port := target.port
 	client := forward.Client{BaseURL: forward.LoopbackURL(port), Token: o.token, HealthTimeout: serverHealthTimeout}
 	if o.cannotStart != nil {
 		if !client.Healthy(ctx) {
-			return false, nil
+			return false, silentTargetError(ctx, o, target)
 		}
 		if refusesToken(ctx, client) {
-			out.printf("Note: %v.\n", notOursError(port))
+			noteNotOurs(out, target)
 			return false, nil
 		}
 		return false, fmt.Errorf("the server on port %d was left running, since a new one could not start: %w; "+
@@ -221,12 +283,12 @@ func stopToHandOver(ctx context.Context, out *printer, o handoverOptions, port i
 	outcome := stopServer(ctx, client, o.after, stopWait)
 	switch outcome.kind {
 	case noServer:
-		return false, nil
+		return false, silentTargetError(ctx, o, target)
 	case cannotAsk:
 		out.printf("%s", oldServerInstruction(runtime.GOOS, port))
 		return false, nil
 	case notOurs:
-		out.printf("Note: %v.\n", notOursError(port))
+		noteNotOurs(out, target)
 		return false, nil
 	case stillRunning:
 		return false, fmt.Errorf("%w; once it has stopped, run loadline open", stillRunningError(port, outcome))
@@ -235,6 +297,32 @@ func stopToHandOver(ctx context.Context, out *printer, o handoverOptions, port i
 	default:
 		return true, nil
 	}
+}
+
+// noteNotOurs says that target did not take the installation's token, and how
+// to go on. While it holds the history, as this installation's own does when
+// the token file was replaced, no server starts on another port either.
+func noteNotOurs(out *printer, target stopTarget) {
+	out.printf("Note: %v.\n", notOursError(target.port))
+	if target.holderPID != 0 {
+		out.printf("It holds the data directory, so no other server starts while it runs. If it is yours, end its process, %d, then run loadline install again; "+
+			"a running session then starts the installed server.\n", target.holderPID)
+		return
+	}
+	out.printf("If it is yours, end its process, or else set another port in the config; then run loadline install again, " +
+		"and a running session starts the installed server.\n")
+}
+
+// silentTargetError says what is wrong when target does not answer: nothing,
+// unless it still holds the history, and so keeps every other server from
+// starting (silentHolderError). When ctx has ended, silence tells nothing: that
+// cuts the question short.
+func silentTargetError(ctx context.Context, o handoverOptions, target stopTarget) error {
+	holder, held := historyHolder(o.lockPath) //nolint:contextcheck // it asks for the lock without waiting
+	if ctx.Err() == nil && held && holder.PID == target.holderPID {
+		return silentHolderError(holder)
+	}
+	return nil
 }
 
 // removeAsideSettlingAndSay is removeAsideAndSay after a hand-over: while
@@ -264,4 +352,62 @@ func removeAsideSettlingAndSay(out *printer, stdio IO, dataDir string) {
 func asideLeft(dataDir string) bool {
 	left, err := asideBinaries(dataDir)
 	return err == nil && len(left) > 0
+}
+
+// silentHolderError says that holder, which holds the history's lock, does
+// not answer, and what to do about it. One that starts or stops is silent for
+// a moment too, and one that stops may still be writing the history.
+func silentHolderError(holder serverlock.Holder) error {
+	return fmt.Errorf("the Loadline server on port %d holds the data directory but does not answer, so no other server can start. "+
+		"It may be starting or stopping: run loadline install again in a moment. "+
+		"If it still does not answer then, end its process, %d, and run loadline install again", holder.Port, holder.PID)
+}
+
+// startAdvice says what to do once the new server has not started. While
+// another program has the port, loadline open would fail the same way. A
+// server that is slow to start has the port as well, and may say as little,
+// but it holds the history's lock or waits for it. So whatever has the port is
+// another program only when the lock is free, and that is asked last, when a
+// server has had the time to take it. Where the lock cannot be taken, as on a
+// file system without locks, nothing tells the two apart.
+func startAdvice(ctx context.Context, client forward.Client, o handoverOptions) string {
+	taker := client.AskPort(ctx)
+	if !taker.IsOther && !taker.IsSilent {
+		return "run loadline open"
+	}
+	lock, err := acquireLock(ctx, o.lockPath, 0, nil)
+	if err != nil {
+		return "run loadline open"
+	}
+	_ = lock.Release()
+	return fmt.Sprintf("another program has the configured port %d: stop that program or set another port in the config, then run loadline install again", o.port)
+}
+
+// tryPort reports why no server could listen on port, or nil when one could.
+// It listens there for a moment itself, on the loopback address alone, as a
+// server does. A hook that asks the port in that moment gets no answer, as it
+// would have a moment earlier, and starts a server. One that starts just then
+// finds the port taken and leaves quietly (listenRefusal), as the history is
+// still held.
+func tryPort(ctx context.Context, port int) error {
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listenAddress(port))
+	if err != nil {
+		return err
+	}
+	return listener.Close()
+}
+
+// noServerThereError says that the configured port takes no server, though
+// nothing answers there, for the reason err gives, and that the server on
+// holderPort was left running for it.
+func noServerThereError(port, holderPort int, err error) error {
+	why := fmt.Sprintf("the configured port %d cannot be used (%v)", port, err)
+	switch {
+	case isAccessDenied(err):
+		why = fmt.Sprintf("the configured port %d %s", port, accessDeniedReason)
+	case isAddrInUse(err):
+		why = fmt.Sprintf("another program has the configured port %d", port)
+	}
+	return fmt.Errorf("%s, so no server can start there, and the Loadline server on port %d was left running; "+
+		"to move it, set another port in the config, then run loadline install again", why, holderPort)
 }
