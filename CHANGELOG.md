@@ -10,7 +10,20 @@ All notable changes to Loadline are recorded here. The format follows
 
 - When no server answers on the configured port, but one on another port holds the data directory,
   `loadline doctor` and `loadline stop` name that one and say how to stop it. For one that a change
-  of `port` left on the old port, the doctor says to run `loadline install`, which moves it. (#91)
+  of `port` left on the old port, the doctor says to run `loadline install`, which moves it or says
+  what to do instead. (#91)
+- `loadline install` hands over a server that an earlier install left running on the configured
+  port, even when it has nothing else to do. It knows such a server by its version. A server that
+  may be a demo from 0.1.1 or earlier, or another installation's, is left running, and install says
+  so, and what to do instead. `loadline doctor` warns about a server of another version, and says
+  what install will do with it. (#33)
+- When a server does not take the installation's token, install says how to go on, and not only that
+  it left the server running. If that server holds the data directory, as your own does when its token
+  file was replaced while it ran, install names the process to end. (#33)
+- `loadline doctor` warns when a demo answers on the configured port, where it keeps the server from
+  starting, and says how to stop it. It used to report the demo as the running server. (#33)
+- `loadline doctor` names another program that answers on the configured port, and says what to do.
+  It used to say that the next session starts the server there. (#33)
 - An account's `label` in `config.json` can no longer hold a control character, such as a line break
   within it, or a hidden format character, such as a zero-width space or a right-to-left override:
   it could make the text around it read as something else. Loadline refuses such a config and names
@@ -116,8 +129,31 @@ All notable changes to Loadline are recorded here. The format follows
 - When install stops a `loadline serve --demo` on the configured port to start the server there, it
   says so, instead of saying that it restarted the server. A demo's `/healthz` answer now says
   `"demo": true`. (#91)
+- After a change of `port`, install no longer stops the server on the old port when a demo, another
+  Loadline server or another program answers on the new one. It used to leave no server running, and
+  with a demo or another server there it said that it had moved it. It now leaves both running and
+  says what to do. With another program there it still exits 1. A program that hangs up on install,
+  or greets it before it asks, counts as one that answers. One that says nothing cannot be told from
+  a server that is starting, so install still stops the old server then, but when the new one does
+  not start, it now names the port and says what to do instead of `loadline open`. A new port that
+  takes no server though nothing answers there, such as one that Windows reserves, leaves the old
+  server running as well. (#33)
+- When install is to stop the server that holds the data directory, after a change of `port` or an
+  upgrade, and that server does not answer, install names its process, says what to do and exits 1.
+  It used to leave the server running without a word. `loadline stop` names the process too, instead
+  of saying that no server is running. (#33)
+- When a demo takes the port while install stops the old server or starts the new one, install says
+  so and exits 1. It used to report the demo as the server it had moved or restarted. (#33)
+- Install leaves a demo on the configured port running while a server started with `serve --port`
+  holds the data directory. It used to stop the demo, wait 13 seconds for a server that could not
+  start, and fail. (#33)
 - Ctrl+C stops `loadline serve` at once while it waits for another server to let go of the data
   directory. Before, it exited only once that wait, of up to ten seconds, was over. (#65)
+- `loadline status` and `loadline open` give a server two seconds to answer, as the other commands
+  do. On a busy computer, `status` could say "loadline is not running" while the server ran, and
+  `open` could start a second one. When something has the port but does not answer in time, or is
+  another program, both now say so, and `open` starts no server beside it. The same goes for when
+  they cannot tell whether a server runs, as no connection to the port comes about in time. (#154)
 - On Windows, a computer that stalls for a moment while one of Loadline's files is being deleted no
   longer makes the server or `loadline install` refuse the data directory with "Access is denied".
   A stall used to count as time spent waiting for the file. (#147)

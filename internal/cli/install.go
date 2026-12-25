@@ -31,11 +31,12 @@ const (
 // binary where the settings point. It shows the changes first and asks
 // unless --yes; --dry-run writes nothing at all: not the settings, not the
 // binary, not the token. Otherwise it then hands the running server over to
-// the one the hooks start (handOver): a server on another port than the
-// configured one, even when there was nothing else to do, or one whose
-// binary it has just replaced. That server loads the config as it starts, so
-// install changes nothing while the config is one Load refuses: the old
-// server would be gone, and none would run in its place.
+// the one the hooks start (handOver): one whose binary it has just replaced,
+// or, even when there was nothing else to do, one on another port than the
+// configured one or one that an earlier install left running. The server the
+// hooks start loads the config as it starts, so install changes nothing while
+// the config is one Load refuses: the old server would be gone, and none
+// would run in its place.
 func runInstall(ctx context.Context, args []string, stdio IO) int {
 	flags := newFlagSet("install", stdio)
 	edit := addEditFlags(flags)
@@ -120,7 +121,8 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 	case !proceed:
 		// Already installed. A port change leaves nothing to write when
 		// nothing in the settings names the port, as when the OpenTelemetry
-		// setup is the user's own, and the server still to move.
+		// setup is the user's own, and the server still to move. A server
+		// of another version may still run, too.
 		if err := handOverAndTidy(ctx, out, stdio, paths, cfg.Port, opts, false); err != nil {
 			return out.exit(stdio, fail(stdio, err))
 		}

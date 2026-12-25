@@ -34,7 +34,8 @@ Loadline needs Claude Code 2.1.300 or later, on Windows, macOS or Linux.
    asks before writing anything. `--dry-run` shows the changes and writes nothing; `--yes` applies
    them without asking. The installer copies the binary into the Loadline data directory, so you
    can delete the downloaded copy afterwards. Installing over a running server hands it over to
-   the new binary: install asks the server to stop, waits until it has, and starts the new one. A
+   the new binary: install asks the server to stop, waits until it has, and starts the new one. Run
+   again, it does the same for a server of another version that an earlier install left running. A
    server from 0.1.0 cannot be asked, so install prints how to end it once. Reload an open
    dashboard afterwards: it says when it needs that and has a button for it, but one from 0.1.1 or
    earlier says nothing. Run from an administrator's shell, or as root, install stops the old
@@ -95,7 +96,7 @@ Loadline works without a config file. To change a default, create one with just 
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `port` | `8289` | Loopback port of the dashboard and the ingest endpoint, 1024 to 65535. Run `loadline install` again after changing it: it points the settings at the new port, and moves a running server from the old port to the new one. Install leaves a server started with `loadline serve --port` where it is; stop that one with `loadline stop --port` and its port, which `loadline doctor` and `loadline stop` name when no server answers on the configured one. |
+| `port` | `8289` | Loopback port of the dashboard and the ingest endpoint, 1024 to 65535. Run `loadline install` again after changing it: it points the settings at the new port, and moves a running server from the old port to the new one, unless a demo, another Loadline server or another program answers on that one: install then leaves both running and says what to do. Install leaves a server started with `loadline serve --port` where it is; stop that one with `loadline stop --port` and its port, which `loadline doctor` and `loadline stop` name when no server answers on the configured one. |
 | `openOnStart` | `once_per_login` | When a starting server opens the dashboard: `once_per_login` (the first start after the computer boots), `always` or `never`. |
 | `browser` | `auto` | `auto` for the system default, `brave`, `chrome`, `edge`, `firefox`, or the absolute path of a browser, or of a batch file (`.cmd` or `.bat`) that starts one. A batch file, named with its extension or without, opens the dashboard in your normal profile, with `--app=<url>` alone: Windows runs it through cmd.exe, which would cut a profile path at an `&` or `^`. On Windows, a batch file whose own path holds a character that cmd.exe can act on, such as `&` or `%`, is refused: move it to a folder with a plain name, or set `browser` to the browser's own program. |
 | `appWindow` | `true` | Opens a Chromium-family browser as an app window, without tabs or an address bar. Firefox and the system default ignore it. |
@@ -405,9 +406,11 @@ Run `loadline doctor`. It checks, and marks each line ✔, ! or ✖:
   file it ends up in, and on macOS and Linux when its mode lets group or others read the token, as a
   rewrite by Claude Code can leave it.
 - **binary:** the installed binary exists.
-- **server:** a Loadline server answers on the configured port. When none does and one on another
-  port holds the data directory, which keeps any other from starting, it names that one and says
-  what to run.
+- **server:** a Loadline server answers on the configured port, with a warning when it runs another
+  version than the `loadline` you typed, which says whether `loadline install` hands it over, or
+  when it is a demo, which keeps the server from starting there. When none answers, it names what
+  keeps one from starting there, if it finds it, and says what to do: another program that has the
+  port, or a server on another port that holds the data directory.
 - **feeds:** each of the four feeds has reached the server in the last 10 minutes while sessions
   are active.
 
@@ -421,14 +424,25 @@ It exits 1 when any check fails. Common fixes:
 - **"no Loadline server answers".** Start a session, or run `loadline open`. The server's log,
   `loadline.log` in the data directory, says why it stopped or could not start. A server kept from
   starting by the data directory itself writes nothing there; the **data directory** line says why.
-- **"port 8289 is in use by another program".** Set `port` in the config file and run
+- **"not this loadline's".** The server that answers runs another version, as one that an earlier
+  install left running does. The doctor says whether `loadline install` hands it over. Install
+  leaves it running when it may be a demo or another installation's; `loadline stop` then stops it,
+  or says how to end it. If it belongs to another installation, stop leaves it running too: set
+  another `port` in the config file, and run `loadline install` again. Your own server is taken for
+  another installation's when its token file was replaced while it ran. Another `port` does not help
+  then, as that server holds the data directory: end its process, which install names, and run
   `loadline install` again.
+- **"port 8289 is in use by another program", or "another program has the configured port 8289".**
+  Stop that program, or set another `port` in the config file, and run `loadline install` again.
+  When the doctor says "the default port 8289", it could not read the config file, which may name
+  another port: fix that file first.
 - **"the Loadline server on port N … holds the data directory".** One server at a time keeps the
   history, and this one serves another port: the one `port` named before you changed it, or one
   you gave `serve --port`. Run `loadline install` again after changing `port`, or stop that server
   with `loadline stop --port N`. `loadline doctor` says which of the two it is, and `loadline stop`
-  names it too. If `loadline stop --port N` then finds no server there, that one has ended, or is
-  about to, and the next one can start.
+  names it too. If `loadline stop --port N` then finds no server there, that one has ended, and the
+  next one can start. When one is there but does not answer, as while it starts or stops, or when it
+  hangs, stop and install name its process: end that if it still runs a moment later.
 - **"This sign-in link has expired or was already used".** Run `loadline open` for a new one.
 - **"This page is from another version than the Loadline server".** The server was replaced while
   the dashboard was open, as an upgrade does, and the page cannot read what the new one sends.
