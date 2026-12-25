@@ -108,7 +108,7 @@ Loadline works without a config file. To change a default, create one with just 
 | `openOnStart` | `once_per_login` | When a starting server opens the dashboard: `once_per_login` (the first start after the computer boots), `always` or `never`. |
 | `browser` | `auto` | `auto` for the system default, `brave`, `chrome`, `edge`, `firefox`, or the absolute path of a browser, or of a batch file (`.cmd` or `.bat`) that starts one. A batch file, named with its extension or without, opens the dashboard in your normal profile, with `--app=<url>` alone: Windows runs it through cmd.exe, which would cut a profile path at an `&` or `^`. On Windows, a batch file whose own path holds a character that cmd.exe can act on, such as `&` or `%`, is refused: move it to a folder with a plain name, or set `browser` to the browser's own program. |
 | `appWindow` | `true` | Opens a Chromium-family browser as an app window, without tabs or an address bar. Firefox and the system default ignore it. |
-| `browserProfile` | `dedicated` | `dedicated` opens a Chromium app window in a profile of its own, `browser` in the data directory, which shares nothing with your browsing and keeps out your own extensions, extensions installed machine-wide and the browser's default apps (see [Privacy and security](#privacy-and-security)). `default` opens it in your normal profile. A tab, Firefox, a batch file and the system default always use your normal profile. A snap or Flatpak browser given by its path cannot write under `~/.local/state`: set `default` for one. |
+| `browserProfile` | `dedicated` | `dedicated` opens a Chromium app window in a profile of its own, `browser` in the data directory, which shares nothing with your browsing and keeps out your own extensions, extensions installed machine-wide and the browser's default apps (see [Privacy and security](#privacy-and-security)). `default` opens it in your normal profile. A tab, Firefox, a batch file and the system default always use your normal profile. So does a browser from Snap where Snap keeps it out of the data directory, as it does by default, and `loadline open` says so. For Ubuntu's `/usr/bin/chromium-browser`, a script that starts one, set `browser` to `/snap/bin/chromium`. |
 | `idleExitMinutes` | `30` | How long the server keeps running with no live session. `0` keeps it running. |
 | `retentionDays` | `30` | How many days of history the server keeps. |
 | `claudePath` | `""` | The `claude` executable to run: an absolute path, or a name to look up on `PATH`. Empty means `claude`. Any other path, such as `bin/claude`, is refused. So is a `claude` that Loadline finds through the folder it runs in: in that folder itself, where Windows looks before `PATH`, or behind a `PATH` entry that is not absolute. On Windows, so is a batch file, such as npm's `claude.cmd`, with `&`, `^` or `%` in its path, which `cmd.exe` can act on: set the absolute path of claude's own `claude.exe`, or have claude in a folder without that character. |
@@ -251,16 +251,16 @@ place: once the server has stopped, which `loadline stop` does at once and the s
   after that week has reset.
 - **The dashboard's browser profile.** A Chromium-family browser named in `browser`, by its name
   or by the path of its executable, opens the dashboard's app window in a profile of its own,
-  `browser` in the data directory, unless `browserProfile` is `default`. There the browser keeps
-  the dashboard's sign-in cookie and whatever else it stores, apart from your own browsing.
-  Loadline starts it there with `--disable-extensions` and `--disable-default-apps`, which keep
-  your own extensions, extensions installed machine-wide and the browser's default apps out of
-  that profile. The browser's built-in components still run there, and so does any extension that
-  an organization installs by policy: Chromium applies that policy even with
-  `--disable-extensions`. Loadline makes that folder private like the rest of the data directory
-  before the browser first starts in it, never reads or changes the files in it, and refuses a
-  `browser` folder that it did not make private. `loadline uninstall` leaves it in place, as it
-  leaves the rest of the data directory.
+  `browser` in the data directory, unless `browserProfile` is `default` or Snap keeps the browser
+  out of that folder. There the browser keeps the dashboard's sign-in cookie and whatever else it
+  stores, apart from your own browsing. Loadline starts it there with `--disable-extensions` and
+  `--disable-default-apps`, which keep your own extensions, extensions installed machine-wide and
+  the browser's default apps out of that profile. The browser's built-in components still run there,
+  and so does any extension that an organization installs by policy: Chromium applies that policy
+  even with `--disable-extensions`. Loadline makes that folder private like the rest of the data
+  directory before the browser first starts in it, never reads or changes the files in it, and
+  refuses a `browser` folder that it did not make private. `loadline uninstall` leaves it in place,
+  as it leaves the rest of the data directory.
   - The window is a second instance of the browser, beside any you have open, and takes about
     150 MB of memory of its own.
   - Like any new profile, it makes the browser's own background requests: component updates,
@@ -468,18 +468,24 @@ It exits 1 when any check fails. Common fixes:
   [open an issue](https://github.com/dsj7419/loadline/issues) with what `loadline version` prints.
 - **A browser extension acts on the dashboard window, or opens more windows like it.** The
   dashboard is in your normal profile, with your extensions: `browser` is `auto` or `firefox`,
-  names a batch file, or names a browser that is not installed, which gives way to the system
-  default; `appWindow` is `false`; or `browserProfile` is `default`. Name a Chromium-family browser
-  that is installed (`brave`, `chrome` or `edge`, or the path of its executable) and leave the
-  other two at their defaults, and its window opens in the dashboard's own profile. That keeps out
-  your own extensions, extensions installed machine-wide and the browser's default apps; only the
-  browser's built-in components and any extension that an organization installs by policy still
-  run there.
+  names a batch file, names a browser from Snap that Snap keeps out of the data directory, or names
+  a browser that is not installed, which gives way to the system default; `appWindow` is `false`; or
+  `browserProfile` is `default`. Name another Chromium-family browser that is installed (`brave`,
+  `chrome` or `edge`, or the path of its executable) and leave the other two at their defaults, and
+  its window opens in the dashboard's own profile. That keeps out your own extensions, extensions
+  installed machine-wide and the browser's default apps; only the browser's built-in components and
+  any extension that an organization installs by policy still run there.
 - **"opening the dashboard in the browser's default profile".** Loadline could not use the
   dashboard's own profile; the rest of the warning says why and what to do. The dashboard still
   opens, in your normal profile. The sign-in cookie set there, like one 0.1.0 set, stays valid in
   that profile until it expires 30 days after it was set, or until the token changes
-  ([SECURITY.md](SECURITY.md) says how to change it).
+  ([SECURITY.md](SECURITY.md) says how to change it). A browser from Snap can use the dashboard's
+  own profile when `LOADLINE_HOME` names a folder in your home directory, such as `~/work/loadline`,
+  but not `~/bin`, `~/snap`, a hidden folder at its top, such as `~/.loadline`, or anything inside
+  them. Where Snap confines programs with AppArmor, as on Ubuntu, it keeps its browsers out of those
+  and of everything outside your home directory, and Loadline goes by that on every Linux. A Flatpak
+  browser that may not use your home folder keeps the dashboard's profile only while it runs, and
+  gives no warning.
 
 ## Roadmap
 
@@ -494,7 +500,7 @@ Releases are tracked as milestones:
   lists and removes accounts; and the dashboard shows each account's purpose and the API value of
   1% of its weekly limit. Beside that: `loadline token rotate`, an attested SBOM with each release,
   what a session that needs you is waiting on, a warning when a server from an earlier install is
-  still running, and fixes for Snap and Flatpak browsers, Ctrl+C while a server waits to start, and
+  still running, and fixes for browsers from Snap, Ctrl+C while a server waits to start, and
   failed background sessions.
 
 Ideas that are not scheduled yet carry the
