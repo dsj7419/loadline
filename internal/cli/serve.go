@@ -22,9 +22,11 @@ import (
 	"github.com/dsj7419/loadline/internal/demo"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/logfile"
 	"github.com/dsj7419/loadline/internal/poll"
+	"github.com/dsj7419/loadline/internal/projectmap"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -92,6 +94,9 @@ type ServeOptions struct {
 	// BootTime returns when the machine started, which tells whether the
 	// dashboard was opened earlier this boot. Nil means launch.BootTime.
 	BootTime func() (time.Time, error)
+	// PhysicalPath returns the path a session's folder really has, with every
+	// link on the way followed. Nil means fsperm.FinalPath.
+	PhysicalPath func(path string) (string, error)
 	// TrustFrom, when set, is a folder that the server takes, with every
 	// folder above it, as one nobody else can move: the check that no other
 	// user can move the data directory aside then stops below it. Tests set
@@ -146,7 +151,12 @@ func RunServe(ctx context.Context, args []string, stdio IO) int {
 func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 	trust := cmp.Or(o.TrustFrom, trustFrom)
 	failToStart := func(err error) int { return startFailed(stdio, o.Paths.DataDir, trust, err) }
-	cfg, err := config.Load(o.Paths.ConfigFile, o.Home)
+	cfg, err := loadConfigFile(o.Paths.ConfigFile, o.Home)
+	if err != nil {
+		return failToStart(err)
+	}
+	// Load has checked that the projects make a map.
+	projects, err := cfg.ProjectMap(o.Home)
 	if err != nil {
 		return failToStart(err)
 	}
@@ -228,7 +238,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 		// alone.
 		removeAsideAndLog(log, o.Paths.DataDir)
 	}
-	s := newInstance(ctx, o, cfg, port, token, log)
+	s := newInstance(ctx, o, cfg, projects, port, token, log)
 	return s.run(ctx, listener)
 }
 
@@ -407,7 +417,7 @@ type instance struct {
 	history *history
 }
 
-func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, port int, token []byte, log *slog.Logger) *instance {
+func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, projects *projectmap.Map, port int, token []byte, log *slog.Logger) *instance {
 	clock := o.Clock
 	if clock == nil {
 		clock = time.Now
@@ -457,7 +467,15 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, port in
 	s.configured = settings.dirs
 	startDirs := slices.Concat(settings.dirs, []domain.ConfigDir{defaultDir})
 	trackerCfg.Labels, trackerCfg.Budgets, trackerCfg.Credits = settings.labels, settings.budgets, settings.credits
-	trackerCfg.Plans = settings.plans
+	trackerCfg.Plans, trackerCfg.Purposes, trackerCfg.Projects = settings.plans, settings.purposes, projects
+	if len(cfg.Projects) > 0 {
+		// Otherwise no folder belongs to an account, whatever its path, and
+		// looking one up would only bother its drive.
+		trackerCfg.PhysicalPath = o.PhysicalPath
+		if trackerCfg.PhysicalPath == nil {
+			trackerCfg.PhysicalPath = fsperm.FinalPath
+		}
+	}
 	// Credit estimates count no further back than the history keeps, which
 	// is all a restart gives back.
 	trackerCfg.CreditDays = cfg.RetentionDays
@@ -499,37 +517,34 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, port in
 	return s
 }
 
-// claudeRunner runs the claude binary the config names. Claude Code's
-// default config dir comes from the home directory alone: the server may
-// have been started by another account's hook, and inherited that
-// account's CLAUDE_CONFIG_DIR, which polling the default dir must clear.
-func claudeRunner(cfg config.Config, home string) claudecli.Exec {
-	return claudecli.Exec{Path: cfg.ClaudePath, DefaultDir: config.ResolveConfigDir("", home)}
-}
-
 // configuredAccounts is what the config says of its accounts: the config dir
-// of each, and the labels, plans, daily budgets and usage credits it gives
-// them, keyed by those dirs.
+// of each, and the labels, purposes, plans, daily budgets and usage credits it
+// gives them, keyed by those dirs.
 type configuredAccounts struct {
-	dirs    []domain.ConfigDir
-	labels  map[domain.ConfigDir]string
-	plans   map[domain.ConfigDir]string
-	budgets map[domain.ConfigDir]float64
-	credits map[domain.ConfigDir][]domain.CreditGrant
+	dirs     []domain.ConfigDir
+	labels   map[domain.ConfigDir]string
+	purposes map[domain.ConfigDir]string
+	plans    map[domain.ConfigDir]string
+	budgets  map[domain.ConfigDir]float64
+	credits  map[domain.ConfigDir][]domain.CreditGrant
 }
 
 func accountSettings(settings []config.AccountSetting, home string) configuredAccounts {
 	c := configuredAccounts{
-		labels:  make(map[domain.ConfigDir]string),
-		plans:   make(map[domain.ConfigDir]string),
-		budgets: make(map[domain.ConfigDir]float64),
-		credits: make(map[domain.ConfigDir][]domain.CreditGrant),
+		labels:   make(map[domain.ConfigDir]string),
+		purposes: make(map[domain.ConfigDir]string),
+		plans:    make(map[domain.ConfigDir]string),
+		budgets:  make(map[domain.ConfigDir]float64),
+		credits:  make(map[domain.ConfigDir][]domain.CreditGrant),
 	}
 	for _, account := range settings {
 		dir := account.Dir(home)
 		c.dirs = append(c.dirs, dir)
 		if account.Label != "" {
 			c.labels[dir] = account.Label
+		}
+		if account.Purpose != "" {
+			c.purposes[dir] = account.Purpose
 		}
 		if account.Plan != "" {
 			c.plans[dir] = account.Plan

@@ -196,9 +196,6 @@ type Session struct {
 	Metrics          Metrics
 }
 
-// Previous returns the state the session was in before its current one.
-func (s Session) Previous() State { return s.prev }
-
 // Transition records a session entering a state. The reducer doesn't keep
 // them; whoever applies events records one each time State changes.
 type Transition struct {

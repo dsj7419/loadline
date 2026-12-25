@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
 
@@ -145,6 +146,11 @@ func runHelper(mode string) int {
 		}
 		code, _ := strconv.Atoi(os.Getenv(helperExitEnv))
 		return code
+	case "printenv":
+		if err := printTo(os.Stdout, os.Getenv(os.Getenv(helperStdoutEnv))); err != nil {
+			return 2
+		}
+		return 0
 	case "echo":
 		_, set := os.LookupEnv("CLAUDE_CONFIG_DIR")
 		echo := helperEcho{Args: os.Args[1:], ConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), ConfigDirSet: set}
@@ -295,7 +301,7 @@ func readPublished(t *testing.T, path, what string) []byte {
 		if err == nil {
 			return data
 		}
-		if !isSharingViolation(err) || time.Now().After(deadline) {
+		if !fspermtest.IsSharingViolation(err) || time.Now().After(deadline) {
 			t.Fatalf("read %s: %v", what, err)
 		}
 		time.Sleep(5 * time.Millisecond)
@@ -307,8 +313,12 @@ func readPublished(t *testing.T, path, what string) []byte {
 func helperExec(t *testing.T, mode string) Exec {
 	t.Helper()
 
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv(helperModeEnv, mode)
-	return Exec{Path: os.Args[0], DefaultDir: defaultDir, Timeout: 30 * time.Second}
+	return Exec{Path: exe, DefaultDir: defaultDir, Timeout: 30 * time.Second}
 }
 
 func TestExec_RunPassesArgsAndEnvironment(t *testing.T) {
@@ -681,6 +691,35 @@ func TestExec_RunWithoutPathFindsAShimOnPATH(t *testing.T) {
 	want := "args=auth status --json dir=" + string(account)
 	if got := strings.TrimSpace(string(out)); got != want {
 		t.Errorf("shim printed %q, want %q", got, want)
+	}
+}
+
+func TestExec_RunLooksUpAConfiguredNameOnPATH(t *testing.T) {
+	t.Setenv("PATH", filepath.Dir(writeShim(t, t.TempDir())))
+
+	out, err := Exec{Path: "claude", DefaultDir: defaultDir}.Run(context.Background(), account, "agents", "--json", "--all")
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	want := "args=agents --json --all dir=" + string(account)
+	if got := strings.TrimSpace(string(out)); got != want {
+		t.Errorf("shim printed %q, want %q", got, want)
+	}
+}
+
+// What os/exec would run without a word is refused before it starts.
+func TestExec_RunNeverStartsAClaudeOfTheWorkingFolder(t *testing.T) {
+	work := t.TempDir()
+	shim := filepath.Join("bin", filepath.Base(shimIn(t, work, "bin")))
+	t.Chdir(work)
+	t.Setenv("PATH", "bin")
+	lookup{godebug: "execerrdot=0"}.set(t)
+
+	for path, want := range map[string]error{"": ErrClaudeInWorkDir, "claude": ErrClaudeInWorkDir, shim: ErrRelativeClaudePath} {
+		out, err := Exec{Path: path, DefaultDir: defaultDir}.Run(context.Background(), account, "agents")
+		if out != nil || !errors.Is(err, want) {
+			t.Errorf("with the path %q, Run = %q, %v; want no output and %v", path, out, err, want)
+		}
 	}
 }
 

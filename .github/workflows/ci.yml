@@ -191,8 +191,8 @@ jobs:
         # detector, which slows a view several times over, they are skipped.
         run: go test -count=1 -timeout 10m -run 'TestEstimateCredits_OnePassOverManySpansAndCalls$|TestTracker_ADayOfAnIdleSessionsReadingsKeepsViewsCheap$|TestTracker_AViewTakesOnePassOverTheSpansAndCalls$|TestTracker_ADayViewAllocatesWithinItsBudget$|TestTracker_AMonthViewAllocatesWithinItsBudget$' ./internal/domain/ ./internal/tracker/
       - name: Report the hot-path and view benchmarks
-        # The figures are for reading, such as the tap's echo-ms/op against
-        # the spec's 30 ms p95 budget. No benchmark asserts a time, and the
+        # The figures are for reading, such as the tap's echo-p95-ms against
+        # its budget of 30 ms. No benchmark asserts a time, and the
         # tests above cover the code they run, so the step reports and does
         # not decide the build. At 3x, a p95 is the worst of three runs.
         continue-on-error: true

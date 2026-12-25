@@ -1,8 +1,8 @@
 import type { ComponentChildren } from 'preact';
 import { useId } from 'preact/hooks';
+import type { Tone } from '../model/account';
 
-/** How a gauge's reading stands: fine, getting close, or at the limit. */
-export type Tone = 'ok' | 'warn' | 'bad';
+export type { Tone };
 
 type GaugeProps = {
   readonly label: string;

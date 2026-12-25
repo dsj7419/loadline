@@ -144,7 +144,7 @@ func TestMake_RefusesADataDirectoryThatLeadsIntoASyncRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(filepath.Dir(root), "loadline")
-	junctionAt(t, dir, inside)
+	fspermtest.Junction(t, dir, inside)
 
 	for step, err := range map[string]error{"Make": Make(dir), "Verify": Verify(dir, filepath.Dir(root))} {
 		assertSynced(t, step, errorText(err), dir, root)

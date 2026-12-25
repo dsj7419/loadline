@@ -2,7 +2,7 @@ import type { ReadonlySignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useId, useLayoutEffect, useRef } from 'preact/hooks';
 import type { SessionKind, SessionView } from '../api/types';
-import { sessionTitle, timeInState } from '../model/describe';
+import { contextLeftText, modelText, sessionTitle, timeInState } from '../model/describe';
 import { formatPct, formatRelative, formatTokens, formatUSD, formatWhen } from '../model/format';
 import { modelLabel } from '../model/models';
 import { StateTag } from './StateTag';
@@ -64,6 +64,8 @@ export function DetailPanel({ session, now, stale, notice, onClose }: DetailPane
   };
 
   const at = now.value;
+  const { model, effort } = modelText(session);
+  const contextLeft = contextLeftText(session.contextLeft);
   return (
     <div class="overlay">
       <div class="backdrop" onClick={onClose} />
@@ -94,12 +96,12 @@ export function DetailPanel({ session, now, stale, notice, onClose }: DetailPane
         <dl class="facts">
           <Fact term="Account">{session.account}</Fact>
           <Fact term="Model">
-            {session.model !== '' ? modelLabel(session.model) : '—'}
-            {session.effort !== '' && ` · ${session.effort}`}
+            {model}
+            {effort !== null && ` ${effort}`}
           </Fact>
           <Fact term="Context">
             {formatPct(session.contextPct)}
-            {session.contextLeft > 0 && ` · ${formatTokens(session.contextLeft)} left`}
+            {contextLeft !== null && ` ${contextLeft}`}
           </Fact>
           <Fact term="Cost">{formatUSD(session.costUSD)}</Fact>
           <Fact term="Cache hit ratio">{formatPct(session.cacheHitRatio * 100)}</Fact>

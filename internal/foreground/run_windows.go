@@ -1,16 +1,14 @@
 package foreground
 
 import (
+	"context"
 	"errors"
 	"io/fs"
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"syscall"
-
-	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/batchfile"
 )
@@ -59,7 +57,7 @@ func run(program string, args, env []string) (int, error) {
 }
 
 // command returns the command that runs program with args. It has no context,
-// whose end would kill the program.
+// or one that never ends: the end of one would kill the program.
 func command(program string, args []string) (*exec.Cmd, error) {
 	if batchfile.Is(program) {
 		return batchCommand(program, args)
@@ -67,61 +65,20 @@ func command(program string, args []string) (*exec.Cmd, error) {
 	return exec.Command(program, args...), nil //nolint:gosec,noctx // G204: running the program it is given is what Run is for; see above for the context
 }
 
-// longestLine is how many UTF-16 units cmd.exe takes in a command line. Of a
-// longer one it runs nothing, and its exit code, 1, could be the program's.
-const longestLine = 8191
-
 // batchCommand returns the command that runs the batch file at path with args.
-//
-// It starts cmd.exe itself. Left to start the batch file, Windows would run
-// whatever program COMSPEC names, which need not read the line as cmd.exe
-// does, and with no /d and /s (batchLine).
+// Of a file that is missing it says that, whatever the working folder is.
 func batchCommand(path string, args []string) (*exec.Cmd, error) {
-	if err := checkFile(path); err != nil {
-		return nil, err
-	}
 	dir, err := os.Getwd()
 	if err != nil {
 		return nil, err
 	}
 	if !cmdWorksIn(dir) {
+		if err := batchfile.CheckFile(path); err != nil {
+			return nil, err
+		}
 		return nil, &WorkDirError{Dir: dir}
 	}
-	line := batchLine(path, args)
-	units, err := windows.UTF16FromString(line)
-	if err != nil {
-		return nil, err
-	}
-	// The last unit is the NUL that ends the string.
-	if len(units)-1 > longestLine {
-		return nil, syscall.E2BIG
-	}
-	system, err := windows.GetSystemDirectory()
-	if err != nil {
-		return nil, err
-	}
-	cmd := exec.Command(filepath.Join(system, "cmd.exe")) //nolint:gosec,noctx // G204: the system's own cmd.exe; command says why it has no context
-	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: line}
-	return cmd, nil
-}
-
-// checkFile returns why there is no file at path to read, if there is none.
-// cmd.exe would run claude.cmd.bat for a claude.cmd that is missing, and gives
-// an exit code of its own for one it cannot open.
-func checkFile(path string) error {
-	file, err := os.Open(path) //nolint:gosec // G304: the program Run is given
-	if err != nil {
-		return err
-	}
-	defer func() { _ = file.Close() }()
-	info, err := file.Stat()
-	if err != nil {
-		return err
-	}
-	if info.IsDir() {
-		return fs.ErrPermission
-	}
-	return nil
+	return batchfile.Command(context.Background(), path, args)
 }
 
 // cmdWorksIn reports whether cmd.exe can have dir, as Windows names the working
@@ -130,30 +87,4 @@ func checkFile(path string) error {
 // the Windows folder instead.
 func cmdWorksIn(dir string) bool {
 	return !strings.HasPrefix(dir, `\\`)
-}
-
-// batchLine returns the command line that has cmd.exe run the batch file at
-// path with args.
-//
-// Quotes keep cmd.exe from ending the path or an argument at a blank, a comma
-// or any other character that checkBatch lets through. With /s it takes off
-// the first and the last quote on the line, which are there for that, and no
-// others; without it, that depends on what is between them. With /d it does
-// not first run the commands that the registry's AutoRun value may hold.
-func batchLine(path string, args []string) string {
-	var line strings.Builder
-	line.WriteString(`cmd.exe /d /s /c "` + quote(path))
-	for _, arg := range args {
-		line.WriteString(" " + quote(arg))
-	}
-	line.WriteString(`"`)
-	return line.String()
-}
-
-// quote puts text, which holds no quote, in quotes as a Windows program reads
-// them. A backslash right before the closing quote would make it a part of the
-// text, so each one there is doubled.
-func quote(text string) string {
-	atEnd := len(text) - len(strings.TrimRight(text, `\`))
-	return `"` + text + strings.Repeat(`\`, atEnd) + `"`
 }

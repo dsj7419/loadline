@@ -12,11 +12,20 @@
   --muted: #8a919c;
   --faint: #5b626d;
   --accent: #fb6a1c;
-  --accent2: #ff9a52;
   --ok: #3ccf8e;
   --warn: #f5b83d;
   --bad: #ff5468;
   --blue: #5aa9ff;
+
+  /* Models keep their colour wherever they appear. The hues are their own:
+     none is near the accent or the ok, warn and bad colours, so a model's
+     colour never reads as a status. */
+  --model-opus: #a78bfa;
+  --model-sonnet: #22d3ee;
+  --model-haiku: #f0abfc;
+  --model-other1: #94a3b8;
+  --model-other2: #c8b8a6;
+  --model-other3: #737b87;
 
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
@@ -34,10 +43,16 @@
     --muted: #59606b;
     --faint: #858c97;
     --accent: #b54707;
-    --accent2: #d0581a;
     --ok: #0d7550;
     --warn: #8a5a00;
     --bad: #bf2238;
     --blue: #1a62bd;
+
+    --model-opus: #5b21b6;
+    --model-sonnet: #0e7490;
+    --model-haiku: #c026d3;
+    --model-other1: #475569;
+    --model-other2: #7c6f64;
+    --model-other3: #8a919c;
   }
 }

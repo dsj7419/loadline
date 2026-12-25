@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
 )
 
@@ -45,7 +46,7 @@ func TestApply_WritesThroughAJunctionAbove(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			junction(t, link, filepath.Join(moved, tc.junctioned))
+			fspermtest.Junction(t, link, filepath.Join(moved, tc.junctioned))
 			original := []byte(`{"model": "opus"}`)
 			out := []byte(`{}`)
 			settings := filepath.Join(configDir, "settings.json")
@@ -111,7 +112,7 @@ func TestApply_GivesTheSystemsReasonWhenNeitherWayResolves(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := filepath.Join(root, ".claude")
-	junction(t, link, configDir)
+	fspermtest.Junction(t, link, configDir)
 	original := []byte(`{"model": "opus"}`)
 	writeFile(t, filepath.Join(configDir, "settings.json"), original)
 	path := filepath.Join(link, "settings.json")

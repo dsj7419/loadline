@@ -8,7 +8,6 @@ package install_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -38,17 +37,6 @@ func testExe(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return exe
-}
-
-// junction makes link a directory junction to target, as any user may in a
-// folder they can create directories in.
-func junction(t *testing.T, link, target string) {
-	t.Helper()
-	//nolint:gosec // G204: the paths are the test's own temporary folders
-	if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
-		t.Skipf("mklink /J: %v %s", err, out)
-	}
-	t.Cleanup(func() { _ = os.Remove(link) })
 }
 
 // openStill reports whether dir still takes the access list its parent
@@ -139,7 +127,7 @@ func TestEnsureToken_NothingCanBePlantedBeforeTheDataDirectoryIsPrivate(t *testi
 	for i := range rounds {
 		home := filepath.Join(parent, "home"+strconv.Itoa(i))
 		prepared := filepath.Join(parent, "prep"+strconv.Itoa(i))
-		junction(t, prepared, theirs)
+		fspermtest.Junction(t, prepared, theirs)
 
 		result := make(chan bool, 1)
 		go func() {
@@ -189,7 +177,7 @@ func TestSelfInstall_RefusesABinJunction(t *testing.T) {
 	if err := os.MkdirAll(theirs, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	junction(t, filepath.Join(home, "bin"), theirs)
+	fspermtest.Junction(t, filepath.Join(home, "bin"), theirs)
 
 	_, err := install.SelfInstall(testExe(t), home)
 

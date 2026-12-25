@@ -70,7 +70,7 @@ func TestMovable_TakesBackOnlyTheDataDirectoryWhenTakeownCouldLeaveIt(t *testing
 	for name, plant := range map[string]func(t *testing.T, dir string){
 		"a junction among Loadline's files": func(t *testing.T, dir string) {
 			t.Helper()
-			junctionAt(t, filepath.Join(dir, "loadline.log"), t.TempDir())
+			fspermtest.Junction(t, filepath.Join(dir, "loadline.log"), t.TempDir())
 		},
 		"a folder of Loadline's that keeps the user out": func(t *testing.T, dir string) {
 			t.Helper()
@@ -82,7 +82,7 @@ func TestMovable_TakesBackOnlyTheDataDirectoryWhenTakeownCouldLeaveIt(t *testing
 			if err := fsperm.MkdirAll(profile); err != nil {
 				t.Fatal(err)
 			}
-			junctionAt(t, filepath.Join(profile, "Default"), t.TempDir())
+			fspermtest.Junction(t, filepath.Join(profile, "Default"), t.TempDir())
 		},
 		"a folder in the browser profile that keeps the user out": func(t *testing.T, dir string) {
 			t.Helper()
@@ -136,7 +136,7 @@ func TestOwnerProblem_OffersTheFolderWhereItReallyIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	link := filepath.Join(top, "link")
-	junctionAt(t, link, target)
+	fspermtest.Junction(t, link, target)
 	short := shortNameOf(t, target)
 	for _, tt := range []struct{ name, given string }{
 		{"through a junction", link},

@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/termtext"
 )
 
 // runDoctor checks the setup against the settings.json in each config dir
@@ -34,8 +35,8 @@ func runDoctor(ctx context.Context, args []string, stdio IO) int {
 	if err != nil {
 		return fail(stdio, err)
 	}
-	// Without a home directory, Load refuses only an account that names its
-	// config dir from home, and says so.
+	// Without a home directory, Load refuses only a config that names a
+	// folder from home, and says so.
 	home, _ := os.UserHomeDir()
 	cfg, checks := doctorConfig(paths.ConfigFile, home)
 	configLoaded := len(checks) == 0
@@ -75,18 +76,13 @@ func runDoctor(ctx context.Context, args []string, stdio IO) int {
 	return printChecks(stdio, checks)
 }
 
-// doctorFallback is the config the doctor checks with when the config file
-// cannot be loaded.
-var doctorFallback = config.Defaults
-
 // doctorConfig loads the config file at path. A broken file must not hide
 // the other findings, so it becomes a failed check and the rest are checked
-// against doctorFallback: the defaults, which Loadline uses once the file is
-// gone.
+// against the defaults, which Loadline uses once the file is gone.
 func doctorConfig(path, home string) (config.Config, []doctor.Check) {
-	cfg, err := config.Load(path, home)
+	cfg, err := loadConfigFile(path, home)
 	if err != nil {
-		return doctorFallback(), []doctor.Check{{
+		return defaultConfig(), []doctor.Check{{
 			Name:   "config",
 			Status: doctor.Fail,
 			Detail: err.Error() + "; the checks below use the defaults",
@@ -105,7 +101,7 @@ func printChecks(stdio IO, checks []doctor.Check) int {
 			code = exitFailure
 		}
 		// Names and details hold file paths and what claude printed.
-		_, _ = fmt.Fprintf(&out, "%s %s: %s\n", mark(c.Status), printable(c.Name), printable(c.Detail))
+		_, _ = fmt.Fprintf(&out, "%s %s: %s\n", mark(c.Status), termtext.Cell(c.Name), termtext.Cell(c.Detail))
 	}
 	if printStdout(stdio, out.String()) != exitOK {
 		return exitFailure

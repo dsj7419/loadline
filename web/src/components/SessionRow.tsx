@@ -1,9 +1,8 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { useId } from 'preact/hooks';
 import { unrecognised, type SessionView } from '../api/types';
-import { sessionTitle, shareOfAccount, timeInState } from '../model/describe';
+import { modelText, sessionTitle, shareOfAccount, timeInState } from '../model/describe';
 import { formatUSD } from '../model/format';
-import { modelLabel } from '../model/models';
 import { ContextBar } from './ContextBar';
 import { StateTag } from './StateTag';
 
@@ -30,6 +29,7 @@ export function SessionRow({ session, now, onOpen }: SessionRowProps) {
   const accountId = useId();
   const modelId = useId();
   const share = shareOfAccount(session);
+  const { model, effort } = modelText(session);
   return (
     <li class={`session row is-${session.state}`}>
       <span class="row-state">
@@ -52,11 +52,11 @@ export function SessionRow({ session, now, onOpen }: SessionRowProps) {
         </span>
       </button>
       <span id={modelId} class="row-model">
-        {session.model !== '' ? modelLabel(session.model) : '—'}
-        {session.effort !== '' && (
+        {model}
+        {effort !== null && (
           <>
             {' '}
-            <span class="effort">· {session.effort}</span>
+            <span class="effort">{effort}</span>
           </>
         )}
       </span>

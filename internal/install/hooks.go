@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/tidwall/gjson"
+
+	"github.com/dsj7419/loadline/internal/domain"
 )
 
 // hookArg is the subcommand Loadline's hook handlers run, and with the base
@@ -33,9 +35,12 @@ var hookEvents = []hookEvent{
 	{name: "SubagentStop"},
 	{name: "PreCompact"},
 	{name: "PostCompact"},
-	{name: "Notification", matcher: "permission_prompt|elicitation_dialog|agent_needs_input|idle_prompt"},
-	{name: "PreToolUse", matcher: "AskUserQuestion"},
+	{name: "Notification", matcher: anyOf(domain.NotificationTypes())},
+	{name: "PreToolUse", matcher: anyOf(domain.AskingTools())},
 }
+
+// anyOf is the matcher that lets each of names through and nothing else.
+func anyOf(names []string) string { return strings.Join(names, "|") }
 
 // matcherGroup and hookHandler are the shapes of Claude Code's hook settings,
 // with their fields in the order install writes them.

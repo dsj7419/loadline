@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/projectmap"
 )
 
 const (
@@ -39,6 +40,20 @@ type Config struct {
 	// US dollars a day.
 	Labels  map[domain.ConfigDir]string
 	Budgets map[domain.ConfigDir]float64
+	// Purposes say what each account is for, in the user's words, keyed by
+	// normalized config dir.
+	Purposes map[domain.ConfigDir]string
+	// Projects says which account a project folder belongs to. The view shows
+	// that beside each session, and nothing else depends on it. Nil assigns
+	// no folder.
+	Projects *projectmap.Map
+	// PhysicalPath returns the path that the folder at path really has, with
+	// every link on the way followed. A session's folder belongs to the account
+	// that its physical path is assigned to, or else the path Claude Code
+	// reported. It may take its time, or never return: the tracker calls it on
+	// a goroutine of its own, and not again for a folder while a call for it is
+	// under way. Nil leaves it at the reported paths.
+	PhysicalPath func(path string) (string, error)
 	// Plans are the plan names the owner gave accounts, keyed by normalized
 	// config dir. The view shows one in place of the plan its account
 	// reports; everything else, the history included, keeps the reported
@@ -91,6 +106,8 @@ type sessionEntry struct {
 	replaces, replacedBy domain.SessionID
 	// responses dates the rate limits the session's status line reports.
 	responses responseClock
+	// assigned is the account the session's project folder belongs to.
+	assigned assignment
 }
 
 // Tracker holds the live state. It is safe for concurrent use: one lock
@@ -113,6 +130,9 @@ type Tracker struct {
 	pending  pendingRequests
 	alerts   alertDates
 	pub      publisher
+	// lookups holds the key of each folder whose physical path is being
+	// looked up.
+	lookups map[string]bool
 }
 
 // New returns an empty tracker that reads the time from clock and reports
@@ -123,6 +143,7 @@ func New(clock Clock, cfg Config, rec Recorder) *Tracker {
 		rec = NopRecorder{}
 	}
 	cfg.Labels, cfg.Budgets, cfg.Plans = maps.Clone(cfg.Labels), maps.Clone(cfg.Budgets), maps.Clone(cfg.Plans)
+	cfg.Purposes = maps.Clone(cfg.Purposes)
 	cfg.Credits = cloneGrants(cfg.Credits)
 	if cfg.ShareWindow <= 0 {
 		cfg.ShareWindow = defaultShareWindow
@@ -153,6 +174,7 @@ func New(clock Clock, cfg Config, rec Recorder) *Tracker {
 		pending:  newPendingRequests(),
 		alerts:   make(alertDates),
 		pub:      publisher{subscribers: make(map[chan View]struct{})},
+		lookups:  make(map[string]bool),
 	}
 }
 
@@ -340,6 +362,12 @@ func (t *Tracker) Restore(s Restored) {
 	for _, e := range restored {
 		t.link(e)
 	}
+	// The store keeps many days, and the view shows the last one. Assigning a
+	// session has its folder looked up, so the others are dropped first.
+	t.expire(now)
+	for _, e := range t.shownSessions() {
+		t.assign(e)
+	}
 	t.changed()
 }
 
@@ -428,6 +456,10 @@ func (t *Tracker) applyToSession(e domain.Event, id domain.SessionID, dir domain
 	before := entry.session
 	after := domain.Apply(before, e)
 	entry.session = after
+	if beginsProcess(e, before, after) {
+		entry.assigned = assignment{}
+	}
+	t.assign(entry)
 	if !known || after.State != before.State {
 		entry.timeline = appendTransition(entry.timeline, domain.Transition{
 			At: after.StateAt, State: after.State, Reason: cmp.Or(after.WaitReason, after.EndReason),
@@ -439,7 +471,7 @@ func (t *Tracker) applyToSession(e domain.Event, id domain.SessionID, dir domain
 	if after.State == domain.StateEnded && before.State != domain.StateEnded {
 		entry.responses.ended()
 	}
-	if h, ok := e.(domain.Hook); ok && startsProcess(h) {
+	if h, ok := e.(domain.Hook); ok && h.StartsProcess() {
 		entry.responses.started(h.PID)
 	}
 	if !known {
@@ -449,14 +481,6 @@ func (t *Tracker) applyToSession(e domain.Event, id domain.SessionID, dir domain
 	}
 	t.link(entry)
 	return entry
-}
-
-// startsProcess reports whether h is the session's own SessionStart from a
-// process that has just begun it, starting up or resuming it. Claude Code also
-// fires SessionStart when a process clears or compacts its session, and goes
-// on as the same process.
-func startsProcess(h domain.Hook) bool {
-	return h.Name == "SessionStart" && h.AgentID == "" && (h.Source == "startup" || h.Source == "resume")
 }
 
 // subjectOf returns the session, account and time an event is about, and
@@ -493,15 +517,7 @@ func opensSession(e domain.Event) bool {
 }
 
 func finishedLongAgo(p domain.Poll) bool {
-	if p.PID != 0 || p.StartedAt.IsZero() {
-		return false
-	}
-	switch p.BgState {
-	case "done", "blocked", "stopped", "failed":
-		return p.At.Sub(p.StartedAt) > finishedKeep
-	default:
-		return false
-	}
+	return p.Finished() && p.PID == 0 && !p.StartedAt.IsZero() && p.At.Sub(p.StartedAt) > finishedKeep
 }
 
 func appendTransition(timeline []domain.Transition, tr domain.Transition) []domain.Transition {

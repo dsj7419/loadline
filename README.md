@@ -102,7 +102,7 @@ Loadline works without a config file. To change a default, create one with just 
 | `browserProfile` | `dedicated` | `dedicated` opens a Chromium app window in a profile of its own, `browser` in the data directory, which shares nothing with your browsing and keeps out your own extensions, extensions installed machine-wide and the browser's default apps (see [Privacy and security](#privacy-and-security)). `default` opens it in your normal profile. A tab, Firefox, a batch file and the system default always use your normal profile. A snap or Flatpak browser given by its path cannot write under `~/.local/state`: set `default` for one. |
 | `idleExitMinutes` | `30` | How long the server keeps running with no live session. `0` keeps it running. |
 | `retentionDays` | `30` | How many days of history the server keeps. |
-| `claudePath` | `""` | The `claude` executable to run. Empty means the one on `PATH`. |
+| `claudePath` | `""` | The `claude` executable to run: an absolute path, or a name to look up on `PATH`. Empty means `claude`. Any other path, such as `bin/claude`, is refused. So is a `claude` that Loadline finds through the folder it runs in: in that folder itself, where Windows looks before `PATH`, or behind a `PATH` entry that is not absolute. On Windows, so is a batch file, such as npm's `claude.cmd`, with `&`, `^` or `%` in its path, which `cmd.exe` can act on: set the absolute path of claude's own `claude.exe`, or have claude in a folder without that character. |
 | `alerts.weeklyPct` | `90` | Alert when an account reaches this share of its weekly limit. |
 | `alerts.contextPct` | `85` | Alert when a session's context window is this full. |
 | `alerts.needsYouSeconds` | `20` | Alert when a session has waited on you this long. |
@@ -208,18 +208,20 @@ place: once the server has stopped, which `loadline stop` does at once and the s
 - **Nothing leaves the machine.** Loadline connects to nothing but its own server on `127.0.0.1`.
   The programs it starts are:
   - itself, as `loadline serve`, when no server is running;
-  - `claude`, for `claude agents --json`, `claude auth status` and `claude --version`;
+  - `claude`, for `claude agents --json --all`, `claude auth status --json` and
+    `claude --version`;
   - your browser, or with `browser: auto` the system's opener: `rundll32` on Windows, `open` on
     macOS, `xdg-open` on Linux;
   - your own status-line command, when the status line runs it through `tap --run` or
     `--run-b64`: through `sh`, or on Windows through PowerShell 7 (`pwsh`) when it is on `PATH`
     and Windows PowerShell otherwise.
 
-  It never reads transcripts, `.claude.json` or credentials. None of these programs gets the
-  variables of the Claude Code session whose hook started the server: every `ANTHROPIC_*`,
-  `CLAUDE_*` but `CLAUDE_CODE_GIT_BASH_PATH`, `CLAUDECODE` and `OTEL_*` is removed, so one
-  account's API key or token never reaches another account's `claude`. They keep the rest of your
-  environment.
+  It never reads transcripts, `.claude.json` or credentials. The server, `claude` and the browser
+  don't get the variables of the Claude Code session whose hook started the server: every
+  `ANTHROPIC_*`, `CLAUDE_*` but `CLAUDE_CODE_GIT_BASH_PATH`, `CLAUDECODE` and `OTEL_*` is removed,
+  so one account's API key or token never reaches another account's `claude`. They keep the rest of
+  your environment. Your status-line command gets the whole environment of its own session, as it
+  does when Claude Code runs it.
 - **Token.** Every ingest request, and the request `loadline stop` sends, needs the
   `x-loadline-token` header, whose value is the token in the data directory. The token is also in
   the `env` of each settings file install edits, so on macOS and Linux install takes group and
@@ -263,13 +265,13 @@ Loadline reads four feeds, all of them interfaces that Claude Code documents:
    subagents and compaction, as they happen.
 3. **OpenTelemetry.** Claude Code's `claude_code.api_request` log events, for the model, tokens,
    cost and duration of each API request.
-4. **`claude agents --json`.** The server polls it for each config directory every 5 s while any
-   session is live, every 30 s otherwise, and 500 ms after a hook. Its answer is the source of truth
-   for each session's state; hooks change the state between polls. It also finds sessions started
-   before the install, and background sessions.
+4. **`claude agents --json --all`.** The server polls it for each config directory every 5 s while
+   any session is live, every 30 s otherwise, and 500 ms after a hook. Its answer is the source of
+   truth for each session's state; hooks change the state between polls. It also finds sessions
+   started before the install, and background sessions.
 
-The server also runs `claude auth status` for each config directory when it first sees it, and every
-6 hours after, for the account's email and plan.
+The server also runs `claude auth status --json` for each config directory when it first sees it,
+and every 6 hours after, for the account's email and plan.
 
 The dashboard groups sessions by state:
 
@@ -277,23 +279,26 @@ The dashboard groups sessions by state:
 | --- | --- |
 | Needs you | **Needs you:** waiting for a permission, an answer or a dialog. **Error:** the last turn failed. |
 | Working | **Working:** running a turn. **Compacting:** compacting its context. |
+| Other | **Unknown state:** a newer server sent a state this page doesn't know. Reload the page. |
 | Idle | **Idle:** finished, your turn. **Starting:** started, with no turn yet. |
 | Parked | A background session with no live process, which can be resumed. |
 | Ended | Ended, or missing from the poll with no status line for 30 s. |
 
 A session's `SessionStart` hook starts the server when none is running, in the background and
 without a console window, and a status line that cannot reach the server starts it too. Binding the
-port keeps it to one server per machine. It exits after `idleExitMinutes` with no live session. When it restarts, it restores the recent
-sessions from its history, then applies the hook events that were spooled while it was down, then
-polls to find the sessions that ended meanwhile. Until the restore is done it refuses new events,
-and the hooks spool those too.
+port keeps it to one server per machine. It exits after `idleExitMinutes` with no live session. When
+it restarts, it restores the recent sessions from its history, then applies the hook events that
+were spooled while it was down, then polls to find the sessions that ended meanwhile. Until the
+restore is done it refuses new events, and the hooks spool those too.
 
-The data directory holds the installed binary, the token, the history (`loadline.db`), the server's
-log (`loadline.log`, rotated at 5 MB), the spool, the dashboard's browser profile (`browser`), and
-`server.lock`, which a server holds locked while it has the history open, so that one starting
-while another stops waits for it. The server that holds it records there its port, its process
-ID and whether it was started with `serve --port`, so that a server that cannot start, install,
-`loadline doctor` and `loadline stop` can name it:
+The data directory holds the installed binary, the token, the history (`loadline.db`, and the files
+SQLite keeps beside it), the server's log (`loadline.log`, rotated at 5 MB, and the older logs that
+leaves), the spool, two small files that keep a status line from starting a server too often
+(`ensure.stamp`) and the dashboard from opening twice in one login (`opened.stamp`), the dashboard's
+browser profile (`browser`), and `server.lock`, which a server holds locked while it has the history
+open, so that one starting while another stops waits for it. The server that holds it records there
+its port, its process ID and whether it was started with `serve --port`, so that a server that
+cannot start, install, `loadline doctor` and `loadline stop` can name it:
 
 | System | Data directory |
 | --- | --- |

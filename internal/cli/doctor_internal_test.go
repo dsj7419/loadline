@@ -26,16 +26,6 @@ func writeConfig(t *testing.T, contents string) string {
 	return path
 }
 
-// unsealedDoctorFallback is the config the doctor falls back on outside the
-// tests, as it was before TestMain sealed the run.
-var unsealedDoctorFallback = doctorFallback
-
-func TestDoctorFallback_IsTheDefaults(t *testing.T) {
-	if got, want := unsealedDoctorFallback(), config.Defaults(); !reflect.DeepEqual(got, want) {
-		t.Errorf("the doctor falls back on %+v, want the defaults %+v", got, want)
-	}
-}
-
 func TestDoctorConfig_FallsBackOnABadFile(t *testing.T) {
 	path := writeConfig(t, `{"theme": "dark"}`)
 	_, loadErr := config.Load(path, "")
@@ -45,7 +35,7 @@ func TestDoctorConfig_FallsBackOnABadFile(t *testing.T) {
 
 	cfg, checks := doctorConfig(path, "")
 
-	if want := doctorFallback(); !reflect.DeepEqual(cfg, want) {
+	if want := defaultConfig(); !reflect.DeepEqual(cfg, want) {
 		t.Errorf("config = %+v, want the fallback %+v", cfg, want)
 	}
 	want := []doctor.Check{{
@@ -67,7 +57,7 @@ func TestDoctorConfig_UsesAGoodFileOrTheDefaultsWithoutOne(t *testing.T) {
 		want config.Config
 	}{
 		{name: "a good file", path: writeConfig(t, `{"port": 9123}`), want: loaded},
-		{name: "no file", path: filepath.Join(t.TempDir(), "config.json"), want: config.Defaults()},
+		{name: "no file", path: filepath.Join(t.TempDir(), "config.json"), want: sealedDefaults()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -101,9 +91,9 @@ func closedPort(t *testing.T) int {
 // rest of the test.
 func setDoctorFallback(t *testing.T, cfg config.Config) {
 	t.Helper()
-	previous := doctorFallback
-	doctorFallback = func() config.Config { return cfg }
-	t.Cleanup(func() { doctorFallback = previous })
+	previous := defaultConfig
+	defaultConfig = func() config.Config { return cfg }
+	t.Cleanup(func() { defaultConfig = previous })
 }
 
 func TestDoctor_ABadConfigFailsAndTheOtherChecksUseTheFallback(t *testing.T) {

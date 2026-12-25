@@ -61,8 +61,8 @@ func runOpenCommand(ctx context.Context, args []string, stdio IO) int {
 	if err != nil {
 		return fail(stdio, fmt.Errorf("find this program's executable: %w", err))
 	}
-	// Without a home directory, Load refuses only an account that names its
-	// config dir from home, and says so.
+	// Without a home directory, Load refuses only a config that names a
+	// folder from home, and says so.
 	home, _ := os.UserHomeDir()
 	return OpenDashboard(ctx, OpenOptions{Paths: paths, Home: home, Exe: exe}, stdio)
 }
@@ -73,7 +73,7 @@ func runOpenCommand(ctx context.Context, args []string, stdio IO) int {
 // that the server does not open a window of its own, and waits up to 3 s
 // for it to answer.
 func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
-	cfg, err := config.Load(o.Paths.ConfigFile, o.Home)
+	cfg, err := loadConfigFile(o.Paths.ConfigFile, o.Home)
 	if err != nil {
 		return fail(stdio, err)
 	}

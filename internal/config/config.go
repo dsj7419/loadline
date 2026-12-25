@@ -3,17 +3,16 @@
 package config
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/dsj7419/loadline/internal/domain"
@@ -60,6 +59,9 @@ const (
 	// maxLabelLength is the most characters an account's label may have: it
 	// is the title of the account's card.
 	maxLabelLength = 32
+	// maxPurposeLength is the most characters an account's purpose may have:
+	// it is one line on the account's card.
+	maxPurposeLength = 40
 )
 
 // Config is the user-editable configuration. Every field has a default, so a
@@ -83,11 +85,14 @@ type Config struct {
 	IdleExitMinutes int `json:"idleExitMinutes"`
 	// RetentionDays is how long recorded history is kept.
 	RetentionDays int `json:"retentionDays"`
-	// ClaudePath is the claude executable to run. Empty means look it up on
-	// PATH.
+	// ClaudePath is the claude executable to run: an absolute path, or a name
+	// to look up on PATH. Empty means claude. Any other path loads, and is
+	// refused when claude is to run.
 	ClaudePath string           `json:"claudePath"`
 	Alerts     AlertSettings    `json:"alerts"`
 	Accounts   []AccountSetting `json:"accounts"`
+	// Projects says which account each project folder belongs to.
+	Projects []ProjectSetting `json:"projects"`
 }
 
 // AlertSettings holds the thresholds that raise an alert.
@@ -106,6 +111,9 @@ type AccountSetting struct {
 	ConfigDir string `json:"configDir"`
 	// Label is the name shown for the account. Empty means derive one.
 	Label string `json:"label"`
+	// Purpose says in a few words what the account is for. Empty means none
+	// is given.
+	Purpose string `json:"purpose"`
 	// Plan is the plan name shown for the account in place of the one Claude
 	// Code reports, which may be a legacy tier name. Empty means show the
 	// reported one. It changes nothing but what is shown.
@@ -143,55 +151,73 @@ func Defaults() Config {
 	}
 }
 
-// utf8BOM is the byte-order mark some Windows editors start a file with.
-var utf8BOM = []byte("\xef\xbb\xbf")
-
 // Load reads the config file at path. A missing file gives Defaults. Keys the
 // file sets override the defaults and every other key keeps its default value.
-// A file with unknown keys or invalid values is an error. home is the user's
-// home directory, which an account's configDir may start from (see
-// AccountSetting.Dir).
+// Of a list that is there twice, the last one counts. A file with unknown keys
+// or invalid values is an error, and so is one whose projects make no map (see
+// ProjectMap). home is the user's home directory, which an account's configDir
+// (see AccountSetting.Dir) and a project's path may start from.
 func Load(path, home string) (Config, error) {
-	data, err := os.ReadFile(filepath.Clean(path))
-	if errors.Is(err, fs.ErrNotExist) {
+	data, found, err := readConfig(path)
+	if err != nil {
+		return Config{}, err
+	}
+	if !found {
 		return Defaults(), nil
 	}
+	cfg, err := parse(data, home)
 	if err != nil {
-		return Config{}, fmt.Errorf("read config %s: %w", path, err)
-	}
-
-	cfg := Defaults()
-	if err := decodeStrict(bytes.TrimPrefix(data, utf8BOM), &cfg); err != nil {
-		return Config{}, fmt.Errorf("parse config %s: %w", path, err)
-	}
-	// The spaces around a label or plan are not part of the name it shows, so
-	// a blank label is unset and a blank plan names none.
-	for i := range cfg.Accounts {
-		cfg.Accounts[i].Label = strings.TrimSpace(cfg.Accounts[i].Label)
-		cfg.Accounts[i].Plan = strings.TrimSpace(cfg.Accounts[i].Plan)
-	}
-	if err := cfg.validate(home); err != nil {
-		return Config{}, fmt.Errorf("invalid config %s: %w", path, err)
+		return Config{}, invalidConfig(path, err)
 	}
 	return cfg, nil
 }
 
-// decodeStrict decodes exactly one JSON object into cfg, rejecting keys that
-// Config does not define.
-func decodeStrict(data []byte, cfg *Config) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
+// readConfig returns the contents of the config file at path, and whether
+// there is such a file.
+func readConfig(path string) (data []byte, found bool, err error) {
+	data, err = os.ReadFile(filepath.Clean(path))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("read config %s: %w", path, err)
+	}
+	return data, true, nil
+}
 
-	if err := decoder.Decode(cfg); err != nil {
-		if errors.Is(err, io.EOF) {
-			return errors.New("file is empty")
-		}
-		return err
+func invalidConfig(path string, err error) error {
+	return fmt.Errorf("invalid config %s: %w", path, err)
+}
+
+// parse decodes and validates data, the contents of a config file. home is as
+// Load takes it.
+func parse(data []byte, home string) (Config, error) {
+	file := configFile{Config: Defaults()}
+	if err := decodeStrict(trimBOM(data), &file); err != nil {
+		return Config{}, err
 	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("unexpected content after the JSON object")
+	cfg := file.Config
+	cfg.Accounts, cfg.Projects = file.Accounts, file.Projects
+	cfg.trimNames()
+	if err := cfg.validate(home); err != nil {
+		return Config{}, err
 	}
-	return nil
+	return cfg, nil
+}
+
+// trimNames drops the spaces around the names in the config. They are no part
+// of what is shown, so a blank label is unset, a blank plan names none and a
+// blank purpose gives none.
+func (c *Config) trimNames() {
+	for i := range c.Accounts {
+		account := &c.Accounts[i]
+		account.Label = strings.TrimSpace(account.Label)
+		account.Purpose = strings.TrimSpace(account.Purpose)
+		account.Plan = strings.TrimSpace(account.Plan)
+	}
+	for i := range c.Projects {
+		c.Projects[i].Account = strings.TrimSpace(c.Projects[i].Account)
+	}
 }
 
 // ValidatePort reports whether port can be the dashboard's port: one outside
@@ -227,6 +253,12 @@ func (c Config) validate(home string) error {
 	if err := c.Alerts.validate(); err != nil {
 		return err
 	}
+	return c.validateAccountMap(home)
+}
+
+// validateAccountMap reports the first fault in the accounts, and then in the
+// projects, naming its key.
+func (c Config) validateAccountMap(home string) error {
 	first := make(map[domain.ConfigDir]int, len(c.Accounts))
 	for i, account := range c.Accounts {
 		if err := account.validate(home); err != nil {
@@ -238,7 +270,8 @@ func (c Config) validate(home string) error {
 		}
 		first[dir] = i
 	}
-	return nil
+	_, err := c.ProjectMap(home)
+	return err
 }
 
 func (a AlertSettings) validate() error {
@@ -261,11 +294,22 @@ func (a AlertSettings) validate() error {
 // to name the home directory. ConfigDir itself stays as the user wrote it,
 // for display.
 func (a AccountSetting) Dir(home string) domain.ConfigDir {
-	dir := a.ConfigDir
-	if rest, fromHome := cutHomePrefix(dir); fromHome {
-		dir = filepath.Join(home, rest)
+	return ResolveConfigDir(a.expanded(home), home)
+}
+
+// Folder returns the path of the account's config dir, as CLAUDE_CONFIG_DIR
+// takes it: the folder that Dir is the key of, absolute, clean and in the
+// letter case the user wrote.
+func (a AccountSetting) Folder(home string) string {
+	return absConfigDir(a.expanded(home), home)
+}
+
+// expanded returns ConfigDir with a leading ~/ or ~\ read as home.
+func (a AccountSetting) expanded(home string) string {
+	if rest, fromHome := cutHomePrefix(a.ConfigDir); fromHome {
+		return filepath.Join(home, rest)
 	}
-	return ResolveConfigDir(dir, home)
+	return a.ConfigDir
 }
 
 // cutHomePrefix returns dir after a leading ~/ or ~\, and whether it had one.
@@ -292,11 +336,14 @@ func (a AccountSetting) validate(home string) error {
 	case !fromHome && !filepath.IsAbs(a.ConfigDir):
 		return fmt.Errorf("configDir %q must be an absolute path or start with ~/", a.ConfigDir)
 	}
-	if n := utf8.RuneCountInString(a.Label); n > maxLabelLength {
-		return fmt.Errorf("label is %d characters, more than %d", n, maxLabelLength)
+	if err := checkLine("label", a.Label, maxLabelLength); err != nil {
+		return err
 	}
-	if n := utf8.RuneCountInString(a.Plan); n > maxPlanLength {
-		return fmt.Errorf("plan is %d characters, more than %d", n, maxPlanLength)
+	if err := checkLine("purpose", a.Purpose, maxPurposeLength); err != nil {
+		return err
+	}
+	if err := checkLength("plan", a.Plan, maxPlanLength); err != nil {
+		return err
 	}
 	if a.DailyBudgetUSD < 0 {
 		return fmt.Errorf("dailyBudgetUSD %v is below 0", a.DailyBudgetUSD)
@@ -309,6 +356,38 @@ func (a AccountSetting) validate(home string) error {
 	return nil
 }
 
+// checkLine reports whether text, the value of key, can be shown as a line of
+// at most limit characters. It refuses control and format characters and the
+// two Unicode line separators: none shows as a character of its own, and they
+// can break the line or make it read as something else. The two zero-width
+// joiners are format characters that it takes.
+//
+// Every code point counts as a character, a joiner too, so an emoji made of
+// four others and the three joiners between them counts as seven.
+func checkLine(key, text string, limit int) error {
+	if err := checkLength(key, text, limit); err != nil {
+		return err
+	}
+	for _, r := range text {
+		if !isJoiner(r) && unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
+			return fmt.Errorf("%s holds the invisible character %U", key, r)
+		}
+	}
+	return nil
+}
+
+// isJoiner reports whether r is one of the two zero-width joiners. They hold
+// an emoji of several together, and belong to the spelling of ordinary words
+// in Persian and in several scripts of India.
+func isJoiner(r rune) bool { return r == '\u200c' || r == '\u200d' }
+
+func checkLength(key, text string, limit int) error {
+	if n := utf8.RuneCountInString(text); n > limit {
+		return fmt.Errorf("%s is %d characters, more than %d", key, n, limit)
+	}
+	return nil
+}
+
 // UnmarshalJSON reads a grant as Config's other keys are read, refusing keys
 // it does not define, and names addedAt when its time cannot be read.
 func (g *CreditGrant) UnmarshalJSON(data []byte) error {
@@ -316,15 +395,17 @@ func (g *CreditGrant) UnmarshalJSON(data []byte) error {
 		USD     float64         `json:"usd"`
 		AddedAt json.RawMessage `json:"addedAt"`
 	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&fields); err != nil {
+	if err := decodeStrict(data, &fields); err != nil {
 		return err
 	}
 	var addedAt time.Time
 	if len(fields.AddedAt) > 0 {
+		var text string
+		if err := decodeStrict(fields.AddedAt, &text); err != nil {
+			return inKey("addedAt", err)
+		}
 		if err := json.Unmarshal(fields.AddedAt, &addedAt); err != nil {
-			return fmt.Errorf("credit addedAt %s is not a time with its offset, such as %q", fields.AddedAt, grantTimeExample)
+			return inKey("addedAt", fmt.Errorf("%q is not a time with its offset, such as %q", text, grantTimeExample))
 		}
 	}
 	*g = CreditGrant{USD: fields.USD, AddedAt: addedAt}

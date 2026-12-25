@@ -22,6 +22,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/batchfile"
+	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/doctor"
 	"github.com/dsj7419/loadline/internal/domain"
@@ -618,6 +620,21 @@ func TestDoctor_OldClaudeFails(t *testing.T) {
 			name: "missing at its configured path",
 			err:  fmt.Errorf("claude --version: %w", &fs.PathError{Op: "fork/exec", Path: "/opt/claude", Err: fs.ErrNotExist}),
 			want: notFound,
+		},
+		{
+			name: "a claudePath that is refused",
+			err:  fmt.Errorf("%w: what to correct", claudecli.ErrRelativeClaudePath),
+			want: "claudePath is not an absolute path: what to correct",
+		},
+		{
+			name: "found through the working folder",
+			err:  fmt.Errorf("%w: what to correct", claudecli.ErrClaudeInWorkDir),
+			want: "refused to run a claude found through the working folder: what to correct",
+		},
+		{
+			name: "a batch file that cmd.exe would misread",
+			err:  fmt.Errorf("%w; what to correct", &batchfile.UnsafeError{Program: `C:\R&D\claude.cmd`, Arg: -1, Char: '&'}),
+			want: `C:\R&D\claude.cmd is a batch file, and cmd.exe would act on the '&' in its path; what to correct`,
 		},
 		{name: "fails to run", err: errors.New("claude --version: exit status 3"), want: "failed: claude --version: exit status 3"},
 		{name: "prints no version", output: "Claude Code\r\n", want: `claude --version printed "Claude Code", which holds no version`},
