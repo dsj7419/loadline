@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -82,10 +83,11 @@ func TestInstall_InterruptedAtThePromptChangesNothing(t *testing.T) {
 // asked to stop, which one that was given its port is not.
 func TestInstall_InterruptedBeforeTheHandOverSaysWhatToRun(t *testing.T) {
 	for name, tt := range map[string]struct {
-		moved, given, asked bool
+		moved, given, asked, taken bool
 	}{
 		"for a new binary":                        {},
 		"for a new port":                          {moved: true},
+		"for a new port that something has":       {moved: true, taken: true},
 		"beside a server that was given its port": {moved: true, given: true},
 		"while it asks whether one answers":       {asked: true},
 	} {
@@ -109,6 +111,9 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhatToRun(t *testing.T) {
 				writeConfigPort(t, home, configured)
 				if tt.given {
 					port = configured
+				}
+				if tt.taken {
+					serveOnPort(t, configured, http.NotFound)
 				}
 			}
 			stdout := &interruptedAt{line: "Installed ", interrupt: interrupt}

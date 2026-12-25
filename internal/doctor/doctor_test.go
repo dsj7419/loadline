@@ -106,9 +106,13 @@ type world struct {
 	// for none, and holderAsked how often it asked.
 	holder      *serverlock.Holder
 	holderAsked int
+
+	// replacesBinary says that install would replace the installed binary.
+	replacesBinary bool
 }
 
-func newWorld(t *testing.T) *world {
+// newWorld returns a world whose server is made as edit says.
+func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 	t.Helper()
 	dir := t.TempDir()
 	w := &world{
@@ -131,7 +135,11 @@ func newWorld(t *testing.T) *world {
 		t.Fatalf("listener address %v is not TCP", w.listener.Listener.Addr())
 	}
 	w.port = addr.Port
-	w.server = server.New(server.Deps{State: w.state, Token: []byte(token), Port: w.port, Clock: w.clock.Now})
+	served := server.Deps{State: w.state, Token: []byte(token), Port: w.port, Clock: w.clock.Now}
+	for _, e := range edit {
+		e(&served)
+	}
+	w.server = server.New(served)
 	handler := w.server.Handler()
 	w.listener.Config.Handler = http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
@@ -167,10 +175,11 @@ func newWorld(t *testing.T) *world {
 			}
 			return *w.holder, true
 		},
-		Getenv:  func(string) string { return "" },
-		IsFile:  func(string) bool { return false },
-		WorkDir: dir,
-		Now:     w.clock.Now,
+		ReplacesBinary: func() bool { return w.replacesBinary },
+		Getenv:         func(string) string { return "" },
+		IsFile:         func(string) bool { return false },
+		WorkDir:        dir,
+		Now:            w.clock.Now,
 	}
 	return w
 }
@@ -823,6 +832,321 @@ func TestDoctor_WaitsForASlowServer(t *testing.T) {
 	})
 }
 
+// serving makes a world's server one of version.
+func serving(version string) func(*server.Deps) {
+	return func(d *server.Deps) { d.Version = version }
+}
+
+// A server that an upgrade did not stop runs on from the binary it started
+// from. It works, so the doctor warns, and goes on to read its feeds. Install
+// hands it over when the lock's file records it as holding the history on
+// the configured port, however it got that port.
+func TestDoctor_WarnsWhenTheServerRunsAnotherVersion(t *testing.T) {
+	for name, given := range map[string]bool{"on the port the config names": false, "given that port with serve --port": true} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, serving("0.1.1"))
+			w.deps.Version = "0.2.0"
+			w.holder = &serverlock.Holder{Port: w.port, PID: os.Getpid(), PortGiven: given}
+
+			got := w.run()
+
+			assertChecks(t, named(got, "server", "poll feed"), []doctor.Check{
+				{
+					Name:   "server",
+					Status: doctor.Warn,
+					Detail: "running at " + forward.LoopbackURL(w.port) + ", on 0.1.1, not this loadline's 0.2.0: run loadline install to hand the server over",
+				},
+				{Name: "poll feed", Status: doctor.OK, Detail: "no active sessions"},
+			})
+		})
+	}
+}
+
+// afterStop is what the doctor says happens once the user has stopped what
+// has the configured port, in the words of stop, for each holder of the
+// history: with none, a session starts the server, named starts. While one on another port holds
+// the history, none starts, and the doctor says what makes way.
+func afterStop(stop, starts string) map[string]struct {
+	holder *serverlock.Holder
+	says   func(w *world) string
+} {
+	return map[string]struct {
+		holder *serverlock.Holder
+		says   func(w *world) string
+	}{
+		"nobody holds the history": {says: fixed(stop + ", and a running session starts " + starts)},
+		"a serve --port server holds the history": {
+			holder: &serverlock.Holder{Port: 4242, PID: os.Getpid(), PortGiven: true},
+			says: func(w *world) string {
+				return stop + fmt.Sprintf("; the server on port 4242, started with serve --port, holds the data directory, "+
+					"so none starts on port %d while it runs: run loadline stop --port 4242", w.port)
+			},
+		},
+		"a server from before a port change holds the history": {
+			holder: &serverlock.Holder{Port: 4242, PID: os.Getpid()},
+			says: func(w *world) string {
+				return stop + fmt.Sprintf("; the server on port 4242, from before the port changed, holds the data directory: "+
+					"run loadline install, which moves it to port %d or says what to do instead", w.port)
+			},
+		},
+	}
+}
+
+// stopOrEnd and orAnotherPort are the doctor's words around what a stop of a
+// server of another version leads to. A server of 0.1.0 cannot be asked to
+// stop, and one of another installation refuses.
+const (
+	stopOrEnd     = "run loadline stop, which stops it or says how to end it"
+	orAnotherPort = "; if stop says that it belongs to another installation, set another port in the config, then run loadline install again"
+)
+
+// Without a record on the configured port, install cannot tell a server of
+// another version from an old demo or from another installation's, and
+// leaves it running. The doctor doesn't send the user there for nothing.
+func TestDoctor_SaysWhenInstallLeavesAServerOfAnotherVersionRunning(t *testing.T) {
+	for name, tt := range afterStop(stopOrEnd, "the new one") {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, serving("0.1.1"))
+			w.deps.Version = "0.2.0"
+			w.holder = tt.holder
+
+			got := w.run()
+
+			assertChecks(t, named(got, "server"), []doctor.Check{{
+				Name:   "server",
+				Status: doctor.Warn,
+				Detail: "running at " + forward.LoopbackURL(w.port) + ", on 0.1.1, not this loadline's 0.2.0: loadline install leaves it running, " +
+					"as it may be a demo, or belong to another installation; to replace it, " + tt.says(w) + orAnotherPort,
+			}})
+		})
+	}
+}
+
+// Install hands over whatever server is on the configured port once it has
+// replaced the installed binary. Until it has, a session would only start the
+// old version again, so the doctor sends the user to install, not to stop. A
+// server of 0.1.0 cannot be asked to stop, so it promises no hand-over.
+func TestDoctor_SendsTheUserToInstallWhenItWouldReplaceTheBinary(t *testing.T) {
+	for _, version := range []string{"0.1.0", "0.1.1\x1b[2K"} {
+		t.Run(forward.ShownVersion(version), func(t *testing.T) {
+			w := newWorld(t, serving(version))
+			w.deps.Version = "0.2.0"
+			w.replacesBinary = true
+
+			got := w.run()
+
+			assertChecks(t, named(got, "server"), []doctor.Check{{
+				Name:   "server",
+				Status: doctor.Warn,
+				Detail: fmt.Sprintf("running at %s, on %s, not this loadline's 0.2.0: "+
+					"run loadline install, which hands the server over or says what to do instead",
+					forward.LoopbackURL(w.port), forward.ShownVersion(version)),
+			}})
+		})
+	}
+}
+
+// While a server on another port holds the history, install leaves the one on
+// the configured port alone, whether or not it replaces the binary.
+func TestDoctor_SaysThatInstallLeavesAServerRunningThoughItWouldReplaceTheBinary(t *testing.T) {
+	w := newWorld(t, serving("0.1.1"))
+	w.deps.Version = "0.2.0"
+	w.replacesBinary = true
+	w.holder = &serverlock.Holder{Port: 4242, PID: os.Getpid()}
+
+	got := w.run()
+
+	assertChecks(t, named(got, "server"), []doctor.Check{{
+		Name:   "server",
+		Status: doctor.Warn,
+		Detail: fmt.Sprintf("running at %s, on 0.1.1, not this loadline's 0.2.0: loadline install leaves it running, "+
+			"as it may be a demo, or belong to another installation; to replace it, "+stopOrEnd+"; the server on port 4242, "+
+			"from before the port changed, holds the data directory: run loadline install, which moves it to port %d or says what to do instead"+orAnotherPort,
+			forward.LoopbackURL(w.port), w.port),
+	}})
+}
+
+// servePortHolds is what the doctor says of a server that was started with
+// serve --port 4242 and holds the history.
+func servePortHolds(w *world) string {
+	return fmt.Sprintf("the server on port 4242, started with serve --port, holds the data directory, "+
+		"so none starts on port %d while it runs: run loadline stop --port 4242", w.port)
+}
+
+// A server with another token refuses install and stop alike. The doctor
+// learns it as it reads the feeds, and one run doesn't say in one line that
+// install hands the server over, and in the next that it holds another token.
+func TestDoctor_SaysThatAServerWithAnotherTokenIsLeftRunning(t *testing.T) {
+	const left = "loadline install and loadline stop leave it running, as it holds a different token than this installation's: end its process if it is yours, "
+	const orAnotherPort = "or set another port in the config, then run loadline install again"
+	for name, tt := range map[string]struct {
+		demo, replaces bool
+		holder         func(w *world) *serverlock.Holder
+		found          string
+		// way is the way out. No other port makes way for a server while this
+		// one holds the history.
+		way func(w *world) string
+	}{
+		"a server that holds the history": {
+			holder: func(w *world) *serverlock.Holder { return &serverlock.Holder{Port: w.port, PID: os.Getpid()} },
+			found:  "running at %s, on 0.1.1, not this loadline's 0.2.0: ",
+			way:    fixed("then run loadline install again"),
+		},
+		"with a new binary to install": {
+			replaces: true,
+			found:    "running at %s, on 0.1.1, not this loadline's 0.2.0: ",
+			way:      fixed(orAnotherPort),
+		},
+		"beside a server from before a port change": {
+			holder: func(*world) *serverlock.Holder { return &serverlock.Holder{Port: 4242, PID: os.Getpid()} },
+			found:  "running at %s, on 0.1.1, not this loadline's 0.2.0: ",
+			way:    fixed(orAnotherPort),
+		},
+		"beside a serve --port server": {
+			holder: func(*world) *serverlock.Holder {
+				return &serverlock.Holder{Port: 4242, PID: os.Getpid(), PortGiven: true}
+			},
+			found: "running at %s, on 0.1.1, not this loadline's 0.2.0: ",
+			way:   func(w *world) string { return orAnotherPort + "; " + servePortHolds(w) },
+		},
+		"a demo": {demo: true, found: "a demo answers at %s, so no server can start there: ", way: fixed(orAnotherPort)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, serving("0.1.1"), func(d *server.Deps) { d.Demo = tt.demo })
+			w.deps.Version = "0.2.0"
+			w.replacesBinary = tt.replaces
+			if tt.holder != nil {
+				w.holder = tt.holder(w)
+			}
+			w.write(w.tokenFile, strings.Repeat("ab", 32))
+
+			got := w.run()
+
+			assertChecks(t, named(got, "server", "feeds"), []doctor.Check{
+				{Name: "server", Status: doctor.Warn, Detail: fmt.Sprintf(tt.found, forward.LoopbackURL(w.port)) + left + tt.way(w)},
+				{
+					Name:   "feeds",
+					Status: doctor.Fail,
+					Detail: "cannot be checked: the server holds a different token than " + w.tokenFile + "; restart it",
+				},
+			})
+		})
+	}
+}
+
+// Without the token file, or a clear answer, the doctor cannot learn whether
+// the server takes the installation's token, and promises no hand-over.
+func TestDoctor_PromisesNoHandOverWithoutKnowingThatTheTokenIsTaken(t *testing.T) {
+	for name, edit := range map[string]func(t *testing.T, w *world){
+		"no token file": func(t *testing.T, w *world) {
+			t.Helper()
+			if err := os.Remove(w.tokenFile); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"no clear answer": func(t *testing.T, w *world) {
+			t.Helper()
+			failing := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/healthz" {
+					http.Error(rw, "failed", http.StatusInternalServerError)
+					return
+				}
+				_, _ = rw.Write([]byte(`{"app":"loadline","version":"0.1.1"}`))
+			}))
+			t.Cleanup(failing.Close)
+			w.deps.Client.BaseURL = failing.URL
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, serving("0.1.1"))
+			w.deps.Version = "0.2.0"
+			w.holder = &serverlock.Holder{Port: w.port, PID: os.Getpid()}
+			edit(t, w)
+
+			got := w.run()
+
+			assertChecks(t, named(got, "server"), []doctor.Check{{
+				Name:   "server",
+				Status: doctor.Warn,
+				Detail: "running at " + w.deps.Client.BaseURL + ", on 0.1.1, not this loadline's 0.2.0: " +
+					"run loadline install, which hands the server over or says what to do instead",
+			}})
+		})
+	}
+}
+
+// Install puts right a data directory that lets others in, and may hand the
+// server over then. Whether it will is in a record that the doctor doesn't
+// read there.
+func TestDoctor_DoesNotSayWhatInstallDoesWhileTheDataDirectoryFailsItsCheck(t *testing.T) {
+	w := newWorld(t, serving("0.1.1"))
+	w.deps.Version = "0.2.0"
+	w.problem = w.dataDir + " is not private; run loadline install"
+	w.holder = &serverlock.Holder{Port: w.port, PID: os.Getpid()}
+
+	got := w.run()
+
+	assertChecks(t, named(got, "server"), []doctor.Check{{
+		Name:   "server",
+		Status: doctor.Warn,
+		Detail: "running at " + forward.LoopbackURL(w.port) + ", on 0.1.1, not this loadline's 0.2.0: fix the data directory first, then run loadline doctor again",
+	}})
+	if w.holderAsked != 0 {
+		t.Errorf("the doctor asked %d times who holds the data directory, want never", w.holderAsked)
+	}
+}
+
+func TestDoctor_PassesAServerOfItsOwnVersion(t *testing.T) {
+	w := newWorld(t, serving("0.2.0"))
+	w.deps.Version = "0.2.0"
+
+	got := w.run()
+
+	assertChecks(t, named(got, "server"), []doctor.Check{
+		{Name: "server", Status: doctor.OK, Detail: "running at " + forward.LoopbackURL(w.port)},
+	})
+}
+
+// Whatever answers on the port names its version, and could put words or
+// terminal sequences of its own in the doctor's line. Install leaves a server
+// alone whose version Loadline could not have, whatever the lock's file says.
+func TestDoctor_ShowsAnOddVersionAsAnotherVersion(t *testing.T) {
+	w := newWorld(t, serving("0.1.1\x1b[2K"))
+	w.deps.Version = "0.2.0"
+	w.holder = &serverlock.Holder{Port: w.port, PID: os.Getpid()}
+
+	got := w.run()
+
+	assertChecks(t, named(got, "server"), []doctor.Check{{
+		Name:   "server",
+		Status: doctor.Warn,
+		Detail: "running at " + forward.LoopbackURL(w.port) + ", on another version, not this loadline's 0.2.0: loadline install leaves it running, " +
+			"as it may be a demo, or belong to another installation; to replace it, " + stopOrEnd + ", and a running session starts the new one" + orAnotherPort,
+	}})
+}
+
+// No session shows up in a demo, and none can start the server while the
+// demo has its port.
+func TestDoctor_WarnsOfADemoOnTheConfiguredPort(t *testing.T) {
+	for _, version := range []string{"0.2.0", "0.1.9"} {
+		for name, tt := range afterStop("run loadline stop", "the server") {
+			t.Run(version+", "+name, func(t *testing.T) {
+				w := newWorld(t, serving(version), func(d *server.Deps) { d.Demo = true })
+				w.deps.Version = "0.2.0"
+				w.holder = tt.holder
+
+				got := w.run()
+
+				assertChecks(t, named(got, "server"), []doctor.Check{{
+					Name:   "server",
+					Status: doctor.Warn,
+					Detail: "a demo answers at " + forward.LoopbackURL(w.port) + ", so no server can start there: " + tt.says(w),
+				}})
+			})
+		}
+	}
+}
+
 func TestDoctor_ServerDownFailsButOtherChecksRun(t *testing.T) {
 	w := newWorld(t)
 	w.listener.Close()
@@ -872,7 +1196,7 @@ func TestDoctor_NamesTheHolderOfTheDataDirectoryOnAnotherPort(t *testing.T) {
 			holder: func(*world) *serverlock.Holder { return &serverlock.Holder{Port: elsewhere, PID: os.Getpid()} },
 			want: func(w *world) string {
 				return fmt.Sprintf("the server on port 4242, from before the port changed, holds the data directory: "+
-					"run loadline install to move it to port %d", w.port)
+					"run loadline install, which moves it to port %d or says what to do instead", w.port)
 			},
 		},
 		{
@@ -897,6 +1221,70 @@ func TestDoctor_NamesTheHolderOfTheDataDirectoryOnAnotherPort(t *testing.T) {
 			}})
 		})
 	}
+}
+
+// While another program answers on the configured port, no session starts a
+// server there and install moves none, so the doctor names that program.
+func TestDoctor_NamesAnotherProgramOnTheConfiguredPort(t *testing.T) {
+	const makeWay = ": stop that program or set another port in the config, then run loadline install again"
+	for name, tt := range map[string]struct {
+		holder *serverlock.Holder
+		// held names the holder, and ends says what ends it where install
+		// leaves it running.
+		held string
+		ends func(w *world) string
+	}{
+		"nobody holds the history": {},
+		"a serve --port server holds the history": {
+			holder: &serverlock.Holder{Port: 4242, PID: os.Getpid(), PortGiven: true},
+			ends:   servePortHolds,
+		},
+		"a server from before a port change holds the history": {
+			holder: &serverlock.Holder{Port: 4242, PID: os.Getpid()},
+			held:   ", and the server on port 4242, from before the port changed, holds the data directory",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.holder = tt.holder
+			other := httptest.NewServer(http.NotFoundHandler())
+			t.Cleanup(other.Close)
+			w.deps.Client.BaseURL = other.URL
+			ends := ""
+			if tt.ends != nil {
+				ends = "; " + tt.ends(w)
+			}
+
+			got := w.run()
+
+			assertChecks(t, named(got, "server"), []doctor.Check{{
+				Name:   "server",
+				Status: doctor.Fail,
+				Detail: fmt.Sprintf("no Loadline server answers at %s; another program has the configured port %d, so no server can start there", other.URL, w.port) +
+					tt.held + makeWay + ends,
+			}})
+		})
+	}
+}
+
+// Without a config that loads, Port is the default, and the config may name
+// another. The doctor calls it neither the configured port nor one that no
+// server can start on.
+func TestDoctor_CallsAGuessedPortTheDefault(t *testing.T) {
+	w := newWorld(t)
+	w.deps.PortGuessed = true
+	other := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(other.Close)
+	w.deps.Client.BaseURL = other.URL
+
+	got := w.run()
+
+	assertChecks(t, named(got, "server"), []doctor.Check{{
+		Name:   "server",
+		Status: doctor.Fail,
+		Detail: fmt.Sprintf("no Loadline server answers at %s; another program has the default port %d, and the config, which cannot be read, may name another: "+
+			"fix the config first, then run loadline doctor again", other.URL, w.port),
+	}})
 }
 
 // The configured port's server answers, so the doctor has nothing to say of

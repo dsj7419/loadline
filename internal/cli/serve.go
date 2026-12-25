@@ -362,8 +362,8 @@ func listenRefusal(ctx context.Context, port int, o ServeOptions, err error) err
 // lock at lockPath took the port the config named when it started, and port,
 // which it names now, is another.
 func heldSincePortChange(lockPath string, port int) bool {
-	holder, elsewhere := holderElsewhere(lockPath, port)
-	return elsewhere && !holder.PortGiven
+	holder, recorded := historyHolder(lockPath)
+	return recorded && holder.Port != port && !holder.PortGiven
 }
 
 // historyHeldFor reports whether another server holds the history's lock at
