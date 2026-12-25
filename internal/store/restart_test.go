@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"encoding/json"
+	"math"
 	"reflect"
 	"sync"
 	"testing"
@@ -382,4 +383,197 @@ func TestRestart_ASessionWhoseRowCouldNotBeReadMeanwhile(t *testing.T) {
 			})
 		}
 	}
+}
+
+// weekValue is one stretch of dirA's week, as a tracker sees it, and the value
+// per percent it shows at the end.
+type weekValue struct {
+	play  func(c *manualClock, tr *tracker.Tracker)
+	usd   float64
+	since time.Time
+}
+
+// call has the tracker hear, at sec, of a call that ends then.
+func call(c *manualClock, tr *tracker.Tracker, sec int, costUSD float64) {
+	c.Set(at(sec))
+	tr.RecordAPI(callAt(sec, costUSD))
+}
+
+// longCall is call for one that took durationSec.
+func longCall(c *manualClock, tr *tracker.Tracker, sec, durationSec int, costUSD float64) {
+	r := callAt(sec, costUSD)
+	r.DurationMS = int64(durationSec) * 1000
+	c.Set(at(sec))
+	tr.RecordAPI(r)
+}
+
+// read has a status line at sec report the weekly window at pct.
+func read(c *manualClock, tr *tracker.Tracker, sec int, pct float64) {
+	c.Set(at(sec))
+	tr.Apply(limitsLine(sec, &domain.Window{UsedPct: pct, ResetsAt: at(5 * days)}))
+}
+
+// weekValues come to twenty cents a percent since the first reading, which is
+// 30 seconds into a minute. The rows of a minute hold calls from both sides of
+// that reading, or of the limit, so their sum is another figure in all but the
+// first.
+var weekValues = map[string]weekValue{
+	"calls in other minutes than the first reading": {
+		play: func(c *manualClock, tr *tracker.Tracker) {
+			call(c, tr, -200, 5)
+			read(c, tr, -90, 30)
+			call(c, tr, -20, 3)
+			read(c, tr, -10, 45)
+		},
+		usd: 0.2, since: at(-90),
+	},
+	"calls in the first reading's minute, before and after it": {
+		play: func(c *manualClock, tr *tracker.Tracker) {
+			call(c, tr, -95, 1)
+			read(c, tr, -90, 30)
+			call(c, tr, -80, 2)
+			call(c, tr, -20, 1)
+			read(c, tr, -10, 45)
+		},
+		usd: 0.2, since: at(-90),
+	},
+	"a call from before the first reading, heard of after it": {
+		play: func(c *manualClock, tr *tracker.Tracker) {
+			call(c, tr, -100, 1)
+			read(c, tr, -90, 30)
+			c.Set(at(-85))
+			tr.RecordAPI(callAt(-92, 4))
+			call(c, tr, -20, 3)
+			read(c, tr, -10, 45)
+		},
+		usd: 0.2, since: at(-90),
+	},
+	"calls in one minute, begun before the limit and after it": {
+		play: func(c *manualClock, tr *tracker.Tracker) {
+			call(c, tr, -100, 1)
+			read(c, tr, -90, 30)
+			call(c, tr, -55, 0)
+			read(c, tr, -50, 100)
+			longCall(c, tr, -40, 20, 14)
+			longCall(c, tr, -20, 10, 6)
+			read(c, tr, -10, 100)
+		},
+		usd: 0.2, since: at(-90),
+	},
+}
+
+// valueShown is the value per percent tr shows for dirA.
+func valueShown(t *testing.T, tr *tracker.Tracker) tracker.ValuePerPctView {
+	t.Helper()
+	for _, a := range tr.Snapshot().Accounts {
+		if a.Dir == dirA && a.ValuePerPct != nil {
+			return *a.ValuePerPct
+		}
+	}
+	t.Fatal("no value per percent is shown")
+	return tracker.ValuePerPctView{}
+}
+
+// assertValueSurvivesARestart checks that a tracker shows what week says, and
+// that one restored from its history shows the same, then and after one more
+// call. The first records through what recording makes of the history's
+// recorder.
+func assertValueSurvivesARestart(t *testing.T, week weekValue, recording func(tracker.Recorder) tracker.Recorder) {
+	t.Helper()
+	s, _ := openStore(t)
+	rec, _ := newRecorder(t, s)
+	clock := &manualClock{}
+	live := newCreditsTracker(t, clock, nil, 30, recording(rec))
+	signIn(clock, live, -600)
+	week.play(clock, live)
+	closeRecorder(t, rec)
+	clock.Set(restartAt)
+	ranOn := valueShown(t, live)
+	if math.Abs(ranOn.USD-week.usd) > 1e-9 || !time.Time(ranOn.Since).Equal(week.since) {
+		t.Errorf("the tracker that ran on shows $%v since %v, want $%v since %v", ranOn.USD, time.Time(ranOn.Since), week.usd, week.since)
+	}
+
+	restarted := newCreditsTracker(t, clock, nil, 30, nil)
+	restarted.Restore(load(t, s, restartAt.Add(-30*24*time.Hour)))
+	assertSameValue(t, "after the restart", valueShown(t, restarted), ranOn)
+
+	for _, tr := range []*tracker.Tracker{live, restarted} {
+		call(clock, tr, 90, 1.5)
+		assertSameValue(t, "a call since the latest reading", valueShown(t, tr), ranOn)
+	}
+	for _, tr := range []*tracker.Tracker{live, restarted} {
+		read(clock, tr, 100, 100)
+	}
+	assertSameValue(t, "a call and a reading after the restart", valueShown(t, restarted), valueShown(t, live))
+}
+
+func assertSameValue(t *testing.T, when string, got, ranOn tracker.ValuePerPctView) {
+	t.Helper()
+	if math.Abs(got.USD-ranOn.USD) > 1e-9 || !time.Time(got.Since).Equal(time.Time(ranOn.Since)) {
+		t.Errorf("%s: $%v since %v, want $%v since %v, as the tracker that ran on has it",
+			when, got.USD, time.Time(got.Since), ranOn.USD, time.Time(ranOn.Since))
+	}
+}
+
+func everyChange(rec tracker.Recorder) tracker.Recorder { return rec }
+
+func TestTracker_ValuePerPctSurvivesARestart(t *testing.T) {
+	for name, week := range weekValues {
+		t.Run(name, func(t *testing.T) { assertValueSurvivesARestart(t, week, everyChange) })
+	}
+}
+
+// The step moves the first reading, and what was spent since stays. The rows
+// of the hour before it stay where they were, which is now after the reading.
+func TestTracker_ValuePerPctAfterAClockStepAndARestart(t *testing.T) {
+	// anHourBack plays an hour's work up to 45%, and then the step.
+	anHourBack := func(c *manualClock, tr *tracker.Tracker) {
+		tr.Apply(domain.Hook{At: at(-600), Dir: dirA, Session: s1, PID: 4242, Name: "SessionStart"})
+		call(c, tr, 1800, 6)
+		call(c, tr, 3500, 1)
+		read(c, tr, 3510, 30)
+		call(c, tr, 3570, 3)
+		read(c, tr, 3580, 45)
+		c.Set(at(0))
+		tr.Snapshot()
+	}
+	for name, week := range map[string]weekValue{
+		"nothing since the step": {play: anHourBack, usd: 0.2, since: at(-70)},
+		"a call since the step": {
+			play: func(c *manualClock, tr *tracker.Tracker) {
+				anHourBack(c, tr)
+				call(c, tr, 20, 2)
+				read(c, tr, 30, 55)
+			},
+			usd: 0.2, since: at(-70),
+		},
+	} {
+		t.Run(name, func(t *testing.T) { assertValueSurvivesARestart(t, week, everyChange) })
+	}
+}
+
+// forgetful is a recorder that drops the call of a given cost, as the history
+// drops what comes while its queue is full.
+type forgetful struct {
+	tracker.Recorder
+	costUSD float64
+}
+
+func (f forgetful) UsageRecorded(dir domain.ConfigDir, r domain.APIRequest, counted *tracker.ValueBase) {
+	if r.CostUSD != f.costUSD {
+		f.Recorder.UsageRecorded(dir, r, counted)
+	}
+}
+
+func TestTracker_ValuePerPctMakesGoodADroppedWrite(t *testing.T) {
+	assertValueSurvivesARestart(t, weekValue{
+		play: func(c *manualClock, tr *tracker.Tracker) {
+			call(c, tr, -100, 1)
+			read(c, tr, -90, 30)
+			call(c, tr, -60, 2.5)
+			call(c, tr, -20, 0.5)
+			read(c, tr, -10, 45)
+		},
+		usd: 0.2, since: at(-90),
+	}, func(rec tracker.Recorder) tracker.Recorder { return forgetful{Recorder: rec, costUSD: 2.5} })
 }

@@ -242,6 +242,10 @@ describe('the View contract', () => {
     ['a fractional number of days of credit history', ['accounts', 0, 'credits', 'days'], 7.5],
     ['a list element of the wrong type', ['alerts', 0], 'needs_you'],
     ['null for a pace, which the server leaves out instead', ['accounts', 0, 'sevenDay', 'pace'], null],
+    ['a value per percent without its amount', ['accounts', 0, 'valuePerPct', 'usd'], absent],
+    ['an infinite value per percent', ['accounts', 0, 'valuePerPct', 'usd'], Number.POSITIVE_INFINITY],
+    ['a value per percent since no real time', ['accounts', 0, 'valuePerPct', 'since'], 'Friday'],
+    ['a missing value per percent, which is null instead', ['accounts', 0, 'valuePerPct'], absent],
     ['an infinite pace', ['accounts', 0, 'sevenDay', 'pace'], Number.POSITIVE_INFINITY],
   ])('rejects %s', (_, path, replacement) => {
     expect(isView(edit(golden, path, replacement))).toBe(false);
@@ -251,6 +255,8 @@ describe('the View contract', () => {
     ['a missing rate-limit window', ['accounts', 0, 'sevenDay'], null],
     ['an account without credits', ['accounts', 0, 'credits'], null],
     ['credits not in use', ['accounts', 0, 'credits', 'onCreditsSince'], null],
+    ['an account without a value per percent', ['accounts', 0, 'valuePerPct'], null],
+    ['a value per percent since an unknown time', ['accounts', 0, 'valuePerPct', 'since'], null],
     ['an unknown observation time', ['accounts', 0, 'fiveHour', 'observedAt'], null],
     ['a timestamp with a fraction and an offset', ['generatedAt'], '2026-11-21T19:00:00.123456789+01:00'],
     ['empty lists', ['sessions'], []],

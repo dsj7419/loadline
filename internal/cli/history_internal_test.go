@@ -130,7 +130,8 @@ func storedSession(t *testing.T, path string, dir domain.ConfigDir) {
 }
 
 // storedFigures is what an earlier run kept of the limits of dir's account
-// and of what s1 used: ten minutes ago, and long enough ago to be pruned.
+// and of what s1 used: ten minutes ago, and long enough ago to be pruned. The
+// account's value per percent is counted from the later of the two.
 func storedFigures(t *testing.T, path string, dir domain.ConfigDir) {
 	t.Helper()
 	db, err := store.Open(t.Context(), path)
@@ -152,6 +153,21 @@ func storedFigures(t *testing.T, path string, dir domain.ConfigDir) {
 		if err := db.AddUsage(t.Context(), dir, call); err != nil {
 			t.Fatal(err)
 		}
+	}
+	at := restartT0.Add(-10 * time.Minute)
+	reading := domain.Sample{At: at, UsedPct: 40, ResetsAt: at.Add(2 * day)}
+	base := tracker.ValueBase{Reading: reading, SpendUSD: 0.25, Latest: tracker.CountedReading{At: reading.At, FreshAs: at, UsedPct: 40}}
+	keepValueBase(t, db, dir, base)
+}
+
+// keepValueBase stores base for dir's account as a server does, through a
+// recorder.
+func keepValueBase(t *testing.T, db *store.SQLite, dir domain.ConfigDir, base tracker.ValueBase) {
+	t.Helper()
+	rec := store.NewAsyncRecorder(db, slog.New(slog.DiscardHandler))
+	rec.ValueBaseSet(dir, base)
+	if err := rec.Close(t.Context()); err != nil || rec.Errors() > 0 {
+		t.Fatalf("keep a value base: %v, %d writes failed", err, rec.Errors())
 	}
 }
 

@@ -267,6 +267,14 @@ const (
 		input = min(input + excluded.input, ?11), output = min(output + excluded.output, ?11),
 		cache_read = min(cache_read + excluded.cache_read, ?11), cache_write = min(cache_write + excluded.cache_write, ?11),
 		cost_usd = cost_usd + excluded.cost_usd, began_at = min(began_at, excluded.began_at), requests = requests + 1`
+
+	setValueBaseSQL = `INSERT INTO value_bases (
+		dir, resets_at, at, used_pct, latest_at, latest_fresh_as, latest_used_pct, spend_usd, waiting_usd
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT (dir) DO UPDATE SET
+		resets_at = excluded.resets_at, at = excluded.at, used_pct = excluded.used_pct,
+		latest_at = excluded.latest_at, latest_fresh_as = excluded.latest_fresh_as, latest_used_pct = excluded.latest_used_pct,
+		spend_usd = excluded.spend_usd, waiting_usd = excluded.waiting_usd`
 )
 
 func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
@@ -365,6 +373,16 @@ func insertSample(ctx context.Context, tx *sql.Tx, dir domain.ConfigDir, window 
 	return nil
 }
 
+func setValueBase(ctx context.Context, tx *sql.Tx, dir domain.ConfigDir, base tracker.ValueBase) error {
+	if _, err := tx.ExecContext(ctx, setValueBaseSQL,
+		dir, base.Reading.ResetsAt.UnixMilli(), base.Reading.At.UnixMilli(), base.Reading.UsedPct,
+		base.Latest.At.UnixMilli(), base.Latest.FreshAs.UnixMilli(), base.Latest.UsedPct, base.SpendUSD, base.WaitingUSD,
+	); err != nil {
+		return fmt.Errorf("store the value base of %s: %w", dir, err)
+	}
+	return nil
+}
+
 func addUsage(ctx context.Context, tx *sql.Tx, dir domain.ConfigDir, r domain.APIRequest) error {
 	if _, err := tx.ExecContext(ctx, addUsageSQL,
 		minuteOf(r.At), r.Session, r.Model, dir, r.Input, r.Output, r.CacheRead, r.CacheWrite, r.CostUSD,
@@ -410,6 +428,8 @@ const (
 
 	loadUsageSQL = `SELECT minute, dir, session, model, input, output, cache_read, cache_write, cost_usd, began_at, requests
 	FROM usage_minutes WHERE minute >= ? ORDER BY rowid`
+
+	loadValueBasesSQL = `SELECT dir, resets_at, at, used_pct, latest_at, latest_fresh_as, latest_used_pct, spend_usd, waiting_usd FROM value_bases`
 )
 
 // Skipped counts the rows Load left out because this version cannot read
@@ -423,13 +443,14 @@ type Skipped struct {
 
 // Load returns what a new run of the tracker needs: every account, the
 // sessions that have not ended or were seen at or after since, with their
-// last 50 state changes, and the samples and usage from since on. Each
-// window's samples begin with the one that stands for a span on credits the
-// earlier samples leave open at since, as Prune keeps it, so the spans come
-// back the same whether or not a prune came first. Usage comes in the order
-// its minutes were first written, the order the tracker sums it in. A row
-// that cannot be read is left out and counted in skipped: it costs that row
-// alone, and UpsertAccount and UpsertSession do not write over it.
+// last 50 state changes, every value base, and the samples and usage from
+// since on. Each window's samples begin with the one that stands for a span on
+// credits the earlier samples leave open at since, as Prune keeps it, so the
+// spans come back the same whether or not a prune came first. Usage comes in
+// the order its minutes were first written, the order the tracker sums it in.
+// A row that cannot be read is left out and counted in skipped: it costs that
+// row alone, and UpsertAccount and UpsertSession do not write over it. A value
+// base is written over once its account's count changes again.
 func (s *SQLite) Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped Skipped, err error) {
 	ended, err := textOf(domain.StateEnded)
 	if err != nil {
@@ -457,6 +478,9 @@ func (s *SQLite) Load(ctx context.Context, since time.Time) (restored tracker.Re
 		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
 	}
 	if r.Usage, err = l.usage(ctx, cut); err != nil {
+		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
+	}
+	if r.ValueBases, err = l.valueBases(ctx); err != nil {
 		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
 	}
 	return r, l.skipped, nil
@@ -670,10 +694,36 @@ func (l *loader) usage(ctx context.Context, cut int64) ([]tracker.UsageRow, erro
 	return usage, err
 }
 
+func (l *loader) valueBases(ctx context.Context) (map[domain.ConfigDir]tracker.ValueBase, error) {
+	bases := make(map[domain.ConfigDir]tracker.ValueBase)
+	err := l.each(ctx, &l.skipped.Others, "value bases", loadValueBasesSQL, func(rows *sql.Rows) error {
+		var dir domain.ConfigDir
+		var resetsAt, at, latestAt, latestFreshAs int64
+		var base tracker.ValueBase
+		if err := rows.Scan(&dir, &resetsAt, &at, &base.Reading.UsedPct,
+			&latestAt, &latestFreshAs, &base.Latest.UsedPct, &base.SpendUSD, &base.WaitingUSD); err != nil {
+			return err
+		}
+		// An infinite amount would come out of a sum as the largest number there
+		// is, and be shown as one.
+		for _, amount := range []float64{base.Reading.UsedPct, base.Latest.UsedPct, base.SpendUSD, base.WaitingUSD} {
+			if math.IsInf(amount, 0) {
+				return errors.New("an amount is not finite")
+			}
+		}
+		base.Reading.At, base.Reading.ResetsAt = instant(at), instant(resetsAt)
+		base.Latest.At, base.Latest.FreshAs = instant(latestAt), instant(latestFreshAs)
+		bases[dir] = base
+		return nil
+	})
+	return bases, err
+}
+
 const (
 	pruneSamplesSQL      = `DELETE FROM limit_samples WHERE at < ?`
 	pruneUsageSQL        = `DELETE FROM usage_minutes WHERE minute < ?`
 	pruneStateChangesSQL = `DELETE FROM state_changes WHERE at < ?`
+	pruneValueBasesSQL   = `DELETE FROM value_bases WHERE resets_at < ?`
 	// A session goes once it was neither seen nor ended since the cut; its
 	// state changes go with it. One that cannot be read goes too, as nothing
 	// else would ever delete it. If what it lacks is its last-seen time, it
@@ -682,12 +732,12 @@ const (
 )
 
 // Prune deletes what is older than before: limit samples, usage minutes and
-// state changes, and the sessions last seen or ended before it, with their
-// state changes. Accounts are kept, and so is, for each window, the one
-// sample that stands for a span on credits still open at before, dated at the
-// span's start: a span that began before the retention still holds the calls
-// made within it, and still dates the account going on credits, after a
-// restart.
+// state changes, the sessions last seen or ended before it, with their state
+// changes, and the value bases whose window reset before it. Accounts are
+// kept, and so is, for each window, the one sample that stands for a span on
+// credits still open at before, dated at the span's start: a span that began
+// before the retention still holds the calls made within it, and still dates
+// the account going on credits, after a restart.
 func (s *SQLite) Prune(ctx context.Context, before time.Time) error {
 	cut := before.UnixMilli()
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -702,6 +752,7 @@ func (s *SQLite) Prune(ctx context.Context, before time.Time) error {
 			{"usage", pruneUsageSQL},
 			{"state changes", pruneStateChangesSQL},
 			{"sessions", pruneSessionsSQL},
+			{"value bases", pruneValueBasesSQL},
 		} {
 			if _, err := tx.ExecContext(ctx, prune.query, cut); err != nil {
 				return fmt.Errorf("prune %s: %w", prune.what, err)

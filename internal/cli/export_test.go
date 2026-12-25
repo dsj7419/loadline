@@ -10,9 +10,12 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/timer"
+	"github.com/dsj7419/loadline/internal/tracker"
 )
 
 // IdleCheckEvery is how often a server checks whether it has been idle long
@@ -36,6 +39,12 @@ const ShutdownTimeout = shutdownTimeout
 func EveryRow(t *testing.T, path string) map[string][][]any {
 	t.Helper()
 	return everyRow(t, path)
+}
+
+// KeepValueBase stores base for dir's account as a server does.
+func KeepValueBase(t *testing.T, history *store.SQLite, dir domain.ConfigDir, base tracker.ValueBase) {
+	t.Helper()
+	keepValueBase(t, history, dir, base)
 }
 
 // SendCall sends the server the usage record of a call session made, which
