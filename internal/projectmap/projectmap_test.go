@@ -181,6 +181,42 @@ func TestResolve(t *testing.T) {
 	}
 }
 
+func TestMap_ResolveFirst(t *testing.T) {
+	m := mustNew(t, to(accountA, "/srv/acme/**"), to(accountB, "/mnt/drive"))
+	acme, drive := Match{Path: "/srv/acme/**", Account: accountA}, Match{Path: "/mnt/drive", Account: accountB}
+
+	for _, tc := range []struct {
+		name string
+		dirs []string
+		want Match // the zero Match for none
+	}{
+		{name: "both match", dirs: []string{"/srv/acme/x", "/mnt/drive"}, want: acme},
+		{name: "both match, the other way round", dirs: []string{"/mnt/drive", "/srv/acme/x"}, want: drive},
+		{name: "only the first matches", dirs: []string{"/srv/acme/x", "/mnt/other"}, want: acme},
+		{name: "only the second matches", dirs: []string{"/srv/other", "/mnt/drive"}, want: drive},
+		{name: "neither matches", dirs: []string{"/srv/other", "/mnt/other"}},
+		{name: "the first is not known", dirs: []string{"", "/mnt/drive"}, want: drive},
+		{name: "one dir", dirs: []string{"/srv/acme"}, want: acme},
+		{name: "no dir"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dirs := make([]string, len(tc.dirs))
+			for i, dir := range tc.dirs {
+				dirs[i] = abs(dir)
+			}
+			got, found := m.ResolveFirst(dirs...)
+			if got != tc.want || found != (tc.want != Match{}) {
+				t.Errorf("ResolveFirst(%q) = %+v, %t, want %+v, %t", dirs, got, found, tc.want, tc.want != Match{})
+			}
+		})
+	}
+
+	var none *Map
+	if got, found := none.ResolveFirst(abs("/srv/acme")); found {
+		t.Errorf("ResolveFirst of a nil Map = %+v, want none", got)
+	}
+}
+
 // The key of a root ends in a separator, as that of no other folder does, and
 // the key of a share's root has one only when the path was written with it.
 func TestMap_ARootIsOneFolderHoweverWritten(t *testing.T) {
