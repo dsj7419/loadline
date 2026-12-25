@@ -374,17 +374,7 @@ func readPublished(t *testing.T, path, what string) []byte {
 	if !waitForFile(path) {
 		t.Fatalf("timed out waiting for %s", what)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		data, err := os.ReadFile(path)
-		if err == nil {
-			return data
-		}
-		if !fspermtest.IsSharingViolation(err) || time.Now().After(deadline) {
-			t.Fatalf("read %s: %v", what, err)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	return fspermtest.ReadWhenPlaced(t, path)
 }
 
 // helperExec returns an Exec that runs the test binary in the given helper

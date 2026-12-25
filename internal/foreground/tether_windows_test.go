@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/fakeclaude"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
 // These tests end a launcher and then look at what else still runs. What they
@@ -391,10 +392,7 @@ func TestRun_TheProgramEndsWithALauncherThatLacksAStream(t *testing.T) {
 			if err := waitWhileRunning(file, nil); err != nil {
 				t.Fatalf("%v; the launcher said %q", err, s.said(t))
 			}
-			said, err := os.ReadFile(file)
-			if err != nil {
-				t.Fatal(err)
-			}
+			said := fspermtest.ReadWhenPlaced(t, file)
 			pid, has, _ := strings.Cut(strings.TrimSpace(string(said)), " ")
 			program, err := strconv.ParseUint(pid, 10, 32)
 			if err != nil {
