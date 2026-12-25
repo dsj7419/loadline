@@ -152,7 +152,8 @@ All notable changes to Loadline are recorded here. The format follows
 - `loadline status` and `loadline open` give a server two seconds to answer, as the other commands
   do. On a busy computer, `status` could say "loadline is not running" while the server ran, and
   `open` could start a second one. When something has the port but does not answer in time, or is
-  another program, both now say so, and `open` starts no server beside it. (#154)
+  another program, both now say so, and `open` starts no server beside it. The same goes for when
+  they cannot tell whether a server runs, as no connection to the port comes about in time. (#154)
 - On Windows, a computer that stalls for a moment while one of Loadline's files is being deleted no
   longer makes the server or `loadline install` refuse the data directory with "Access is denied".
   A stall used to count as time spent waiting for the file. (#147)

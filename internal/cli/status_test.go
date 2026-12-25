@@ -172,6 +172,27 @@ func silentPort(port int, waited time.Duration) string {
 		"or another program; try again in a moment, or run loadline doctor", port, waited)
 }
 
+// unclearPort is what the commands say of a port that no connection came
+// about to within waited.
+func unclearPort(port int, waited time.Duration) string {
+	return fmt.Sprintf("cannot tell whether a Loadline server runs on port %d: no connection to it came about within %v; "+
+		"try again in a moment, or run loadline doctor", port, waited)
+}
+
+// A computer that stalls can keep even a connection from coming about, while
+// the server runs.
+func TestStatus_SaysWhenItCannotTellWhetherAServerRuns(t *testing.T) {
+	cli.SetServerHealthTimeout(t, time.Millisecond)
+	cli.ConnectNever(t)
+	port := statusHome(t)
+
+	got := runStatus(t)
+
+	if want := "loadline: " + unclearPort(port, time.Millisecond) + "\n"; got.code != 1 || got.stderr != want || got.stdout != "" {
+		t.Errorf("status = %d, stdout %q, stderr %q; want 1 and %q", got.code, got.stdout, got.stderr, want)
+	}
+}
+
 func TestStatus_NamesAnotherProgramOnThePort(t *testing.T) {
 	for name, answer := range map[string]http.HandlerFunc{
 		"it answers": func(w http.ResponseWriter, _ *http.Request) {

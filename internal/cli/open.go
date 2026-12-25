@@ -72,13 +72,14 @@ func runOpenCommand(ctx context.Context, args []string, stdio IO) int {
 // on stderr. When nothing has the configured port, it starts a server first,
 // with --no-open so that the server does not open a window of its own, and
 // waits up to 3 s for it to answer. It waits as long for whatever has the
-// port but does not answer yet, and starts nothing beside it.
+// port but does not answer yet, and when it cannot tell whether anything has
+// it, and then starts nothing.
 func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 	cfg, err := loadConfigFile(o.Paths.ConfigFile, o.Home)
 	if err != nil {
 		return fail(stdio, err)
 	}
-	client := forward.Client{BaseURL: forward.LoopbackURL(cfg.Port), HealthTimeout: serverHealthTimeout}
+	client := forward.Client{BaseURL: forward.LoopbackURL(cfg.Port), HTTP: serverHTTP, HealthTimeout: serverHealthTimeout}
 	found := client.AskPort(ctx)
 	// Interrupted, the question tells nothing of the port.
 	if err := ctx.Err(); err != nil {
@@ -88,12 +89,16 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 	case found.IsLoadline:
 	case found.IsOther:
 		return fail(stdio, takenPortError(cfg.Port))
-	case found.IsSilent:
+	case found.IsSilent, found.IsUnclear:
 		_, answers, err := awaitAnswer(ctx, client, o.After, serverStartWait)
 		if err != nil {
 			return fail(stdio, err)
 		}
-		if !answers {
+		switch {
+		case answers:
+		case found.IsUnclear:
+			return fail(stdio, unclearPortError(cfg.Port, serverHealthTimeout))
+		default:
 			return fail(stdio, silentPortError(cfg.Port, serverHealthTimeout+serverStartWait))
 		}
 	default:

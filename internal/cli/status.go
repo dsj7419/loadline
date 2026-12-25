@@ -42,7 +42,8 @@ func runStatusCommand(ctx context.Context, args []string, stdio IO) int {
 // RunStatus prints the accounts and sessions the running server sees, as a
 // table, and exits 1 with "loadline is not running" when nothing has the
 // configured port. When something has it but is no Loadline server, or does
-// not answer in time, it exits 1 and says that instead.
+// not answer in time, or when it cannot tell, it exits 1 and says that
+// instead.
 func RunStatus(ctx context.Context, stdio IO) int {
 	paths, err := config.DefaultPaths()
 	if err != nil {
@@ -56,7 +57,7 @@ func RunStatus(ctx context.Context, stdio IO) int {
 		return fail(stdio, err)
 	}
 
-	client := forward.Client{BaseURL: forward.LoopbackURL(cfg.Port), HealthTimeout: serverHealthTimeout}
+	client := forward.Client{BaseURL: forward.LoopbackURL(cfg.Port), HTTP: serverHTTP, HealthTimeout: serverHealthTimeout}
 	found := client.AskPort(ctx)
 	// Interrupted, the question tells nothing of the port.
 	if err := ctx.Err(); err != nil {
@@ -68,6 +69,8 @@ func RunStatus(ctx context.Context, stdio IO) int {
 		return fail(stdio, takenPortError(cfg.Port))
 	case found.IsSilent:
 		return fail(stdio, silentPortError(cfg.Port, serverHealthTimeout))
+	case found.IsUnclear:
+		return fail(stdio, unclearPortError(cfg.Port, serverHealthTimeout))
 	default:
 		_, _ = io.WriteString(stdio.Err, "loadline is not running\n")
 		return exitFailure

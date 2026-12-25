@@ -459,26 +459,48 @@ func TestOpen_WaitsForAServerThatDoesNotAnswerYet(t *testing.T) {
 	}
 }
 
-func TestOpen_SaysWhenWhatHasThePortDoesNotAnswer(t *testing.T) {
-	cli.SetServerHealthTimeout(t, pastAHooksWait)
-	f := newOpenFixture(t)
-	listenSilently(t, f.port)
-	o := f.options(startsNone(t))
-	o.After = f.clock.AfterFunc
-	done := make(chan openResult, 1)
-	go func() { done <- runOpen(t.Context(), o) }()
+// Without an answer open starts no server, as one may have the port already,
+// and says so when none has come 3 s later.
+func TestOpen_StartsNothingWhileNothingAnswers(t *testing.T) {
+	for name, tt := range map[string]struct {
+		take func(t *testing.T, port int)
+		// healthTimeout is how long open gives each question.
+		healthTimeout time.Duration
+		want          func(port int) string
+	}{
+		"what has the port says nothing": {
+			take:          listenSilently,
+			healthTimeout: pastAHooksWait,
+			want:          func(port int) string { return silentPort(port, pastAHooksWait+serverStartWait) },
+		},
+		"no connection comes about": {
+			take:          func(t *testing.T, _ int) { t.Helper(); cli.ConnectNever(t) },
+			healthTimeout: time.Millisecond,
+			want:          func(port int) string { return unclearPort(port, time.Millisecond) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli.SetServerHealthTimeout(t, tt.healthTimeout)
+			f := newOpenFixture(t)
+			tt.take(t, f.port)
+			o := f.options(startsNone(t))
+			o.After = f.clock.AfterFunc
+			done := make(chan openResult, 1)
+			go func() { done <- runOpen(t.Context(), o) }()
 
-	f.waitArmed(serverStartWait)
-	f.clock.Advance(serverStartWait)
+			f.waitArmed(serverStartWait)
+			f.clock.Advance(serverStartWait)
 
-	select {
-	case got := <-done:
-		want := "loadline: " + silentPort(f.port, pastAHooksWait+serverStartWait) + "\n"
-		if got.code != 1 || got.stderr != want || f.opens.count() != 0 {
-			t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, %q and none", got.code, got.stderr, f.opens.count(), want)
-		}
-	case <-time.After(hangBound):
-		t.Fatal("open went on waiting after its 3 s")
+			select {
+			case got := <-done:
+				want := "loadline: " + tt.want(f.port) + "\n"
+				if got.code != 1 || got.stderr != want || f.opens.count() != 0 {
+					t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, %q and none", got.code, got.stderr, f.opens.count(), want)
+				}
+			case <-time.After(hangBound):
+				t.Fatal("open went on waiting after its 3 s")
+			}
+		})
 	}
 }
 

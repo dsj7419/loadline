@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"testing"
 	"time"
 
@@ -149,6 +151,30 @@ func SetServerHealthTimeout(t *testing.T, timeout time.Duration) {
 	previous := serverHealthTimeout
 	serverHealthTimeout = timeout
 	t.Cleanup(func() { serverHealthTimeout = previous })
+}
+
+// ConnectNever has status and open wait in vain for each connection to the
+// server, as on a computer that stalls, for the rest of the test.
+func ConnectNever(t *testing.T) {
+	t.Helper()
+
+	previous := serverHTTP
+	serverHTTP = connectsNever(t)
+	t.Cleanup(func() { serverHTTP = previous })
+}
+
+// connectsNever returns a client whose connections never come about. The
+// transport goes on waiting for one after its request has given up, so the
+// end of the test ends that.
+func connectsNever(t *testing.T) *http.Client {
+	t.Helper()
+	ended := t.Context()
+	return &http.Client{Transport: &http.Transport{
+		DialContext: func(context.Context, string, string) (net.Conn, error) {
+			<-ended.Done()
+			return nil, ended.Err()
+		},
+	}}
 }
 
 // stopKindNames name what can come of asking a server to stop.

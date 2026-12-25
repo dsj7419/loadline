@@ -20,3 +20,10 @@ func silentPortError(port int, waited time.Duration) error {
 	return fmt.Errorf("port %d is in use, but what has it did not answer within %v: it may be a Loadline server that is busy, "+
 		"or another program; try again in a moment, or run loadline doctor", port, waited)
 }
+
+// unclearPortError says that no connection to port came about within waited,
+// which a computer that stalls can cause whether a server runs or not.
+func unclearPortError(port int, waited time.Duration) error {
+	return fmt.Errorf("cannot tell whether a Loadline server runs on port %d: no connection to it came about within %v; "+
+		"try again in a moment, or run loadline doctor", port, waited)
+}

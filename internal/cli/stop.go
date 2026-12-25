@@ -37,6 +37,10 @@ const (
 // starting, may take longer than a hook can wait. Tests replace it.
 var serverHealthTimeout = 2 * time.Second
 
+// serverHTTP sends the requests of status and open. Nil means forward's own
+// client. Tests replace it.
+var serverHTTP *http.Client
+
 // errCannotWatch is why a process cannot be watched to see it exit.
 var errCannotWatch = errors.New("the process cannot be watched")
 

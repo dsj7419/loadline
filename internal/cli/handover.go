@@ -227,11 +227,11 @@ func serverToStop(ctx context.Context, out *printer, o handoverOptions, client f
 		return stopTarget{}, false, fmt.Errorf("another program has the configured port %d, so no server can start there, and the Loadline server on port %d was left running; "+
 			"to move it, stop that program or set another port in the config, then run loadline install again", o.port, holder.Port)
 	case elsewhere:
-		if configured == (forward.PortAnswer{}) && ctx.Err() == nil {
+		if configured.NothingMet() && ctx.Err() == nil {
 			if refusal := tryPort(ctx, o.port); refusal != nil {
 				// A server that a hook has started since may have the port.
 				configured = client.AskPort(ctx)
-				if configured == (forward.PortAnswer{}) {
+				if configured.NothingMet() {
 					return stopTarget{}, false, noServerThereError(o.port, holder.Port, refusal)
 				}
 				return serverToStop(ctx, out, o, client, configured)
