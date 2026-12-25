@@ -3,16 +3,14 @@ package launch
 import (
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
-	"github.com/dsj7419/loadline/internal/termtext"
+	"github.com/dsj7419/loadline/internal/batchfile"
 )
 
 // The browsers a config can name.
@@ -78,8 +76,8 @@ const (
 // gets them as they are, with no shell in between to act on the & in the
 // URL; a batch file, which Windows runs through cmd.exe, gets no profile
 // folder (batchFileKind). On Windows it is named as the file that runs
-// (fileRun), and gives a BatchArgError when cmd.exe would act on a character
-// in that path or in the URL (checkBatch).
+// (batchfile.FileRun), and gives a BatchArgError when cmd.exe would act on a
+// character in that path or in the URL (checkBatch).
 func Command(url string, b Browser, find func(name string) (string, bool)) (name string, args []string, err error) {
 	return commandOn(runtime.GOOS, url, b, find)
 }
@@ -109,7 +107,7 @@ func commandOn(goos, url string, b Browser, find func(name string) (string, bool
 	// opener, can be a batch file too. It is started by that file's own name,
 	// since cmd.exe does not find it under every name that Windows does, such
 	// as browser.cmd with a dot after it, and could then run another file.
-	if file := fileRun(name); isBatchFile(file) {
+	if file := batchfile.FileRun(name); batchfile.Is(file) {
 		if err := checkBatch(file, args); err != nil {
 			return "", nil, err
 		}
@@ -146,72 +144,10 @@ func known(pref string) bool {
 // finds it.
 func resolve(b Browser, find func(name string) (string, bool)) (program string, kind browserKind) {
 	program, kind = locate(b, find)
-	if kind == chromiumKind && isBatchFile(fileRun(program)) {
+	if kind == chromiumKind && batchfile.Is(batchfile.FileRun(program)) {
 		return program, batchFileKind
 	}
 	return program, kind
-}
-
-// fileRun returns the file that exec.Command runs for program on Windows,
-// read as Windows reads a path (asWindowsReads). An absolute path that ends
-// in an extension PATHEXT names is that file, whether or not it exists. Any
-// other program is the one exec.LookPath finds, which adds each extension of
-// PATHEXT in turn, so that alone it would take chrome.exe.cmd for a missing
-// chrome.exe. A program that is not found stays as it is named.
-func fileRun(program string) string {
-	if filepath.IsAbs(program) && endsInPathExt(program) {
-		return asWindowsReads(program)
-	}
-	if found, err := exec.LookPath(program); err == nil {
-		program = found
-	}
-	return asWindowsReads(program)
-}
-
-// endsInPathExt reports whether path ends in an extension that PATHEXT names,
-// in any case and with or without its dot there, or in one of os/exec's own
-// when PATHEXT is not set. It reads path and PATHEXT as os/exec does.
-func endsInPathExt(path string) bool {
-	pathext := os.Getenv("PATHEXT")
-	if pathext == "" {
-		pathext = ".com;.exe;.bat;.cmd"
-	}
-	return slices.ContainsFunc(strings.Split(pathext, ";"), func(ext string) bool {
-		return ext != "" && strings.EqualFold("."+strings.TrimPrefix(ext, "."), filepath.Ext(path))
-	})
-}
-
-// asWindowsReads returns path as Windows reads it before it opens a file:
-// with its "." and ".." folders resolved and the dots and blanks at its end
-// dropped. Dropping them can leave a separator at the end, as it does of
-// browser.cmd\... and of browser.cmd\. with a blank after it, which only a
-// second pass takes off, so it repeats both until nothing changes.
-// Where Windows would stop sooner, the name it reads ends in a separator and
-// is no file it can run; taking more there can only find a batch file where
-// Windows runs none, and Command then starts the one that was meant.
-func asWindowsReads(path string) string {
-	for {
-		read := strings.TrimRight(filepath.Clean(path), ". ")
-		if read == path {
-			return read
-		}
-		path = read
-	}
-}
-
-// isBatchFile reports whether path names a batch file, which Windows runs
-// through cmd.exe: one whose name ends in .cmd or .bat, in any case.
-func isBatchFile(path string) bool {
-	ext := strings.ToLower(filepath.Ext(path))
-	return ext == ".cmd" || ext == ".bat"
-}
-
-// cmdActsOn reports whether cmd.exe can act on char anywhere in a batch
-// file's command line, in quotes too: it is a quote, an operator or the
-// caret, the % or ! that expands a variable, or a line end or NUL, which can
-// end the line.
-func cmdActsOn(char rune) bool {
-	return strings.ContainsRune("\"%!&|<>^\r\n\x00", char)
 }
 
 // endsBareName reports whether cmd.exe takes the name of a program that is
@@ -244,25 +180,7 @@ type BatchArgError struct {
 }
 
 func (e *BatchArgError) Error() string {
-	place := "its path"
-	if e.Arg >= 0 {
-		place = fmt.Sprintf("argument %d", e.Arg+1)
-	}
-	return fmt.Sprintf("%s is a batch file, and cmd.exe would act on the %s in %s; set browser to the browser's own program",
-		termtext.Escape(e.Program), charName(e.Char), place)
-}
-
-// charName names char in a sentence: in quotes, or in words when quotes
-// would show nothing between them, or an escape.
-func charName(char rune) string {
-	switch {
-	case char == ' ':
-		return "blank"
-	case unicode.IsPrint(char):
-		return strconv.QuoteRune(char)
-	default:
-		return fmt.Sprintf("character %U", char)
-	}
+	return batchfile.Refusal(e.Program, e.Arg, e.Char) + "; set browser to the browser's own program"
 }
 
 // Is reports whether target is ErrUnsafeBatchArgument.
@@ -272,7 +190,8 @@ func (e *BatchArgError) Is(target error) bool {
 
 // checkBatch returns a BatchArgError when cmd.exe would act on a character
 // in the path of the batch file program, or in one of args. program is the
-// name the file is started by, not one that was typed for it (fileRun).
+// name the file is started by, not one that was typed for it
+// (batchfile.FileRun).
 //
 // Some characters matter only by how Go writes the command line. A path with
 // no blank gets no quotes, and cmd.exe ends the program's name at the first
@@ -287,35 +206,24 @@ func (e *BatchArgError) Is(target error) bool {
 // a blank in the path, what the text before the blank names.
 func checkBatch(program string, args []string) error {
 	quoted := strings.ContainsFunc(program, isQuoteBlank)
-	char, found := firstRune(program, func(char rune) bool {
+	char, found := batchfile.First(program, func(char rune) bool {
 		if quoted {
-			return cmdActsOn(char) || char == '?' || char == '@'
+			return batchfile.ActsOn(char) || char == '?' || char == '@'
 		}
-		return cmdActsOn(char) || char == '?' || endsBareName(char)
+		return batchfile.ActsOn(char) || char == '?' || endsBareName(char)
 	})
 	if found {
 		return &BatchArgError{Program: program, Arg: -1, Char: char}
 	}
 	for i, arg := range args {
-		char, found := firstRune(arg, func(char rune) bool {
-			return cmdActsOn(char) || quoted && isQuoteBlank(char)
+		char, found := batchfile.First(arg, func(char rune) bool {
+			return batchfile.ActsOn(char) || quoted && isQuoteBlank(char)
 		})
 		if found {
 			return &BatchArgError{Program: program, Arg: i, Char: char}
 		}
 	}
 	return nil
-}
-
-// firstRune returns the first character of text that match takes, and false
-// when it takes none.
-func firstRune(text string, match func(rune) bool) (char rune, found bool) {
-	for _, char := range text {
-		if match(char) {
-			return char, true
-		}
-	}
-	return 0, false
 }
 
 // locate finds the program that opens the dashboard for b. A path is used

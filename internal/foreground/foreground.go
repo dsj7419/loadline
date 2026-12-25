@@ -1,0 +1,47 @@
+// Package foreground hands the terminal over to a program, as a shell does for
+// a command typed in it. The program gets the terminal itself, not a copy of
+// what passes through it: its console, its standard streams and its working
+// folder, and Ctrl+C is the program's to act on.
+package foreground
+
+import (
+	"fmt"
+	"path/filepath"
+	"runtime"
+)
+
+// Run runs the program at path, which must be absolute, with args as its
+// arguments and env as its whole environment, and returns its exit code.
+//
+// On Unix the program takes this process over, so Run returns only when it
+// could not start. Windows cannot do that. There Run waits for the program,
+// and until it ends this process ignores Ctrl+C, Ctrl+Break and the closing of
+// the console, which Windows sends to both. The exit code has the 32 bits of a
+// Windows one.
+//
+// A batch file, such as the claude.cmd that npm installs, runs through
+// cmd.exe, which reads the command line again. Its arguments arrive as they
+// are, or Run refuses it with a BatchError and runs nothing. It also runs
+// nothing from a working folder that cmd.exe cannot work in, such as one on a
+// network share that no drive letter is mapped to; the error then wraps a
+// WorkDirError. Any other program runs there.
+//
+// Any other error says why the program could not start. It wraps
+// fs.ErrNotExist when there is no such program, and fs.ErrPermission when it
+// may not be run. It wraps neither when, on Unix, the program is there but the
+// interpreter that its #! line names, or the loader of a binary, is missing;
+// the error then says that.
+func Run(path string, args, env []string) (int, error) {
+	if !filepath.IsAbs(path) {
+		return 0, fmt.Errorf("start %q: not an absolute path", path)
+	}
+	program := nameToStart(path)
+	if err := checkBatch(runtime.GOOS, program, args); err != nil {
+		return 0, err
+	}
+	code, err := run(program, args, env)
+	if err != nil {
+		return 0, fmt.Errorf("start %s: %w", program, err)
+	}
+	return code, nil
+}
