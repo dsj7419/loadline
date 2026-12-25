@@ -51,6 +51,11 @@ All notable changes to Loadline are recorded here. The format follows
   answer, and says to run it again. It used to move the server to the new port and point the settings
   at the old one. When the environment names no home directory, or one that is not there, it leaves
   the old server running, as the new one could not start, and says what to run. (#134)
+- When `config.json` cannot be found because it, or a folder on the way to it, is a link whose target
+  is gone, or because its drive is, Loadline says so. It used to run on the defaults without a word.
+  The server now does not start until that is put right, and `loadline doctor` names the link or the
+  drive. The hooks and the status line go on with the defaults, as with any config they cannot read.
+  (#27)
 - Ctrl+C while `loadline install` waits for your answer now keeps it from installing anything, whatever
   you answer then. Pressed while it writes, it ends with an error that says how to replace a server
   that still runs. Before, install went on, left the old server running and reported success. (#134)

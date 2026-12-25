@@ -1,7 +1,7 @@
 // Package startplan decides, for loadline start, which account Claude Code
 // runs in, and with which arguments and environment. It runs nothing, and it
 // reads no file and no environment of its own: what it decides follows from
-// its Input alone.
+// its Input, and from where the home directory named there really is.
 package startplan
 
 import (
