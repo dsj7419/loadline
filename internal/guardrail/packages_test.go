@@ -40,8 +40,12 @@ var mayReachUsage = map[string]bool{
 	module + "internal/poll":     true,
 	module + "internal/protocol": true,
 	module + "internal/server":   true,
-	module + "internal/store":    true,
-	module + "internal/tracker":  true,
+	// It asks the running server to stop and who it is, and none of the answers
+	// holds usage. The diagnostics tell when some last came in. It drops them:
+	// only whether the server refused the token counts.
+	module + "internal/serverctl": true,
+	module + "internal/store":     true,
+	module + "internal/tracker":   true,
 }
 
 // build is a system and a processor, by their GOOS and GOARCH, with cgo or

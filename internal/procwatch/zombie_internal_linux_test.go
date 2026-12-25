@@ -1,4 +1,4 @@
-package cli
+package procwatch
 
 import (
 	"errors"
@@ -39,16 +39,15 @@ type procFile struct {
 	err      error
 }
 
-// procHolds makes /proc hold process's state for the process pid, and self
-// for the process that reads it, for the rest of the test.
-func procHolds(t *testing.T, pid int, process, self procFile) {
+// procHolds makes /proc hold process's state for the process that watch
+// watches, and self for the process that reads it, for the rest of the test.
+func procHolds(t *testing.T, watch *Process, process, self procFile) {
 	t.Helper()
 	files := map[string]procFile{
-		fmt.Sprintf("/proc/%d/stat", pid): process,
-		"/proc/self/stat":                 self,
+		fmt.Sprintf("/proc/%d/stat", watch.pid): process,
+		"/proc/self/stat":                       self,
 	}
-	previous := readProcFile
-	readProcFile = func(path string) ([]byte, error) {
+	readProcFile := func(path string) ([]byte, error) {
 		file, known := files[path]
 		if !known {
 			t.Errorf("read %s, want only the process's state and this one's own", path)
@@ -58,7 +57,7 @@ func procHolds(t *testing.T, pid int, process, self procFile) {
 		}
 		return []byte(file.contents), nil
 	}
-	t.Cleanup(func() { readProcFile = previous })
+	watch.zombie = func(pid int) (bool, error) { return zombieIn(readProcFile, pid) }
 }
 
 // processStat is the stat file of a process whose main thread has state, and
@@ -104,14 +103,14 @@ func TestExitWatch_AsksProcOfAProcessSignal0Finds(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			procHolds(t, os.Getpid(), tt.process, tt.self)
-			watch, err := watchExit(os.Getpid())
+			watch, err := Watch(os.Getpid())
 			if err != nil {
-				t.Fatalf("watchExit = %v", err)
+				t.Fatalf("Watch = %v", err)
 			}
-			defer watch.close()
+			defer watch.Close()
+			procHolds(t, watch, tt.process, tt.self)
 
-			if exited, err := watch.exited(); exited != tt.want || err != nil {
+			if exited, err := watch.Exited(); exited != tt.want || err != nil {
 				t.Errorf("exited = %v, %v; want %v", exited, err, tt.want)
 			}
 		})
@@ -128,15 +127,15 @@ func TestExitWatch_AProcessThatProcHidesRunsUntilItIsReaped(t *testing.T) {
 		t.Fatalf("make the child's stdin: %v", err)
 	}
 	watch := startUnreaped(t, child)
-	procHolds(t, child.Process.Pid, procFile{err: syscall.ENOENT}, ownEntry(os.Getpid()))
+	procHolds(t, watch, procFile{err: syscall.ENOENT}, ownEntry(os.Getpid()))
 
-	if exited, err := watch.exited(); exited || err != nil {
+	if exited, err := watch.Exited(); exited || err != nil {
 		t.Errorf("exited = %v, %v while the child runs; want false", exited, err)
 	}
 
 	_ = child.Process.Kill()
 	_ = child.Wait()
-	if exited, err := watch.exited(); !exited || err != nil {
+	if exited, err := watch.Exited(); !exited || err != nil {
 		t.Errorf("exited = %v, %v once the child was reaped; want true", exited, err)
 	}
 }
@@ -145,14 +144,14 @@ func TestExitWatch_AProcessThatProcHidesRunsUntilItIsReaped(t *testing.T) {
 // running: /proc is not asked.
 func TestExitWatch_AProcessThatMayNotBeSignaledRuns(t *testing.T) {
 	pid := processThatMayNotBeSignaled(t)
-	procHolds(t, pid, processStat("Z", 1), ownEntry(os.Getpid()))
-	watch, err := watchExit(pid)
+	watch, err := Watch(pid)
 	if err != nil {
-		t.Fatalf("watchExit = %v", err)
+		t.Fatalf("Watch = %v", err)
 	}
-	defer watch.close()
+	defer watch.Close()
+	procHolds(t, watch, processStat("Z", 1), ownEntry(os.Getpid()))
 
-	if exited, err := watch.exited(); exited || err != nil {
+	if exited, err := watch.Exited(); exited || err != nil {
 		t.Errorf("exited = %v, %v; want false", exited, err)
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/procwatch"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/timer"
@@ -138,10 +139,6 @@ func FailAsideHousekeeping(t *testing.T, err error) {
 	t.Cleanup(func() { asideBinaries, removeAside = find, remove })
 }
 
-// ServerPollEvery spaces the checks of a server that is starting or
-// stopping.
-const ServerPollEvery = serverPollEvery
-
 // SetStopWait replaces how long loadline stop waits for the server it asked
 // to stop, for the rest of the test.
 func SetStopWait(t *testing.T, wait time.Duration) {
@@ -184,25 +181,6 @@ func connectsNever(t *testing.T) *http.Client {
 			return nil, ended.Err()
 		},
 	}}
-}
-
-// stopKindNames name what can come of asking a server to stop.
-var stopKindNames = map[stopKind]string{
-	noServer:     "no server",
-	stopped:      "stopped",
-	cannotAsk:    "cannot ask",
-	notOurs:      "not ours",
-	stillRunning: "still running",
-	unwatched:    "unwatched",
-	failed:       "failed",
-}
-
-// StopServer asks the server client names to stop, as loadline stop does,
-// waiting up to wait on after, and returns what came of it by name, with
-// why it failed.
-func StopServer(ctx context.Context, client forward.Client, after timer.AfterFunc, wait time.Duration) (string, error) {
-	outcome := stopServer(ctx, client, after, wait)
-	return stopKindNames[outcome.kind], outcome.err
 }
 
 // OldServerInstruction says how to end a server of goos on port that cannot
@@ -253,8 +231,8 @@ func CannotWatchProcesses(t *testing.T) {
 	t.Helper()
 
 	previous := watchProcess
-	watchProcess = func(pid int) (*exitWatch, error) {
-		return nil, fmt.Errorf("open process %d: %w", pid, errCannotWatch)
+	watchProcess = func(pid int) (*procwatch.Process, error) {
+		return nil, fmt.Errorf("open process %d: %w", pid, procwatch.ErrCannotWatch)
 	}
 	t.Cleanup(func() { watchProcess = previous })
 }

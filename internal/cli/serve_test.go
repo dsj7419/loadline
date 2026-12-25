@@ -2338,6 +2338,22 @@ func TestServe_ASpareLeavesQuietlyBesideABusyServerOnItsPort(t *testing.T) {
 	}
 }
 
+// Where the file system takes no lock, nothing tells a silent server from
+// another program, whatever the lock's file says. So a spare says that another
+// program has the port, as it does where nobody holds the history.
+func TestServe_ASpareTakesASilentServerForAnotherProgramWhereTheFileSystemTakesNoLock(t *testing.T) {
+	f := newServeFixture(t)
+	holdHistory(t, f.paths.ServerLock, serverlock.Holder{Port: f.port, PID: os.Getpid()})
+	cli.LocksUnsupported(t)
+	listenSilently(t, f.port)
+
+	code, stderr := serveOnce(t, f.options())
+
+	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); code != 1 || stderr != want {
+		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	}
+}
+
 // The history's lock is one per data directory, whatever port its holder
 // serves. A server that finds its port taken by another program says so,
 // whichever Loadline server holds the history on another port: none of

@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -15,21 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/forward"
-	"github.com/dsj7419/loadline/internal/timer"
-)
-
-const (
-	stopPath = "/api/stop"
-	diagPath = "/api/diag"
-	// maxDiagAnswer is far more than the server's diagnostics, a few hundred
-	// bytes.
-	maxDiagAnswer = 64 << 10
-	// stopAskTimeout bounds the stop request itself, and the one that finds
-	// out whether the server would take it.
-	stopAskTimeout = 5 * time.Second
-	// maxStopAnswer is far more than the server's answer, a small JSON
-	// object.
-	maxStopAnswer = 1 << 10
+	"github.com/dsj7419/loadline/internal/serverctl"
 )
 
 // serverHealthTimeout bounds each check that a server answers, off the
@@ -40,153 +25,6 @@ var serverHealthTimeout = 2 * time.Second
 // serverHTTP sends the requests of status and open. Nil means forward's own
 // client. Tests replace it.
 var serverHTTP *http.Client
-
-// errCannotWatch is why a process cannot be watched to see it exit.
-var errCannotWatch = errors.New("the process cannot be watched")
-
-// watchProcess is watchExit. Tests replace it: no process at hand refuses
-// to be watched.
-var watchProcess = watchExit
-
-// stopWait bounds the wait for a server asked to stop to stop answering and
-// exit: its shutdown takes up to shutdownTimeout, and writing the history
-// after it as long again. Tests shorten it.
-var stopWait = 2 * shutdownTimeout
-
-// stopKind is what came of asking the server on a port to stop.
-type stopKind int
-
-const (
-	// noServer: nothing answered as a Loadline server.
-	noServer stopKind = iota
-	// stopped: the server's process has exited.
-	stopped
-	// cannotAsk: the server has no stop route, as one from before 0.1.1.
-	cannotAsk
-	// notOurs: the server did not take this installation's token.
-	notOurs
-	// stillRunning: the server took the request, but its process ran on, or,
-	// one that cannot be watched, answered on, past the wait.
-	stillRunning
-	// unwatched: the server stopped answering, but its process could not
-	// be watched to see it exit.
-	unwatched
-	// failed: the request failed, or its answer named no process.
-	failed
-)
-
-// stopOutcome is what came of asking the server on a port to stop.
-type stopOutcome struct {
-	kind stopKind
-	// pid is the server's process, as its answer named it.
-	pid int
-	// answering, for stillRunning, says the server still answered.
-	answering bool
-	// err is why it failed, for failed.
-	err error
-}
-
-// stopServer asks the server at client's address to stop, with client's
-// token, and waits, up to wait on after, until the process its answer named
-// has exited (awaitStop): a server stops answering well before it has
-// written the history and let go of its binary. It goes by what the server
-// answers, never by its version: one without the route refuses the request
-// with 404 or 405, and one of another installation with 401.
-func stopServer(ctx context.Context, client forward.Client, after timer.AfterFunc, wait time.Duration) stopOutcome {
-	if !client.Healthy(ctx) {
-		return stopOutcome{kind: noServer}
-	}
-	pid, err := askToStop(ctx, client)
-	var refused *forward.StatusError
-	switch {
-	case errors.As(err, &refused) && (refused.Code == http.StatusNotFound || refused.Code == http.StatusMethodNotAllowed):
-		return stopOutcome{kind: cannotAsk}
-	case errors.As(err, &refused) && refused.Code == http.StatusUnauthorized:
-		return stopOutcome{kind: notOurs}
-	case err != nil:
-		return stopOutcome{kind: failed, err: err}
-	}
-	return awaitStop(ctx, client, pid, after, wait)
-}
-
-// refusesToken reports whether the server at client's address refuses
-// client's token, as one of another installation does, and stops nothing to
-// find out: it asks for the server's diagnostics, which every version gives
-// for its own token alone.
-func refusesToken(ctx context.Context, client forward.Client) bool {
-	ctx, cancel := context.WithTimeout(ctx, stopAskTimeout)
-	defer cancel()
-	_, err := client.Get(ctx, diagPath, maxDiagAnswer)
-	var refused *forward.StatusError
-	return errors.As(err, &refused) && refused.Code == http.StatusUnauthorized
-}
-
-// askToStop asks the server to stop, and returns the process its answer
-// names.
-func askToStop(ctx context.Context, client forward.Client) (int, error) {
-	ctx, cancel := context.WithTimeout(ctx, stopAskTimeout)
-	defer cancel()
-	body, err := client.Post(ctx, stopPath, maxStopAnswer)
-	if err != nil {
-		return 0, err
-	}
-	var answer struct {
-		Stopping bool `json:"stopping"`
-		PID      int  `json:"pid"`
-	}
-	if err := json.Unmarshal(body, &answer); err != nil || !answer.Stopping || answer.PID <= 0 {
-		return 0, errors.New("the server's answer does not name the process that is stopping")
-	}
-	return answer.PID, nil
-}
-
-// awaitStop waits, up to wait on after, until the process pid has exited:
-// with it, the server has written the history and let go of its binary and
-// its lock, and whatever answers on the port then is another server, as one
-// a status line starts the moment the port is free. The process is watched
-// from the start, while it surely runs, so that no other process that takes
-// its ID later is taken for it. One the system will not let be watched is
-// taken to run on, as one that may not be signaled is on Unix: once the
-// server is silent, there is nothing more to learn of it.
-func awaitStop(ctx context.Context, client forward.Client, pid int, after timer.AfterFunc, wait time.Duration) stopOutcome {
-	process, err := watchProcess(pid)
-	switch {
-	case errors.Is(err, errCannotWatch):
-		process = nil
-	case err != nil:
-		return stopOutcome{kind: failed, pid: pid, err: fmt.Errorf("watch the server's process %d: %w", pid, err)}
-	default:
-		defer process.close()
-	}
-	waiting, giveUp := context.WithCancel(ctx)
-	defer giveUp()
-	stop := after.Start(wait, giveUp)
-	defer stop()
-	answering := true
-	for {
-		if process != nil {
-			exited, err := process.exited()
-			if err != nil {
-				return stopOutcome{kind: failed, pid: pid, err: fmt.Errorf("watch the server's process %d: %w", pid, err)}
-			}
-			if exited {
-				return stopOutcome{kind: stopped, pid: pid}
-			}
-		}
-		// Once silent, the server is not asked again: a server a hook starts
-		// meanwhile may answer on the port.
-		answering = answering && client.Healthy(ctx)
-		switch {
-		case !answering && process == nil:
-			return stopOutcome{kind: unwatched, pid: pid}
-		case after.Sleep(waiting, serverPollEvery):
-			continue
-		case ctx.Err() != nil:
-			return stopOutcome{kind: failed, pid: pid, err: fmt.Errorf("wait for the server to stop: %w", ctx.Err())}
-		}
-		return stopOutcome{kind: stillRunning, pid: pid, answering: answering}
-	}
-}
 
 // runStopCommand asks the server on the configured port, or on --port, to
 // stop, and waits until it has. It exits 0 once the server has stopped or
@@ -227,23 +65,23 @@ func runStopCommand(ctx context.Context, args []string, stdio IO) int {
 	}
 
 	client := forward.Client{BaseURL: forward.LoopbackURL(*port), Token: token, HealthTimeout: serverHealthTimeout}
-	outcome := stopServer(ctx, client, nil, stopWait)
-	switch outcome.kind {
-	case stopped:
+	outcome := stopServer(ctx, client, nil)
+	switch outcome.Kind {
+	case serverctl.Stopped:
 		return printStdout(stdio, fmt.Sprintf("Stopped the Loadline server on port %d. A running Claude Code session starts it again within 30 seconds.\n", *port))
-	case noServer:
+	case serverctl.NoServer:
 		return printStdout(stdio, noServerMessage(*port, paths.ServerLock))
-	case cannotAsk:
+	case serverctl.CannotAsk:
 		_, _ = io.WriteString(stdio.Err, oldServerInstruction(runtime.GOOS, *port))
 		return exitFailure
-	case notOurs:
+	case serverctl.NotOurs:
 		return fail(stdio, notOursError(*port))
-	case stillRunning:
+	case serverctl.StillRunning:
 		return fail(stdio, fmt.Errorf("%w; run loadline stop again in a moment", stillRunningError(*port, outcome)))
-	case unwatched:
-		return fail(stdio, unwatchedError(*port, outcome.pid))
+	case serverctl.Unwatched:
+		return fail(stdio, unwatchedError(*port, outcome.PID))
 	default:
-		return fail(stdio, fmt.Errorf("stop the server on port %d: %w; run loadline doctor to check the server", *port, outcome.err))
+		return fail(stdio, fmt.Errorf("stop the server on port %d: %w; run loadline doctor to check the server", *port, outcome.Err))
 	}
 }
 
@@ -251,11 +89,11 @@ func runStopCommand(ctx context.Context, args []string, stdio IO) int {
 // another port that holds the data directory, as recorded at lockPath, if
 // any: while it runs, none starts on port. One recorded on port itself does
 // not answer, so the message names its process. That may be another program's
-// by now, as recordedHolder tells, so the user is to look first. It goes by
+// by now, as History.Recorded tells, so the user is to look first. It goes by
 // the record without checking who else the data directory lets in: whoever
 // could plant one there could replace the binary that every hook runs.
 func noServerMessage(port int, lockPath string) string {
-	holder, runs := recordedHolder(lockPath)
+	holder, runs := historyAt(lockPath).Recorded()
 	switch {
 	case !runs:
 		return fmt.Sprintf("No Loadline server is running on port %d.\n", port)
@@ -283,11 +121,11 @@ func notOursError(port int) error {
 }
 
 // stillRunningError says what of the server on port outlasted the wait.
-func stillRunningError(port int, outcome stopOutcome) error {
-	if outcome.answering {
+func stillRunningError(port int, outcome serverctl.Outcome) error {
+	if outcome.Answering {
 		return fmt.Errorf("the server on port %d was asked to stop, but still answers after %v", port, stopWait)
 	}
-	return fmt.Errorf("the server on port %d was asked to stop, but its process %d still runs after %v", port, outcome.pid, stopWait)
+	return fmt.Errorf("the server on port %d was asked to stop, but its process %d still runs after %v", port, outcome.PID, stopWait)
 }
 
 // oldServerInstruction says how to end, once, a server on port that cannot

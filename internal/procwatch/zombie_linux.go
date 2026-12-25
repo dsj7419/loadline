@@ -1,4 +1,4 @@
-package cli
+package procwatch
 
 import (
 	"bytes"
@@ -7,10 +7,6 @@ import (
 	"os"
 	"strconv"
 )
-
-// readProcFile reads a file in /proc. Tests replace it: no process at hand
-// is in each state when it is read.
-var readProcFile = os.ReadFile
 
 // zombie reports whether the process pid has exited but not been reaped, by
 // its state in /proc and its count of threads. The state is its main
@@ -21,8 +17,12 @@ var readProcFile = os.ReadFile
 // A missing entry is an error like any other, and does not say that the
 // process is gone: a /proc mounted with hidepid hides one that runs, even one
 // of the same user's in another group, which signal 0 still finds.
-func zombie(pid int) (bool, error) {
-	if !procIsOwn() {
+func zombie(pid int) (bool, error) { return zombieIn(os.ReadFile, pid) }
+
+// zombieIn is zombie, which reads a file in /proc with readProcFile. Tests
+// give it one of theirs: no process at hand is in each state when it is read.
+func zombieIn(readProcFile func(path string) ([]byte, error), pid int) (bool, error) {
+	if !procIsOwn(readProcFile) {
 		return false, fmt.Errorf("read the state of process %d: /proc is not this process's own", pid)
 	}
 	stat, err := readProcFile(fmt.Sprintf("/proc/%d/stat", pid))
@@ -48,7 +48,7 @@ func zombie(pid int) (bool, error) {
 // knows them by: whether it shows this one under its own. It does not where
 // it is not mounted, and in a sandbox with process IDs of its own but the
 // host's /proc, where an ID names another process or none.
-func procIsOwn() bool {
+func procIsOwn(readProcFile func(path string) ([]byte, error)) bool {
 	stat, err := readProcFile("/proc/self/stat")
 	if err != nil {
 		return false
