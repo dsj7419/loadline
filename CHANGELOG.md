@@ -65,6 +65,9 @@ All notable changes to Loadline are recorded here. The format follows
   `"demo": true`. (#91)
 - Ctrl+C stops `loadline serve` at once while it waits for another server to let go of the data
   directory. Before, it exited only once that wait, of up to ten seconds, was over. (#65)
+- On Windows, a computer that stalls for a moment while one of Loadline's files is being deleted no
+  longer makes the server or `loadline install` refuse the data directory with "Access is denied".
+  A stall used to count as time spent waiting for the file. (#147)
 
 ### Security
 
