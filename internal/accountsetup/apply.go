@@ -115,6 +115,8 @@ func take(step Step) (Step, error) {
 		return moveAside(step)
 	case WriteNew:
 		return step, writeNew(step)
+	case CopyMCP:
+		return step, fmt.Errorf("MCP server %s is copied by CopyMCPServers, not by Apply", step.Path)
 	}
 	return step, fmt.Errorf("%s: %s", step.Path, step)
 }

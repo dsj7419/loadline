@@ -1,7 +1,9 @@
-// Package claudecli runs the claude command-line interface and maps what it
-// prints to domain types. It uses only the two commands Claude Code documents
-// for reading state from outside: `claude agents --json`, the source of truth
-// for sessions, and `claude auth status`, which says who an account is.
+// Package claudecli runs the claude command-line interface. It reads state with
+// the two commands Claude Code documents for that, and maps what they print to
+// domain types: `claude agents --json`, the source of truth for sessions, and
+// `claude auth status`, which says who an account is. The one command here that
+// changes something is `claude mcp add-json`, which gives an account an MCP
+// server.
 package claudecli
 
 import (
