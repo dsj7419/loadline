@@ -1,8 +1,10 @@
 package accountsetup
 
 import (
-	"errors"
+	"os"
+	"path/filepath"
 
+	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
@@ -30,25 +32,34 @@ type FS interface {
 type OSFS struct{}
 
 // Inspect is fsperm.Inspect.
-func (OSFS) Inspect(_ string) (fsperm.Entry, error) { return fsperm.Entry{}, errors.ErrUnsupported }
+func (OSFS) Inspect(path string) (fsperm.Entry, error) { return fsperm.Inspect(path) }
 
 // Follow inspects the path that the system opens for path. It fails where
 // fsperm.FinalPath cannot name that path, as on a volume that Windows gives no
 // drive letter.
-func (OSFS) Follow(_ string) (fsperm.Entry, error) {
-	return fsperm.Entry{}, errors.ErrUnsupported
+func (OSFS) Follow(path string) (fsperm.Entry, error) {
+	final, err := fsperm.FinalPath(path)
+	if err != nil {
+		return fsperm.Entry{}, err
+	}
+	return fsperm.Inspect(final)
 }
 
 // Target is fslink.Target.
-func (OSFS) Target(_ string) (string, error) { return "", errors.ErrUnsupported }
+func (OSFS) Target(path string) (string, error) { return fslink.Target(path) }
 
 // Names lists the folder. The system leaves out only "." and "..".
-func (OSFS) Names(_ string) ([]string, error) {
-	return nil, errors.ErrUnsupported
+func (OSFS) Names(path string) ([]string, error) {
+	folder, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = folder.Close() }()
+	return folder.Readdirnames(-1)
 }
 
 // ReadFile is os.ReadFile.
-func (OSFS) ReadFile(_ string) ([]byte, error) { return nil, errors.ErrUnsupported }
+func (OSFS) ReadFile(path string) ([]byte, error) { return os.ReadFile(filepath.Clean(path)) }
 
 // SameFile is fslink.SameFile.
-func (OSFS) SameFile(_, _ string) (bool, error) { return false, errors.ErrUnsupported }
+func (OSFS) SameFile(a, b string) (bool, error) { return fslink.SameFile(a, b) }

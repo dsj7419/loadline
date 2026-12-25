@@ -21,18 +21,30 @@
 // from there.
 package accountsetup
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"regexp"
+
+	"github.com/dsj7419/loadline/internal/pathkey"
+)
 
 // SharedDirs are the folders in the main account's folder that every other
 // account's folder links to.
 var SharedDirs = []string{"skills", "agents", "commands", "plugins", "projects", "file-history"}
 
-// historyFile holds the prompts. Accounts share it as one file with a name in
-// each folder.
-const historyFile = "history.jsonl"
+const (
+	mainDir = ".claude"
+	// historyFile holds the prompts. Accounts share it as one file with a
+	// name in each folder.
+	historyFile = "history.jsonl"
+)
 
 // ErrBadName is NewLayout's answer for a name that no account can have.
 var ErrBadName = errors.New("an account's name is 1 to 16 lower-case letters and digits, and starts with a letter")
+
+var accountName = regexp.MustCompile(`^[a-z][a-z0-9]{0,15}$`)
 
 // Layout says where the folders of an account are.
 type Layout struct {
@@ -54,6 +66,23 @@ type Layout struct {
 // NewLayout returns the layout of the account called name. home is the user's
 // home directory, an absolute path. bin is the folder that claude was found in,
 // or "" for none.
-func NewLayout(_, _, _ string, _ bool) (Layout, error) {
-	return Layout{}, errors.ErrUnsupported
+func NewLayout(home, name, bin string, windows bool) (Layout, error) {
+	if !accountName.MatchString(name) {
+		return Layout{}, fmt.Errorf("%q: %w", name, ErrBadName)
+	}
+	if !filepath.IsAbs(home) {
+		return Layout{}, fmt.Errorf("the home directory %q is not an absolute path", home)
+	}
+	layout := Layout{
+		Home:    home,
+		Main:    filepath.Join(home, mainDir),
+		Folder:  filepath.Join(home, mainDir+"-"+name),
+		Name:    name,
+		Windows: windows,
+	}
+	native := filepath.Join(home, ".local", "bin")
+	if bin != "" && (pathkey.Key(bin) == pathkey.Key(native) || leadToOne(OSFS{}, bin, native)) {
+		layout.Bin = native
+	}
+	return layout, nil
 }

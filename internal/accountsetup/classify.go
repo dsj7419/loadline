@@ -1,5 +1,13 @@
 package accountsetup
 
+import (
+	"errors"
+	"io/fs"
+	"path/filepath"
+
+	"github.com/dsj7419/loadline/internal/pathkey"
+)
+
 // Sharing says how much an account's folder shares with the main account's.
 type Sharing uint8
 
@@ -18,6 +26,32 @@ const (
 
 // Classify says how much folder, an absolute path, shares with ~/.claude in
 // home, and changes nothing. What cannot be read does not count as shared.
-func Classify(_, _ string, _ FS) Sharing {
-	return SharingMissing + 1
+func Classify(home, folder string, fsys FS) Sharing {
+	main := filepath.Join(home, mainDir)
+	if pathkey.Key(folder) == pathkey.Key(main) || leadToOne(fsys, folder, main) {
+		return SharingDefault
+	}
+	entry, err := fsys.Follow(folder)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && !entry.Folder {
+		return SharingMissing
+	}
+	shared, all := 0, 0
+	count := func(isShared bool) {
+		all++
+		if isShared {
+			shared++
+		}
+	}
+	for _, name := range append([]string{historyFile}, SharedDirs...) {
+		count(leadToOne(fsys, filepath.Join(folder, name), filepath.Join(main, name)))
+	}
+	memory, err := sharesMemory(fsys, main, folder)
+	count(err == nil && memory)
+	switch shared {
+	case all:
+		return SharingShared
+	case 0:
+		return SharingOwnFiles
+	}
+	return SharingIncomplete
 }
