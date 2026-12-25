@@ -956,6 +956,34 @@ button.notify:hover {
   color: var(--bad);
 }
 
+.row.has-action {
+  grid-template-areas:
+    "name name cost"
+    "state model model"
+    "context context context"
+    "meta meta action";
+}
+
+/* Positioned, so that it lies above the row's own hit area. */
+.row-action {
+  position: relative;
+  grid-area: action;
+  justify-self: end;
+  min-height: 24px;
+  padding: 1px 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.row-action:hover {
+  color: var(--text);
+  border-color: var(--faint);
+}
+
 @media (min-width: 1000px) {
   .row {
     grid-template-columns: 8.5rem minmax(0, 1.3fr) minmax(0, 1fr) minmax(12rem, 1fr) 5.5rem;
@@ -965,6 +993,48 @@ button.notify:hover {
     gap: 4px 16px;
     padding: 12px 16px;
   }
+
+  .row.has-action {
+    grid-template-areas:
+      "state name model context cost"
+      ". meta meta meta action";
+  }
+}
+
+/* Dismissed sessions */
+
+.dismissed {
+  display: grid;
+  gap: 8px;
+}
+
+/* Out of the grid, whose gap an empty line would otherwise double. */
+.dismissed-idle {
+  position: absolute;
+}
+
+.dismissed-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.dismissed-toggle {
+  min-height: 24px;
+  padding: 0;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.dismissed-toggle:hover {
+  text-decoration-color: currentColor;
 }
 
 /* Context bar */

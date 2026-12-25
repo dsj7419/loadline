@@ -1,5 +1,5 @@
 // Package demo is the made-up machine that `loadline serve --demo` shows:
-// three accounts and five sessions that between them cover every state,
+// three accounts and six sessions that between them cover every state,
 // limit, projection, use of credits and alert the dashboard draws. The
 // scenario is made of the observations the real feeds produce, in their
 // shape: hooks, polls, status lines that name a model by display name and
@@ -70,8 +70,9 @@ func Credits(now time.Time) map[domain.ConfigDir][]domain.CreditGrant {
 // billed per token, under its daily budget with spend spread over the past
 // fortnight. Between them, the windows show a pace in each of the bands the
 // page colors. The sessions are one waiting on a permission prompt, one
-// working with two subagents, one compacting, one idle and one parked
-// background session.
+// working with two subagents, one compacting, one idle and two background
+// sessions whose processes have gone: one parked, and one that failed too long
+// ago to need the user still.
 func Scenario(now time.Time) (accounts []domain.Account, events []domain.Event, api []domain.APIRequest) {
 	s := script{now: now, midnight: startOfDay(now)}
 	s.copperLantern()
@@ -79,6 +80,7 @@ func Scenario(now time.Time) (accounts []domain.Account, events []domain.Event, 
 	s.tidewater()
 	s.quietLedger()
 	s.dependencyAudit()
+	s.releaseNotes()
 	return s.accounts(), s.sortedEvents(), s.sortedCalls()
 }
 
@@ -372,6 +374,26 @@ func (s *script) dependencyAudit() {
 	s.add(working.At, working)
 	s.status(x, 50*time.Minute, cost, nil)
 	s.add(parked.At, parked)
+}
+
+// releaseNotes is a background session that failed an hour and a half ago,
+// after half an hour's work, and whose process went with it.
+func (s *script) releaseNotes() {
+	x := session{
+		id: "2b8e6d47-5f3c-4c19-8a70-9d4e1b6f3a58", dir: dirAPI, pid: 6204, name: "release-notes",
+		model: sonnet, contextUsed: 38_000, linesAdded: 27, linesRemoved: 4, cacheHitRatio: 0.86,
+	}
+	cost := s.callsToday(x, sonnet, 0.12, 118*time.Minute, 92*time.Minute, 4*time.Minute)
+
+	poll := domain.Poll{
+		Dir: x.dir, Session: x.id, Kind: domain.KindBackground, Name: x.name, Cwd: projects + x.name, StartedAt: s.ago(2 * time.Hour),
+	}
+	working, failed := poll, poll
+	working.At, working.PID, working.Status, working.BgState = s.ago(119*time.Minute), x.pid, "busy", "working"
+	failed.At, failed.BgState = s.ago(90*time.Minute), "failed"
+	s.add(working.At, working)
+	s.status(x, 91*time.Minute, cost, nil)
+	s.add(failed.At, failed)
 }
 
 // sortedEvents returns the events oldest first; those at the same moment

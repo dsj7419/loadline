@@ -676,7 +676,7 @@ describe('App', () => {
     const user = userEvent.setup();
     const { send } = renderApp();
     send(viewOf({ sessions: [sessionOf({ ...waiting, state: 'error', ...process })] }));
-    await user.click(screen.getByRole('button', { name: /copper-lantern/ }));
+    await user.click(screen.getByRole('button', { name: 'Error copper-lantern Main' }));
 
     const fact = within(screen.getByRole('dialog')).getByText('Process').parentElement;
     expect(fact?.textContent).toBe(`Process${text}`);

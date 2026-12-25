@@ -13,6 +13,9 @@ type SessionRowProps = {
   readonly contextAlertPct: number;
   /** Opens the session's details. */
   readonly onOpen: (id: string) => void;
+  /** What the button of a session whose process has exited says and does. */
+  readonly action: 'Dismiss' | 'Restore';
+  readonly onAction: (session: SessionView) => void;
 };
 
 /**
@@ -24,8 +27,12 @@ type SessionRowProps = {
  * its model when that is known; a bare dash is not worth announcing. The
  * figures beside it are plain text: they tick every second, and a button
  * named by them would be announced afresh each time.
+ *
+ * Once the session's process has exited, a second button dismisses the
+ * session, or restores it. A session that runs has none: it may wait on the
+ * user.
  */
-export function SessionRow({ session, now, contextAlertPct, onOpen }: SessionRowProps) {
+export function SessionRow({ session, now, contextAlertPct, onOpen, action, onAction }: SessionRowProps) {
   const stateId = useId();
   const nameId = useId();
   const accountId = useId();
@@ -33,7 +40,7 @@ export function SessionRow({ session, now, contextAlertPct, onOpen }: SessionRow
   const share = shareOfAccount(session);
   const { model, effort } = modelText(session);
   return (
-    <li class={`session row is-${session.state}`}>
+    <li class={`session row is-${session.state}${session.exited ? ' has-action' : ''}`}>
       <span class="row-state">
         <StateTag state={session.state} labelId={stateId} />
       </span>
@@ -78,6 +85,18 @@ export function SessionRow({ session, now, contextAlertPct, onOpen }: SessionRow
         {session.kind === unrecognised && <span class="meta-item">unknown kind</span>}
         {session.lost && <span class="meta-item meta-lost">lost</span>}
       </span>
+      {session.exited && (
+        <button
+          type="button"
+          class="row-action"
+          aria-label={`${action} ${sessionTitle(session)}`}
+          data-session-action={session.id}
+          data-action={action}
+          onClick={() => onAction(session)}
+        >
+          {action}
+        </button>
+      )}
     </li>
   );
 }

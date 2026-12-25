@@ -106,13 +106,14 @@ func TestScenario_ProducesAllStates(t *testing.T) {
 	}
 	for _, want := range []domain.State{
 		domain.StateNeedsYou, domain.StateWorking, domain.StateCompacting, domain.StateIdle, domain.StateParked,
+		domain.StateError,
 	} {
 		if !states[want] {
 			t.Errorf("no %s session; states %v", want, states)
 		}
 	}
-	if len(v.Sessions) != 5 {
-		t.Errorf("view lists %d sessions, want 5", len(v.Sessions))
+	if len(v.Sessions) != 6 {
+		t.Errorf("view lists %d sessions, want 6", len(v.Sessions))
 	}
 }
 
@@ -280,6 +281,13 @@ func TestScenario_SessionsShowWhatThePageDraws(t *testing.T) {
 	}
 	if parked := sessionInState(t, v, domain.StateParked); parked.Kind != domain.KindBackground {
 		t.Errorf("the parked session is %s, want background", parked.Kind)
+	}
+	failed := sessionInState(t, v, domain.StateError)
+	if failed.Kind != domain.KindBackground || !failed.Exited {
+		t.Errorf("the failed session is %s, exited %v; want a background session without a process", failed.Kind, failed.Exited)
+	}
+	if ago := now.Sub(failed.StateAt); ago != 90*time.Minute {
+		t.Errorf("the failed session failed %v ago, want 1h30m0s, past the hour it needs you", ago)
 	}
 
 	for _, s := range v.Sessions {

@@ -1,14 +1,16 @@
 import { useSignal, type ReadonlySignal } from '@preact/signals';
 import type { Ref } from 'preact';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
-import type { AccountView, SessionView, View } from '../api/types';
+import type { AccountView, SessionView, Timestamp, View } from '../api/types';
 import { alertTitle } from '../model/alerts';
-import { groupSessions } from '../model/group';
+import { hidden, visible, type Dismissed } from '../model/dismissed';
+import { groupSessions, neighbourOf } from '../model/group';
 import { createStream, type StreamStatus } from '../model/stream';
 import { pageVersion } from '../model/version';
 import { AccountCard } from './AccountCard';
 import { AlertBanner } from './AlertBanner';
 import { DetailPanel } from './DetailPanel';
+import { DismissedSessions } from './DismissedSessions';
 import { drawFavicon as drawTabIcon } from './Favicon';
 import { Header, type LinkStatus } from './Header';
 import { ModelsBar, type Range } from './ModelsBar';
@@ -16,6 +18,7 @@ import { Notice, UpdateNotice } from './Notice';
 import { browserNotifications, browserOptIn, createNotifier, type NotificationApi } from './Notifier';
 import { useKeepRowFocus, useReturnFocus } from './rowFocus';
 import { SessionGroup } from './SessionGroup';
+import { useDismissed } from './useDismissed';
 
 /** Follows the server's views until the returned function is called. */
 export type Connect = (onView: (view: View) => void, onStatus: (status: StreamStatus) => void) => () => void;
@@ -124,7 +127,8 @@ export function App({
   const closeDetail = useCallback(() => setOpenId(null), []);
   const sessionsHeading = useRef<HTMLHeadingElement>(null);
   useReturnFocus(openId, sessionsHeading);
-  useKeepRowFocus(sessionsHeading);
+  const moveFocus = useKeepRowFocus(sessionsHeading);
+  const { dismissed, onDismiss, onRestore } = useDismissed(view);
   useEffect(() => {
     // A session that leaves the view takes its details with it.
     if (openId !== null && view !== null && open === null) {
@@ -150,9 +154,14 @@ export function App({
               <Accounts accounts={view.accounts} now={now} range={range} weeklyAlertPct={view.alertsAt.weeklyPct} />
               <Sessions
                 sessions={view.sessions}
+                dismissed={dismissed}
                 now={now}
+                viewedAt={view.generatedAt}
                 contextAlertPct={view.alertsAt.contextPct}
                 onOpen={setOpenId}
+                onDismiss={onDismiss}
+                onRestore={onRestore}
+                moveFocus={moveFocus}
                 heading={sessionsHeading}
               />
               <ModelsBar today={view.models} week={view.modelsWeek} range={range} onRange={setRange} />
@@ -194,30 +203,76 @@ function Accounts({ accounts, now, range, weeklyAlertPct }: AccountsProps) {
 
 type SessionsProps = {
   readonly sessions: readonly SessionView[];
+  readonly dismissed: Dismissed;
   readonly now: ReadonlySignal<Date>;
+  /** When the server made the view, by its own clock. */
+  readonly viewedAt: Timestamp;
   readonly contextAlertPct: number;
   readonly onOpen: (id: string) => void;
+  readonly onDismiss: (session: SessionView) => void;
+  readonly onRestore: (session: SessionView) => void;
+  /** Moves focus to a session's row, or to the heading for null, once a change is drawn. */
+  readonly moveFocus: (id: string | null) => void;
   /** The list's heading, which takes focus when nothing better can. */
   readonly heading: Ref<HTMLHeadingElement>;
 };
 
-function Sessions({ sessions, now, contextAlertPct, onOpen, heading }: SessionsProps) {
+function Sessions({
+  sessions,
+  dismissed,
+  now,
+  viewedAt,
+  contextAlertPct,
+  onOpen,
+  onDismiss,
+  onRestore,
+  moveFocus,
+  heading,
+}: SessionsProps) {
   const headingId = useId();
+  const listed = visible(sessions, dismissed);
+  const groups = groupSessions(listed, new Date(viewedAt));
+  // The button that is pressed goes with its row, and focus with it.
+  const dismissRow = (session: SessionView): void => {
+    moveFocus(neighbourOf(groups, session.id));
+    onDismiss(session);
+  };
+  const restoreRow = (session: SessionView): void => {
+    moveFocus(session.id);
+    onRestore(session);
+  };
   return (
     <section class="sessions" aria-labelledby={headingId}>
       <div class="section-head">
         <h2 id={headingId} ref={heading} tabindex={-1}>
           Sessions
         </h2>
-        <span class="section-aside num">{sessions.length}</span>
+        <span class="section-aside num">{listed.length}</span>
       </div>
-      {sessions.length === 0 ? (
-        <p class="empty">No sessions right now. Start Claude Code and its sessions appear here.</p>
-      ) : (
-        groupSessions(sessions).map((group) => (
-          <SessionGroup key={group.key} group={group} now={now} contextAlertPct={contextAlertPct} onOpen={onOpen} />
-        ))
+      {listed.length === 0 && (
+        <p class="empty">
+          {sessions.length === 0
+            ? 'No sessions right now. Start Claude Code and its sessions appear here.'
+            : 'All sessions are dismissed.'}
+        </p>
       )}
+      {groups.map((group) => (
+        <SessionGroup
+          key={group.key}
+          group={group}
+          now={now}
+          contextAlertPct={contextAlertPct}
+          onOpen={onOpen}
+          onDismiss={dismissRow}
+        />
+      ))}
+      <DismissedSessions
+        sessions={hidden(sessions, dismissed)}
+        now={now}
+        contextAlertPct={contextAlertPct}
+        onOpen={onOpen}
+        onRestore={restoreRow}
+      />
     </section>
   );
 }
