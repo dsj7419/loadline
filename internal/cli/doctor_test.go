@@ -261,7 +261,8 @@ func TestDoctor_NamesNoServerOnAnotherPortWithoutTheConfigsOwn(t *testing.T) {
 }
 
 // A project that names no account is a line of its own, which says what the
-// labels are, and the other checks still run.
+// labels are and how the default account gets one, and the other checks still
+// run.
 func TestDoctor_ReportsAProjectNamingNoAccount(t *testing.T) {
 	home := stopHome(t)
 	fallback := config.Defaults()
@@ -281,7 +282,8 @@ func TestDoctor_ReportsAProjectNamingNoAccount(t *testing.T) {
 
 	line, others, _ := strings.Cut(got.stdout, "\n")
 	want := "✖ config: invalid config " + path + `: projects[0].account "Nope" names no account; ` +
-		`the accounts with labels are "Main"; the checks below use the defaults`
+		`the accounts with labels are "Main"; to name the default account, add {"configDir": "~/.claude", "label": "Main 2"} to accounts; ` +
+		`the checks below use the defaults`
 	if got.code != 1 || line != want {
 		t.Errorf("doctor = %d, its first line:\n%s\nwant 1 and:\n%s", got.code, line, want)
 	}

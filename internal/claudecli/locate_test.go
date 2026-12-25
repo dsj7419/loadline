@@ -72,7 +72,7 @@ func TestLocate(t *testing.T) {
 	work := t.TempDir()
 	shimIn(t, work, "bin")
 	onPath, elsewhere := shimIn(t, t.TempDir()), shimIn(t, t.TempDir())
-	missing := filepath.Join(t.TempDir(), "claude")
+	missing, folder := filepath.Join(t.TempDir(), "claude"), t.TempDir()
 	tests := []struct {
 		name       string
 		configured string
@@ -81,6 +81,7 @@ func TestLocate(t *testing.T) {
 	}{
 		{name: "an absolute path", configured: elsewhere, want: elsewhere},
 		{name: "an absolute path with nothing there", configured: missing, want: missing},
+		{name: "a folder", configured: folder, wantErr: ErrFolderClaudePath},
 		{name: "nothing", configured: "", want: onPath},
 		{name: "a name", configured: "claude", want: onPath},
 		{name: "a file's whole name", configured: filepath.Base(onPath), want: onPath},

@@ -37,6 +37,18 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # Some tests ask go list what the program imports on other systems, which
+      # takes modules that this one never builds. With those here already, no test
+      # waits for the network, or fails with it.
+      - name: Fetch every module
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            go mod download && exit 0
+            echo "attempt $attempt failed" >&2
+            sleep 10
+          done
+          exit 1
       - name: Vet
         run: go vet ./...
       - name: Make a ReFS volume, and a volume without a drive letter

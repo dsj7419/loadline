@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/config"
@@ -37,6 +38,8 @@ const (
 	adviceLeadsBack    = "; set claudePath in config.json to the real claude, and restart the Loadline server if one is running"
 	adviceNoBatch      = "use Claude Code's native installer and set claudePath in config.json to its claude.exe"
 	adviceTypeIt       = "leave that argument out and type it in claude instead, or " + adviceNoBatch
+	adviceStdin        = "give the prompt on stdin, which claude -p reads"
+	adviceNoSettings   = "; put that back, or delete the link if there are none to share"
 	adviceNoPathPrefix = `write that path without the \\?\ in front, as C:\... or \\server\..., in claudePath in config.json or in the PATH entry that leads there`
 )
 
@@ -45,6 +48,9 @@ var (
 	// errLeadsBack does not name the claude. The one that start would find can
 	// be another by now, as a server goes on with the claudePath it began with.
 	errLeadsBack = errors.New("the claude that was run leads back to loadline start")
+	// errNoSettings is why start does not go on without the shared settings.
+	// They can hold deny rules, which the user would believe to be in force.
+	errNoSettings = errors.New("cannot find the settings that the accounts share")
 )
 
 // runStart runs claude with args in the account that the working folder is
@@ -164,11 +170,18 @@ func prepareStart(args []string) preparation {
 	}
 
 	p.plan, err = planStart(cfg, home, args)
-	if err != nil {
+	switch {
+	case errors.Is(err, errNoSettings):
+		return p.refuse(exitRefused, err)
+	case err != nil:
 		return p.refuse(exitRefused, p.withConfigFile(err))
 	}
 	if p.plan.By != startplan.ByNothing {
 		p.notices = append(p.notices, accountNotice(p.plan))
+	}
+	if p.plan.Replaced != "" {
+		p.notices = append(p.notices, fmt.Sprintf(
+			"your --settings takes the place of %s, so its permission rules and hooks don't apply here", p.plan.Replaced))
 	}
 	return p
 }
@@ -217,7 +230,7 @@ func planStart(cfg config.Config, home string, args []string) (startplan.Plan, e
 		Config:         cfg,
 		Home:           home,
 		Exists:         isFolder,
-		SharedSettings: sharedSettings(home),
+		SharedSettings: func() (string, error) { return sharedSettings(home) },
 		FoldEnv:        runtime.GOOS == "windows",
 	})
 	switch {
@@ -227,15 +240,15 @@ func planStart(cfg config.Config, home string, args []string) (startplan.Plan, e
 		return plan, nil
 	case typedErr != nil:
 		return startplan.Plan{}, fmt.Errorf(
-			"cannot find out which folder this is: %w; go to a folder that is there, or set %s to an account's label for this one start",
-			physicalErr, startplan.OverrideVar)
+			"cannot find out which folder this is: %w; go to a folder that is there, or set %s to an account's label for this one start%s",
+			physicalErr, startplan.OverrideVar, cfg.NameDefault(home))
 	case len(cfg.Projects) == 0:
 		return plan, nil
 	default:
 		return startplan.Plan{}, fmt.Errorf(
 			"cannot find out whether %s is a link into a project: %w; set %s to an account's label for this one start, "+
-				"or add the folder to projects in config.json with the account it should use, which can be the default one",
-			typed, physicalErr, startplan.OverrideVar)
+				"or add the folder to projects in config.json with the account it should use, which can be the default one%s",
+			typed, physicalErr, startplan.OverrideVar, cfg.NameDefault(home))
 	}
 }
 
@@ -248,14 +261,18 @@ func isFolder(path string) (bool, error) {
 }
 
 // sharedSettings returns the path of the default account's settings file, which
-// every account uses, or nothing when there is no such file. One that is there
-// and cannot be read is for claude to complain of.
-func sharedSettings(home string) string {
+// every account uses, or nothing when there is no such file. One that may well
+// be there, behind a link that leads nowhere, is an error (config.CheckAbsent).
+// One that is there and cannot be read is for claude to complain of.
+func sharedSettings(home string) (string, error) {
 	path := filepath.Join(home, ".claude", "settings.json")
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return ""
+	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		return path, nil
 	}
-	return path
+	if err := config.CheckAbsent(path); err != nil {
+		return "", fmt.Errorf("%w, %s: %w%s", errNoSettings, path, err, adviceNoSettings)
+	}
+	return "", nil
 }
 
 // accountNotice says which account plan runs claude in.
@@ -275,6 +292,7 @@ func accountNotice(plan startplan.Plan) string {
 func runClaude(p preparation, added int) (int, error) {
 	code, err := foreground.Run(p.claude, p.plan.Args, p.plan.Env)
 	refused, unsafe := errors.AsType[*foreground.BatchError](err)
+	_, longForBatch := errors.AsType[*foreground.BatchLineError](err)
 	switch {
 	case err == nil:
 		return code, nil
@@ -282,6 +300,10 @@ func runClaude(p preparation, added int) (int, error) {
 		return exitRefused, p.withConfigFile(adviseOnBatch(*refused, p.plan.Args[:added]))
 	case errors.Is(err, fs.ErrNotExist):
 		return exitNotFound, p.withConfigFile(fmt.Errorf("%w%s", err, adviceWrongPath))
+	case longForBatch:
+		return exitCannotRun, p.withConfigFile(fmt.Errorf("%w; %s, or %s", err, adviceStdin, adviceNoBatch))
+	case errors.Is(err, syscall.E2BIG):
+		return exitCannotRun, fmt.Errorf("%w; %s", err, adviceStdin)
 	default:
 		return exitCannotRun, err
 	}

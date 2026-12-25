@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -63,6 +64,34 @@ func (c Config) AccountByLabel(label string) (AccountSetting, error) {
 	return AccountSetting{}, fmt.Errorf("%s %w; the accounts with labels are %s", QuoteLabel(label), ErrNoSuchAccount, strings.Join(labels, ", "))
 }
 
+// NameDefault says how to give the default account a label, in words for the end
+// of an error that asks for an account's label: a user can have listed only the
+// accounts they added. When the default one has a label, it returns nothing.
+//
+// It compares keys and does not look at the disk, as every hook that finds a
+// fault in the projects asks it.
+func (c Config) NameDefault(home string) string {
+	usual := ResolveConfigDir("", home)
+	listed := slices.IndexFunc(c.Accounts, func(a AccountSetting) bool { return a.Dir(home) == usual })
+	switch {
+	case listed >= 0 && labelKey(c.Accounts[listed].Label) != "":
+		return ""
+	case listed >= 0:
+		return fmt.Sprintf("; to name the default account, give accounts[%d] a label", listed)
+	}
+	const name = "Main"
+	label := name
+	for n := 2; c.hasLabel(label); n++ {
+		label = fmt.Sprintf("%s %d", name, n)
+	}
+	return fmt.Sprintf(`; to name the default account, add {"configDir": "~/.claude", "label": %q} to accounts`, label)
+}
+
+func (c Config) hasLabel(label string) bool {
+	_, err := c.AccountByLabel(label)
+	return !errors.Is(err, ErrNoSuchAccount)
+}
+
 // labelKey returns the part of label that tells it from others, but for its
 // letter case.
 func labelKey(label string) string {
@@ -117,10 +146,13 @@ func (c Config) projectMap(home string) (*projectmap.Map, error) {
 			return nil, fmt.Errorf("projects[%d].path %w", i, err)
 		}
 		if strings.TrimSpace(project.Account) == "" {
-			return nil, fmt.Errorf("projects[%d].account must not be empty", i)
+			return nil, fmt.Errorf("projects[%d].account must not be empty%s", i, c.NameDefault(home))
 		}
 		account, err := c.AccountByLabel(project.Account)
 		if err != nil {
+			if errors.Is(err, ErrNoSuchAccount) {
+				err = fmt.Errorf("%w%s", err, c.NameDefault(home))
+			}
 			return nil, fmt.Errorf("projects[%d].account %w", i, err)
 		}
 		entries[i] = projectmap.Entry{Path: project.Path, Pattern: pattern, Account: account.Dir(home)}

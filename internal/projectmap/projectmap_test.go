@@ -307,6 +307,7 @@ func TestNew_Errors(t *testing.T) {
 		{name: "duplicate", entries: []Entry{to(accountA, "/x"), good, to(accountB, "/x")}, index: 2, want: ErrDuplicatePattern},
 		{name: "duplicate for the same account", entries: []Entry{to(accountA, "/x"), to(accountA, "/x")}, index: 1, want: ErrDuplicatePattern},
 		{name: "duplicate but for a trailing **", entries: []Entry{to(accountA, "/x"), to(accountB, "/x/**")}, index: 1, want: ErrDuplicatePattern},
+		{name: "duplicate but for a trailing ** on a root", entries: []Entry{to(accountA, "/"), to(accountB, "/**")}, index: 1, want: ErrDuplicatePattern},
 		{name: "duplicate but for two trailing **", entries: []Entry{to(accountA, "/x/**/**"), to(accountB, "/x")}, index: 1, want: ErrDuplicatePattern},
 		{name: "duplicate but for a second ** in a row", entries: []Entry{to(accountA, "/work/**/api"), to(accountB, "/work/**/**/api")}, index: 1, want: ErrDuplicatePattern},
 		{name: "duplicate but for separators", entries: []Entry{to(accountA, "/x/y"), to(accountB, "/x//y/")}, index: 1, want: ErrDuplicatePattern},
@@ -376,6 +377,16 @@ func stepLimit(entries []Entry, dir string) int {
 		limit += (utf8.RuneCountInString(e.Pattern) + 1) * (utf8.RuneCountInString(dir) + 1)
 	}
 	return limit
+}
+
+// The limit alone would not show a step that is not counted.
+func TestSegments_CoversCountsEachStep(t *testing.T) {
+	covered, steps := split("**/a").covers(split("x/a"))
+
+	// The ** is held against both names, and then the a, by one character each.
+	if want := 2 + 2*(1+1); !covered || steps != want {
+		t.Errorf("covers = %t in %d steps, want true in %d", covered, steps, want)
+	}
 }
 
 // Each pattern is one that makes a careless matcher go back over the path

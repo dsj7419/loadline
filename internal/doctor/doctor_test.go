@@ -636,6 +636,11 @@ func TestDoctor_OldClaudeFails(t *testing.T) {
 			want: "claudePath is not an absolute path: what to correct",
 		},
 		{
+			name: "a claudePath that is a folder",
+			err:  fmt.Errorf("%w: what to correct", claudecli.ErrFolderClaudePath),
+			want: "claudePath is a folder: what to correct",
+		},
+		{
 			name: "found through the working folder",
 			err:  fmt.Errorf("%w: what to correct", claudecli.ErrClaudeInWorkDir),
 			want: "refused to run a claude found through the working folder: what to correct",

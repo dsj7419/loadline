@@ -291,6 +291,87 @@ func TestStart_PassesTheSharedSettingsOnlyWhenThereAreSome(t *testing.T) {
 	checkRan(t, f.start(f.work, "fix the build"), want, "loadline: account Work (Client work)\n")
 }
 
+// Only the settings file itself says that there is none. One that start cannot
+// look at is there for all it knows, and claude says what is wrong with it.
+func TestStart_PassesSettingsThatItCannotLookAt(t *testing.T) {
+	f := newStartFixture(t)
+	hide(t, f.settingsFile())
+
+	checkRan(t, f.start(f.work), f.on(".claude-work", f.work), "loadline: account Work (Client work)\n")
+}
+
+// Claude Code takes the last --settings and nothing of any other, so the user's
+// own drops the shared one, its deny rules too.
+func TestStart_SaysWhenTheUsersSettingsReplaceTheSharedOnes(t *testing.T) {
+	const account = "loadline: account Work (Client work)\n"
+	f := newStartFixture(t)
+	replaced := account + "loadline: your --settings takes the place of " + f.settingsFile() + ", so its permission rules and hooks don't apply here\n"
+	replacing := [][]string{
+		{"--settings", "own.json"},
+		{"--settings=own.json"},
+		{`--settings={"model":"example"}`, "-p", "x"},
+		{"-p", "x", "--settings", "own.json", "--settings=other.json"},
+		{"--settings="},
+		{"--settings"},
+		{"--", "--settings"},
+	}
+	for _, args := range replacing {
+		checkRan(t, f.start(f.work, args...), f.on(".claude-work", f.work, args...), replaced)
+		// Nothing is dropped where start adds nothing.
+		checkRan(t, f.start(f.main, args...), plain(f.main, args...), "loadline: account Main\n")
+		checkRan(t, f.start(f.none, args...), plain(f.none, args...), "")
+	}
+	for _, args := range [][]string{{"--setting-sources", "user"}, {"--setting", "own.json"}, {"--settingsfile"}, {"-settings"}, {"-p", "what does --settings do"}} {
+		checkRan(t, f.start(f.work, args...), f.on(".claude-work", f.work, args...), account)
+	}
+
+	f.remove(f.settingsFile())
+	for _, args := range replacing {
+		want := f.on(".claude-work", f.work)
+		want.Args = args
+		checkRan(t, f.start(f.work, args...), want, account)
+	}
+}
+
+// The shared settings are there for all the user knows, with their deny rules.
+func TestStart_SharedSettingsBehindABrokenLink(t *testing.T) {
+	for kind, link := range settingsLinks {
+		t.Run(kind, func(t *testing.T) {
+			f := newStartFixture(t)
+			broken, target := link(t, f)
+			checkRan(t, f.start(f.work), f.on(".claude-work", f.work), "loadline: account Work (Client work)\n")
+			moved := target + "-moved"
+			if err := os.Rename(target, moved); err != nil {
+				t.Fatal(err)
+			}
+
+			want := "loadline: cannot find the settings that the accounts share, " + f.settingsFile() + ": " + broken + " is a link, and its target is not there; " +
+				"put that back, or delete the link if there are none to share\n"
+			got := f.start(f.work)
+			checkRefused(t, got, 125, want)
+			if got.stderr != want {
+				t.Errorf("start said\n%s\nwant only\n%s", got.stderr, want)
+			}
+
+			// Who doesn't get them does not need them.
+			checkRan(t, f.start(f.main), plain(f.main), "loadline: account Main\n")
+			checkRan(t, f.start(f.none), plain(f.none), "")
+
+			// The advice, one half and then the other.
+			if err := os.Rename(moved, target); err != nil {
+				t.Fatal(err)
+			}
+			checkRan(t, f.start(f.work), f.on(".claude-work", f.work), "loadline: account Work (Client work)\n")
+			if err := os.Remove(broken); err != nil {
+				t.Fatal(err)
+			}
+			without := f.on(".claude-work", f.work)
+			without.Args = nil
+			checkRan(t, f.start(f.work), without, "loadline: account Work (Client work)\n")
+		})
+	}
+}
+
 func TestStart_PassesClaudesExitCode(t *testing.T) {
 	codes := map[string]int{"0": 0, "3": 3, "125": 125, "255": 255}
 	if runtime.GOOS == "windows" {
@@ -416,6 +497,23 @@ func TestStart_ClaudeThatGoesOnceItIsFound(t *testing.T) {
 
 	f.checkAdvised(f.startAs(asRobbed, f.work), 127,
 		"; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH", gone)
+}
+
+func TestStart_AClaudePathThatIsAFolder(t *testing.T) {
+	f := newStartFixture(t)
+	folder := f.folder("tools", "claude")
+	f.configure(map[string]any{"claudePath": folder})
+
+	f.checkAdvised(f.start(f.work), 126, "; set it in the Loadline config to the absolute path of claude itself", "loadline: claudePath is a folder: "+folder)
+}
+
+// No system takes an argument this long.
+func TestStart_ACommandLineThatIsTooLong(t *testing.T) {
+	f := newStartFixture(t)
+
+	got := f.startAs(asWordy, f.work, "-p")
+
+	checkRefused(t, got, 126, "loadline: start "+claudeStandIn(t)+": ", "too long; give the prompt on stdin, which claude -p reads\n")
 }
 
 func TestStart_ClaudeThatCannotRun(t *testing.T) {

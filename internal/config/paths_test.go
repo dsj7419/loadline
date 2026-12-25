@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -97,6 +98,40 @@ func TestDefaultPaths_CreatesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
 		t.Errorf("DefaultPaths touched %s (stat error: %v), want it left alone", home, err)
+	}
+}
+
+// The paths of one folder that the command and the polls can meet are tried
+// where they run claude. Here is what must not pass for one.
+func TestSameConfigDir(t *testing.T) {
+	top := t.TempDir()
+	usual, work, gone := makeFolder(t, top, ".claude"), makeFolder(t, top, ".claude-work"), filepath.Join(top, "gone")
+	linked := filepath.Join(top, "linked")
+	linkTo(t, linked, usual)
+	key := func(path string) domain.ConfigDir { return config.ResolveConfigDir(path, top) }
+
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{usual, usual, true},
+		{linked, usual, true},
+		{usual, linked, true},
+		{linked, work, false},
+		{work, usual, false},
+		{gone, gone, true},
+		{gone, usual, false},
+		{usual, gone, false},
+		{gone, filepath.Join(top, "gone too"), false},
+	} {
+		if got := config.SameConfigDir(key(tc.a), key(tc.b)); got != tc.want {
+			t.Errorf("SameConfigDir(%q, %q) = %t, want %t", tc.a, tc.b, got, tc.want)
+		}
+	}
+
+	config.SetFinalPath(t, func(string) (string, error) { return "", errors.New("made-up fault of the drive") })
+	if !config.SameConfigDir(key(usual), key(usual)) || config.SameConfigDir(key(linked), key(usual)) {
+		t.Error("with folders that cannot be looked at, SameConfigDir goes by more than the keys")
 	}
 }
 
