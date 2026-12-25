@@ -61,6 +61,7 @@ const accountDefaults = {
   spendMonthUSD: 0,
   budgetUSD: 0,
   credits: null,
+  valuePerPct: null,
   models: [],
   modelsWeek: [],
 };

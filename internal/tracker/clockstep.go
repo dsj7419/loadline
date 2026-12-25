@@ -43,9 +43,17 @@ func notAhead(at, now time.Time) time.Time {
 	return at
 }
 
+// earlier returns the earlier of a and b.
+func earlier(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
 // rebase moves every time the tracker holds by d, unset ones aside, and
-// reports each session and account to the Recorder as it then stands. Usage
-// stays on the local day its calls were made on.
+// reports each session, account and value base to the Recorder as it then
+// stands. Usage stays on the local day its calls were made on.
 func (t *Tracker) rebase(d time.Duration) {
 	for _, id := range slices.Sorted(maps.Keys(t.sessions)) {
 		e := t.sessions[id]
@@ -60,7 +68,7 @@ func (t *Tracker) rebase(d time.Duration) {
 	for _, dir := range slices.Sorted(maps.Keys(t.accounts)) {
 		entry := t.accounts[dir]
 		entry.shift(d)
-		t.rec.AccountChanged(entry.account)
+		t.rec.AccountChanged(entry.account, entry.value.begun())
 	}
 	t.usage.shift(d)
 	t.pending.shift(d)
@@ -68,9 +76,10 @@ func (t *Tracker) rebase(d time.Duration) {
 }
 
 // shift moves the times the account was probed and observed at, those its
-// windows' readings were taken at, and the times of the calls and report its
-// credits are worked out from, by d. Reset times stay as they are: Claude
-// Code reports them from the service's clock.
+// windows' readings were taken at, the times of the calls and report its
+// credits are worked out from, and those of the readings its value per percent
+// is counted between, by d. Reset times stay as they are: Claude Code reports
+// them from the service's clock.
 func (a *accountEntry) shift(d time.Duration) {
 	a.account.ProbedAt = shifted(a.account.ProbedAt, d)
 	a.account.Limits.ObservedAt = shifted(a.account.Limits.ObservedAt, d)
@@ -83,6 +92,7 @@ func (a *accountEntry) shift(d time.Duration) {
 		}
 	}
 	a.credits.shift(d)
+	a.value = a.value.dated(func(at time.Time) time.Time { return shifted(at, d) })
 }
 
 func (b *usageBook) shift(d time.Duration) {

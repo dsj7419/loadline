@@ -794,10 +794,68 @@ func TestSQLite_PruneForgetsASpanOnCreditsThatClosedBeforeTheCut(t *testing.T) {
 	}
 }
 
+// baseUntil is a value base of a window that resets at resetsAt, with another
+// figure in each of its fields.
+func baseUntil(resetsAt time.Time, spendUSD float64) tracker.ValueBase {
+	return tracker.ValueBase{
+		Reading:    domain.Sample{At: at(-3 * days), UsedPct: 30.5, ResetsAt: resetsAt},
+		SpendUSD:   spendUSD,
+		Latest:     tracker.CountedReading{At: at(-2 * days), FreshAs: at(-2*days - 7), UsedPct: 41.25},
+		WaitingUSD: 0.75,
+	}
+}
+
+// A value base is kept as it was last reported, and goes once its window reset
+// before the cut, however old its reading is.
+func TestSQLite_ValueBasesRoundTripAndPrune(t *testing.T) {
+	s, _ := openStore(t)
+	first := domain.Sample{At: at(-9 * days), UsedPct: 12, ResetsAt: at(-60)}
+	must(t, s.SetValueBase(t.Context(), dirA, tracker.ValueBase{Reading: first, Latest: tracker.CountedReading{At: first.At, FreshAs: at(-9*days - 7), UsedPct: 12}}))
+	must(t, s.SetValueBase(t.Context(), dirA, baseUntil(at(0), 2.5)))
+	must(t, s.SetValueBase(t.Context(), dirB, baseUntil(at(-1), 4)))
+
+	want := map[domain.ConfigDir]tracker.ValueBase{dirA: baseUntil(at(0), 2.5), dirB: baseUntil(at(-1), 4)}
+	if got := load(t, s, at(0)).ValueBases; !reflect.DeepEqual(got, want) {
+		t.Errorf("value bases\n got %+v\nwant %+v", got, want)
+	}
+
+	must(t, s.Prune(t.Context(), at(0)))
+
+	delete(want, dirB)
+	if got := load(t, s, at(0)).ValueBases; !reflect.DeepEqual(got, want) {
+		t.Errorf("value bases after the prune\n got %+v\nwant %+v", got, want)
+	}
+}
+
+// SQLite holds an infinite amount as readily as any other. Added to, it would
+// come out as the largest number there is, and be shown.
+func TestSQLite_LeavesOutAValueBaseThatIsNotFinite(t *testing.T) {
+	for _, column := range []string{"used_pct", "latest_used_pct", "spend_usd", "waiting_usd"} {
+		for _, amount := range []string{"9e999", "-9e999"} {
+			t.Run(column+" "+amount, func(t *testing.T) {
+				s, path := openStore(t)
+				kept := baseUntil(at(5*days), 2.5)
+				must(t, s.SetValueBase(t.Context(), dirA, baseUntil(at(5*days), 1.25)))
+				must(t, s.SetValueBase(t.Context(), dirB, kept))
+				execDB(t, rawDB(t, path), `UPDATE value_bases SET `+column+` = `+amount+` WHERE dir = '`+string(dirA)+`'`)
+
+				got, skipped, err := s.Load(t.Context(), at(0))
+				must(t, err)
+
+				if want := map[domain.ConfigDir]tracker.ValueBase{dirB: kept}; !reflect.DeepEqual(got.ValueBases, want) || skipped != (store.Skipped{Others: 1}) {
+					t.Errorf("value bases %+v, skipped %+v, want %+v and the other one skipped", got.ValueBases, skipped, want)
+				}
+			})
+		}
+	}
+}
+
 func TestSQLite_MigrationsIdempotent(t *testing.T) {
 	s, path := openStore(t)
 	must(t, s.UpsertSession(t.Context(), sessionAt(s1, domain.StateWorking, 0)))
 	must(t, s.AddUsage(t.Context(), dirA, domain.APIRequest{At: at(5), Session: s1, Model: opus, CostUSD: 1, DurationMS: 30_000}))
+	base := baseUntil(at(5*days), 1)
+	must(t, s.SetValueBase(t.Context(), dirA, base))
 	must(t, s.Close())
 	first := userVersion(t, rawDB(t, path))
 
@@ -813,6 +871,9 @@ func TestSQLite_MigrationsIdempotent(t *testing.T) {
 	}
 	if len(got.Usage) != 1 || !got.Usage[0].BeganAt.Equal(at(-25)) {
 		t.Errorf("usage %+v after reopening, want the call begun at %v", got.Usage, at(-25))
+	}
+	if got.ValueBases[dirA] != base {
+		t.Errorf("value base %+v after reopening, want %+v", got.ValueBases[dirA], base)
 	}
 }
 

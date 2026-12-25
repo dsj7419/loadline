@@ -81,9 +81,9 @@ func (r *AsyncRecorder) SessionChanged(s domain.Session) {
 // AccountChanged implements tracker.Recorder. Each upsert replaces the
 // account's row, so however often the account is reported it is stored
 // once.
-func (r *AsyncRecorder) AccountChanged(a domain.Account) {
+func (r *AsyncRecorder) AccountChanged(a domain.Account, counted *tracker.ValueBase) {
 	a.Limits = ownLimits(a.Limits)
-	r.enqueue(func(ctx context.Context, tx *sql.Tx) error { return upsertAccount(ctx, tx, a) })
+	r.enqueue(withValueBase(a.Dir, counted, func(ctx context.Context, tx *sql.Tx) error { return upsertAccount(ctx, tx, a) }))
 }
 
 // LimitSampled implements tracker.Recorder.
@@ -108,8 +108,29 @@ func ownWindow(w *domain.Window) *domain.Window {
 }
 
 // UsageRecorded implements tracker.Recorder.
-func (r *AsyncRecorder) UsageRecorded(dir domain.ConfigDir, req domain.APIRequest) {
-	r.enqueue(func(ctx context.Context, tx *sql.Tx) error { return addUsage(ctx, tx, dir, req) })
+func (r *AsyncRecorder) UsageRecorded(dir domain.ConfigDir, req domain.APIRequest, counted *tracker.ValueBase) {
+	r.enqueue(withValueBase(dir, counted, func(ctx context.Context, tx *sql.Tx) error { return addUsage(ctx, tx, dir, req) }))
+}
+
+// withValueBase returns w and the storing of dir's value base as one change,
+// so that no batch, failure or crash comes between them, or w alone when
+// counted is nil.
+func withValueBase(dir domain.ConfigDir, counted *tracker.ValueBase, w write) write {
+	if counted == nil {
+		return w
+	}
+	base := *counted
+	return func(ctx context.Context, tx *sql.Tx) error {
+		if err := w(ctx, tx); err != nil {
+			return err
+		}
+		return setValueBase(ctx, tx, dir, base)
+	}
+}
+
+// ValueBaseSet implements tracker.Recorder.
+func (r *AsyncRecorder) ValueBaseSet(dir domain.ConfigDir, base tracker.ValueBase) {
+	r.enqueue(func(ctx context.Context, tx *sql.Tx) error { return setValueBase(ctx, tx, dir, base) })
 }
 
 // Dropped returns how many changes were dropped, because the queue was full

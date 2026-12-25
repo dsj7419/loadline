@@ -86,11 +86,14 @@ type Config struct {
 // session that lacks one and drops such a transition, so the view never shows
 // a zero time.
 type Restored struct {
-	Accounts  []domain.Account
-	Sessions  []domain.Session
-	Samples   map[domain.ConfigDir]domain.WindowSamples
-	Usage     []UsageRow
-	Timelines map[domain.SessionID][]domain.Transition
+	Accounts []domain.Account
+	Sessions []domain.Session
+	Samples  map[domain.ConfigDir]domain.WindowSamples
+	Usage    []UsageRow
+	// ValueBases are where the count behind each account's value per percent
+	// had come to.
+	ValueBases map[domain.ConfigDir]ValueBase
+	Timelines  map[domain.SessionID][]domain.Transition
 }
 
 // sessionEntry is a session and what the tracker keeps alongside it.
@@ -269,7 +272,7 @@ func (t *Tracker) SetAccount(a domain.Account) {
 	}
 	after := entry.account
 	if isNew || !sameIdentity(before, after) {
-		t.rec.AccountChanged(after)
+		t.rec.AccountChanged(after, nil)
 	}
 	if isNew || t.shownDifferently(before, after) {
 		t.changed()
@@ -286,7 +289,7 @@ func (t *Tracker) AddAccounts(dirs []domain.ConfigDir) {
 	added := false
 	for _, dir := range dirs {
 		if entry, isNew := t.accountEntry(dir); isNew {
-			t.rec.AccountChanged(entry.account)
+			t.rec.AccountChanged(entry.account, nil)
 			added = true
 		}
 	}
@@ -339,6 +342,14 @@ func (t *Tracker) Restore(s Restored) {
 		t.usage.add(row.Dir, row.Session, row.Model, row.Minute, usageOfRow(row))
 		if entry, ok := t.accounts[row.Dir]; ok {
 			entry.credits.recordCall(row.began(), row.CostUSD)
+		}
+	}
+	for dir, base := range s.ValueBases {
+		entry, _ := t.accountEntry(dir)
+		if !entry.value.hasBegun() {
+			// A time in the future is from before the clock was set right, and
+			// until it came, no call or reading would count.
+			entry.value = base.dated(func(at time.Time) time.Time { return earlier(at, now) })
 		}
 	}
 
@@ -547,9 +558,13 @@ func (t *Tracker) observeStatus(st domain.Status, session *sessionEntry) {
 // the account it came from.
 func (t *Tracker) observeLimits(dir domain.ConfigDir, l domain.Limits, freshAs time.Time) {
 	entry := t.account(dir)
+	counted := entry.countReading(l, freshAs)
 	moved, sampled := entry.observe(l, freshAs)
-	if moved {
-		t.rec.AccountChanged(entry.account)
+	switch {
+	case moved:
+		t.rec.AccountChanged(entry.account, counted)
+	case counted != nil:
+		t.rec.ValueBaseSet(dir, *counted)
 	}
 	if sampled.FiveHour != nil || sampled.SevenDay != nil {
 		t.rec.LimitSampled(dir, sampled)
@@ -572,11 +587,12 @@ func (t *Tracker) attach(s *sessionEntry, r domain.APIRequest) {
 	dir := s.session.Dir
 	entry := t.account(dir)
 	t.usage.add(dir, r.Session, r.Model, r.At, usageOf(r))
-	entry.credits.recordCall(domain.StartOf(ended, r.DurationMS), r.CostUSD)
-	t.rec.UsageRecorded(dir, r)
+	began := domain.StartOf(ended, r.DurationMS)
+	entry.credits.recordCall(began, r.CostUSD)
+	t.rec.UsageRecorded(dir, r, entry.countCall(began, ended, r.CostUSD, t.newest))
 	if entry.account.Email == "" && r.Email != "" {
 		entry.account.Email = r.Email
-		t.rec.AccountChanged(entry.account)
+		t.rec.AccountChanged(entry.account, nil)
 	}
 }
 
@@ -584,7 +600,7 @@ func (t *Tracker) attach(s *sessionEntry, r domain.APIRequest) {
 func (t *Tracker) account(dir domain.ConfigDir) *accountEntry {
 	entry, isNew := t.accountEntry(dir)
 	if isNew {
-		t.rec.AccountChanged(entry.account)
+		t.rec.AccountChanged(entry.account, nil)
 	}
 	return entry
 }

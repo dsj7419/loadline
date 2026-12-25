@@ -140,6 +140,15 @@ type limitSample struct {
 type usageRecord struct {
 	dir     domain.ConfigDir
 	request domain.APIRequest
+	counted *tracker.ValueBase
+}
+
+// valueBase is a value base as it was reported: with the account in dir when
+// that changed too, or alone.
+type valueBase struct {
+	dir   domain.ConfigDir
+	base  tracker.ValueBase
+	alone bool
 }
 
 type fakeRecorder struct {
@@ -148,6 +157,7 @@ type fakeRecorder struct {
 	accounts []domain.Account
 	samples  []limitSample
 	usage    []usageRecord
+	bases    []valueBase
 }
 
 func (r *fakeRecorder) SessionChanged(s domain.Session) {
@@ -156,10 +166,13 @@ func (r *fakeRecorder) SessionChanged(s domain.Session) {
 	r.sessions = append(r.sessions, s)
 }
 
-func (r *fakeRecorder) AccountChanged(a domain.Account) {
+func (r *fakeRecorder) AccountChanged(a domain.Account, counted *tracker.ValueBase) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.accounts = append(r.accounts, a)
+	if counted != nil {
+		r.bases = append(r.bases, valueBase{dir: a.Dir, base: *counted})
+	}
 }
 
 func (r *fakeRecorder) LimitSampled(dir domain.ConfigDir, l domain.Limits) {
@@ -168,10 +181,22 @@ func (r *fakeRecorder) LimitSampled(dir domain.ConfigDir, l domain.Limits) {
 	r.samples = append(r.samples, limitSample{dir, l})
 }
 
-func (r *fakeRecorder) UsageRecorded(dir domain.ConfigDir, req domain.APIRequest) {
+func (r *fakeRecorder) UsageRecorded(dir domain.ConfigDir, req domain.APIRequest, counted *tracker.ValueBase) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.usage = append(r.usage, usageRecord{dir, req})
+	r.usage = append(r.usage, usageRecord{dir, req, counted})
+}
+
+func (r *fakeRecorder) ValueBaseSet(dir domain.ConfigDir, base tracker.ValueBase) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.bases = append(r.bases, valueBase{dir: dir, base: base, alone: true})
+}
+
+func (r *fakeRecorder) valueBases() []valueBase {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.bases)
 }
 
 func (r *fakeRecorder) recorded() (sessions []domain.Session, accounts []domain.Account, samples []limitSample, usage []usageRecord) {
@@ -1213,7 +1238,7 @@ func TestTracker_RecorderCalled(t *testing.T) {
 		samples[0].limits.SevenDay == nil || samples[0].limits.SevenDay.UsedPct != 50 {
 		t.Errorf("samples recorded %+v, want the seven-day window at 50%%", samples)
 	}
-	if len(usage) != 1 || usage[0] != (usageRecord{dirA, req}) {
+	if len(usage) != 1 || usage[0] != (usageRecord{dir: dirA, request: req}) {
 		t.Errorf("usage recorded %+v, want the request under %s", usage, dirA)
 	}
 }

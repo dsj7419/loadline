@@ -98,6 +98,12 @@ export type AccountView = {
    * on credits now.
    */
   readonly credits: CreditsView | null;
+  /**
+   * Null unless the account is a subscription, and enough of its current
+   * weekly window has been used, since a first reading whose age is known, to
+   * estimate from.
+   */
+  readonly valuePerPct: ValuePerPctView | null;
   readonly models: readonly ModelTotal[];
   readonly modelsWeek: readonly ModelTotal[];
 };
@@ -117,6 +123,18 @@ export type CreditsView = {
   /** The account is at a plan limit and working on credits. */
   readonly active: boolean;
   readonly source: CreditSource;
+};
+
+/**
+ * An estimate of what one percent of an account's own week is worth, in US
+ * dollars at list prices: the list price of its calls between the reading of
+ * the week at since and the latest one, over the percent used between them.
+ * It reads low when the account is also used where Loadline does not see it.
+ */
+export type ValuePerPctView = {
+  readonly usd: number;
+  /** Null when the time is not one the API can hold. */
+  readonly since: Timestamp | null;
 };
 
 /** One rate-limit window. */
