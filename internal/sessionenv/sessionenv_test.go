@@ -16,6 +16,7 @@ func TestStrip_TakesOutTheSessionsClaudeVariables(t *testing.T) {
 		"CLAUDE_CODE_USE_VERTEX=1",
 		"CLAUDE_PID=4242",
 		"CLAUDECODE=1",
+		"LOADLINE_STARTS=1",
 		"OTEL_EXPORTER_OTLP_LOGS_HEADERS=x-loadline-token=canary",
 		"OTEL_LOGS_EXPORTER=otlp",
 		"HOME=/home/x",
@@ -39,6 +40,7 @@ func TestStrip_KeepsTheRestOfTheUsersEnvironment(t *testing.T) {
 		"GOOGLE_APPLICATION_CREDENTIALS=/home/x/gcloud.json",
 		"AZURE_CLIENT_SECRET=azure-canary",
 		"LOADLINE_HOME=/srv/loadline",
+		"LOADLINE_STARTS_KEPT=1",
 		"MY_CLAUDE_NOTES=kept",
 		"CLAUDE=kept",
 		"CLAUDEX=kept",
@@ -94,7 +96,7 @@ func TestStrip_KeepsTheGitBashPath(t *testing.T) {
 }
 
 func TestStrip_KeyCase(t *testing.T) {
-	base := []string{"anthropic_api_key=a", "Claude_Config_Dir=b", "ClaudeCode=1", "otel_service_name=c", "PATH=/bin"}
+	base := []string{"anthropic_api_key=a", "Claude_Config_Dir=b", "ClaudeCode=1", "otel_service_name=c", "Loadline_Starts=1", "PATH=/bin"}
 
 	if got, want := strip(base, true), []string{"PATH=/bin"}; !slices.Equal(got, want) {
 		t.Errorf("case-insensitive Strip = %q, want %q", got, want)
