@@ -91,6 +91,26 @@ var migrations = []string{
 	`ALTER TABLE usage_minutes ADD COLUMN began_at INTEGER;
 
 	PRAGMA user_version = 2;`,
+
+	// A row is where the count behind an account's value per percent stands:
+	// the weekly reading it began at, the latest one it has counted, with when
+	// the response behind that came, and what the calls between the two and
+	// those since the latest cost. A sum over usage_minutes cannot give those
+	// costs back: calls from before and after a reading share its minute, and
+	// one made on credits can share a row with one that was not.
+	`CREATE TABLE value_bases (
+		dir             TEXT PRIMARY KEY,
+		resets_at       INTEGER NOT NULL,
+		at              INTEGER NOT NULL,
+		used_pct        REAL NOT NULL,
+		latest_at       INTEGER NOT NULL,
+		latest_fresh_as INTEGER NOT NULL,
+		latest_used_pct REAL NOT NULL,
+		spend_usd       REAL NOT NULL,
+		waiting_usd     REAL NOT NULL
+	) STRICT;
+
+	PRAGMA user_version = 3;`,
 }
 
 const readVersionSQL = `PRAGMA user_version`

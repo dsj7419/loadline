@@ -16,6 +16,7 @@ import {
   type Timestamp,
   type TransitionView,
   type Unrecognised,
+  type ValuePerPctView,
   type View,
   type WindowView,
 } from './types';
@@ -104,6 +105,11 @@ const creditsView = shape<CreditsView>({
   source: oneOf(creditSources),
 });
 
+const valuePerPctView = shape<ValuePerPctView>({
+  usd: finite,
+  since: nullable(timestamp),
+});
+
 const accountView = shape<AccountView>({
   dir: text,
   label: text,
@@ -118,6 +124,7 @@ const accountView = shape<AccountView>({
   spendMonthUSD: finite,
   budgetUSD: finite,
   credits: nullable(creditsView),
+  valuePerPct: nullable(valuePerPctView),
   models: listOf(modelTotal),
   modelsWeek: listOf(modelTotal),
 });

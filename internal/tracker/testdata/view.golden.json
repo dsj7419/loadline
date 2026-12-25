@@ -39,6 +39,10 @@
         "active": true,
         "source": "estimate"
       },
+      "valuePerPct": {
+        "usd": 0.0625,
+        "since": "2026-11-21T07:00:00Z"
+      },
       "models": [
         {
           "model": "Opus 5.5",
@@ -119,6 +123,7 @@
         "active": false,
         "source": "reported"
       },
+      "valuePerPct": null,
       "models": [
         {
           "model": "Sonnet 5.5",
@@ -156,6 +161,7 @@
       "spendMonthUSD": 0,
       "budgetUSD": 0,
       "credits": null,
+      "valuePerPct": null,
       "models": [],
       "modelsWeek": []
     },
@@ -173,6 +179,7 @@
       "spendMonthUSD": 0,
       "budgetUSD": 0,
       "credits": null,
+      "valuePerPct": null,
       "models": [],
       "modelsWeek": []
     },
@@ -204,6 +211,7 @@
         "active": true,
         "source": "unrecorded"
       },
+      "valuePerPct": null,
       "models": [
         {
           "model": "Sonnet 5.5",
@@ -241,6 +249,7 @@
       "spendMonthUSD": 1.5,
       "budgetUSD": 0,
       "credits": null,
+      "valuePerPct": null,
       "models": [],
       "modelsWeek": []
     }

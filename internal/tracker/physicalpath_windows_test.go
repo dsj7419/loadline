@@ -1,7 +1,6 @@
 package tracker_test
 
 import (
-	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -13,10 +12,7 @@ var links = []link{{name: "junction", to: junctionTo}, {name: "subst drive", to:
 func junctionTo(t *testing.T, folder, top string) string {
 	t.Helper()
 	path := filepath.Join(top, "shortcut")
-	//nolint:gosec // G204: the paths are the test's own temporary folders
-	if out, err := exec.CommandContext(t.Context(), "cmd", "/c", "mklink", "/J", path, folder).CombinedOutput(); err != nil {
-		t.Fatalf("mklink /J: %v %s", err, out)
-	}
+	fspermtest.Junction(t, path, folder)
 	return path
 }
 

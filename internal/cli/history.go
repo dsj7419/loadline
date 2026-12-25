@@ -112,7 +112,7 @@ func (h *history) restore(ctx context.Context, t *tracker.Tracker) *history {
 		return nil
 	}
 	if skipped != (store.Skipped{}) {
-		h.log.Warn("history rows skipped: this version cannot read them and leaves them as they are; a newer loadline may be able to read them",
+		h.log.Warn("history rows skipped: this version cannot read them; it leaves those of accounts and sessions as they are, and a newer loadline may be able to read them",
 			"accounts", skipped.Accounts, "sessions", skipped.Sessions, "others", skipped.Others)
 	}
 	// Recording begins before the restore, which records nothing itself, so

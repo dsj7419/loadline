@@ -1,7 +1,8 @@
 // Package store keeps what the tracker learns across restarts: accounts,
-// sessions and their state changes, rate-limit samples and per-minute usage,
-// in a SQLite database. It holds figures and names only, never a prompt, a
-// response or anything a tool read or wrote.
+// sessions and their state changes, rate-limit samples, per-minute usage and
+// what each account's value per percent is counted from, in a SQLite database.
+// It holds figures and names only, never a prompt, a response or anything a
+// tool read or wrote.
 //
 // SQLite writes to the database through AsyncRecorder, which the tracker
 // reports each change to, and Load gives the tracker back what a new run

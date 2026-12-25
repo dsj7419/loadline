@@ -234,6 +234,9 @@ place: once the server has stopped, which `loadline stop` does at once and the s
   outside the binary and runs under a strict content security policy.
 - **Stored history.** The server keeps accounts, sessions, state changes, rate-limit samples and
   per-minute token and cost totals in a SQLite database in the data directory, for `retentionDays`.
+  For each account with a weekly limit it also keeps two readings of one week's usage, the first and
+  the latest it counts, and the list-price cost of the calls since the first, until `retentionDays`
+  after that week has reset.
 - **The dashboard's browser profile.** A Chromium-family browser named in `browser`, by its name
   or by the path of its executable, opens the dashboard's app window in a profile of its own,
   `browser` in the data directory, unless `browserProfile` is `default`. There the browser keeps
