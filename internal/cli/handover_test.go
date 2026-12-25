@@ -1131,16 +1131,67 @@ func TestInstall_LeavesTheOldServerWhenAProgramOnTheNewPortHangsUpOrGreets(t *te
 	}
 }
 
-// A port that refuses connections may still take no server: a program can
-// have it and not listen, and Windows reserves some. So install tries it
+// A port where nothing takes a connection may still take no server: a program
+// can have it and not listen, and Windows reserves some. So install tries it
 // before it stops the old server, which would leave none running.
 func TestInstall_LeavesTheOldServerWhenTheNewPortTakesNone(t *testing.T) {
 	_, dir, old, port := portChangeHome(t, ownerSettings)
-	connectOutFrom(t, port)
+	// macOS leaves a connection to a port held like this unanswered, and
+	// net/http goes on with it once install has given up. It ends when the
+	// port is free, so the test waits for that after it has let go of it.
+	var connecting sync.WaitGroup
+	t.Cleanup(connecting.Wait)
+	ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
+		ConnectStart: func(string, string) { connecting.Add(1) },
+		ConnectDone:  func(string, string, error) { connecting.Done() },
+	})
+	bindOnly(t, port)
 	noStarts(t)
+
+	got := runIn(ctx, "install", "--config-dir", dir, "--yes")
+
+	assertLeftForThePort(t, got, old, port)
+}
+
+// Whether a port that a program only connects out from takes a server is for
+// the system to say: macOS lets one listen there, Windows and Linux do not.
+// Install tries the port as a server would, so it does what the system allows.
+func TestInstall_MovesTheServerToAPortAProgramConnectsFromWhereTheSystemAllows(t *testing.T) {
+	_, dir, old, port := portChangeHome(t, ownerSettings)
+	connectOutFrom(t, port)
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	allowed := err == nil
+	if allowed {
+		_ = listener.Close()
+	}
+	if want := runtime.GOOS == "darwin"; allowed != want {
+		t.Fatalf("listening on a port that a program connects from: %v; want it allowed on %s: %t", err, runtime.GOOS, want)
+	}
+	if !allowed {
+		noStarts(t)
+		assertLeftForThePort(t, run(t, "install", "--config-dir", dir, "--yes"), old, port)
+		return
+	}
+	cli.SetServerSpawn(t, func(string, ...string) error {
+		fakeAt(t, port, named("0.2.0-test"))
+		return nil
+	})
 
 	got := run(t, "install", "--config-dir", dir, "--yes")
 
+	want := fmt.Sprintf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", old.port, port)
+	if got.code != 0 || got.stderr != "" || !strings.Contains(got.stdout, want) {
+		t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
+	}
+	if n := old.stopsAsked(); n != 1 {
+		t.Errorf("the old server was asked to stop %d times, want once", n)
+	}
+}
+
+// assertLeftForThePort fails the test unless install, which ended as got, left
+// old running because port, the configured one, takes no server.
+func assertLeftForThePort(t *testing.T, got result, old *fakeLoadline, port int) {
+	t.Helper()
 	want := fmt.Sprintf("loadline: another program has the configured port %d, so no server can start there, and the Loadline server on port %d was left running; "+
 		"to move it, set another port in the config, then run loadline install again\n", port, old.port)
 	if got.code != 1 || got.stderr != want {
