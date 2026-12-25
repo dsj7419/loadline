@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/store"
+	"github.com/dsj7419/loadline/internal/tracker"
 )
 
 // queueSize is how many records an AsyncRecorder holds while it writes, and
@@ -127,7 +128,7 @@ func TestAsyncRecorder_NeverBlocksWhenFull(t *testing.T) {
 	go func() {
 		defer close(recorded)
 		for range total {
-			rec.UsageRecorded(dirA, modelCall(0))
+			rec.UsageRecorded(dirA, modelCall(0), nil)
 		}
 	}()
 	select {
@@ -163,10 +164,10 @@ func TestAsyncRecorder_CloseFlushes(t *testing.T) {
 	account, session := fullAccount(dirA), fullSession(s1)
 	call := modelCall(5)
 
-	rec.AccountChanged(account)
+	rec.AccountChanged(account, nil)
 	rec.SessionChanged(session)
 	rec.LimitSampled(dirA, account.Limits)
-	rec.UsageRecorded(dirA, call)
+	rec.UsageRecorded(dirA, call, nil)
 	closeRecorder(t, rec)
 
 	got := load(t, s, at(-3600))
@@ -191,7 +192,7 @@ func TestAsyncRecorder_WritesWithoutWaitingForAFullBatch(t *testing.T) {
 	s, _ := openStore(t)
 	rec, _ := newRecorder(t, s)
 
-	rec.UsageRecorded(dirA, modelCall(0))
+	rec.UsageRecorded(dirA, modelCall(0), nil)
 
 	eventually(t, 5*time.Second, "the call to be written", func() bool { return requestsKept(t, s) == 1 })
 }
@@ -201,7 +202,7 @@ func TestAsyncRecorder_DropsWhatComesAfterClose(t *testing.T) {
 	rec, _ := newRecorder(t, s)
 	closeRecorder(t, rec)
 
-	rec.UsageRecorded(dirA, modelCall(0))
+	rec.UsageRecorded(dirA, modelCall(0), nil)
 
 	if rec.Dropped() != 1 || requestsKept(t, s) != 0 {
 		t.Errorf("dropped %d and kept %d, want the late call dropped", rec.Dropped(), requestsKept(t, s))
@@ -217,7 +218,7 @@ func TestAsyncRecorder_CloseGivesUpAtItsDeadline(t *testing.T) {
 	s, path := openStore(t)
 	release := holdWriteLock(t, path)
 	rec, logs := newRecorder(t, s)
-	rec.UsageRecorded(dirA, modelCall(0))
+	rec.UsageRecorded(dirA, modelCall(0), nil)
 
 	const deadline = 100 * time.Millisecond
 	// Started before the deadline is set, so that the deadline is counted
@@ -255,7 +256,7 @@ func TestAsyncRecorder_CountsWriteErrorsAndLogsThemOncePerMinute(t *testing.T) {
 	rec, logs := newRecorder(t, s)
 	must(t, s.Close())
 
-	rec.UsageRecorded(dirA, modelCall(0))
+	rec.UsageRecorded(dirA, modelCall(0), nil)
 	eventually(t, 5*time.Second, "the first failed write", func() bool { return rec.Errors() == 1 })
 	rec.SessionChanged(fullSession(s1))
 	eventually(t, 5*time.Second, "the second failed write", func() bool { return rec.Errors() == 2 })
@@ -276,7 +277,7 @@ func TestAsyncRecorder_KeepsItsOwnCopyOfTheWindows(t *testing.T) {
 	account := fullAccount(dirA)
 	limits := domain.Limits{FiveHour: &domain.Window{UsedPct: 10}, SevenDay: &domain.Window{UsedPct: 20}, ObservedAt: at(0)}
 
-	rec.AccountChanged(account)
+	rec.AccountChanged(account, nil)
 	rec.LimitSampled(dirA, limits)
 	account.Limits.FiveHour.UsedPct, account.Limits.SevenDay.UsedPct = 99, 99
 	limits.FiveHour.UsedPct, limits.SevenDay.UsedPct = 99, 99
@@ -305,8 +306,8 @@ func TestAsyncRecorder_LosesOnlyTheWriteThatFails(t *testing.T) {
 
 	rec.SessionChanged(fullSession(s1))
 	rec.SessionChanged(unwritable)
-	rec.AccountChanged(fullAccount(dirA))
-	rec.UsageRecorded(dirA, modelCall(0))
+	rec.AccountChanged(fullAccount(dirA), nil)
+	rec.UsageRecorded(dirA, modelCall(0), nil)
 	release()
 	closeRecorder(t, rec)
 
@@ -319,6 +320,57 @@ func TestAsyncRecorder_LosesOnlyTheWriteThatFails(t *testing.T) {
 	}
 }
 
+// A call and the value base that counts it are kept together or not at all: in
+// the history as in the tracker, none is counted twice or never. So are a
+// window and the value base that a reading of it left.
+func TestAsyncRecorder_KeepsAChangeAndItsCountTogether(t *testing.T) {
+	for name, change := range map[string]func(rec *store.AsyncRecorder, counted *tracker.ValueBase){
+		"a call": func(rec *store.AsyncRecorder, counted *tracker.ValueBase) {
+			rec.UsageRecorded(dirA, modelCall(0), counted)
+		},
+		"a window": func(rec *store.AsyncRecorder, counted *tracker.ValueBase) {
+			rec.AccountChanged(fullAccount(dirA), counted)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, path := openStore(t)
+			rec, _ := newRecorder(t, s)
+			base := baseUntil(at(5*days), 0)
+			changed := baseUntil(at(5*days), 0.5)
+			execDB(t, rawDB(t, path), `CREATE TRIGGER refuse BEFORE UPDATE ON value_bases BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+
+			rec.ValueBaseSet(dirA, base)
+			change(rec, &changed)
+			closeRecorder(t, rec)
+
+			if got := load(t, s, at(-3600)); len(got.Usage) != 0 || len(got.Accounts) != 0 || got.ValueBases[dirA] != base {
+				t.Errorf("kept the usage %+v, the accounts %+v and the base %+v, want neither the change nor its count", got.Usage, got.Accounts, got.ValueBases[dirA])
+			}
+			if rec.Errors() != 1 {
+				t.Errorf("counted %d lost, want the change alone", rec.Errors())
+			}
+		})
+	}
+}
+
+// A recorder writes later, on another goroutine, so it keeps its own copy.
+func TestAsyncRecorder_KeepsItsOwnCopyOfTheValueBase(t *testing.T) {
+	s, path := openStore(t)
+	release := holdWriteLock(t, path)
+	rec, _ := newRecorder(t, s)
+	counted := baseUntil(at(5*days), 0.5)
+	want := counted
+
+	rec.UsageRecorded(dirA, modelCall(0), &counted)
+	counted.SpendUSD = 99
+	release()
+	closeRecorder(t, rec)
+
+	if got := load(t, s, at(-3600)); len(got.Usage) != 1 || got.ValueBases[dirA] != want {
+		t.Errorf("kept the usage %+v and the base %+v, want the call and %+v", got.Usage, got.ValueBases[dirA], want)
+	}
+}
+
 // A model call with a token count at the largest a count can be costs the
 // changes queued beside it nothing.
 func TestAsyncRecorder_AHugeModelCallCostsNothingElse(t *testing.T) {
@@ -326,10 +378,10 @@ func TestAsyncRecorder_AHugeModelCallCostsNothingElse(t *testing.T) {
 	rec, _ := newRecorder(t, s)
 	huge := domain.APIRequest{At: at(5), Session: s1, Model: opus, Input: math.MaxInt64, CostUSD: 0.5}
 
-	rec.UsageRecorded(dirA, huge)
-	rec.UsageRecorded(dirA, huge)
+	rec.UsageRecorded(dirA, huge, nil)
+	rec.UsageRecorded(dirA, huge, nil)
 	rec.SessionChanged(fullSession("unrelated"))
-	rec.AccountChanged(fullAccount(dirA))
+	rec.AccountChanged(fullAccount(dirA), nil)
 	closeRecorder(t, rec)
 
 	got := load(t, s, at(-3600))

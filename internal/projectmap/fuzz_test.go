@@ -19,6 +19,7 @@ func FuzzResolve(f *testing.F) {
 	for _, seed := range [][3]string{
 		{"/work/**", "/work/client/**", "/work/client/x"},
 		{"/w/*", "/w/?x", "/w/ax"},
+		{"/home/*/w*", "/**/client", "work/client"},
 		{"/**/vendor", "/x/", "/x/y/vendor/z"},
 		{"/srv/acme", "/srv/*/code", "/srv/acme/x/../code/"},
 		{"/", "/*", "/srv"},
@@ -34,6 +35,7 @@ func FuzzResolve(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, pattern, other, dir string) {
 		first, second := to(accountA, pattern), to(accountB, other)
+		below := dir
 		pattern, dir = first.Pattern, abs(dir)
 		m, err := New([]Entry{first})
 		if err != nil {
@@ -42,6 +44,16 @@ func FuzzResolve(f *testing.F) {
 				t.Fatalf("New(%q): %v, want an *EntryError for entry 0", pattern, err)
 			}
 			return
+		}
+
+		// A .. could lead out of the home directory, to two different folders.
+		if !strings.Contains(below, "..") {
+			linked := m.WithLinkedHome(abs("/home/example"), abs("/var/home/example"))
+			byLink, foundByLink := linked.Resolve(abs("/home/example/" + below))
+			byTarget, foundByTarget := linked.Resolve(abs("/var/home/example/" + below))
+			if byLink != byTarget || foundByLink != foundByTarget {
+				t.Errorf("pattern %q: %q has the answers %+v and %+v by the two paths of the home directory", pattern, below, byLink, byTarget)
+			}
 		}
 
 		got, found, steps := m.resolve(dir)

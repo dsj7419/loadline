@@ -257,7 +257,7 @@ func (f *serveFixture) execHistory(statements string) {
 // keepAccountAndSession leaves in the history what an earlier run kept: the
 // default dir's account, its session s1 with two subagents, and a sample of
 // the account's limits and a call of s1, each from an hour ago and from
-// before the retention.
+// before the retention, and what its value per percent is counted from.
 func (f *serveFixture) keepAccountAndSession() {
 	f.t.Helper()
 	dir, ctx := f.defaultDir(), f.t.Context()
@@ -275,6 +275,9 @@ func (f *serveFixture) keepAccountAndSession() {
 			history.AddLimitSample(ctx, dir, domain.Limits{SevenDay: &domain.Window{UsedPct: 40}, ObservedAt: at}),
 			history.AddUsage(ctx, dir, domain.APIRequest{At: at, Session: "s1", Model: "claude-opus-5-5", CostUSD: 0.25}))
 	}
+	reading := domain.Sample{At: t0.Add(-time.Hour), UsedPct: 40, ResetsAt: t0.Add(48 * time.Hour)}
+	base := tracker.ValueBase{Reading: reading, SpendUSD: 0.25, Latest: tracker.CountedReading{At: reading.At, FreshAs: reading.At, UsedPct: 40}}
+	cli.KeepValueBase(f.t, history, dir, base)
 	if err := errors.Join(append(errs, history.Close())...); err != nil {
 		f.t.Fatalf("keep a history: %v", err)
 	}
@@ -330,9 +333,14 @@ func TestServe_KeepsTheRowsItCannotRead(t *testing.T) {
 			t.Errorf("%s hold\n%v\nafter the run, want more after\n%v", table, after[table], kept)
 		}
 	}
+	// The value base goes on from its reading, with this run's call counted.
+	wasBase, isBase := before["value_bases"][0], after["value_bases"][0]
+	if n := len(wasBase) - 1; !reflect.DeepEqual(isBase[:n], wasBase[:n]) || reflect.DeepEqual(isBase[n], wasBase[n]) {
+		t.Errorf("the value base is\n%v\nafter the run, want the reading of\n%v\nwith more to count", isBase, wasBase)
+	}
 	log := f.logText()
 	if strings.Count(log, "level=WARN") != 1 || strings.Contains(log, "level=ERROR") ||
-		!strings.Contains(log, `msg="history rows skipped: this version cannot read them and leaves them as they are; a newer loadline may be able to read them" accounts=1 sessions=1 others=0`) {
+		!strings.Contains(log, `msg="history rows skipped: this version cannot read them; it leaves those of accounts and sessions as they are, and a newer loadline may be able to read them" accounts=1 sessions=1 others=0`) {
 		t.Errorf("the log does not say, as its one problem, that an account and a session were left out and are kept:\n%s", log)
 	}
 

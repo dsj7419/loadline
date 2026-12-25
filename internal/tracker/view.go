@@ -49,9 +49,23 @@ type AccountView struct {
 	// Credits is null unless the account is a subscription, and the owner
 	// recorded usage credits for it, a status line reported its spend limit
 	// within the last hour, or it is on credits now.
-	Credits    *CreditsView `json:"credits"`
-	Models     []ModelTotal `json:"models"`
-	ModelsWeek []ModelTotal `json:"modelsWeek"`
+	Credits *CreditsView `json:"credits"`
+	// ValuePerPct is null unless the account is a subscription, a reading of
+	// its current weekly window whose age is known began the count, the usage
+	// has risen enough by a later one, and the history covers a whole week.
+	ValuePerPct *ValuePerPctView `json:"valuePerPct"`
+	Models      []ModelTotal     `json:"models"`
+	ModelsWeek  []ModelTotal     `json:"modelsWeek"`
+}
+
+// ValuePerPctView is an estimate of what one percent of an account's own week
+// is worth, in US dollars at list prices, from the calls it made between the
+// reading of the week at Since and the latest one. It reads low when the
+// account is also used where Loadline does not see it, such as on another
+// computer or on claude.ai: that usage is in the week, and its cost is not.
+type ValuePerPctView struct {
+	USD   float64   `json:"usd"`
+	Since Timestamp `json:"since"`
 }
 
 // CreditsView is where an account's usage credits stand, in US dollars.
@@ -264,6 +278,7 @@ func (t *Tracker) buildView(now time.Time) View {
 				view.Credits = creditsView(credits, t.cfg.CreditDays)
 			}
 			alerting.Credits[dir] = credits
+			view.ValuePerPct = t.valuePerPct(entry, account.Limits.SevenDay)
 		}
 		accounts = append(accounts, view)
 		alerting.Accounts = append(alerting.Accounts, account)

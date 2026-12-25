@@ -89,6 +89,13 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 			// credits recorded.
 			dirStudio: {FiveHour: []domain.Sample{{At: minutes(-12), UsedPct: 100, ResetsAt: studioResets}}},
 		},
+		// The main account's week was first read yesterday, before the calls it
+		// made at 23:30, the only ones since then not made on credits.
+		ValueBases: map[domain.ConfigDir]tracker.ValueBase{dirA: {
+			Reading:  domain.Sample{At: time.Date(2026, 11, 20, 23, 0, 0, 0, testZone), UsedPct: 80, ResetsAt: now.Add(48 * time.Hour)},
+			Latest:   tracker.CountedReading{At: minutes(-60), FreshAs: minutes(-61), UsedPct: 92},
+			SpendUSD: 0.75,
+		}},
 		Usage: []tracker.UsageRow{
 			{
 				// 23:30 yesterday.
@@ -320,16 +327,19 @@ func assertGoldenCoverage(t *testing.T, v tracker.View) {
 	if got, _ := findSession(v, erroredID); assignmentOf(got) != assigned {
 		t.Errorf("session %s shows %+v, want %+v", erroredID, assignmentOf(got), assigned)
 	}
-	var purpose, budget, weekBelowMonth bool
+	var purpose, budget, weekBelowMonth, value, noValue bool
 	var auths []domain.AuthKind
 	for _, a := range v.Accounts {
 		purpose = purpose || a.Purpose != ""
 		budget = budget || a.BudgetUSD > 0
+		value = value || a.ValuePerPct != nil
+		noValue = noValue || a.ValuePerPct == nil
 		weekBelowMonth = weekBelowMonth || a.SpendWeekUSD != a.SpendMonthUSD
 		auths = append(auths, a.Auth)
 	}
-	if !purpose || !budget || !weekBelowMonth {
-		t.Errorf("accounts: with a purpose %v, with a budget %v, with week and month spend differing %v; want all", purpose, budget, weekBelowMonth)
+	if !purpose || !budget || !weekBelowMonth || !value || !noValue {
+		t.Errorf("accounts: with a purpose %v, with a budget %v, with week and month spend differing %v, with a value per percent %v and without %v; want all",
+			purpose, budget, weekBelowMonth, value, noValue)
 	}
 	for _, auth := range []domain.AuthKind{domain.AuthUnknown, domain.AuthSubscription, domain.AuthAPIKey, domain.AuthThirdParty} {
 		if !slices.Contains(auths, auth) {

@@ -26,6 +26,7 @@ type accountEntry struct {
 	readings windowReadings
 	samples  domain.WindowSamples
 	credits  accountCredits
+	value    ValueBase
 }
 
 // windowReadings holds a heldReading for each rate-limit window.

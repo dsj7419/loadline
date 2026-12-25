@@ -4,9 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -198,5 +200,170 @@ func TestInTx_KeepsTheReasonItsWriteFailedFor(t *testing.T) {
 
 	if !errors.Is(err, broken) || errors.Is(err, context.Canceled) {
 		t.Errorf("inTx = %v, want %v", err, broken)
+	}
+}
+
+// secondSchemaRows are rows in every table as the second version of the
+// schema held them: two accounts, one with its windows, a session that waits
+// and one that ended, samples of both windows, and usage with a start and
+// without.
+const secondSchemaRows = `
+	INSERT INTO accounts VALUES
+		('/home/dev/.claude', 'Main', 'dev@example.com', 'max', 'Example Org', 'subscription', 1795283400000,
+			12.5, 1795294800000, 61.25, 1795629600000, 1795283970000),
+		('/home/dev/.claude-b', 'B', '', '', '', 'unknown', NULL, NULL, NULL, NULL, NULL, NULL);
+	INSERT INTO sessions VALUES
+		('s1', '/home/dev/.claude', 'interactive', 4242, 'copper-lantern', '/srv/acme/harbor-api', 'needs_you', 'permission prompt', '',
+			1795283940000, 1795276800000, 1795283995000, 1795283990000, NULL, 0, 1, '{"running":["agent-1"],"stopped":[]}', '{"model":"Opus 5.5","costUSD":4.125}'),
+		('s2', '/home/dev/.claude-b', 'background', 0, '', '', 'ended', '', 'lost',
+			1795283000000, 1795280000000, 1795283000000, NULL, 1795283000000, 1, 0, '{"running":[],"stopped":[]}', '{}');
+	INSERT INTO state_changes (session, at, state, reason) VALUES
+		('s1', 1795276800000, 'starting', ''), ('s1', 1795283940000, 'needs_you', 'permission prompt'), ('s2', 1795283000000, 'ended', 'lost');
+	INSERT INTO limit_samples VALUES
+		('/home/dev/.claude', 'five_hour', 1795283970000, 12.5, 1795294800000),
+		('/home/dev/.claude', 'seven_day', 1795283910000, 61, 1795629600000),
+		('/home/dev/.claude', 'seven_day', 1795283970000, 61.25, NULL);
+	INSERT INTO usage_minutes (
+		minute, session, model, dir, input, output, cache_read, cache_write, cost_usd, requests, began_at
+	) VALUES
+		(1795283940000, 's1', 'claude-opus-5-5', '/home/dev/.claude', 1200, 340, 56000, 7800, 0.4275, 2, 1795283915000),
+		(1795283940000, 's1', 'claude-haiku-5-5', '/home/dev/.claude', 1, 2, 3, 4, 0.5, 6, NULL);`
+
+// secondSchemaTables are the tables of the second version of the schema.
+var secondSchemaTables = []string{"accounts", "sessions", "state_changes", "limit_samples", "usage_minutes"}
+
+// rowsOf returns every row of each of tables, in the order they were written,
+// with every column in its text form.
+func rowsOf(t *testing.T, db *sql.DB, tables []string) map[string][]string {
+	t.Helper()
+	kept := make(map[string][]string)
+	for _, table := range tables {
+		rows, err := db.QueryContext(t.Context(), `SELECT * FROM `+table+` ORDER BY rowid`) //nolint:gosec // G202: the names are this file's own
+		if err != nil {
+			t.Fatalf("read %s: %v", table, err)
+		}
+		columns, err := rows.Columns()
+		if err != nil {
+			t.Fatalf("read the columns of %s: %v", table, err)
+		}
+		for rows.Next() {
+			values, into := make([]any, len(columns)), make([]any, len(columns))
+			for i := range values {
+				into[i] = &values[i]
+			}
+			if err := rows.Scan(into...); err != nil {
+				t.Fatalf("read a row of %s: %v", table, err)
+			}
+			kept[table] = append(kept[table], fmt.Sprintf("%v %v", columns, values))
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatalf("read %s: %v", table, err)
+		}
+		if err := rows.Close(); err != nil {
+			t.Fatalf("read %s: %v", table, err)
+		}
+	}
+	return kept
+}
+
+// secondSchemaHistory is the path of a history that the second version of the
+// schema left, holding secondSchemaRows, and its rows.
+func secondSchemaHistory(t *testing.T) (path string, rows map[string][]string) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), "loadline.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	for _, statements := range []string{migrations[0], migrations[1], secondSchemaRows} {
+		if _, err := db.ExecContext(t.Context(), statements); err != nil {
+			t.Fatalf("write the second schema: %v", err)
+		}
+	}
+	rows = rowsOf(t, db, secondSchemaTables)
+	for _, table := range secondSchemaTables {
+		if len(rows[table]) < 2 {
+			t.Fatalf("%s holds %d rows before the migration, want some to lose", table, len(rows[table]))
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close %s: %v", path, err)
+	}
+	return path, rows
+}
+
+// A program that stops partway through the step to the third version leaves
+// the second as it was. Several that then open it at once bring it up to date
+// between them, and lose no row.
+func TestOpen_ManyAtOnceAfterAMigrationWasCutShort(t *testing.T) {
+	path, before := secondSchemaHistory(t)
+	db, err := sql.Open("sqlite", path+connOptions)
+	if err != nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer func() { _ = db.Close() }()
+	stopped := errors.New("stopped")
+	if err := inTx(t.Context(), db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(t.Context(), migrations[2]); err != nil {
+			return err
+		}
+		return stopped
+	}); !errors.Is(err, stopped) {
+		t.Fatalf("the step ended with %v, want it cut short", err)
+	}
+	if version, err := schemaVersion(t.Context(), db); err != nil || version != 2 {
+		t.Errorf("version %d, %v after the step was cut short, want 2", version, err)
+	}
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			s, err := Open(t.Context(), path)
+			if err != nil {
+				t.Errorf("Open: %v", err)
+				return
+			}
+			_ = s.Close()
+		})
+	}
+	wg.Wait()
+
+	if version, err := schemaVersion(t.Context(), db); err != nil || version != len(migrations) {
+		t.Errorf("version %d, %v, want %d", version, err, len(migrations))
+	}
+	if after := rowsOf(t, db, secondSchemaTables); !reflect.DeepEqual(after, before) {
+		t.Errorf("rows after the migration\n got %v\nwant %v", after, before)
+	}
+}
+
+// A history the second version of the schema holds keeps every row as it is,
+// and can keep a value base from then on.
+func TestOpen_KeepsEveryRowOfTheSecondSchema(t *testing.T) {
+	path, before := secondSchemaHistory(t)
+
+	s, err := Open(t.Context(), path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	if after := rowsOf(t, s.db, secondSchemaTables); !reflect.DeepEqual(after, before) {
+		t.Errorf("rows after the migration\n got %v\nwant %v", after, before)
+	}
+	if got := loadAll(t, s); len(got.Accounts) != 2 || len(got.Sessions) != 2 || len(got.Usage) != 2 || len(got.ValueBases) != 0 {
+		t.Errorf("restored %+v, want both accounts, both sessions, both usage rows and no value base", got)
+	}
+	resetsAt := crashT0.Add(96 * time.Hour)
+	base := tracker.ValueBase{
+		Reading:    domain.Sample{At: crashT0, UsedPct: 61.25, ResetsAt: resetsAt},
+		SpendUSD:   1.5,
+		Latest:     tracker.CountedReading{At: crashT0.Add(time.Hour), FreshAs: crashT0.Add(time.Minute), UsedPct: 70},
+		WaitingUSD: 0.25,
+	}
+	if err := s.SetValueBase(t.Context(), "/home/dev/.claude", base); err != nil {
+		t.Fatalf("SetValueBase: %v", err)
+	}
+	if got := loadAll(t, s).ValueBases["/home/dev/.claude"]; got != base {
+		t.Errorf("value base %+v, want %+v", got, base)
 	}
 }
