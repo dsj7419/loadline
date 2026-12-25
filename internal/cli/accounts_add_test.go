@@ -24,6 +24,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/pathkey"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
@@ -362,7 +363,7 @@ func TestAccountsAdd_ThenServeStarts(t *testing.T) {
 		done <- cli.RunServe(ctx, []string{"--no-open"}, cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
 	}()
 
-	waitServing(t, "the server to answer", forward.Client{BaseURL: forward.LoopbackURL(f.port)})
+	waitServing(t, "the server to answer", forward.Client{BaseURL: wire.BaseURL(f.port)})
 
 	cancel()
 	select {

@@ -50,7 +50,9 @@ type Step struct {
 	Op   Op
 	Path string
 	// Target is, for MoveAside, the new name. Plan ends it in a *, for which
-	// Apply puts something random, as os.CreateTemp does.
+	// Apply puts something random, as os.CreateTemp does. For KeepDays, Apply
+	// puts the name here that it kept the file under as it was, if it changed
+	// one.
 	Target string
 	// Shared is, for MoveAside, the file that Path must not be a name of: a
 	// file that is shared already is not moved. For RemoveName it is the file
@@ -58,7 +60,7 @@ type Step struct {
 	Shared string
 	// Content is what WriteNew writes.
 	Content []byte
-	// Was is, for KeepDays, what the file said before, or "" for nothing.
+	// Was is, for KeepDays, the number that the file had before, or "" for none.
 	Was string
 	// Kind is, for RemoveFile, what runs the launcher.
 	Kind LauncherKind
@@ -85,7 +87,16 @@ func (s Step) String() string {
 		return "created  " + s.Path
 	case CopyMCP:
 		return "mcp      " + s.Path
-	case KeepDays, RemoveLink, RemoveName, RemoveFile:
+	case KeepDays:
+		was := ""
+		if s.Was != "" {
+			was = " (was " + s.Was + ")"
+		}
+		return "set      " + daysKey + " to " + string(s.Content) + " in " + name + was
+	case RemoveLink, RemoveName:
+		return "unlinked " + name
+	case RemoveFile:
+		return "removed  " + s.Path
 	}
 	return fmt.Sprintf("unknown step %d", s.Op)
 }
@@ -160,6 +171,10 @@ func (p *planner) warn(format string, args ...any) {
 	p.setup.Warnings = append(p.setup.Warnings, fmt.Sprintf(format, args...))
 }
 
+func (p *planner) note(format string, args ...any) {
+	p.setup.Notes = append(p.setup.Notes, fmt.Sprintf(format, args...))
+}
+
 func (p *planner) conflict(path, format string, args ...any) {
 	p.setup.Conflicts = append(p.setup.Conflicts, Conflict{Path: path, Problem: fmt.Sprintf(format, args...)})
 }
@@ -167,6 +182,10 @@ func (p *planner) conflict(path, format string, args ...any) {
 func (p *planner) plan() error {
 	usable, err := p.folders()
 	if err != nil || !usable {
+		return err
+	}
+	// Before any link: a run can stop after any step.
+	if err := p.retention(); err != nil {
 		return err
 	}
 	for _, name := range SharedDirs {

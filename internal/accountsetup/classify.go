@@ -27,15 +27,18 @@ const (
 )
 
 // Classify says how much folder, an absolute path, shares with ~/.claude in
-// home, and changes nothing. What cannot be read does not count as shared.
+// home, and changes nothing. What cannot be read in it does not count as shared.
 func Classify(home, folder string, fsys FS) Sharing {
 	main := filepath.Join(home, mainDir)
 	if pathkey.Key(folder) == pathkey.Key(main) || leadToOne(fsys, folder, main) {
 		return SharingDefault
 	}
 	entry, err := fsys.Follow(folder)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && !entry.Folder {
+	switch {
+	case errors.Is(err, fs.ErrNotExist) || err == nil && !entry.Folder:
 		return SharingMissing
+	case err != nil:
+		return SharingUnknown
 	}
 	shared, all := 0, 0
 	count := func(isShared bool) {

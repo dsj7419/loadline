@@ -18,9 +18,9 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
-// linkDir, hardLink, removeName, rename and openNew are what a step calls. Tests replace
-// them: not every file system at hand refuses a link or runs out of room, and
-// what happens between two calls of a program happens too seldom.
+// linkDir, hardLink, removeName, rename and openNew are what a step calls. Tests
+// replace them: not every file system at hand refuses a link or runs out of room,
+// and what happens between two calls of a program happens too seldom.
 var (
 	linkDir    = fslink.LinkDir
 	hardLink   = fslink.HardLink
@@ -49,25 +49,30 @@ type Applied struct {
 	Warnings []string
 }
 
-// Apply takes the steps that Plan gave, in order. Things can have changed since
-// Plan looked, so each step looks again right before it acts, and Apply stops at
-// the first that meets something else than Plan did. The error names the path,
-// and what was done until then stays, except an account's folder that is still
-// empty. Planning and applying again goes on from there.
+// Apply takes the steps that Plan or PlanRemoval gave, in order. Things can have
+// changed since they looked, so each step looks again right before it acts, and
+// Apply stops at the first that meets something else than they did. The error
+// names the path, and what was done until then stays, except an account's folder
+// that is still empty. Planning and applying again goes on from there.
 //
-// No step notices a link that has taken the place of the account's folder itself
-// since Plan looked, but only a program of the same user can put one there.
+// Once ctx has ended, Apply begins no further step and returns ErrInterrupted. A
+// step that waits for another program to let go of the settings ends then, too,
+// with jsonedit.ErrInterrupted.
+//
+// No step of Plan notices a link that has taken the place of the account's folder
+// itself since then, but only a program of the same user can put one there. The
+// steps of PlanRemoval do, as they would take out the links of another account.
 //
 // Where the file system has no hard links the history stays as it is, with a
 // warning, and the other steps are still taken.
-func Apply(_ context.Context, steps []Step) (Applied, error) {
+func Apply(ctx context.Context, steps []Step) (Applied, error) {
 	var applied Applied
 	unshared := map[string]bool{}
 	for _, step := range steps {
 		if unshared[step.Path] {
 			continue
 		}
-		done, err := take(step)
+		done, err := take(ctx, step)
 		if errors.Is(err, fslink.ErrHardLinkUnsupported) {
 			unshared[step.Path] = true
 			applied.Warnings = append(applied.Warnings,
@@ -99,13 +104,19 @@ func (a *Applied) takeBackEmpty(steps []Step) {
 	a.Steps = kept
 }
 
-// take does what step says, and returns it with the name that was really
-// given.
-func take(step Step) (Step, error) {
+// take does what step says, unless ctx has ended, and returns it with the name
+// that was really given.
+func take(ctx context.Context, step Step) (Step, error) {
+	if ctx.Err() != nil {
+		return step, ErrInterrupted
+	}
 	switch step.Op {
 	case MakeDir:
 		return step, os.Mkdir(step.Path, step.Mode)
 	case LinkDir:
+		if err := checkRetention(step); err != nil {
+			return step, err
+		}
 		err := linkDir(step.Path, step.Target)
 		if errors.Is(err, fslink.ErrNetworkTarget) {
 			err = fmt.Errorf("the account's folder %s needs a home directory on a drive of this computer, and nothing that it shares can be elsewhere: %w",
@@ -120,7 +131,14 @@ func take(step Step) (Step, error) {
 		return moveAside(step)
 	case WriteNew:
 		return step, writeNew(step)
-	case KeepDays, RemoveLink, RemoveName, RemoveFile:
+	case KeepDays:
+		return keepDays(ctx, step)
+	case RemoveLink:
+		return step, detachLink(step)
+	case RemoveName:
+		return step, detachHistory(step)
+	case RemoveFile:
+		return step, removeLauncher(step)
 	case CopyMCP:
 		return step, fmt.Errorf("MCP server %s is copied by CopyMCPServers, not by Apply", step.Path)
 	}
@@ -271,9 +289,11 @@ func takeBack(step Step, made fs.FileInfo) error {
 
 // temporaryBeside returns a name beside path that no other file has.
 func temporaryBeside(path string) string {
-	folder, name := filepath.Split(path)
-	return filepath.Join(folder, "."+name+".loadline-"+rand.Text()+".tmp")
+	return filepath.Join(filepath.Dir(path), temporaryPrefix(path)+rand.Text()+".tmp")
 }
+
+// temporaryPrefix is what the temporary names beside path begin with.
+func temporaryPrefix(path string) string { return "." + filepath.Base(path) + ".loadline-" }
 
 // create makes the file path, which must not exist, and writes content to it.
 // made is that file, also where it could not be written. It is nil where there

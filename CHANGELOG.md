@@ -6,6 +6,22 @@ All notable changes to Loadline are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `loadline accounts add NAME --purpose TEXT` sets up another Claude Code account, `~/.claude-NAME`,
+  that signs in for itself and shares the main one's skills, agents, commands, plugins, `CLAUDE.md`,
+  prompt history and transcripts. It writes launchers, `claude-NAME`, that start `claude` on it with
+  the main account's settings, has the account keep transcripts at least as long as the main one
+  does, copies your MCP servers, and enters the account in `config.json`. It shows every step first,
+  stops where something that it did not make is in the way, and finishes or repairs a setup when you
+  run it again. `loadline accounts list` lists the accounts and what each is for. `loadline accounts
+  remove NAME` takes the links, the launchers and the entry out again, but for a link that the main
+  account itself goes through. The account's folder stays, with the keys of the MCP servers that
+  `claude` keeps there, and no file of yours is deleted. (#30)
+- `loadline doctor` warns when an account that shares the main account's transcripts can delete them
+  earlier than the main account does, and when an API key or another credential in the shared
+  `settings.json` signs every account in. (#30)
+
 ### Changed
 
 - When no server answers on the configured port, but one on another port holds the data directory,

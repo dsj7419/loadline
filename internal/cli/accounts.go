@@ -2,8 +2,39 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"time"
 
 	"github.com/dsj7419/loadline/internal/accountsetup"
+	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/termtext"
+)
+
+const accountsUsage = `Usage: loadline accounts <command>
+
+Commands:
+  add NAME     Set up ~/.claude-NAME as an account that shares ~/.claude, or finish or repair it
+  list         List the accounts, what each is for and whether it shares ~/.claude
+  remove NAME  Take ~/.claude-NAME apart from ~/.claude again; no file of yours is deleted
+
+Run loadline accounts add -h for the flags of add, and the same with remove.
+`
+
+const (
+	dryRunLine        = "Dry run: nothing was written.\n"
+	unchangedLine     = "Nothing was changed.\n"
+	configReadLine    = "loadline start reads config.json each time; the dashboard picks up the change when its server next starts.\n"
+	closeSessionsLine = "Close every Claude Code session of this account first: one that is running can write over what Loadline changes here.\n"
 )
 
 // takeAccountSteps is what accounts add and remove take their steps with. Tests
@@ -11,5 +42,296 @@ import (
 var takeAccountSteps = accountsetup.Apply
 
 // runAccounts adds, lists or removes the accounts that share the main one's
-// files.
-func runAccounts(context.Context, []string, IO) int { return exitFailure }
+// files. People choose between accounts by what each is for. How much of an
+// account is used has no part in any of this, and nothing here reads it.
+func runAccounts(ctx context.Context, args []string, stdio IO) int {
+	if len(args) == 0 {
+		_, _ = fmt.Fprint(stdio.Err, accountsUsage)
+		return exitUsage
+	}
+	switch args[0] {
+	case "add":
+		return runAccountsAdd(ctx, args[1:], stdio)
+	case "list":
+		return runAccountsList(ctx, args[1:], stdio)
+	case "remove":
+		return runAccountsRemove(ctx, args[1:], stdio)
+	case "help", "-h", "--help":
+		return printStdout(stdio, accountsUsage)
+	default:
+		_, _ = fmt.Fprintf(stdio.Err, "loadline accounts: unknown command %q\n\n%s", args[0], accountsUsage)
+		return exitUsage
+	}
+}
+
+// changeFlags are the flags of a command that changes an account.
+type changeFlags struct {
+	*flag.FlagSet
+	dryRun, yes *bool
+}
+
+// newChangeFlags returns the flags of loadline accounts command.
+func newChangeFlags(command string, stdio IO) changeFlags {
+	flags := newFlagSet("accounts "+command, stdio)
+	flags.Usage = func() {
+		_, _ = fmt.Fprintf(stdio.Err, "Usage: loadline %s NAME [flags]\n\n", flags.Name())
+		flags.PrintDefaults()
+	}
+	return changeFlags{
+		FlagSet: flags,
+		dryRun:  flags.Bool("dry-run", false, "show the changes and write nothing"),
+		yes:     flags.Bool("yes", false, "apply the changes without asking"),
+	}
+}
+
+// parse reads args, the flags and the name of the account in any order. When the
+// command should not go on it returns false with the exit code, as parseFlags
+// does.
+func (f changeFlags) parse(args []string) (name string, code int, ok bool) {
+	var names []string
+	for {
+		if err := f.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return "", exitOK, false
+			}
+			return "", exitUsage, false
+		}
+		if f.NArg() == 0 {
+			break
+		}
+		names, args = append(names, f.Arg(0)), f.Args()[1:]
+	}
+	if len(names) != 1 {
+		return "", f.misused(errors.New("name one account, such as work")), false
+	}
+	return names[0], exitOK, true
+}
+
+// misused says what is wrong with the arguments, and returns the exit code for
+// that.
+func (f changeFlags) misused(err error) int {
+	_, _ = fmt.Fprintf(f.Output(), "loadline %s: %v\n", f.Name(), err)
+	f.Usage()
+	return exitUsage
+}
+
+// accountMap is the config as the accounts commands read it.
+type accountMap struct {
+	home string
+	// file is the path of config.json, and content what it holds, or nil when
+	// there is none.
+	file    string
+	content []byte
+	cfg     config.Config
+}
+
+// loadAccountMap reads the config. Nothing is changed yet when ctx ends while it
+// waits for a program that keeps others from reading the file.
+func loadAccountMap(ctx context.Context) (accountMap, error) {
+	home, err := absoluteHome()
+	if err != nil {
+		return accountMap{}, err
+	}
+	paths, err := config.DefaultPaths()
+	if err != nil {
+		return accountMap{}, err
+	}
+	m := accountMap{home: home, file: paths.ConfigFile}
+	m.content, err = jsonedit.ReadWhenFree(ctx, m.file)
+	switch {
+	case errors.Is(err, jsonedit.ErrInterrupted):
+		return accountMap{}, fmt.Errorf("%w, so %s", err, runAgain)
+	case err != nil && !errors.Is(err, fs.ErrNotExist):
+		return accountMap{}, err
+	}
+	m.cfg, err = loadConfigFile(m.file, home)
+	if err != nil {
+		return accountMap{}, fmt.Errorf("fix config.json first: %w", err)
+	}
+	return m, nil
+}
+
+// replace writes edited over the config that m holds, unless an interrupt came
+// before it.
+func (m accountMap) replace(ctx context.Context, edited []byte) error {
+	if ctx.Err() != nil {
+		return accountsetup.ErrInterrupted
+	}
+	if m.content == nil {
+		if err := fsperm.MkdirAll(filepath.Dir(m.file)); err != nil {
+			return fmt.Errorf("%s: %w", m.file, err)
+		}
+	}
+	_, err := jsonedit.Apply(ctx, m.file, m.content, edited, time.Now())
+	return err
+}
+
+// refused is the error for an edit of the config that changes nothing.
+func (m accountMap) refused(err error, advice string) error {
+	return fmt.Errorf("%s: %w%s. Nothing was changed", m.file, err, advice)
+}
+
+// layout says where the account name has its files. bin is as
+// accountsetup.NewLayout takes it.
+func (m accountMap) layout(name, bin string) (accountsetup.Layout, error) {
+	return accountsetup.NewLayout(m.home, name, bin, runtime.GOOS == "windows")
+}
+
+// nativeBin is the folder of Claude Code's native install.
+func nativeBin(home string) string { return filepath.Join(home, ".local", "bin") }
+
+// dirOf is the key of the account's folder in the config.
+func dirOf(layout accountsetup.Layout) domain.ConfigDir {
+	return config.ResolveConfigDir(layout.Folder, layout.Home)
+}
+
+// accountsBeside returns the accounts of the config without that of layout and the
+// main one.
+func (m accountMap) accountsBeside(layout accountsetup.Layout) []config.AccountSetting {
+	return slices.DeleteFunc(slices.Clone(m.cfg.Accounts), func(account config.AccountSetting) bool {
+		dir := account.Dir(m.home)
+		return dir == dirOf(layout) || dir == config.ResolveConfigDir("", m.home)
+	})
+}
+
+// isThere reports whether anything has the name path.
+func isThere(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+// accountReport says what a command is about to do and has done. What it prints
+// can hold names from the disk and from the config, so all of it is printed as
+// text.
+type accountReport struct {
+	out   *printer
+	stdio IO
+}
+
+func newAccountReport(stdio IO) accountReport {
+	return accountReport{out: &printer{w: stdio.Out}, stdio: stdio}
+}
+
+func (r accountReport) line(format string, args ...any) {
+	r.out.printf("%s\n", termtext.Cell(fmt.Sprintf(format, args...)))
+}
+
+// say prints a problem.
+func (r accountReport) say(format string, args ...any) {
+	_, _ = fmt.Fprintf(r.stdio.Err, "loadline: %s\n", termtext.Cell(fmt.Sprintf(format, args...)))
+}
+
+func (r accountReport) warn(warnings ...string) {
+	for _, warning := range warnings {
+		r.say("warning: %s", warning)
+	}
+}
+
+func (r accountReport) conflicts(conflicts []accountsetup.Conflict) {
+	for _, conflict := range conflicts {
+		r.say("%s", conflict)
+	}
+}
+
+func (r accountReport) notes(notes []string) {
+	for _, note := range notes {
+		r.line("Note: %s", note)
+	}
+}
+
+// list prints what the line before it speaks of.
+func (r accountReport) list(items []string) {
+	for _, item := range items {
+		r.line("  %s", item)
+	}
+}
+
+func (r accountReport) steps(steps []accountsetup.Step) {
+	for _, step := range steps {
+		r.line("  %s", step)
+	}
+}
+
+func (r accountReport) planned(account string) {
+	r.line("Planned for account %s, nothing is changed yet:", account)
+}
+
+// endsWith says why the command ends, and returns the exit code for that.
+func (r accountReport) endsWith(err error) int {
+	r.say("%v", err)
+	return exitFailure
+}
+
+// endedBy says how far the command got before err ended it: the steps that are
+// done, and the state in which that leaves the account. An error can say itself
+// what to do about it, so what is said here does not repeat that.
+func (r accountReport) endedBy(done []accountsetup.Step, err error, state string) int {
+	if len(done) > 0 {
+		r.line("Done before that:")
+		r.steps(done)
+	}
+	r.say("%v", err)
+	next := "Once that is right, the next run goes on from here."
+	if nothingToPutRight(err) {
+		next = "Run the command again: it goes on from here."
+	}
+	r.say("%s. %s", state, next)
+	return r.exit(exitFailure)
+}
+
+// nothingToPutRight reports whether err only says that somebody interrupted the
+// command, or changed a file meanwhile.
+func nothingToPutRight(err error) bool {
+	return slices.ContainsFunc([]error{
+		accountsetup.ErrInterrupted, accountsetup.ErrSettingsChanged, jsonedit.ErrInterrupted, jsonedit.ErrChangedSincePlan,
+	}, func(cause error) bool { return errors.Is(err, cause) })
+}
+
+func (r accountReport) exit(code int) int { return r.out.exit(r.stdio, code) }
+
+// agreed asks question, unless yes, and reports whether to go on. When not, it
+// returns the exit code. Nobody can agree to what could not be shown.
+func (r accountReport) agreed(ctx context.Context, question string, yes bool) (int, bool) {
+	if r.out.err != nil {
+		return r.exit(exitFailure), false
+	}
+	if !yes {
+		agreed, err := confirm(r.out, r.stdio.In, question)
+		if err != nil {
+			return r.endsWith(err), false
+		}
+		if !agreed {
+			r.out.printf(unchangedLine)
+			return r.exit(exitFailure), false
+		}
+	}
+	// Ctrl+C ends the context alone, not a prompt that still takes an answer.
+	if ctx.Err() != nil {
+		return r.endsWith(errors.New("interrupted; nothing was changed, so run the command again")), false
+	}
+	return exitOK, true
+}
+
+// changesFolder reports whether one of steps is about something in the account's
+// folder, where a session of the account works.
+func changesFolder(steps []accountsetup.Step, layout accountsetup.Layout) bool {
+	for _, step := range steps {
+		if filepath.Dir(step.Path) == layout.Folder {
+			return true
+		}
+	}
+	return false
+}
+
+// nameAccount names an account by its label, or by name when it has none, and
+// says what it is for.
+func nameAccount(label, name, purpose string) string {
+	named := name
+	if label != "" {
+		named = config.QuoteLabel(label)
+	}
+	if purpose != "" {
+		named += " (" + purpose + ")"
+	}
+	return named
+}

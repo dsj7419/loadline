@@ -1,6 +1,7 @@
 package accountsetup
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -8,9 +9,9 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
-// FS is what Plan and Classify look at the accounts' folders through. Every
-// path is absolute. The error for a path that does not exist matches
-// fs.ErrNotExist.
+// FS is what Plan, PlanRemoval, Ties and Classify look at the accounts' folders
+// through. Every path is absolute. The error for a path that does not exist
+// matches fs.ErrNotExist.
 type FS interface {
 	// Inspect tells what path itself is, a link not followed.
 	Inspect(path string) (fsperm.Entry, error)
@@ -61,8 +62,23 @@ func (OSFS) Names(path string) ([]string, error) {
 	return folder.Readdirnames(-1)
 }
 
-// List reads the folder alone, and looks at nothing in it.
-func (OSFS) List(string) (folders, links []string, err error) { return nil, nil, nil }
+// List reads the folder alone, and looks at nothing in it. On Windows a junction
+// is a link, and a file that a cloud keeps counts as one: it leads to itself.
+func (OSFS) List(path string) (folders, links []string, err error) {
+	entries, err := os.ReadDir(filepath.Clean(path))
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, entry := range entries {
+		switch {
+		case entry.IsDir():
+			folders = append(folders, entry.Name())
+		case entry.Type()&(fs.ModeSymlink|fs.ModeIrregular) != 0:
+			links = append(links, entry.Name())
+		}
+	}
+	return folders, links, nil
+}
 
 // ReadFile is os.ReadFile.
 func (OSFS) ReadFile(path string) ([]byte, error) { return os.ReadFile(filepath.Clean(path)) }

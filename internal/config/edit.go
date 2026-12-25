@@ -394,37 +394,73 @@ func checkKeys(value gjson.Result, path string) error {
 	if !value.IsObject() {
 		return nil
 	}
-	var seen []member
-	var err error
+	var members []member
 	value.ForEach(func(key, value gjson.Result) bool {
-		m := member{key.Str, value}
-		if first := slices.IndexFunc(seen, func(s member) bool { return strings.EqualFold(s.key, m.key) }); first >= 0 {
-			err = keyTwice(path, seen[first], m)
-			return false
-		}
-		seen = append(seen, m)
-		err = checkKeys(value, strings.TrimPrefix(path+"."+m.key, "."))
-		return err == nil
+		members = append(members, member{key.Str, value})
+		return true
 	})
-	return err
+	for i, m := range members {
+		same := []member{m}
+		for _, later := range members[i+1:] {
+			if strings.EqualFold(later.key, m.key) {
+				same = append(same, later)
+			}
+		}
+		if len(same) > 1 {
+			return keyTwice(path, same)
+		}
+		if err := checkKeys(m.value, strings.TrimPrefix(path+"."+m.key, ".")); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-// keyTwice is the error for the object at path, which has one key as first and
-// again as second. It says which one Load goes by, so that the user doesn't
-// delete that one.
-func keyTwice(path string, first, second member) error {
+// keyTwice is the error for the object at path, which has one key as each of
+// same, two or more. It says which of them Load goes by, so that the user
+// doesn't delete that one.
+func keyTwice(path string, same []member) error {
+	var spellings []string
+	for _, m := range same {
+		if quoted := fmt.Sprintf("%q", m.key); !slices.Contains(spellings, quoted) {
+			spellings = append(spellings, quoted)
+		}
+	}
 	spelled := ""
-	if first.key != second.key {
-		spelled = fmt.Sprintf(", as %q and %q", first.key, second.key)
+	if last := len(spellings) - 1; last > 0 {
+		spelled = ", as " + strings.Join(spellings[:last], ", ") + " and " + spellings[last]
 	}
-	counts := "goes by the last one"
+	return fmt.Errorf("%w%s: Loadline %s", &jsonedit.DuplicateKeyError{Path: path, Key: same[0].key}, spelled, whichCounts(same))
+}
+
+// whichCounts says which of the values that one key has Load goes by. The decoder
+// passes over null, except for a list, which null empties, and it reads one
+// object into the other.
+func whichCounts(same []member) string {
+	isNull := func(m member) bool { return m.value.Type == gjson.Null }
+	nulls, objects := 0, 0
+	for _, m := range same {
+		switch {
+		case isNull(m):
+			nulls++
+		case m.value.IsObject():
+			objects++
+		}
+	}
+	isList := slices.ContainsFunc(same, func(m member) bool { return m.value.IsArray() })
 	switch {
-	case first.value.IsObject() && second.value.IsObject():
-		counts = "puts the two together"
-	case second.value.Type == gjson.Null && !first.value.IsArray():
-		counts = "passes over the one that is null"
+	case objects > 1 && nulls > 0:
+		return "puts together those that are not null"
+	case objects > 1 && len(same) == 2:
+		return "puts the two together"
+	case objects > 1:
+		return "puts them together"
+	case isList || !isNull(same[len(same)-1]):
+		return "goes by the last one"
+	case len(same) == 2:
+		return "passes over the one that is null"
 	}
-	return fmt.Errorf("%w%s: Loadline %s", &jsonedit.DuplicateKeyError{Path: path, Key: first.key}, spelled, counts)
+	return "goes by the last one that is not null"
 }
 
 // spelling returns the key of object that Load reads as key, or "" if it has

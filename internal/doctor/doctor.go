@@ -170,10 +170,10 @@ var minClaude = version{release: [3]int{2, 1, 300}}
 var leadingVersion = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?`)
 
 // Run runs every check and returns their outcomes in order: claude, the data
-// directory, the token, each settings file, the binary, the server and each
-// feed. A failed check never keeps a later one from reporting. The feeds are
-// read only from a server that answers as Loadline, since reading them takes
-// the token.
+// directory, the token, each settings file, what the accounts share, the binary,
+// the server and each feed. A failed check never keeps a later one from
+// reporting. The feeds are read only from a server that answers as Loadline,
+// since reading them takes the token.
 func Run(ctx context.Context, d Deps) []Check {
 	now := d.Now
 	if now == nil {
@@ -190,6 +190,7 @@ func Run(ctx context.Context, d Deps) []Check {
 	for _, path := range d.SettingsFiles {
 		checks = append(checks, checkSettings(path, target, d)...)
 	}
+	checks = append(checks, checkSharing(d)...)
 	checks = append(checks, checkBinary(d.Exe))
 
 	client := d.Client

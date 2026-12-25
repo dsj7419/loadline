@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -276,12 +275,6 @@ func dataDirName(dataDir, path string) string {
 	return path
 }
 
-func isSet(flags *flag.FlagSet, name string) bool {
-	set := false
-	flags.Visit(func(f *flag.Flag) { set = set || f.Name == name })
-	return set
-}
-
 // serverConfig loads the config that the server the hooks start will load.
 func serverConfig(paths config.Paths) (config.Config, error) {
 	// Without a home directory, Load refuses only a config that names a
@@ -364,9 +357,4 @@ func existingToken(path string) (string, error) {
 		return "", err
 	}
 	return string(token), nil
-}
-
-func isFile(path string) bool {
-	info, err := os.Stat(filepath.Clean(path))
-	return err == nil && !info.IsDir()
 }
