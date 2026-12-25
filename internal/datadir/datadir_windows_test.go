@@ -237,20 +237,24 @@ func TestSecure_RemovesExplicitEntriesFromLoadlinesFiles(t *testing.T) {
 // Doctor reports a file of Loadline's that someone gave access to, which
 // making the directory private does not take away.
 func TestCheck_ReportsAFileOfLoadlinesOthersCanGetInto(t *testing.T) {
-	top := driveRoot(t)
-	home := filepath.Join(top, "loadline")
-	if err := datadir.Secure(home, top); err != nil {
-		t.Fatal(err)
-	}
-	token := filepath.Join(home, "token")
-	writeFile(t, token)
-	fspermtest.Grant(t, token, fspermtest.Read, windows.NO_INHERITANCE)
+	for _, name := range []string{"token", configBackup} {
+		t.Run(name, func(t *testing.T) {
+			top := driveRoot(t)
+			home := filepath.Join(top, "loadline")
+			if err := datadir.Secure(home, top); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(home, name)
+			writeFile(t, path)
+			fspermtest.Grant(t, path, fspermtest.Read, windows.NO_INHERITANCE)
 
-	got, err := datadir.Check(home, top)
+			got, err := datadir.Check(home, top)
 
-	if err != nil || !strings.HasPrefix(got, token+" is not private: its access list also admits ") ||
-		!strings.HasSuffix(got, "; run loadline install") {
-		t.Errorf("Check = %q, %v; want it to say %s is not private and that install fixes it", got, err, token)
+			if err != nil || !strings.HasPrefix(got, path+" is not private: its access list also admits ") ||
+				!strings.HasSuffix(got, "; run loadline install") {
+				t.Errorf("Check = %q, %v; want it to say %s is not private and that install fixes it", got, err, path)
+			}
+		})
 	}
 }
 
@@ -277,8 +281,10 @@ func loadlineHome(t *testing.T) (home, top string) {
 
 // inFlight are the names, in the data directory, of the files other
 // Loadline processes write before they put them in place: the token's, a
-// spooled event's and the installed binary's.
-var inFlight = []string{".token-1234", filepath.Join("spool", ".put-1234.tmp"), filepath.Join("bin", ".loadline-1234.tmp")}
+// spooled event's, the installed binary's and the config file's.
+var inFlight = []string{
+	".token-1234", filepath.Join("spool", ".put-1234.tmp"), filepath.Join("bin", ".loadline-1234.tmp"), configTemporary,
+}
 
 // moveIn writes a file in top, which lets every signed-in user modify what
 // is created below it, and moves it to path, which keeps what it inherited
@@ -609,8 +615,13 @@ func TestSecure_LeavesATemporaryFileBeingDeleted(t *testing.T) {
 				writeFile(t, path)
 				shared(path)
 			}
+			twoNamed := []string{filepath.Join(dir, ".token-7890")}
+			if name != configTemporary {
+				// A second name of one of the config file's is refused.
+				twoNamed = append(twoNamed, beside("3456"))
+			}
 			begun := map[string]fspermtest.List{}
-			for _, path := range []string{beside("3456"), filepath.Join(dir, ".token-7890")} {
+			for _, path := range twoNamed {
 				beganUnderTwoNames(t, path)
 				shared(path)
 				begun[path] = fspermtest.AccessList(t, path)
@@ -712,16 +723,20 @@ func TestSecure_LeavesLoadlinesPrivateFoldersAsTheyAre(t *testing.T) {
 // A file of Loadline's that still carries what a shared folder passed down
 // to it, as one moved in from there does, is made the user's alone.
 func TestSecure_TakesOthersOffAFileOfLoadlinesThatInheritedThem(t *testing.T) {
-	home, top := loadlineHome(t)
-	log := filepath.Join(home, "loadline.log")
-	moveIn(t, top, log)
+	for _, name := range []string{"loadline.log", configBackup} {
+		t.Run(name, func(t *testing.T) {
+			home, top := loadlineHome(t)
+			path := filepath.Join(home, name)
+			moveIn(t, top, path)
 
-	if err := datadir.Secure(home, top); err != nil {
-		t.Fatalf("Secure: %v", err)
-	}
+			if err := datadir.Secure(home, top); err != nil {
+				t.Fatalf("Secure: %v", err)
+			}
 
-	if others := fspermtest.Others(t, log, fspermtest.Any); len(others) > 0 {
-		t.Errorf("%s admits %s after Secure, want only the user, SYSTEM and Administrators", log, strings.Join(others, ", "))
+			if others := fspermtest.Others(t, path, fspermtest.Any); len(others) > 0 {
+				t.Errorf("%s admits %s after Secure, want only the user, SYSTEM and Administrators", path, strings.Join(others, ", "))
+			}
+		})
 	}
 }
 

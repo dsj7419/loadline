@@ -81,6 +81,31 @@ func TestMake_RefusesAFileOfLoadlinesThatBelongsToSomeoneElse(t *testing.T) {
 	}
 }
 
+// A backup of the config file, and the file an edit of it writes first, are
+// judged by their owner too, whatever their names say.
+func TestMake_RefusesAConfigFilesBackupOfSomeoneElses(t *testing.T) {
+	for _, name := range []string{"config.json.loadline-20261121-093005.bak", ".config.json.loadline-1234.tmp"} {
+		t.Run(name, func(t *testing.T) {
+			dir := home(t)
+			path := filepath.Join(dir, name)
+			writeAt(t, path)
+			ownedByStranger(t, path)
+			want := path + " belongs to a stranger"
+
+			for step, err := range map[string]error{
+				"Verify": Verify(dir, filepath.Dir(dir)), "Make": Make(dir), "Secure": Secure(dir, filepath.Dir(dir)),
+			} {
+				if err == nil || !strings.HasPrefix(err.Error(), want) {
+					t.Errorf("%s = %v; want it refused, starting %q", step, err, want)
+				}
+			}
+			if got, err := Check(dir, filepath.Dir(dir)); err != nil || !strings.HasPrefix(got, want) {
+				t.Errorf("Check = %q, %v; want it to report %q", got, err, want)
+			}
+		})
+	}
+}
+
 // Each file another process is writing is judged, not only the first: one
 // that belongs to someone else is refused after one that is the user's.
 func TestMake_RefusesATemporaryFileOfSomeoneElsesAfterOneOfTheUsers(t *testing.T) {
@@ -429,6 +454,10 @@ func TestMovable_TakesBackOnlyTheDataDirectoryWhenItHoldsMore(t *testing.T) {
 			t.Helper()
 			writeAt(t, filepath.Join(dir, "notes.txt"))
 		},
+		"a folder named like a backup of the config file": func(t *testing.T, dir string) {
+			t.Helper()
+			writeAt(t, filepath.Join(dir, "config.json.loadline-20261121-093005.bak", "notes.txt"))
+		},
 		"a file of Loadline's with a name elsewhere": func(t *testing.T, dir string) {
 			t.Helper()
 			if err := os.Link(filepath.Join(dir, "token"), filepath.Join(t.TempDir(), "elsewhere")); err != nil {
@@ -446,6 +475,10 @@ func TestMovable_TakesBackOnlyTheDataDirectoryWhenItHoldsMore(t *testing.T) {
 		"an installed binary's temporary name for a file elsewhere": func(t *testing.T, dir string) {
 			t.Helper()
 			linkOutOf(t, filepath.Join(dir, "bin", ".loadline-1.tmp"))
+		},
+		"a backup of the config file with a name elsewhere": func(t *testing.T, dir string) {
+			t.Helper()
+			linkOutOf(t, filepath.Join(dir, "config.json.loadline-20261121-093005.bak"))
 		},
 		"a file in the browser profile with a name elsewhere": func(t *testing.T, dir string) {
 			t.Helper()

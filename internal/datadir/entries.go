@@ -11,21 +11,25 @@ import (
 	"strings"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 // ownNames are the entries Loadline makes in the data directory: the token,
 // the installed binary's folder, the spool, the server's log, the history
 // and the files SQLite keeps beside it, the stamps the server and the status
 // line leave, the file a server holds locked while it holds the history,
-// under LOADLINE_HOME the config file, and the dashboard's browser
-// profile.
+// on macOS and under LOADLINE_HOME the config file, and the dashboard's
+// browser profile.
 var ownNames = []string{
 	"token", "bin", "spool", "loadline.log",
 	"loadline.db", "loadline.db-wal", "loadline.db-shm", "loadline.db-journal",
-	"ensure.stamp", "opened.stamp", "server.lock", "config.json", browserProfile,
+	"ensure.stamp", "opened.stamp", "server.lock", configFile, browserProfile,
 }
 
 const (
+	// configFile is the name of the config file, which is in the data
+	// directory on macOS and under LOADLINE_HOME.
+	configFile = "config.json"
 	// tokenTempPrefix starts the names of the files a token is written to
 	// before it is linked into place.
 	tokenTempPrefix = ".token-"
@@ -35,9 +39,10 @@ const (
 )
 
 // Owns reports whether name is an entry Loadline makes in the data
-// directory.
+// directory. Anyone can give a file such a name, so the checks go on to judge
+// what the entry is (ours, tree.walk) and whose (ownerProblem).
 func Owns(name string) bool {
-	if slices.Contains(ownNames, name) || strings.HasPrefix(name, tokenTempPrefix) {
+	if slices.Contains(ownNames, name) || strings.HasPrefix(name, tokenTempPrefix) || configCopy(name) {
 		return true
 	}
 	n, ok := strings.CutPrefix(name, rotatedLogPrefix)
@@ -48,10 +53,18 @@ func Owns(name string) bool {
 	return err == nil
 }
 
+// configCopy reports whether name is one that an edit of the config file
+// (jsonedit.Apply) gives a file beside it: a backup, or the new text before it
+// is put in place.
+func configCopy(name string) bool {
+	return jsonedit.IsBackup(configFile, name) || jsonedit.IsTemporary(configFile, name)
+}
+
 // tempNames are the names of the files Loadline writes before it puts them
 // in place under their own: the token's (config), a spooled event's
 // (forward) and the installed binary's (install), each a prefix and a
-// suffix around what os.CreateTemp makes unique.
+// suffix around what os.CreateTemp makes unique. The config file's are
+// jsonedit's (jsonedit.IsTemporary).
 var tempNames = [...]struct{ prefix, suffix string }{
 	{tokenTempPrefix, ""},
 	{".put-", ".tmp"},
@@ -74,7 +87,7 @@ func Temporary(name string) bool {
 			return true
 		}
 	}
-	return false
+	return jsonedit.IsTemporary(configFile, name)
 }
 
 // systemNames are the files Windows Explorer and the macOS Finder leave in a
@@ -85,6 +98,18 @@ var systemNames = []string{".DS_Store", "desktop.ini", "Thumbs.db"}
 // a link by one of their names is someone else's: no system makes one.
 func systemFile(entry fs.DirEntry) bool {
 	return slices.Contains(systemNames, entry.Name()) && entry.Type().IsRegular()
+}
+
+// ours reports whether entry, in the data directory, is one of Loadline's
+// (Owns) or a file the system leaves there. Under the name of a copy of the
+// config file (configCopy) that is a file alone, since an edit makes nothing
+// else: a folder is someone else's, with all it holds. A link passes here, for
+// the walk to refuse as the link it is.
+func ours(entry fs.DirEntry) bool {
+	if configCopy(entry.Name()) {
+		return entry.Type()&^(fs.ModeSymlink|fs.ModeIrregular) == 0
+	}
+	return Owns(entry.Name()) || systemFile(entry)
 }
 
 // foreignEntry returns the name of the first entry of dir that is neither
@@ -99,7 +124,7 @@ func foreignEntry(dir string) (string, error) {
 		return "", fmt.Errorf("read the data directory: %w", err)
 	}
 	for _, entry := range entries {
-		if !Owns(entry.Name()) && !systemFile(entry) {
+		if !ours(entry) {
 			return entry.Name(), nil
 		}
 	}
@@ -249,8 +274,21 @@ func ownPaths(dir string, fix *repair) (tree, error) {
 	if err != nil {
 		return found, fmt.Errorf("read the data directory: %w", err)
 	}
+	// The copies of the config file come first. One can be the same file as
+	// config.json, and the refusal says to remove the name the walk stops at:
+	// that has to be the copy, never the config file with the user's settings.
+	slices.SortStableFunc(entries, func(a, b fs.DirEntry) int {
+		switch first, second := configCopy(a.Name()), configCopy(b.Name()); {
+		case first == second:
+			return 0
+		case first:
+			return -1
+		default:
+			return 1
+		}
+	})
 	for _, entry := range entries {
-		if !Owns(entry.Name()) && !systemFile(entry) {
+		if !ours(entry) {
 			continue
 		}
 		path := filepath.Join(dir, entry.Name())
@@ -287,7 +325,8 @@ type repair struct {
 // done to it here is done to it there. A temporary name beside it in its own
 // folder is no such name: the token is written under one and then linked
 // into place, and that name stays when its writer is ended before it
-// removes it, or cannot remove it while a scanner holds the file. When tidy
+// removes it, or cannot remove it while a scanner holds the file. A copy of
+// the config file has none of its own: any second name is refused. When tidy
 // is set, judgeNames tries to remove those leftovers, as far as it can for
 // a moment, and judges the file again.
 func judgeNames(path string, tidy bool) (fsperm.Entry, error) {
@@ -312,9 +351,17 @@ func judgeNames(path string, tidy bool) (fsperm.Entry, error) {
 }
 
 // leftovers returns the temporary names in path's folder (Temporary) that
-// are names of the file id tells of, path's own.
+// are names of the file id tells of, path's own. A copy of the config file
+// (configCopy) has none, and its temporary name is never one: an edit renames
+// its file into place, and never links it, so someone else gave the file its
+// second name, and it is not Loadline's to remove.
 func leftovers(path string, id fsperm.FileID) ([]string, error) {
-	return namesIn(filepath.Dir(path), id, Temporary)
+	if configCopy(filepath.Base(path)) {
+		return nil, nil
+	}
+	return namesIn(filepath.Dir(path), id, func(name string) bool {
+		return Temporary(name) && !jsonedit.IsTemporary(configFile, name)
+	})
 }
 
 // namesIn returns the names in dir of the file id tells of, among those of
@@ -352,10 +399,10 @@ const (
 	// writer's: only one with that name alone is put right where it is
 	// (repairTemporary).
 	inPlace temporaryVerdict = iota + 1
-	// linkedElsewhere is a file with a name in another folder, which every
-	// look found for as long as the walk waits, and two looks at least
-	// (settle). No writer makes one, and whatever is done to the file here is
-	// done to it there.
+	// linkedElsewhere is a file with a name in another folder, or, under the
+	// config file's temporary name, any second name, which every look found for
+	// as long as the walk waits, and two looks at least (settle). No writer
+	// makes one, and whatever is done to the file here is done to it there.
 	linkedElsewhere
 	// goneOrGoing is a name whose file went, or was replaced by a folder,
 	// since its folder was listed, or that Windows would not let the walk
@@ -442,15 +489,20 @@ func keptOutProblem(path string) string {
 // the file and a count of its names in the folder make one attempt. A count
 // short of the names the look found is no verdict yet, since the file's
 // writer may have removed one of them meanwhile: the attempt is made again
-// (settle), and only a shortfall that lasts is a name elsewhere. A healthy
-// file, whose count matches at once, or which has one name, is never waited
-// for.
+// (settle), and only a shortfall that lasts is a name elsewhere. Under the
+// config file's temporary name any second name counts as one elsewhere. A
+// healthy file, whose count matches at once, or which has one name, is never
+// waited for.
 func judgeTemporary(path string) (fsperm.Entry, temporaryVerdict, error) {
 	var entry fsperm.Entry
 	err := settle(func() (err error) {
 		entry, err = inspect(path)
 		if err != nil || entry.Link || entry.Folder || entry.Names == 1 {
 			return err
+		}
+		if jsonedit.IsTemporary(configFile, filepath.Base(path)) {
+			// An edit renames its file into place, and never links it.
+			return errMoreNames
 		}
 		betweenLookAndCount(path)
 		names, err := namesIn(filepath.Dir(path), entry.ID, anyName)

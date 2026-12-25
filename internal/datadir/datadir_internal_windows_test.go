@@ -169,7 +169,9 @@ func TestOwnerProblem_OffersTheFolderWhereItReallyIs(t *testing.T) {
 // and takes the data directory, which is not private yet: what its folder,
 // and the data directory, pass down passes over it too.
 func TestSecure_LeavesATemporaryFileThatStartsBeingDeletedAfterItWasJudged(t *testing.T) {
-	for _, name := range []string{".token-1234", filepath.Join("spool", ".put-1234.tmp"), filepath.Join("bin", ".loadline-1234.tmp")} {
+	for _, name := range []string{
+		".token-1234", filepath.Join("spool", ".put-1234.tmp"), filepath.Join("bin", ".loadline-1234.tmp"), ".config.json.loadline-1234.tmp",
+	} {
 		t.Run(filepath.Base(name), func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "loadline")
 			path := filepath.Join(dir, name)

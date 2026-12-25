@@ -75,11 +75,13 @@ What it defends against:
   everything it holds has been, even when something later is refused, and the data directory
   passes its list down only when nothing is, so that nothing reaches a file elsewhere through a
   hard link before it is refused. The files another Loadline process is still writing there under
-  a temporary name (`.token-…`, `.put-….tmp`, `.loadline-….tmp`) they judge where they are. They
-  count each one's names first, and refuse one with a name outside its own folder as they refuse
-  any other hard link: the token has its temporary name beside its own while it is linked into
-  place, but no file Loadline writes has a name elsewhere. One with no other name they refuse when
-  it belongs to anyone else, as they refuse Loadline's own files, and otherwise put back on it
+  a temporary name (`.token-…`, `.put-….tmp`, `.loadline-….tmp`, and the config file's
+  `.config.json.loadline-….tmp`) they judge where they are. They count each one's names first, and
+  refuse one with a name outside its own folder as they refuse any other hard link: the token has
+  its temporary name beside its own while it is linked into place, but no file Loadline writes has a
+  name elsewhere. The config file's they refuse with a second name anywhere, as Loadline renames
+  that file into place and never links it. One with no other name they refuse when it belongs to
+  anyone else, as they refuse Loadline's own files, and otherwise put back on it
   what the data directory passes down if it has anything else, as one begun there before the data
   directory was private has. They do so where it is, in every run, a refused one too, so that it
   never waits for a list passed down; the process writing it goes on through the handle it holds.
@@ -97,20 +99,26 @@ What it defends against:
   remove it if you cannot, then run loadline install", or "its owner cannot be read" when they
   may not read that either. Its folder is yours, so you may remove it, unless it is read-only and
   its permissions also take away your right to change its attributes, which only an
-  administrator may then do. A file with a second temporary name beside it in its folder, which
-  no Loadline process makes, they neither judge by its owner nor put right, and doctor does not
-  report it: it stays as it is, but for what the data directory passes down when it is first
-  made private, which leaves what was given to the file explicitly, and a data directory that is
-  private already passes nothing down again. The impact is low: no Loadline process writes into
-  such a file, since each writes to a new file that it creates under a name of its own, and
-  never opens one that is there already. A name they cannot judge, because its file goes or its
-  deletion is pending, keeps the data directory, and the folder that holds it, from passing a
-  list down, which would reach that file; the next run judges what is there then.
+  administrator may then do. Save for the config file's, a file with a second temporary name beside
+  it in its folder, which no Loadline process makes, they neither judge by its owner nor put right,
+  and doctor does not report it: it stays as it is, but for what the data directory passes down when
+  it is first made private, which leaves what was given to the file explicitly, and a data
+  directory that is private already passes nothing down again. The impact is low: no Loadline
+  process writes into such a file, since each writes to a new file that it creates under a name of
+  its own, and never opens one that is there already. A name they cannot judge, because its file
+  goes or its deletion is pending, keeps the data directory, and the folder that holds it, from
+  passing a list down, which would reach that file; the next run judges what is there then.
   Since everything in the data directory is made private with it, `LOADLINE_HOME` must be a
   folder of Loadline's own: install, the server and the creation of the token refuse one that
   holds anything else, and change nothing in it. Only the files that Windows Explorer and the
   macOS Finder leave in a folder (`desktop.ini`, `Thumbs.db`, `.DS_Store`) may be there too, and
   they are made private and judged by their owner as Loadline's own files are.
+  A file in the data directory with the name Loadline gives a backup of the config file
+  (`config.json.loadline-20261121-093005.bak`, or with `-2` to `-100` after the time), or the config
+  file's temporary name, counts as Loadline's own by that name, whatever it holds. That is so in
+  every layout, though by default the config file itself is there only on macOS and under
+  `LOADLINE_HOME`. Such a file is made private, and a link, a hard link or someone else's file under
+  such a name is refused. A folder with such a name is refused as anything else is.
   The dashboard's browser profile, `browser` in the data directory, which a Chromium app window
   opens the dashboard in unless `browserProfile` is `default` or Snap keeps the browser out of that
   folder, holds the `loadline_ui` cookie and whatever else the browser stores. Loadline creates it
@@ -222,9 +230,11 @@ What it defends against:
   running server the same way to hand it over to the binary it put in place. Run from an
   administrator's shell, or as root, it starts none in its place, so that neither the server nor
   the `claude` it runs keeps those rights.
-- **Backups of the settings.** Each backup holds the token the file held. Install and uninstall
-  keep the newest three backups they made of each file and remove the older ones; they touch no
-  other file.
+- **Backups of the settings.** Each backup holds the token the file held. Of the files beside a
+  settings file that have the name of a backup of it (`settings.json.loadline-20261121-093005.bak`),
+  install and uninstall keep three: the one they just made, if they made one, and the newest others
+  by the time in the name. They remove the older ones. They go by the name alone, so a file of your
+  own with such a name is removed like a backup.
 - **The shell Claude Code uses on Windows.** Install quotes the status line for Git Bash when it
   finds Git Bash where Claude Code looks for it, in this order: the file `CLAUDE_CODE_GIT_BASH_PATH`
   names if it is a bash or sh that exists, `C:\Program Files\Git` or `C:\Program Files (x86)\Git`

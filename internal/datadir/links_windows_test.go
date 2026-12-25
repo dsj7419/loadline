@@ -74,7 +74,7 @@ func openDataDir(t *testing.T, top string) (dir, parent string) {
 }
 
 func TestSecure_RefusesAJunctionNamedLikeAFileBeingWritten(t *testing.T) {
-	for _, name := range inFlight {
+	for _, name := range append([]string{configBackup}, inFlight...) {
 		t.Run(filepath.Base(name), func(t *testing.T) {
 			top := privateTop(t)
 			project, doc := elsewhere(t, top)

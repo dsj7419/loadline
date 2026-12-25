@@ -2,15 +2,18 @@ package config_test
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 func TestDefaultPaths_LoadlineHomeHoldsEverything(t *testing.T) {
@@ -340,5 +343,40 @@ func TestDefaultPaths_TheDataDirectoryOwnsEveryFileTheLayoutPutsThere(t *testing
 		if !datadir.Owns(filepath.Base(path)) {
 			t.Errorf("datadir.Owns(%q) = false, want true", filepath.Base(path))
 		}
+	}
+}
+
+// The backup that an edit of the config file leaves is in the data directory
+// too under LOADLINE_HOME. A hook that finds no token there yet still has to
+// make one, and prepares the directory for it.
+func TestEnsureToken_BesideABackupOfTheConfigFile(t *testing.T) {
+	t.Setenv("LOADLINE_HOME", filepath.Join(t.TempDir(), "loadline-home"))
+	paths, err := config.DefaultPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(paths.DataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, purpose := range []string{"Clients", "Example"} {
+		held, err := os.ReadFile(paths.ConfigFile)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		account := config.AccountSetting{ConfigDir: "~/.claude-b", Label: "B", Purpose: purpose}
+		edited, _, err := config.AddAccount(held, account, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := jsonedit.Apply(paths.ConfigFile, held, edited, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if backups, err := filepath.Glob(paths.ConfigFile + ".loadline-*.bak"); err != nil || len(backups) != 1 {
+		t.Fatalf("the edits left the backups %q, %v; want one, or the test proves nothing", backups, err)
+	}
+
+	if _, err := config.EnsureToken(paths.TokenFile); err != nil {
+		t.Errorf("EnsureToken = %v, want a token made", err)
 	}
 }

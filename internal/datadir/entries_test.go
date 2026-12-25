@@ -10,11 +10,18 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 )
 
+// What an edit of the config file (jsonedit.Apply) leaves beside it, and
+// writes before it replaces it.
+const (
+	configBackup    = "config.json.loadline-20261121-093005.bak"
+	configTemporary = ".config.json.loadline-1234.tmp"
+)
+
 func TestOwns_KnowsLoadlinesEntriesOnly(t *testing.T) {
 	for _, name := range []string{
 		"token", ".token-123456", "bin", "spool", "loadline.log", "loadline.log.1", "loadline.log.12",
 		"loadline.db", "loadline.db-wal", "loadline.db-shm", "loadline.db-journal",
-		"ensure.stamp", "opened.stamp", "config.json", "server.lock",
+		"ensure.stamp", "opened.stamp", "config.json", "server.lock", configBackup, configTemporary,
 	} {
 		if !datadir.Owns(name) {
 			t.Errorf("Owns(%q) = false, want true", name)
@@ -23,6 +30,9 @@ func TestOwns_KnowsLoadlinesEntriesOnly(t *testing.T) {
 	for _, name := range []string{
 		"shared", "notes.txt", "tokens", "token.bak", "loadline.log.x", "loadline.log.", "loadline.log.-1",
 		"loadline.db.bak", "Bin", ".git",
+		"config.json.bak", "config.json.loadline-mine.bak", "config.json.loadline-20261399-250000.bak", ".config.json.tmp",
+		".config.json.loadline-notes.tmp", "Config.json.loadline-20261121-093005.bak",
+		"settings.json.loadline-20261121-093005.bak", ".settings.json.loadline-1234.tmp",
 	} {
 		if datadir.Owns(name) {
 			t.Errorf("Owns(%q) = true, want false", name)
@@ -31,7 +41,7 @@ func TestOwns_KnowsLoadlinesEntriesOnly(t *testing.T) {
 }
 
 func TestTemporary_KnowsTheFilesLoadlineWritesBeforePuttingThemInPlace(t *testing.T) {
-	for _, name := range []string{".token-123456", ".put-123456.tmp", ".loadline-123456.tmp"} {
+	for _, name := range []string{".token-123456", ".put-123456.tmp", ".loadline-123456.tmp", configTemporary} {
 		if !datadir.Temporary(name) {
 			t.Errorf("Temporary(%q) = false, want true", name)
 		}
@@ -39,6 +49,7 @@ func TestTemporary_KnowsTheFilesLoadlineWritesBeforePuttingThemInPlace(t *testin
 	for _, name := range []string{
 		"token", ".token", "token-123456", ".put-123456.json", "put-123456.tmp", ".loadline-123456.exe",
 		"loadline.exe", "loadline.exe.old", "1-0000000a.json", "loadline.log.1", ".DS_Store",
+		"config.json", configBackup, ".config.json.tmp", ".config.json.loadline-notes.tmp", ".settings.json.loadline-1234.tmp",
 	} {
 		if datadir.Temporary(name) {
 			t.Errorf("Temporary(%q) = true, want false", name)
