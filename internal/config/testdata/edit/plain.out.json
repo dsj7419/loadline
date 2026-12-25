@@ -1,0 +1,15 @@
+{
+  "port": 9000,
+  "accounts": [
+    { "configDir": "~/.claude", "label": "Main" },
+    { "configDir": "~/.claude-work",   "label": "Work", "dailyBudgetUSD": 25.0 },
+    {
+      "configDir": "~/.claude-b",
+      "label": "B",
+      "purpose": "Client <work> & more"
+    }
+  ],
+
+  "browser": "C:\\Tools\\b\u0072ave.exe",
+  "projects": [ { "path": "~/work/**", "account": "Work" } ]
+}

@@ -1,0 +1,13 @@
+{
+    "port": 9000,
+    "alerts": {
+        "weeklyPct": 75
+    },
+    "accounts": [
+        {
+            "configDir": "~/.claude-b",
+            "label": "B",
+            "purpose": "Client <work> & more"
+        }
+    ]
+}
