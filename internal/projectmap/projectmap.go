@@ -61,9 +61,8 @@ type Match struct {
 
 // Map assigns folders to accounts. A nil Map assigns none.
 type Map struct {
-	entries []Entry // in the order given
-	rules   []rule  // the one that wins first
-	home    *linkedHome
+	rules []rule // the one that wins first
+	home  *linkedHome
 }
 
 // rule is an entry made ready to match.
@@ -93,7 +92,7 @@ func New(entries []Entry) (*Map, error) {
 		}
 	}
 	sortRules(rules, nil)
-	return &Map{entries: slices.Clone(entries), rules: rules}, nil
+	return &Map{rules: rules}, nil
 }
 
 // sortRules puts the rule that wins first: the one whose pattern has the most
@@ -155,19 +154,4 @@ func (m *Map) resolve(dir string) (match Match, found bool, steps int) {
 		}
 	}
 	return Match{}, false, steps
-}
-
-// Patterns returns the patterns assigned to account, as the user wrote them
-// and in the order New was given them.
-func (m *Map) Patterns(account domain.ConfigDir) []string {
-	if m == nil {
-		return nil
-	}
-	var paths []string
-	for _, entry := range m.entries {
-		if entry.Account == account {
-			paths = append(paths, entry.Path)
-		}
-	}
-	return paths
 }

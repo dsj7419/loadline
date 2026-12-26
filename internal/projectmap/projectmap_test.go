@@ -280,9 +280,6 @@ func TestResolve_NilMap(t *testing.T) {
 	if got, found := m.Resolve("/srv/acme"); found {
 		t.Errorf("Resolve on a nil Map = %+v, want no match", got)
 	}
-	if got := m.Patterns(accountA); len(got) != 0 {
-		t.Errorf("Patterns on a nil Map = %q, want none", got)
-	}
 }
 
 func TestNew_Errors(t *testing.T) {
@@ -345,25 +342,6 @@ func TestNew_Accepts(t *testing.T) {
 	} {
 		if _, err := New(entries); err != nil {
 			t.Errorf("%s: New: %v", name, err)
-		}
-	}
-}
-
-func TestPatterns_ForAccount(t *testing.T) {
-	m := mustNew(
-		t,
-		Entry{Path: "~/code/*", Pattern: "/home/example/code/*", Account: accountA},
-		Entry{Path: "/srv/acme/**", Pattern: "/srv/acme/**", Account: accountB},
-		Entry{Path: "~/code/harbor-api", Pattern: "/home/example/code/harbor-api", Account: accountA},
-	)
-
-	for account, want := range map[domain.ConfigDir][]string{
-		accountA:                  {"~/code/*", "~/code/harbor-api"},
-		accountB:                  {"/srv/acme/**"},
-		"/home/example/.claude-c": nil,
-	} {
-		if got := m.Patterns(account); !slices.Equal(got, want) {
-			t.Errorf("Patterns(%q) = %q, want %q", account, got, want)
 		}
 	}
 }
