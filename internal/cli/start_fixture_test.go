@@ -324,6 +324,12 @@ func (f *startFixture) run(cmd *exec.Cmd, part, dir string) started {
 	if runtime.GOOS != "windows" {
 		env["PWD"] = dir
 	}
+	// Under -cover the test binary is coverage-instrumented, so the re-exec
+	// child needs GOCOVERDIR or it warns to stderr, which the strict assertion
+	// (every line begins "loadline: ") would reject.
+	if testing.CoverMode() != "" {
+		env["GOCOVERDIR"] = f.t.TempDir()
+	}
 	maps.Copy(env, f.env)
 	for name, value := range env {
 		cmd.Env = append(cmd.Env, name+"="+value)
