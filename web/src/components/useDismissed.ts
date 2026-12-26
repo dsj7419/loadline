@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { SessionView, View } from '../api/types';
 import { dismiss, dismissedKey, load, prune, read, restore, save, type Dismissed } from '../model/dismissed';
+import { followOtherTabs } from './otherTabs';
 
 const browserStorage = (): Storage => localStorage;
 
@@ -32,16 +33,13 @@ export function useDismissed(view: View | null): Dismissals {
     [kept],
   );
 
-  useEffect(() => {
-    // A key of null stands for storage that was cleared as a whole.
-    const follow = ({ key }: StorageEvent): void => {
-      if (key === null || key === dismissedKey) {
+  useEffect(
+    () =>
+      followOtherTabs(dismissedKey, () => {
         kept.value = load(browserStorage);
-      }
-    };
-    window.addEventListener('storage', follow);
-    return () => window.removeEventListener('storage', follow);
-  }, [kept]);
+      }),
+    [kept],
+  );
 
   useEffect(() => {
     if (view === null) {

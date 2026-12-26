@@ -740,4 +740,73 @@ describe('App', () => {
     renderApp({ notifications: null });
     expect(screen.queryByRole('button', { name: /notifications/i })).toBeNull();
   });
+
+  it('shows no alert count, and the plain title, before the first view', () => {
+    const { drawFavicon } = renderApp();
+    expect(document.title).toBe('Loadline');
+    expect(document.querySelector('.alert-count')).toBeNull();
+    expect(screen.queryByText('No alerts')).toBeNull();
+    expect(drawFavicon).toHaveBeenLastCalledWith(false);
+  });
+
+  it('follows the notification choice another tab turned on, without asking permission here', () => {
+    const notifications = fakeNotifications('granted');
+    renderApp({ notifications: notifications.api });
+    const toggle = () => screen.getByRole('button', { name: /notifications/i });
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+
+    localStorage.setItem('loadline.notifications', 'on');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'loadline.notifications' }));
+    });
+
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    expect(notifications.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('follows the notification choice another tab turned off', async () => {
+    const user = userEvent.setup();
+    const notifications = fakeNotifications('granted');
+    renderApp({ notifications: notifications.api });
+    const toggle = () => screen.getByRole('button', { name: /notifications/i });
+    await user.click(toggle());
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+
+    localStorage.setItem('loadline.notifications', 'off');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'loadline.notifications' }));
+    });
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('turns notifications off when another tab clears storage, and not for a key of something else', async () => {
+    const user = userEvent.setup();
+    renderApp({ notifications: fakeNotifications('granted').api });
+    const toggle = () => screen.getByRole('button', { name: /notifications/i });
+    await user.click(toggle());
+
+    localStorage.clear();
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'another-key' }));
+    });
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    });
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('does not notify of alerts already showing when another tab turns notifications on', () => {
+    const notifications = fakeNotifications('granted');
+    const { send } = renderApp({ notifications: notifications.api });
+    send(viewOf({ alerts: [alertOf()] }));
+
+    localStorage.setItem('loadline.notifications', 'on');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'loadline.notifications' }));
+    });
+    send(viewOf({ alerts: [alertOf()] }));
+
+    expect(notifications.shown).toEqual([]);
+  });
 });
