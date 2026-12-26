@@ -16,7 +16,6 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
@@ -24,7 +23,7 @@ func TestSecure_RefusesADataDirectoryOnAVolumeWithoutADriveLetter(t *testing.T) 
 	top := noDriveLetterDir(t)
 	home := filepath.Join(top, "loadline")
 
-	err := datadir.Secure(home, top)
+	err := secured(home, top)
 
 	want := home + " is on a volume Windows gives no drive letter to, as some RAM disks, container mounts and network redirectors are, " +
 		"so Loadline cannot check the folders that hold it: set LOADLINE_HOME to a folder on a disk with a drive letter, such as one in your user profile"

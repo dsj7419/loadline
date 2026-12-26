@@ -100,7 +100,7 @@ func plantWhatABrowserLeaves(t *testing.T, profile string) (unchanged func(*test
 		t.Helper()
 		sameLists(t, before, accessLists(t, profile))
 		sameLists(t, beforeProject, accessLists(t, project))
-		if isLink, err := fsperm.IsLink(link); err != nil || !isLink {
+		if entry, err := fsperm.Inspect(link); err != nil || !entry.Link {
 			t.Errorf("%s is no longer a junction (%v)", link, err)
 		}
 	}
@@ -157,7 +157,7 @@ func TestSecure_PassesNothingDownIntoTheBrowserProfile(t *testing.T) {
 		t.Fatalf("%s admits nobody else, so the test proves nothing", writing)
 	}
 
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
@@ -202,7 +202,7 @@ func TestMake_RefusesABrowserProfileItDidNotMakePrivate(t *testing.T) {
 					t.Fatal(err)
 				}
 				fspermtest.Grant(t, home, fspermtest.Read, windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT)
-			} else if err := datadir.Secure(home, top); err != nil {
+			} else if err := secured(home, top); err != nil {
 				t.Fatal(err)
 			}
 			profile := filepath.Join(home, "browser")

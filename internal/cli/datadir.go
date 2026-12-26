@@ -15,5 +15,5 @@ var trustFrom string
 // hook events it dropped when it made a spool that others could write to anew,
 // which install reports to the user.
 func secureDataDir(dir string) (droppedSpoolEvents int, err error) {
-	return datadir.SecureAndReport(dir, trustFrom)
+	return datadir.Secure(dir, trustFrom)
 }

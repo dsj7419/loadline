@@ -247,7 +247,7 @@ func TestMovableAncestor_PassesOverAFileWhereAFolderBelongs(t *testing.T) {
 	}
 }
 
-func TestIsLink_TellsASymlinkFromAFile(t *testing.T) {
+func TestIsNameSurrogate_TellsASymlinkFromAFile(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "token")
 	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
@@ -258,12 +258,8 @@ func TestIsLink_TellsASymlinkFromAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// A symbolic link is the only link here, and it leads to another path.
 	for path, want := range map[string]bool{link: true, file: false, dir: false} {
-		got, err := fsperm.IsLink(path)
-		if err != nil || got != want {
-			t.Errorf("IsLink(%s) = %v, %v; want %v", path, got, err, want)
-		}
-		// A symbolic link is the only link here, and it leads to another path.
 		if got, err := fsperm.IsNameSurrogate(path); err != nil || got != want {
 			t.Errorf("IsNameSurrogate(%s) = %v, %v; want %v", path, got, err, want)
 		}

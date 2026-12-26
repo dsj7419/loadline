@@ -232,10 +232,10 @@ func TestTransient_IsHowWindowsRefusesAFileBeingDeleted(t *testing.T) {
 	write(t, going)
 	release := fspermtest.DeletePending(t, going)
 
-	_, linkErr := fsperm.IsLink(going)
+	_, inspectErr := fsperm.Inspect(going)
 	_, exposureErr := fsperm.Exposure(going)
 	for name, err := range map[string]error{
-		"IsLink":        linkErr,
+		"Inspect":       inspectErr,
 		"Exposure":      exposureErr,
 		"ClearExplicit": fsperm.ClearExplicit(going),
 	} {
@@ -245,9 +245,9 @@ func TestTransient_IsHowWindowsRefusesAFileBeingDeleted(t *testing.T) {
 	}
 
 	release()
-	_, err := fsperm.IsLink(going)
+	_, err := fsperm.Inspect(going)
 	if !errors.Is(err, fs.ErrNotExist) || fsperm.Transient(err) {
-		t.Errorf("IsLink of the deleted file = %v, want fs.ErrNotExist, which is not transient", err)
+		t.Errorf("Inspect of the deleted file = %v, want fs.ErrNotExist, which is not transient", err)
 	}
 }
 
@@ -880,7 +880,7 @@ func TestFinalPath_FollowsAJunctionOnTheWay(t *testing.T) {
 	}
 }
 
-func TestIsLink_TellsAJunctionFromAFolder(t *testing.T) {
+func TestInspect_TellsAJunctionFromAFolder(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "target")
 	if err := os.Mkdir(target, 0o700); err != nil {
@@ -892,13 +892,13 @@ func TestIsLink_TellsAJunctionFromAFolder(t *testing.T) {
 	write(t, file)
 
 	for path, want := range map[string]bool{link: true, target: false, file: false} {
-		got, err := fsperm.IsLink(path)
-		if err != nil || got != want {
-			t.Errorf("IsLink(%s) = %v, %v; want %v", path, got, err, want)
+		entry, err := fsperm.Inspect(path)
+		if err != nil || entry.Link != want {
+			t.Errorf("Inspect(%s).Link = %v, %v; want %v", path, entry.Link, err, want)
 		}
 	}
-	if _, err := fsperm.IsLink(filepath.Join(dir, "missing")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("IsLink of a missing path = %v, want an error that matches fs.ErrNotExist", err)
+	if _, err := fsperm.Inspect(filepath.Join(dir, "missing")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Inspect of a missing path = %v, want an error that matches fs.ErrNotExist", err)
 	}
 }
 
@@ -1032,9 +1032,6 @@ func TestInspect_SortsReparsePointsByKind(t *testing.T) {
 
 				if err != nil || got.Reparse != tt.reparse || got.Tag != tt.tag || got.Link != link || got.Folder != folder {
 					t.Errorf("Inspect = %+v, %v; want kind %v, tag 0x%08X, link %t, folder %t", got, err, tt.reparse, tt.tag, link, folder)
-				}
-				if got, err := fsperm.IsLink(path); err != nil || got != link {
-					t.Errorf("IsLink = %t, %v; want %t", got, err, link)
 				}
 				if got, err := fsperm.IsNameSurrogate(path); err != nil || got != surrogate {
 					t.Errorf("IsNameSurrogate = %t, %v; want %t", got, err, surrogate)

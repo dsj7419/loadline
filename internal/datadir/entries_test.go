@@ -67,7 +67,7 @@ func TestSecure_RefusesAFolderThatHoldsOtherThings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := datadir.Secure(home, filepath.Dir(home))
+	err := secured(home, filepath.Dir(home))
 
 	want := home + " holds shared, which is not Loadline's"
 	if err == nil || !strings.HasPrefix(err.Error(), want) || !strings.Contains(err.Error(), "LOADLINE_HOME must be a folder of Loadline's own") {
@@ -92,7 +92,7 @@ func TestSecure_TakesAFolderWithTheSystemsOwnFiles(t *testing.T) {
 		}
 	}
 
-	if err := datadir.Secure(home, filepath.Dir(home)); err != nil {
+	if err := secured(home, filepath.Dir(home)); err != nil {
 		t.Errorf("Secure = %v, want it to take the folder", err)
 	}
 }
