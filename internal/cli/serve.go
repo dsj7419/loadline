@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
@@ -33,6 +32,7 @@ import (
 	"github.com/dsj7419/loadline/internal/timer"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/web"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
@@ -178,7 +178,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 		return failToStart(err)
 	}
 
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listenAddress(port))
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", wire.ListenAddress(port))
 	if err != nil {
 		if refusal := listenRefusal(ctx, port, o, err); refusal != nil {
 			return failToStart(refusal)
@@ -314,12 +314,6 @@ func secureServedDataDir(dir, trustFrom string, demoMode bool) (relaxed, err err
 	return datadir.Verify(dir, trustFrom), nil
 }
 
-// listenAddress is where the server listens: the IPv4 loopback address,
-// written as a number, since a name resolves as the hosts file says.
-func listenAddress(port int) string {
-	return net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
-}
-
 // listenRefusal explains a listen that failed, or returns nil for a port
 // that a loadline already serves, which is no failure: two sessions that
 // start together each start a server, and the one that loses the race
@@ -339,7 +333,7 @@ func listenAddress(port int) string {
 // page. A Loadline server that runs answers at once, so this holds up no
 // server that finds one there.
 func listenRefusal(ctx context.Context, port int, o ServeOptions, err error) error {
-	client := forward.Client{BaseURL: forward.LoopbackURL(port), HealthTimeout: cmp.Or(o.HealthTimeout, serverHealthTimeout)}
+	client := forward.Client{BaseURL: wire.BaseURL(port), HealthTimeout: cmp.Or(o.HealthTimeout, serverHealthTimeout)}
 	// answered tells of client's health check below.
 	ctx, answered := forward.NoteAnswer(ctx)
 	switch {

@@ -14,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/termtext"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // runDoctor checks the setup against the settings.json in each config dir
@@ -52,7 +53,7 @@ func runDoctor(ctx context.Context, args []string, stdio IO) int {
 		PortGuessed:   !configLoaded,
 		Shell:         statusLineShell,
 		Version:       Version,
-		Client:        forward.Client{BaseURL: forward.LoopbackURL(cfg.Port)},
+		Client:        forward.Client{BaseURL: wire.BaseURL(cfg.Port)},
 		ClaudeVersion: func(ctx context.Context) (string, error) {
 			out, err := claude.Run(ctx, claude.DefaultDir, "--version")
 			return string(out), err

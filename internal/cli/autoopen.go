@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/launch"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
@@ -100,7 +100,7 @@ func (s *instance) openDashboard(ctx context.Context) {
 	if err != nil {
 		s.log.Warn("opening the dashboard in the browser's default profile", "err", err)
 	}
-	loginURL := forward.LoopbackURL(s.port) + "/login?code=" + url.QueryEscape(s.srv.MintLoginCode())
+	loginURL := wire.BaseURL(s.port) + wire.LoginPath + "?code=" + url.QueryEscape(s.srv.MintLoginCode())
 	if err := o.open(loginURL, browser); err != nil {
 		s.log.Warn("open the dashboard failed", "err", err)
 		return

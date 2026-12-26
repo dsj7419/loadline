@@ -12,9 +12,9 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/doctor"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 func writeConfig(t *testing.T, contents string) string {
@@ -123,7 +123,7 @@ func TestDoctor_ABadConfigFailsAndTheOtherChecksUseTheFallback(t *testing.T) {
 
 	code := Run(t.Context(), []string{"doctor", "--config-dir", dir}, IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 
-	url := forward.LoopbackURL(fallback.Port)
+	url := wire.BaseURL(fallback.Port)
 	want := "" +
 		"✖ config: " + loadErr.Error() + "; the checks below use the defaults\n" +
 		"✖ claude: not found; install Claude Code, or set claudePath in the Loadline config\n" +

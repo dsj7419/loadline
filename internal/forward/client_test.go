@@ -24,6 +24,7 @@ import (
 	"github.com/dsj7419/loadline/internal/greettest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // received is one request a test server saw.
@@ -62,7 +63,7 @@ func TestClient_SendPostsTheEnvelopeWithTheToken(t *testing.T) {
 	client := forward.Client{BaseURL: startServer(t, rec), Token: testToken}
 	env := envelopeAt(1, t0)
 
-	if err := client.Send(t.Context(), forward.HookPath, env); err != nil {
+	if err := client.Send(t.Context(), wire.HookPath, env); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 
@@ -89,12 +90,6 @@ func TestClient_SendPostsTheEnvelopeWithTheToken(t *testing.T) {
 	}
 }
 
-func TestClient_StatusPathIsTheStatusRoute(t *testing.T) {
-	if forward.StatusPath != "/ingest/status" || forward.HookPath != "/ingest/hook" {
-		t.Errorf("paths = %q and %q, want /ingest/hook and /ingest/status", forward.HookPath, forward.StatusPath)
-	}
-}
-
 // The real server takes what the client sends: the Host header, the token
 // header and the envelope all pass its checks.
 func TestClient_SendIsAcceptedByTheServer(t *testing.T) {
@@ -102,9 +97,9 @@ func TestClient_SendIsAcceptedByTheServer(t *testing.T) {
 	sink := &recordingSink{}
 	ts.Config.Handler = server.New(server.Deps{State: sink, Token: testToken, Port: port}).Handler()
 	ts.Start()
-	client := forward.Client{BaseURL: forward.LoopbackURL(port), Token: testToken}
+	client := forward.Client{BaseURL: wire.BaseURL(port), Token: testToken}
 
-	if err := client.Send(t.Context(), forward.HookPath, envelopeAt(1, t0)); err != nil {
+	if err := client.Send(t.Context(), wire.HookPath, envelopeAt(1, t0)); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 
@@ -128,7 +123,7 @@ func TestClient_SendFailsUnlessTheServerTakesTheEvent(t *testing.T) {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			client := forward.Client{BaseURL: startServer(t, &recorder{status: status}), Token: testToken}
 
-			err := client.Send(t.Context(), forward.HookPath, envelopeAt(1, t0))
+			err := client.Send(t.Context(), wire.HookPath, envelopeAt(1, t0))
 
 			if err == nil {
 				t.Fatalf("Send succeeded on status %d, want an error", status)
@@ -144,7 +139,7 @@ func TestClient_SendAcceptsAny2xx(t *testing.T) {
 	for _, status := range []int{http.StatusOK, http.StatusAccepted, http.StatusNoContent} {
 		client := forward.Client{BaseURL: startServer(t, &recorder{status: status}), Token: testToken}
 
-		if err := client.Send(t.Context(), forward.HookPath, envelopeAt(1, t0)); err != nil {
+		if err := client.Send(t.Context(), wire.HookPath, envelopeAt(1, t0)); err != nil {
 			t.Errorf("Send on status %d: %v, want nil", status, err)
 		}
 	}
@@ -155,7 +150,7 @@ func TestClient_SendFailsWhenNothingListens(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
 
-	if err := client.Send(ctx, forward.HookPath, envelopeAt(1, t0)); err == nil {
+	if err := client.Send(ctx, wire.HookPath, envelopeAt(1, t0)); err == nil {
 		t.Fatal("Send succeeded with no server, want an error")
 	}
 }
@@ -199,11 +194,11 @@ func (r *deadlineRecorder) assertBound(t *testing.T, want time.Duration) {
 func TestClient_SendPostsWithTheContextsDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var rec deadlineRecorder
-		client := forward.Client{BaseURL: forward.LoopbackURL(1), Token: testToken, HTTP: &http.Client{Transport: &rec}}
+		client := forward.Client{BaseURL: wire.BaseURL(1), Token: testToken, HTTP: &http.Client{Transport: &rec}}
 		ctx, cancel := context.WithTimeout(t.Context(), 400*time.Millisecond)
 		defer cancel()
 
-		if err := client.Send(ctx, forward.HookPath, envelopeAt(1, t0)); err == nil {
+		if err := client.Send(ctx, wire.HookPath, envelopeAt(1, t0)); err == nil {
 			t.Error("Send = nil with nothing sent, want an error")
 		}
 
@@ -223,7 +218,7 @@ func TestClient_SendStopsAtTheDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), deadline)
 	defer cancel()
 
-	err := client.Send(ctx, forward.HookPath, envelopeAt(1, t0))
+	err := client.Send(ctx, wire.HookPath, envelopeAt(1, t0))
 
 	deadlinetest.AssertGaveUpAt(t, "Send", time.Since(start), deadline)
 	if err == nil {
@@ -240,7 +235,7 @@ func TestClient_SendDoesNotFollowRedirects(t *testing.T) {
 	})
 	client := forward.Client{BaseURL: startServer(t, redirect), Token: testToken}
 
-	err := client.Send(t.Context(), forward.HookPath, envelopeAt(1, t0))
+	err := client.Send(t.Context(), wire.HookPath, envelopeAt(1, t0))
 
 	if err == nil {
 		t.Error("Send succeeded through a redirect, want an error")
@@ -266,7 +261,7 @@ func TestClient_SendReadsLittleOfTheAnswer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 
-	if err := client.Send(ctx, forward.HookPath, envelopeAt(1, t0)); err != nil {
+	if err := client.Send(ctx, wire.HookPath, envelopeAt(1, t0)); err != nil {
 		t.Errorf("Send: %v, want nil without reading the whole answer", err)
 	}
 }
@@ -357,7 +352,7 @@ func TestClient_ServerInfoAgainstTheServer(t *testing.T) {
 			ts.Config.Handler = server.New(server.Deps{State: &recordingSink{}, Port: port, Version: "1.2.3", Demo: demo}).Handler()
 			ts.Start()
 
-			got, ok := (forward.Client{BaseURL: forward.LoopbackURL(port)}).ServerInfo(t.Context())
+			got, ok := (forward.Client{BaseURL: wire.BaseURL(port)}).ServerInfo(t.Context())
 
 			if want := (forward.Info{Version: "1.2.3", Demo: demo}); !ok || got != want {
 				t.Errorf("ServerInfo() = %+v, %v; want %+v", got, ok, want)
@@ -405,7 +400,7 @@ func TestClient_HealthyAgainstTheServer(t *testing.T) {
 	ts.Config.Handler = server.New(server.Deps{State: &recordingSink{}, Port: port}).Handler()
 	ts.Start()
 
-	if !(forward.Client{BaseURL: forward.LoopbackURL(port)}).Healthy(t.Context()) {
+	if !(forward.Client{BaseURL: wire.BaseURL(port)}).Healthy(t.Context()) {
 		t.Error("Healthy() = false against a Loadline server, want true")
 	}
 }
@@ -464,7 +459,7 @@ func TestClient_HealthyBoundsItsCheckByItsTimeout(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var rec deadlineRecorder
-				client := forward.Client{BaseURL: forward.LoopbackURL(1), HTTP: &http.Client{Transport: &rec}, HealthTimeout: tt.healthTimeout}
+				client := forward.Client{BaseURL: wire.BaseURL(1), HTTP: &http.Client{Transport: &rec}, HealthTimeout: tt.healthTimeout}
 
 				if client.Healthy(t.Context()) {
 					t.Error("Healthy() = true with nothing sent, want false")
@@ -517,12 +512,6 @@ func TestClient_HealthTimeoutLetsHealthyWaitLonger(t *testing.T) {
 	}
 	if !(forward.Client{BaseURL: slow, HealthTimeout: 5 * time.Second}).Healthy(t.Context()) {
 		t.Error("Healthy() = false with a 5 s HealthTimeout against a server answering in 400 ms, want true")
-	}
-}
-
-func TestLoopbackURL(t *testing.T) {
-	if got := forward.LoopbackURL(8289); got != "http://127.0.0.1:8289" {
-		t.Errorf("LoopbackURL(8289) = %q, want http://127.0.0.1:8289", got)
 	}
 }
 
@@ -580,7 +569,7 @@ func TestClient_NamesARefusalByItsCodeAlone(t *testing.T) {
 			client := forward.Client{BaseURL: startStatusLineServer(t, tc.statusLine), Token: testToken}
 
 			_, err := client.Post(t.Context(), "/api/stop", 1<<10)
-			sendErr := client.Send(t.Context(), forward.HookPath, envelopeAt(1, t0))
+			sendErr := client.Send(t.Context(), wire.HookPath, envelopeAt(1, t0))
 
 			if want := "post /api/stop: the server answered " + tc.want; err == nil || err.Error() != want {
 				t.Errorf("Post = %v, want %q", err, want)
@@ -698,7 +687,7 @@ func TestClient_PostGetsALoginCodeFromTheServer(t *testing.T) {
 	ts, port := unstartedServer(t)
 	ts.Config.Handler = server.New(server.Deps{State: &recordingSink{}, Token: testToken, Port: port}).Handler()
 	ts.Start()
-	client := forward.Client{BaseURL: forward.LoopbackURL(port), Token: testToken}
+	client := forward.Client{BaseURL: wire.BaseURL(port), Token: testToken}
 
 	body, err := client.Post(t.Context(), "/api/login-code", 1<<10)
 	if err != nil {
@@ -806,7 +795,7 @@ func TestAskPort_TellsATimeoutFromARefusalAndAHangUp(t *testing.T) {
 					<-ended.Done()
 					return nil, ended.Err()
 				}}
-				client := forward.Client{BaseURL: forward.LoopbackURL(1), HTTP: &http.Client{Transport: transport}}
+				client := forward.Client{BaseURL: wire.BaseURL(1), HTTP: &http.Client{Transport: transport}}
 
 				for range 100 {
 					if got := client.AskPort(t.Context()); got != tt.want {

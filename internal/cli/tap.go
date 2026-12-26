@@ -24,6 +24,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
@@ -303,10 +304,10 @@ func forwardStatus(ctx context.Context, env Env, paths config.Paths, cfg config.
 		return
 	}
 
-	client := forward.Client{BaseURL: forward.LoopbackURL(cfg.Port), Token: token}
+	client := forward.Client{BaseURL: wire.BaseURL(cfg.Port), Token: token}
 	ctx, cancel := context.WithTimeout(ctx, tapSendTimeout)
 	defer cancel()
-	if client.Send(ctx, forward.StatusPath, envelope) != nil {
+	if client.Send(ctx, wire.StatusPath, envelope) != nil {
 		ensureServer(env, paths)
 	}
 }

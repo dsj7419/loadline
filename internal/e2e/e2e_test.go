@@ -30,6 +30,7 @@ import (
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // The tests work below a private temporary folder of their own. The
@@ -219,7 +220,7 @@ func serve(t *testing.T, o cli.ServeOptions) *machine {
 	t.Cleanup(httpClient.CloseIdleConnections)
 	return &machine{
 		t: t, port: o.Port, token: token, http: httpClient,
-		client: forward.Client{BaseURL: forward.LoopbackURL(o.Port), Token: token, HTTP: httpClient},
+		client: forward.Client{BaseURL: wire.BaseURL(o.Port), Token: token, HTTP: httpClient},
 		stop:   stop,
 	}
 }
@@ -241,7 +242,7 @@ func (m *machine) send(path string, kind protocol.Kind, dir domain.ConfigDir, at
 
 func (m *machine) postLogs(body []byte) {
 	m.t.Helper()
-	req, err := http.NewRequestWithContext(m.t.Context(), http.MethodPost, forward.LoopbackURL(m.port)+"/v1/logs", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(m.t.Context(), http.MethodPost, wire.BaseURL(m.port)+"/v1/logs", bytes.NewReader(body))
 	if err != nil {
 		m.t.Fatalf("new request: %v", err)
 	}
@@ -369,7 +370,7 @@ func TestE2E_HookStatusOTLPAndPollProduceView(t *testing.T) {
 			t.Logf("the last wait saw %s", lastSeen)
 		}
 	}()
-	m.send(forward.StatusPath, protocol.KindStatus, dirB, fedAt,
+	m.send(wire.StatusPath, protocol.KindStatus, dirB, fedAt,
 		`{"session_id":"`+string(s2)+`","model":{"id":"claude-sonnet-5-5","display_name":"Sonnet 5.5"}}`)
 	eventually(t, "s2's status line", func() bool {
 		snapshot := m.snapshot()
@@ -377,9 +378,9 @@ func TestE2E_HookStatusOTLPAndPollProduceView(t *testing.T) {
 		s, ok := session(snapshot, s2)
 		return ok && s.Dir == dirB
 	})
-	m.send(forward.HookPath, protocol.KindHook, dirA, fedAt,
+	m.send(wire.HookPath, protocol.KindHook, dirA, fedAt,
 		`{"session_id":"`+string(s1)+`","hook_event_name":"SessionStart","source":"startup","cwd":"/work/demo"}`)
-	m.send(forward.StatusPath, protocol.KindStatus, dirA, fedAt,
+	m.send(wire.StatusPath, protocol.KindStatus, dirA, fedAt,
 		`{"session_id":"`+string(s1)+`","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},`+
 			`"context_window":{"used_percentage":31},"rate_limits":{"seven_day":{"used_percentage":42,"resets_at":1795400000}}}`)
 	m.postLogs(logs)

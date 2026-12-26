@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 type nopSink struct{}
@@ -63,7 +64,7 @@ func TestIngest_ReadsTheClockInsideTheLimiterAndDedupLocks(t *testing.T) {
 	}
 	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ingest/status", bytes.NewReader(body))
 	r.Host = "127.0.0.1:8289"
-	r.Header.Set(tokenHeader, string(token))
+	r.Header.Set(wire.TokenHeader, string(token))
 	rec := httptest.NewRecorder()
 
 	srv.Handler().ServeHTTP(rec, r)

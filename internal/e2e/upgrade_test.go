@@ -21,6 +21,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/sessionenv"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
@@ -307,7 +308,7 @@ func (s *sandbox) stopServer(t *testing.T) {
 func (s *sandbox) version() string {
 	ctx, cancel := context.WithTimeout(context.Background(), hangBound)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, forward.LoopbackURL(s.port)+"/healthz", http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, wire.BaseURL(s.port)+"/healthz", http.NoBody)
 	if err != nil {
 		return ""
 	}
@@ -331,7 +332,7 @@ func (s *sandbox) version() string {
 func (s *sandbox) subagents(t *testing.T) int {
 	t.Helper()
 	token := bytes.TrimSpace(readBytes(t, filepath.Join(s.loadlineHome, "token")))
-	client := forward.Client{BaseURL: forward.LoopbackURL(s.port), Token: token, HTTP: oneShot}
+	client := forward.Client{BaseURL: wire.BaseURL(s.port), Token: token, HTTP: oneShot}
 	body, err := client.Get(t.Context(), "/api/snapshot", 32<<20)
 	if err != nil {
 		return -1

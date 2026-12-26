@@ -11,11 +11,10 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/procwatch"
 	"github.com/dsj7419/loadline/internal/timer"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
-	stopPath = "/api/stop"
-	diagPath = "/api/diag"
 	// maxDiagAnswer is far more than the server's diagnostics, a few hundred
 	// bytes.
 	maxDiagAnswer = 64 << 10
@@ -102,7 +101,7 @@ func Stop(ctx context.Context, client forward.Client, o StopOptions) Outcome {
 func RefusesToken(ctx context.Context, client forward.Client) bool {
 	ctx, cancel := context.WithTimeout(ctx, stopAskTimeout)
 	defer cancel()
-	_, err := client.Get(ctx, diagPath, maxDiagAnswer)
+	_, err := client.Get(ctx, wire.DiagPath, maxDiagAnswer)
 	var refused *forward.StatusError
 	return errors.As(err, &refused) && refused.Code == http.StatusUnauthorized
 }
@@ -112,7 +111,7 @@ func RefusesToken(ctx context.Context, client forward.Client) bool {
 func askToStop(ctx context.Context, client forward.Client) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, stopAskTimeout)
 	defer cancel()
-	body, err := client.Post(ctx, stopPath, maxStopAnswer)
+	body, err := client.Post(ctx, wire.StopPath, maxStopAnswer)
 	if err != nil {
 		return 0, err
 	}

@@ -40,6 +40,7 @@ import (
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // fakeClaude stands in for the claude binary: it answers `agents` and
@@ -387,7 +388,7 @@ func (r *running) exited() (int, bool) {
 	}
 }
 
-func (f *serveFixture) url(path string) string { return forward.LoopbackURL(f.port) + path }
+func (f *serveFixture) url(path string) string { return wire.BaseURL(f.port) + path }
 
 func (f *serveFixture) token() []byte {
 	f.t.Helper()
@@ -441,7 +442,7 @@ func (f *serveFixture) envelope(kind protocol.Kind, dir domain.ConfigDir, at tim
 
 func (f *serveFixture) send(path string, env protocol.Envelope) {
 	f.t.Helper()
-	client := forward.Client{BaseURL: forward.LoopbackURL(f.port), Token: f.token(), HTTP: f.http}
+	client := forward.Client{BaseURL: wire.BaseURL(f.port), Token: f.token(), HTTP: f.http}
 	if err := client.Send(f.t.Context(), path, env); err != nil {
 		f.t.Fatalf("send %s: %v", path, err)
 	}
@@ -450,13 +451,13 @@ func (f *serveFixture) send(path string, env protocol.Envelope) {
 func (f *serveFixture) hook(dir domain.ConfigDir, session, event string) {
 	f.t.Helper()
 	payload := fmt.Sprintf(`{"session_id":%q,"hook_event_name":%q}`, session, event)
-	f.send(forward.HookPath, f.envelope(protocol.KindHook, dir, f.clock.Now(), payload))
+	f.send(wire.HookPath, f.envelope(protocol.KindHook, dir, f.clock.Now(), payload))
 }
 
 func (f *serveFixture) statusLine(dir domain.ConfigDir, session string) {
 	f.t.Helper()
 	payload := fmt.Sprintf(`{"session_id":%q,"model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"}}`, session)
-	f.send(forward.StatusPath, f.envelope(protocol.KindStatus, dir, f.clock.Now(), payload))
+	f.send(wire.StatusPath, f.envelope(protocol.KindStatus, dir, f.clock.Now(), payload))
 }
 
 // statusLineIn sends a status line of the default account's session s1 in
@@ -473,7 +474,7 @@ func (f *serveFixture) statusLineOf(dir domain.ConfigDir, folder, session string
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	f.send(forward.StatusPath, f.envelope(protocol.KindStatus, dir, f.clock.Now(), string(payload)))
+	f.send(wire.StatusPath, f.envelope(protocol.KindStatus, dir, f.clock.Now(), string(payload)))
 }
 
 func (f *serveFixture) spool(env protocol.Envelope) {
@@ -598,7 +599,7 @@ func TestServe_SecondInstanceExitsQuietly(t *testing.T) {
 	// one opened outside it.
 	own := &http.Client{Transport: &http.Transport{Proxy: nil}}
 	t.Cleanup(own.CloseIdleConnections)
-	waitServing(t, "the first server to answer", forward.Client{BaseURL: forward.LoopbackURL(port), HTTP: own})
+	waitServing(t, "the first server to answer", forward.Client{BaseURL: wire.BaseURL(port), HTTP: own})
 	// While the connection the health check left open stays open, the
 	// bubble's clock stands still, so a wait after the check would hang the
 	// run. Ending the first server once start's patience has run out closes
@@ -1425,9 +1426,9 @@ func TestServe_LogsStartupShutdownAndFailuresOncePerMinute(t *testing.T) {
 func TestServe_DemoRefusesTheHooksSoTheySpool(t *testing.T) {
 	f := newServeFixture(t)
 	f.start(func(o *cli.ServeOptions) { o.Demo = true })
-	client := forward.Client{BaseURL: forward.LoopbackURL(f.port), Token: f.token(), HTTP: f.http}
+	client := forward.Client{BaseURL: wire.BaseURL(f.port), Token: f.token(), HTTP: f.http}
 
-	err := client.Send(t.Context(), forward.HookPath, f.envelope(protocol.KindHook, f.defaultDir(), t0,
+	err := client.Send(t.Context(), wire.HookPath, f.envelope(protocol.KindHook, f.defaultDir(), t0,
 		`{"session_id":"real-1","hook_event_name":"SessionStart"}`))
 	if err == nil || !strings.Contains(err.Error(), "503") {
 		t.Errorf("Send to a demo server = %v, want a 503 refusal", err)
@@ -1495,7 +1496,7 @@ func TestRunServe_DemoAndPortFlags(t *testing.T) {
 		done <- cli.RunServe(ctx, []string{"--demo", "--no-open", "--port", fmt.Sprint(port)},
 			cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard})
 	}()
-	client := forward.Client{BaseURL: forward.LoopbackURL(port)}
+	client := forward.Client{BaseURL: wire.BaseURL(port)}
 	waitServing(t, "the demo on the --port port", client)
 
 	token, err := config.ReadToken(filepath.Join(home, "token"))
@@ -1945,7 +1946,7 @@ func (f *serveFixture) post(path string) *http.Response {
 func (f *serveFixture) subagentStart(dir domain.ConfigDir, session, agent string) {
 	f.t.Helper()
 	payload := fmt.Sprintf(`{"session_id":%q,"hook_event_name":"SubagentStart","agent_id":%q,"agent_type":"general-purpose"}`, session, agent)
-	f.send(forward.HookPath, f.envelope(protocol.KindHook, dir, f.clock.Now(), payload))
+	f.send(wire.HookPath, f.envelope(protocol.KindHook, dir, f.clock.Now(), payload))
 }
 
 // subagentsOf returns how many subagents the server counts in session.

@@ -13,10 +13,10 @@ import (
 	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/timer"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
-	loginCodePath = "/api/login-code"
 	// serverStartWait bounds the wait for a server that is starting to
 	// answer.
 	serverStartWait = 3 * time.Second
@@ -79,7 +79,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 	if err != nil {
 		return fail(stdio, err)
 	}
-	client := forward.Client{BaseURL: forward.LoopbackURL(cfg.Port), HTTP: serverHTTP, HealthTimeout: serverHealthTimeout}
+	client := forward.Client{BaseURL: wire.BaseURL(cfg.Port), HTTP: serverHTTP, HealthTimeout: serverHealthTimeout}
 	found := client.AskPort(ctx)
 	// Interrupted, the question tells nothing of the port.
 	if err := ctx.Err(); err != nil {
@@ -125,7 +125,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 	if open == nil {
 		open = launch.Open
 	}
-	loginURL := client.BaseURL + "/login?code=" + url.QueryEscape(code)
+	loginURL := client.BaseURL + wire.LoginPath + "?code=" + url.QueryEscape(code)
 	if err := open(loginURL, browser); err != nil {
 		return fail(stdio, fmt.Errorf("open the dashboard: %w", err))
 	}
@@ -137,7 +137,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 func loginCode(ctx context.Context, client forward.Client, port int) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, loginCodeTimeout)
 	defer cancel()
-	body, err := client.Post(ctx, loginCodePath, maxLoginCodeAnswer)
+	body, err := client.Post(ctx, wire.LoginCodePath, maxLoginCodeAnswer)
 	if err != nil {
 		return "", fmt.Errorf("get a login code: %w", err)
 	}
