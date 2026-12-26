@@ -60,22 +60,15 @@ func Secure(dir, top string) (droppedSpoolEvents int, err error) {
 }
 
 // SecureIfPresent secures dir as Secure does when it is there, and returns
-// DroppedSpoolNote for what the repair dropped. A dir os.Stat reports as
-// plainly missing is left for whoever creates it; access denied — a locked
-// folder whose parent the user cannot list — is not "missing", so the repair,
-// and its message, run when they are needed.
+// DroppedSpoolNote for what the repair dropped. Only a plain "not found" means
+// the dir is absent; access denied — a locked folder below one the user cannot
+// list — is not "missing", so the repair runs exactly when it is needed.
 func SecureIfPresent(dir, top string) (note string, err error) {
-	if _, statErr := os.Stat(dir); !present(statErr) {
+	if _, statErr := os.Stat(dir); errors.Is(statErr, fs.ErrNotExist) {
 		return "", nil
 	}
 	dropped, err := Secure(dir, top)
 	return DroppedSpoolNote(dropped), err
-}
-
-// present reports, from the error os.Stat gives, whether the data directory
-// may be there and so needs securing: anything but a plain "not found".
-func present(statErr error) bool {
-	return !errors.Is(statErr, fs.ErrNotExist)
 }
 
 // DroppedSpoolNote is the sentence a command shows when securing the data

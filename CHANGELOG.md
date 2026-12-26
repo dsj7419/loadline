@@ -178,7 +178,9 @@ All notable changes to Loadline are recorded here. The format follows
   the only right its permissions deny you is reading its attributes. It lets you back in and makes
   the directory private, as the server already did, and `loadline doctor` says that it will. (#90)
 - On Windows, `loadline install` and the server let you back into a data directory whose permissions
-  keep you out even when you cannot list the folder that holds it. (#90)
+  keep you out even when you cannot list the folder that holds it. `loadline install` now prepares
+  such a directory before it reads what is already there, so one it cannot even look at no longer
+  stops the install. (#90)
 - On Windows, when `loadline install`, the server or `loadline doctor` refuses a data directory, or
   a file of Loadline's in it, because its permissions keep you out, it names the folder or file and
   its owner, and says what to do without losing anything of yours. In some cases all it said was

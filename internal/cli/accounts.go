@@ -153,10 +153,9 @@ func loadAccountMap(ctx context.Context, platform config.Platform) (accountMap, 
 }
 
 // prepareDataDirForConfig secures the data directory, as install does, before
-// an accounts command writes config.json into it. It prints the note that
-// securing returns, and refuses with the exit code when securing refuses.
-// Nothing is prepared on a dry run, which writes nothing, or where the config
-// file is kept apart from the data directory.
+// an accounts command writes config.json into it. It prints the note securing
+// returns and refuses with the exit code when it refuses. A dry run writes
+// nothing, and a config file apart from the data directory needs no securing.
 func prepareDataDirForConfig(paths config.Paths, dryRun bool, report accountReport) (int, bool) {
 	if dryRun || !paths.ConfigInDataDir() {
 		return exitOK, true

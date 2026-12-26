@@ -20,7 +20,6 @@ import (
 
 var errNoPurpose = errors.New("--purpose is required: say what this account is for")
 
-// installedIsAnotherProgram is the exact refusal of refuseIfAnotherInstalled.
 const installedIsAnotherProgram = "The installed Loadline is another version, which may not be able to read what this " +
 	"command writes to config.json. Run loadline install first, then this command again.\n"
 
@@ -86,6 +85,9 @@ func runAccountsAdd(ctx context.Context, args []string, stdio IO, platform confi
 	if code, ok := refuseIfAnotherInstalled(paths.DataDir, report); !ok {
 		return code
 	}
+	if code, ok := prepareDataDirForConfig(paths, *flags.dryRun, report); !ok {
+		return code
+	}
 	m, err := loadAccountMap(ctx, platform)
 	if err != nil {
 		return report.endsWith(err)
@@ -103,9 +105,6 @@ func runAccountsAdd(ctx context.Context, args []string, stdio IO, platform confi
 	}
 	entry, code, ok := flags.entry(m, layout, report)
 	if !ok {
-		return code
-	}
-	if code, ok := prepareDataDirForConfig(paths, *flags.dryRun, report); !ok {
 		return code
 	}
 	addition, ok, err := planAccountAddition(m, layout, entry, report)

@@ -22,6 +22,43 @@ func folderID(t *testing.T, path string) fsperm.FileID {
 	return entry.ID
 }
 
+// lockOut gives dir an empty access list below a parent the user may pass
+// through but not list, the shape os.Stat answers for with "access denied".
+// Both are restored to the user when the test ends so the folder can be swept.
+func lockOut(t *testing.T, dir string) {
+	t.Helper()
+	// 0x1200a0 lets the user pass through the folder and read its own
+	// attributes, but not list what it holds.
+	parent := filepath.Dir(dir)
+	fspermtest.SetAccessListAsIs(t, dir, "D:P")
+	fspermtest.SetAccessListAsIs(t, parent, "D:P(A;;0x1200a0;;;"+fspermtest.UserSID(t)+")")
+	t.Cleanup(func() { _ = fsperm.PrivateHere(dir) })
+	t.Cleanup(func() { _ = fsperm.PrivateHere(parent) })
+}
+
+// accounts add secures a data directory it cannot even stat — an empty access
+// list below a folder the user cannot list, which os.Stat answers for with
+// "access denied" — and goes on to write the account into config.json, the way
+// install prepares such a directory before it uses it.
+func TestAccountsAdd_SecuresADataDirectoryItCannotStat(t *testing.T) {
+	cli.SetElevated(t, false)
+	noStarts(t)
+	f := newAccountsFixture(t)
+	lockOut(t, f.loadlineHome)
+
+	got := f.run("", "add", "ops", "--purpose", "on call", "--no-mcp", "--yes")
+
+	if got.code != 0 {
+		t.Fatalf("accounts add = %d\n%s\n%s", got.code, got.stdout, got.stderr)
+	}
+	if _, err := f.config().AccountByLabel("Ops"); err != nil {
+		t.Errorf("after accounts add the account is not in config.json: %v", err)
+	}
+	if private, err := fsperm.DirPrivate(f.loadlineHome); err != nil || !private {
+		t.Errorf("DirPrivate = %t, %v; want accounts add to have secured the data directory", private, err)
+	}
+}
+
 // A first accounts add under a LOADLINE_HOME that every signed-in user could
 // write to makes the data directory anew before it writes config.json there,
 // as install does, so that a handle opened on the exposed folder leads to one
