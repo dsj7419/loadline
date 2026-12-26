@@ -20,6 +20,40 @@ import (
 
 var errNoPurpose = errors.New("--purpose is required: say what this account is for")
 
+const installedIsAnotherProgram = "The installed Loadline is another version, which may not be able to read what this " +
+	"command writes to config.json. Run loadline install first, then this command again.\n"
+
+// refuseIfAnotherInstalled refuses accounts add, before it reads, writes or
+// asks anything, when a different Loadline is installed: install would replace
+// it, and until it does, the installed version may not read what this writes to
+// config.json.
+func refuseIfAnotherInstalled(dataDir string, report accountReport) (int, bool) {
+	another, err := installedIsAnother(dataDir)
+	if err != nil {
+		return report.endsWith(err), false
+	}
+	if !another {
+		return exitOK, true
+	}
+	_, _ = fmt.Fprint(report.stdio.Err, installedIsAnotherProgram)
+	return exitFailure, false
+}
+
+// installedIsAnother reports whether the installed binary differs from the one
+// now running. install plans a replacement (an update) for a different binary
+// and an addition where none is installed, which tells the two apart.
+func installedIsAnother(dataDir string) (bool, error) {
+	src, err := os.Executable()
+	if err != nil {
+		return false, fmt.Errorf("find the running binary: %w", err)
+	}
+	changes, err := install.PlanSelfInstall(src, dataDir)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(changes, func(c install.Change) bool { return c.Action == install.ActionUpdate }), nil
+}
+
 // addFlags are the flags of accounts add.
 type addFlags struct {
 	changeFlags
@@ -44,6 +78,16 @@ func runAccountsAdd(ctx context.Context, args []string, stdio IO, platform confi
 		return code
 	}
 	report := newAccountReport(stdio)
+	paths, err := platform.Paths()
+	if err != nil {
+		return report.endsWith(err)
+	}
+	if code, ok := refuseIfAnotherInstalled(paths.DataDir, report); !ok {
+		return code
+	}
+	if code, ok := prepareDataDirForConfig(paths, *flags.dryRun, report); !ok {
+		return code
+	}
 	m, err := loadAccountMap(ctx, platform)
 	if err != nil {
 		return report.endsWith(err)

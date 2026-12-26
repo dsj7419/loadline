@@ -59,6 +59,32 @@ func Secure(dir, top string) (droppedSpoolEvents int, err error) {
 	return makeReporting(dir)
 }
 
+// SecureIfPresent secures dir as Secure does when it is there, and returns
+// DroppedSpoolNote for what the repair dropped. Only a plain "not found" means
+// the dir is absent; access denied — a locked folder below one the user cannot
+// list — is not "missing", so the repair runs exactly when it is needed.
+func SecureIfPresent(dir, top string) (note string, err error) {
+	if _, statErr := os.Stat(dir); errors.Is(statErr, fs.ErrNotExist) {
+		return "", nil
+	}
+	dropped, err := Secure(dir, top)
+	return DroppedSpoolNote(dropped), err
+}
+
+// DroppedSpoolNote is the sentence a command shows when securing the data
+// directory made a spool that others could write to anew and dropped the
+// events waiting in it, since a file name there does not show who wrote one. It
+// is empty when none were dropped, as for the common data directory.
+func DroppedSpoolNote(dropped int) string {
+	switch {
+	case dropped == 1:
+		return "Note: other users of the computer could write to the spool, so it was made anew and 1 waiting hook event was dropped."
+	case dropped > 1:
+		return fmt.Sprintf("Note: other users of the computer could write to the spool, so it was made anew and %d waiting hook events were dropped.", dropped)
+	}
+	return ""
+}
+
 // Make prepares dir as Secure does, but without judging the folders above
 // it, as the creation of the token does on a hook's path: there, a folder
 // others could move aside still keeps the token from them. It refuses a dir
