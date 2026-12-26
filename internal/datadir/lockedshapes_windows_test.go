@@ -7,6 +7,7 @@ package datadir_test
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -159,6 +160,31 @@ func TestSecure_LetsTheUserBackIntoALockedDataDirectoryInAFolderTheyCannotList(t
 				}
 			})
 		}
+	}
+}
+
+// SecureIfPresent treats a data directory it cannot even stat — an empty
+// access list below a folder the user cannot list, which os.Stat answers for
+// with "access denied" — as present, not missing, and secures it, where a
+// plainly missing one it leaves for whoever creates it.
+func TestSecureIfPresent_SecuresALockedDataDirectoryItCannotStat(t *testing.T) {
+	dir, top := lockedWhereUnlisted(t, "D:P")
+	if _, statErr := os.Stat(dir); errors.Is(statErr, fs.ErrNotExist) {
+		t.Fatalf("os.Stat read the locked directory as missing (%v); the test proves nothing", statErr)
+	}
+
+	note, err := datadir.SecureIfPresent(dir, top)
+	if err != nil {
+		t.Fatalf("SecureIfPresent = %v, want nil", err)
+	}
+	if note != "" {
+		t.Errorf("SecureIfPresent note = %q, want none", note)
+	}
+	if private, err := fsperm.DirPrivate(dir); err != nil || !private {
+		t.Errorf("DirPrivate = %t, %v; want true: %s holds %s", private, err, dir, fspermtest.AccessList(t, dir))
+	}
+	if _, err := os.ReadFile(filepath.Join(dir, "token")); err != nil {
+		t.Errorf("the token cannot be read after securing: %v", err)
 	}
 }
 

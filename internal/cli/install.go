@@ -72,9 +72,11 @@ func runInstall(ctx context.Context, args []string, stdio IO, platform config.Pl
 	// that lets others in, or keeps them out of either. A new one is made
 	// only once the user has agreed.
 	out := &printer{w: stdio.Out}
-	if _, err := os.Stat(paths.DataDir); err == nil && !edit.dryRun {
-		dropped, err := secureDataDir(paths.DataDir)
-		noteDroppedSpoolEvents(out, dropped)
+	if !edit.dryRun {
+		note, err := datadir.SecureIfPresent(paths.DataDir, trustFrom)
+		if note != "" {
+			out.printf("%s\n", note)
+		}
 		if err != nil {
 			return fail(stdio, err)
 		}
@@ -248,20 +250,6 @@ func sayAsideRemoved(out *printer, dataDir string, removed []string) {
 	}
 }
 
-// noteDroppedSpoolEvents reports that securing the data directory made a spool
-// that other users of the computer could write to anew, which drops the hook
-// events that were waiting in it, since a file name does not show who wrote
-// one. It says nothing when none were dropped, as for the common data
-// directory, which nobody else can write to.
-func noteDroppedSpoolEvents(out *printer, dropped int) {
-	switch {
-	case dropped == 1:
-		out.printf("Note: other users of the computer could write to the spool, so it was made anew and 1 waiting hook event was dropped.\n")
-	case dropped > 1:
-		out.printf("Note: other users of the computer could write to the spool, so it was made anew and %d waiting hook events were dropped.\n", dropped)
-	}
-}
-
 // noteAside says, in a dry run, which binaries earlier upgrades moved aside
 // in dataDir an install would remove.
 func noteAside(out *printer, stdio IO, dataDir string) {
@@ -295,14 +283,13 @@ func dataDirName(dataDir, path string) string {
 // changes the mode of the directory alone, which helps when that is what
 // hides the file. A config kept elsewhere stays as it is.
 func repairReaches(paths config.Paths) bool {
-	name, err := filepath.Rel(paths.DataDir, paths.ConfigFile)
-	if err != nil || !filepath.IsLocal(name) {
+	if !paths.ConfigInDataDir() {
 		return false
 	}
 	if runtime.GOOS == "windows" {
 		return true
 	}
-	_, err = os.Lstat(paths.ConfigFile)
+	_, err := os.Lstat(paths.ConfigFile)
 	return errors.Is(err, fs.ErrPermission)
 }
 

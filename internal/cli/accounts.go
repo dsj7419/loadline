@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/jsonedit"
@@ -149,6 +150,24 @@ func loadAccountMap(ctx context.Context, platform config.Platform) (accountMap, 
 		return accountMap{}, fmt.Errorf("fix config.json first: %w", err)
 	}
 	return m, nil
+}
+
+// prepareDataDirForConfig secures the data directory, as install does, before
+// an accounts command writes config.json into it. It prints the note securing
+// returns and refuses with the exit code when it refuses. A dry run writes
+// nothing, and a config file apart from the data directory needs no securing.
+func prepareDataDirForConfig(paths config.Paths, dryRun bool, report accountReport) (int, bool) {
+	if dryRun || !paths.ConfigInDataDir() {
+		return exitOK, true
+	}
+	note, err := datadir.SecureIfPresent(paths.DataDir, trustFrom)
+	if note != "" {
+		report.out.printf("%s\n", note)
+	}
+	if err != nil {
+		return report.endsWith(err), false
+	}
+	return exitOK, true
 }
 
 // replace writes edited over the config that m holds, unless an interrupt came
