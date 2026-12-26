@@ -72,8 +72,8 @@ func TestOpen_BringsAnEarlierVersionsHistoryUpToDate(t *testing.T) {
 	s := openFirstSchema(t)
 
 	version, err := schemaVersion(t.Context(), s.db)
-	if err != nil || version != rewritten {
-		t.Errorf("schema version %d (%v), want %d", version, err, rewritten)
+	if err != nil || version != len(migrations) {
+		t.Errorf("schema version %d (%v), want %d", version, err, len(migrations))
 	}
 	got := loadAll(t, s)
 	if len(got.Accounts) != 1 || len(got.Sessions) != 1 || len(got.Timelines["s1"]) != 1 || len(got.Samples["/home/dev/.claude"].SevenDay) != 1 {
@@ -233,9 +233,8 @@ const secondSchemaRows = `
 var secondSchemaTables = []string{"accounts", "sessions", "state_changes", "limit_samples", "usage_minutes"}
 
 // rowsOf returns every row of each of tables, in the order they were written,
-// with every column in its text form. The session name is left out: the
-// upgrade drops it, so a before-and-after comparison is of the columns that
-// remain (TestOpen_LeavesNoSessionNameInAnyFile covers the name itself).
+// with every column in its text form but a session's name, which the fourth
+// version of the schema drops.
 func rowsOf(t *testing.T, db *sql.DB, tables []string) map[string][]string {
 	t.Helper()
 	kept := make(map[string][]string)
@@ -256,8 +255,13 @@ func rowsOf(t *testing.T, db *sql.DB, tables []string) map[string][]string {
 			if err := rows.Scan(into...); err != nil {
 				t.Fatalf("read a row of %s: %v", table, err)
 			}
-			keptColumns, keptValues := withoutColumn(columns, values, "name")
-			kept[table] = append(kept[table], fmt.Sprintf("%v %v", keptColumns, keptValues))
+			var row []string
+			for i, column := range columns {
+				if column != "name" {
+					row = append(row, fmt.Sprintf("%s=%v", column, values[i]))
+				}
+			}
+			kept[table] = append(kept[table], strings.Join(row, " "))
 		}
 		if err := rows.Err(); err != nil {
 			t.Fatalf("read %s: %v", table, err)
@@ -267,19 +271,6 @@ func rowsOf(t *testing.T, db *sql.DB, tables []string) map[string][]string {
 		}
 	}
 	return kept
-}
-
-// withoutColumn returns columns and values without the one named drop, so a
-// table compares the same whether or not the upgrade has removed that column.
-func withoutColumn(columns []string, values []any, drop string) ([]string, []any) {
-	keptColumns, keptValues := make([]string, 0, len(columns)), make([]any, 0, len(values))
-	for i, column := range columns {
-		if column == drop {
-			continue
-		}
-		keptColumns, keptValues = append(keptColumns, column), append(keptValues, values[i])
-	}
-	return keptColumns, keptValues
 }
 
 // secondSchemaHistory is the path of a history that the second version of the
@@ -344,8 +335,8 @@ func TestOpen_ManyAtOnceAfterAMigrationWasCutShort(t *testing.T) {
 	}
 	wg.Wait()
 
-	if version, err := schemaVersion(t.Context(), db); err != nil || version != rewritten {
-		t.Errorf("version %d, %v, want %d", version, err, rewritten)
+	if version, err := schemaVersion(t.Context(), db); err != nil || version != len(migrations) {
+		t.Errorf("version %d, %v, want %d", version, err, len(migrations))
 	}
 	if after := rowsOf(t, db, secondSchemaTables); !reflect.DeepEqual(after, before) {
 		t.Errorf("rows after the migration\n got %v\nwant %v", after, before)

@@ -227,12 +227,10 @@ place: once the server has stopped, which `loadline stop` does at once and the s
   spool, the history or the log. Install never enables Claude Code's content logging
   (`OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`, `OTEL_LOG_TOOL_CONTENT`,
   `OTEL_LOG_RAW_API_BODIES`).
-- **A session's name is shown, never stored.** A name is the one you set yourself with
-  `claude --name <name>` or, when you set none, a title Claude Code writes by summarizing your first
-  prompt; it reaches Loadline on the status line and in the poll. The dashboard, `loadline status` and
-  a desktop notification show it, but the server keeps it in memory alone and never writes it to disk,
-  so after the server restarts a session reads as unnamed until its next status line or poll brings
-  the name back.
+- **A session's name is shown, never stored.** When you give a session no name, with
+  `claude --name <name>` for example, Claude Code makes one from your first prompt. The dashboard,
+  `loadline status` and desktop notifications show it. The server keeps it in memory alone, so after a
+  restart a session has no name until its next status line or poll.
 - **Nothing leaves the machine.** Loadline connects to nothing but its own server on `127.0.0.1`.
   The programs it starts are:
   - itself, as `loadline serve`, when no server is running;

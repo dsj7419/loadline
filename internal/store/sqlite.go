@@ -88,16 +88,7 @@ func isBusy(err error) bool {
 // one connection, which its calls take turns on.
 type SQLite struct {
 	db *sql.DB
-	// rewriteFailed is the reason the file could not be rebuilt to clear a
-	// session name an earlier version left, when the schema is otherwise
-	// current; nil when the rebuild finished or a reader only held it off.
-	rewriteFailed error
 }
-
-// RewriteFailed is the reason the history could not be rebuilt to clear a
-// session name an earlier version wrote to disk, or nil. The database is open
-// and correct regardless; the next start tries the rebuild again.
-func (s *SQLite) RewriteFailed() error { return s.rewriteFailed }
 
 // Open opens the database at path, creating it and its directory as
 // needed, both private to the user, and migrates its schema. A database
@@ -126,12 +117,11 @@ func open(ctx context.Context, path string) (*SQLite, error) {
 	// One connection serializes the writes of this process, which then
 	// never contend with each other for SQLite's single write lock.
 	db.SetMaxOpenConns(1)
-	rewriteFailed, err := migrate(ctx, db)
-	if err != nil {
+	if err := migrate(ctx, db); err != nil {
 		_ = closeDB(ctx, db)
 		return nil, err
 	}
-	return &SQLite{db: db, rewriteFailed: rewriteFailed}, nil
+	return &SQLite{db: db}, nil
 }
 
 // createPrivate creates the file at path, and its directory, readable by
@@ -211,9 +201,8 @@ func whyDone(ctx context.Context, err error) error {
 }
 
 const (
-	// The session name is never stored: it may be a title summarized from the
-	// user's first prompt, which the history keeps no trace of. It is shown
-	// from memory while the session is live and is gone after a restart.
+	// The session's name is left out: when the user gave none, it is a title
+	// Claude Code writes from their first prompt, and no prompt goes to disk.
 	upsertSessionSQL = `INSERT INTO sessions (
 		id, dir, kind, pid, project_dir, state, wait_reason, end_reason,
 		state_at, started_at, last_seen_at, last_status_at, ended_at,

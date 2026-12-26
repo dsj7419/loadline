@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"time"
 )
 
 // ErrNewerSchema is the error Open returns for a database that a newer
@@ -113,122 +112,40 @@ var migrations = []string{
 
 	PRAGMA user_version = 3;`,
 
-	// A session's name is never kept: it may be a title Claude Code writes from
-	// the user's first prompt, and the history holds no trace of a prompt. Later
-	// versions neither read nor write the column; the names an earlier version
-	// wrote still lie in freed pages, which the next step clears.
+	// A session's name is no longer kept (see upsertSessionSQL). SQLite leaves
+	// what it deletes in the file, so the table asks Rebuild to clear it out.
 	`ALTER TABLE sessions DROP COLUMN name;
+	CREATE TABLE rebuild_pending (pending INTEGER) STRICT;
 
 	PRAGMA user_version = 4;`,
 }
 
-const (
-	// columnDropped is the version at which the name column is gone.
-	columnDropped = 4
-	// rewritten is the version at which the file has been rebuilt, so no page
-	// of a dropped name survives in the space an old row left behind.
-	rewritten = 5
-)
-
 const readVersionSQL = `PRAGMA user_version`
 
 // migrate brings db's file and schema up to date: it turns the database to
-// write-ahead logging, applies each schema step it lacks in a transaction of
-// its own, and then, outside a transaction, rebuilds the file to clear any
-// dropped name. It refuses a database a newer Loadline migrated further before
-// it changes anything, the file's journal mode included. Another process may
-// migrate the same database at once: each step reads the version again once it
-// holds the write lock, and skips what the other applied. rewriteFailed is set
-// when the schema is current but the rebuild could not finish, so the caller
-// can report it and the next start redoes it.
-func migrate(ctx context.Context, db *sql.DB) (rewriteFailed error, err error) {
+// write-ahead logging, and applies each step of the schema it lacks in a
+// transaction of its own. It refuses a database a newer Loadline migrated
+// further before it changes anything, the file's journal mode included.
+// Another process may migrate the same database at once: each step reads
+// the version again once it holds the write lock, and skips what the other
+// applied.
+func migrate(ctx context.Context, db *sql.DB) error {
 	version, err := schemaVersion(ctx, db)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if version > rewritten {
-		return nil, fmt.Errorf("%w: its schema is version %d, and this one knows up to %d", ErrNewerSchema, version, rewritten)
+	if version > len(migrations) {
+		return fmt.Errorf("%w: its schema is version %d, and this one knows up to %d", ErrNewerSchema, version, len(migrations))
 	}
 	if err := useWAL(ctx, db); err != nil {
-		return nil, err
+		return err
 	}
 	for i := version; i < len(migrations); i++ {
 		if err := applyStep(ctx, db, i+1); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	if version >= rewritten {
-		return nil, nil
-	}
-	return rewrite(ctx, db)
-}
-
-const (
-	vacuumSQL     = `VACUUM`
-	checkpointSQL = `PRAGMA wal_checkpoint(TRUNCATE)`
-)
-
-// rewrite rebuilds the file with VACUUM, so no dropped name survives in the
-// space an old row left, then empties the log; only once both are done does it
-// mark the file rewritten. A reader holding either off, an interruption, or a
-// failure such as a full disk leaves the mark unset, so the next start redoes
-// it. It returns the failure, if any, for the caller to report; a reader that
-// held it off is no failure, only a retry.
-func rewrite(ctx context.Context, db *sql.DB) (rewriteFailed error, err error) {
-	if testHookRewrite != nil {
-		if failed := testHookRewrite(); failed != nil {
-			return failed, nil
-		}
-	}
-	if _, err := db.ExecContext(ctx, vacuumSQL); err != nil {
-		if isBusy(err) {
-			return nil, nil
-		}
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("rebuild the database: %w", err)
-		}
-		return fmt.Errorf("rebuild the database: %w", err), nil
-	}
-	busy, err := checkpoint(ctx, db)
-	if err != nil {
-		return nil, err
-	}
-	if busy {
-		return nil, nil
-	}
-	if _, err := db.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, rewritten)); err != nil {
-		return nil, err
-	}
-	return nil, nil
-}
-
-// testHookRewrite, when a test sets it and it returns non-nil, is the failure
-// rewrite reports in place of rebuilding the file.
-var testHookRewrite func() error
-
-// checkpoint empties the write-ahead log into the database file, so no page it
-// holds is left outside the file. A connection reading the log holds the
-// truncation off; that is waited out, as the switch to write-ahead logging is,
-// and reported as busy rather than failed, since the data is safe without it.
-func checkpoint(ctx context.Context, db *sql.DB) (busy bool, err error) {
-	deadline := time.Now().Add(busyTimeout)
-	for {
-		var held, logPages, checkpointed int
-		if err := db.QueryRowContext(ctx, checkpointSQL).Scan(&held, &logPages, &checkpointed); err != nil {
-			return false, fmt.Errorf("checkpoint the write-ahead log: %w", err)
-		}
-		if held == 0 {
-			return false, nil
-		}
-		if !time.Now().Before(deadline) {
-			return true, nil
-		}
-		select {
-		case <-ctx.Done():
-			return false, fmt.Errorf("checkpoint the write-ahead log: %w", ctx.Err())
-		case <-time.After(busyRetryEvery):
-		}
-	}
+	return nil
 }
 
 func applyStep(ctx context.Context, db *sql.DB, step int) error {
