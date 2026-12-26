@@ -201,8 +201,10 @@ func TestDoctor_FailsWhileTheDataDirAdmitsOthers(t *testing.T) {
 			line = l
 		}
 	}
-	if got.code != 1 || !strings.Contains(line, fspermtest.AuthenticatedUsers(t)) || !strings.HasSuffix(line, "; run loadline install\n") {
-		t.Errorf("doctor = %d, stdout:\n%s\nwant 1 and a line that starts %q, names %s and ends with the install hint",
+	const rotateHint = "; run loadline install, then loadline token rotate with the same --config-dir flags as install, " +
+		"since whoever it let in may have read the token\n"
+	if got.code != 1 || !strings.Contains(line, fspermtest.AuthenticatedUsers(t)) || !strings.HasSuffix(line, rotateHint) {
+		t.Errorf("doctor = %d, stdout:\n%s\nwant 1 and a line that starts %q, names %s and ends with the install and rotate hint",
 			got.code, got.stdout, prefix, fspermtest.AuthenticatedUsers(t))
 	}
 }

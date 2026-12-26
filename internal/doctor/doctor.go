@@ -487,7 +487,8 @@ func openToOthers(path string) []Check {
 		Name:   "token in " + path,
 		Status: Warn,
 		Detail: fmt.Sprintf("its mode %#o lets %s in, and it holds the ingest token; a rewrite by Claude Code can leave it so; "+
-			"run chmod go-rwx %s", mode, who, path),
+			"run chmod go-rwx %s, then loadline token rotate with the same --config-dir flags as install, "+
+			"since whoever it let in may have read the token", mode, who, path),
 	}}
 }
 

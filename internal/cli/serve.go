@@ -174,11 +174,6 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 	if err != nil {
 		return failToStart(err)
 	}
-	tok, err := token.Ensure(o.Paths.TokenFile)
-	if err != nil {
-		return failToStart(err)
-	}
-
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", wire.ListenAddress(port))
 	if err != nil {
 		if refusal := listenRefusal(ctx, port, o, err); refusal != nil {
@@ -212,6 +207,14 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 		default:
 			unrecorded = lock.Record(serverlock.Holder{Port: port, PID: os.Getpid(), PortGiven: o.Port != 0})
 		}
+	}
+	// Read once the history and the port are ours, so a token rotate that swaps
+	// the token under the history lock has finished first. A demo holds no lock
+	// and reads it here too.
+	tok, err := token.Ensure(o.Paths.TokenFile)
+	if err != nil {
+		_ = listener.Close()
+		return failToStart(err)
 	}
 	// Opened only once the port and the history are ours, so that one
 	// server at a time writes the log.

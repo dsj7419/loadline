@@ -347,6 +347,11 @@ func SyncRoot(string) (root, provider string, under bool, err error) { return ""
 // file that is deleted or renamed goes from its name at once.
 func Transient(error) bool { return false }
 
+// Held reports nothing here as a refusal from another process's hold, as
+// Transient does: a rename over a file another process has open succeeds on
+// these systems.
+func Held(error) bool { return false }
+
 // EntryPrivate reports every file and folder inside a private folder as
 // private here: each carries only its mode, and the folder's mode 0700 keeps
 // everyone else from reaching it.

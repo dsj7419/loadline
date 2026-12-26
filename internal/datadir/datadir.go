@@ -596,6 +596,12 @@ func ownerProblem(dir, path string) (string, error) {
 		"which Loadline's own files must not allow: remove it, then run loadline install" + takeBackDataDir(owner, dir, path), nil
 }
 
+// rotateTokenHint follows the call to run loadline install for a file in the
+// data directory that admits someone else: the ingest token lives there, so
+// whoever could reach the file may have read the token, and changing it is the
+// only way to shut them out of the dashboard it signs in to.
+const rotateTokenHint = ", then loadline token rotate with the same --config-dir flags as install, since whoever it let in may have read the token" //nolint:gosec // G101: advice text, not a credential
+
 // exposed reports path as not private when exposure finds someone else it
 // admits, or "" when there is none.
 func exposed(path string, exposure func(string) (string, error)) (string, error) {
@@ -603,7 +609,7 @@ func exposed(path string, exposure func(string) (string, error)) (string, error)
 	if err != nil || found == "" {
 		return "", err
 	}
-	return path + " is not private: " + found + "; run loadline install", nil
+	return path + " is not private: " + found + "; run loadline install" + rotateTokenHint, nil
 }
 
 // movable reports dir, or a folder above it, that someone else could move

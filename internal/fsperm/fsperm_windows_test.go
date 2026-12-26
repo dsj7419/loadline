@@ -269,6 +269,29 @@ func TestTransient_TakesOnlyARefusalThatMayPass(t *testing.T) {
 	}
 }
 
+// Held takes the three ways Windows refuses to rename over, or open, a file
+// another process holds: a sharing violation, a lock violation and the access
+// denied a rename over a file a reader holds open fails with. It leaves every
+// other error alone.
+func TestHeld_TakesEveryRefusalThatComesFromAHold(t *testing.T) {
+	for name, tt := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"sharing violation":        {&fs.PathError{Op: "rename", Path: "token", Err: windows.ERROR_SHARING_VIOLATION}, true},
+		"lock violation":           {&fs.PathError{Op: "rename", Path: "token", Err: windows.ERROR_LOCK_VIOLATION}, true},
+		"access denied":            {&fs.PathError{Op: "rename", Path: "token", Err: windows.ERROR_ACCESS_DENIED}, true},
+		"not found":                {&fs.PathError{Op: "rename", Path: "token", Err: windows.ERROR_FILE_NOT_FOUND}, false},
+		"invalid parameter":        {windows.ERROR_INVALID_PARAMETER, false},
+		"an error of another kind": {errors.New("sharing violation"), false},
+		"none":                     {nil, false},
+	} {
+		if got := fsperm.Held(tt.err); got != tt.want {
+			t.Errorf("%s: Held(%v) = %t, want %t", name, tt.err, got, tt.want)
+		}
+	}
+}
+
 func TestExposure_NamesWhoElseTheAccessListAdmits(t *testing.T) {
 	root := sharedRoot(t)
 

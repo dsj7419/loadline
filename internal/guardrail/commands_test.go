@@ -15,7 +15,7 @@ import (
 var (
 	// exempt are the commands that reach usage by design. The package comment
 	// says why each one does.
-	exempt = []string{"serve", "status", "open", "hook", "tap", "doctor", "stop", "install"}
+	exempt = []string{"serve", "status", "open", "hook", "tap", "doctor", "stop", "install", "token"}
 	// required are the commands that start or set up an account. Run must
 	// have each, so that none escapes the check under another name.
 	required = []string{"start", "shell-init", "accounts"}

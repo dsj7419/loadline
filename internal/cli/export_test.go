@@ -140,6 +140,16 @@ func FailAsideHousekeeping(t *testing.T, err error) {
 	t.Cleanup(func() { asideBinaries, removeAside = find, remove })
 }
 
+// SetRotateLockWait replaces how long token rotate waits for the history's
+// lock on each try, for the rest of the test.
+func SetRotateLockWait(t *testing.T, wait time.Duration) {
+	t.Helper()
+
+	previous := rotateLockWait
+	rotateLockWait = wait
+	t.Cleanup(func() { rotateLockWait = previous })
+}
+
 // SetStopWait replaces how long loadline stop waits for the server it asked
 // to stop, for the rest of the test.
 func SetStopWait(t *testing.T, wait time.Duration) {

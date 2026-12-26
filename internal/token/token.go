@@ -12,12 +12,27 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
 // tokenBytes is the amount of randomness in an ingest token.
 const tokenBytes = 32
+
+var (
+	// rotateBudget bounds how long Rotate waits out another process's hold on
+	// the token file while it renames the new token over it. A reader lets go
+	// in moments; the budget covers an antivirus scanner's brief hold. Tests
+	// shorten it.
+	rotateBudget = 2 * time.Second
+	// maxRotateDelay caps the pause between those tries.
+	maxRotateDelay = 100 * time.Millisecond
+	// renameToken renames the new token's temporary file over the old one.
+	// Tests replace it to drive the retry a Windows hold triggers.
+	renameToken = os.Rename
+)
 
 // testHookBeforePublish, when a test sets it, runs once a new token is
 // written to its temporary file, at temp, and before it is linked into
@@ -58,6 +73,57 @@ func Ensure(path string) ([]byte, error) {
 // that matches fs.ErrNotExist.
 func Read(path string) ([]byte, error) {
 	return readToken(path)
+}
+
+// Rotate replaces the token at path with a fresh one and returns it, writing it
+// to a temporary file beside path and renaming that over path so the old file
+// is never written through. On Windows a rename over a file a reader or
+// antivirus scanner holds open for a moment is retried for up to rotateBudget
+// (the errors fsperm.Held names). A path that is not a regular file is refused.
+func Rotate(path string) ([]byte, error) {
+	clean := filepath.Clean(path)
+	info, err := os.Lstat(clean)
+	if err != nil {
+		return nil, fmt.Errorf("read token file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("token file %s is not a regular file, so the new token cannot take its place", clean)
+	}
+
+	raw := make([]byte, tokenBytes)
+	if _, err := rand.Read(raw); err != nil {
+		return nil, fmt.Errorf("generate token: %w", err)
+	}
+	token := []byte(hex.EncodeToString(raw))
+
+	tempPath, err := writeTempFile(filepath.Dir(clean), token)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		// Clear the temp file a failed rename leaves behind.
+		_ = os.Remove(tempPath)
+	}()
+
+	if err := renameOverToken(tempPath, clean); err != nil {
+		return nil, fmt.Errorf("replace the token file: %w", err)
+	}
+	return token, nil
+}
+
+// renameOverToken renames from over to, trying again after a growing pause
+// while a hold on to refuses it and rotateBudget allows, and at least once.
+func renameOverToken(from, to string) error {
+	deadline := time.Now().Add(rotateBudget)
+	delay := time.Millisecond
+	for {
+		err := renameToken(from, to)
+		if err == nil || !fsperm.Held(err) || !time.Now().Add(delay).Before(deadline) {
+			return err
+		}
+		time.Sleep(delay)
+		delay = min(2*delay, maxRotateDelay)
+	}
 }
 
 func readToken(path string) ([]byte, error) {

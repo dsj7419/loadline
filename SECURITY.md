@@ -177,8 +177,10 @@ What it defends against:
   secured it keeps that access until the computer restarts, which ends it. On macOS and Linux
   install also takes group and other permissions off the settings files it edits, which hold the
   token too, and off their backups.
-  On Windows those files rely on the permissions of the folder they are in, which in your profile
-  by default admits only you, administrators and the system.
+  A file that already holds Loadline's settings gives install no edit to make, so install leaves
+  its permissions as they are; `loadline doctor` reports one whose mode still lets others in and
+  gives the `chmod go-rwx` to run. On Windows those files rely on the permissions of the folder
+  they are in, which in your profile by default admits only you, administrators and the system.
 - **Other users and the folders above the data directory.** Whoever can delete or rename a folder
   above the data directory, or give themselves the right to, can put a folder of their own, and a
   binary of their own, at the path the hooks run. Install and the server judge each folder above
@@ -259,9 +261,11 @@ What it defends against:
   one is, it is every local page you open there. A cookie set in your normal profile earlier, by
   0.1.0 or by an open that fell back to it, stays valid there until it expires 30 days after it was
   set, or until the token changes. It does not rotate: it is derived from the token and changes only
-  with it. To change both, stop the server (`loadline stop`, or let it exit `idleExitMinutes` after
-  the last session ends), delete the `token` file in the data directory and run `loadline install`
-  again.
+  with it. To change both, run `loadline token rotate`: it stops the server, changes the token in the
+  data directory and the OpenTelemetry header of each settings file it was installed into, and starts
+  the server again, so every dashboard sign-in made with the old token ends. Give it the same
+  `--config-dir` flags you gave `loadline install`, so that every installation's settings take the new
+  token; a session still running keeps sending the old one until it restarts.
 - **Opening once per login.** `openOnStart: once_per_login` opens the dashboard on the first server
   start after the computer boots, not after each sign-in.
 - **A refused server.** A server that refuses its data directory writes no log there, since it

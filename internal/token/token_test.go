@@ -10,8 +10,11 @@ import (
 	"runtime"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/token"
 )
 
@@ -248,6 +251,126 @@ func TestReadToken_ReadsWithoutCreating(t *testing.T) {
 	}
 	if !bytes.Equal(got, created) {
 		t.Errorf("Read = %q, want %q", got, created)
+	}
+}
+
+func TestRotateToken_ReplacesTheTokenWithANewOne(t *testing.T) {
+	path := filepath.Join(pathtest.RealTempDir(t), "token")
+	old := ensureToken(t, path)
+
+	got, err := token.Rotate(path)
+	if err != nil {
+		t.Fatalf("Rotate: %v", err)
+	}
+
+	raw, err := hex.DecodeString(string(got))
+	if err != nil || len(raw) != 32 {
+		t.Errorf("Rotate returned %q (%d bytes, %v), want 64 hex digits", got, len(raw), err)
+	}
+	if bytes.Equal(got, old) {
+		t.Errorf("Rotate returned the old token %q, want a new one", got)
+	}
+	if onDisk := fspermtest.ReadWhenPlaced(t, path); !bytes.Equal(onDisk, got) {
+		t.Errorf("token file holds %q, Rotate returned %q", onDisk, got)
+	}
+}
+
+func TestRotateToken_LeavesNoTemporaryFile(t *testing.T) {
+	path := filepath.Join(pathtest.RealTempDir(t), "token")
+	ensureToken(t, path)
+
+	if _, err := token.Rotate(path); err != nil {
+		t.Fatalf("Rotate: %v", err)
+	}
+
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatalf("read token directory: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "token" {
+		names := make([]string, 0, len(entries))
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		t.Errorf("directory holds %v, want only [token]", names)
+	}
+}
+
+// Rotate renames a fresh file over the token rather than writing through the
+// one that is there, so a second, hard-linked name keeps the old token: a
+// write through the token's name would change it under every name.
+func TestRotateToken_NeverWritesThroughASecondName(t *testing.T) {
+	dir := pathtest.RealTempDir(t)
+	path := filepath.Join(dir, "token")
+	old := ensureToken(t, path)
+	second := filepath.Join(dir, "token2")
+	if err := os.Link(path, second); err != nil {
+		t.Fatalf("hard-link the token: %v", err)
+	}
+
+	got, err := token.Rotate(path)
+	if err != nil {
+		t.Fatalf("Rotate: %v", err)
+	}
+
+	if onDisk := fspermtest.ReadWhenPlaced(t, path); !bytes.Equal(onDisk, got) {
+		t.Errorf("the token holds %q, want the new token %q", onDisk, got)
+	}
+	kept, err := os.ReadFile(second)
+	if err != nil {
+		t.Fatalf("read the second name: %v", err)
+	}
+	if !bytes.Equal(kept, old) {
+		t.Errorf("the second name holds %q, want the old token %q it was linked to", kept, old)
+	}
+}
+
+// Rotate refuses a token file that is a link: renaming over it would not put
+// the new token where readers of the token look. (Making a symbolic link needs
+// privilege on Windows, so CI checks this one.)
+func TestRotateToken_RefusesATokenThatIsALink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating a symbolic link needs privilege on Windows; CI checks the Unix link")
+	}
+	dir := t.TempDir()
+	const want = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+	target := filepath.Join(dir, "real-token")
+	if err := os.WriteFile(target, []byte(want), 0o600); err != nil {
+		t.Fatalf("write the link's target: %v", err)
+	}
+	path := filepath.Join(dir, "token")
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatalf("symlink the token: %v", err)
+	}
+
+	if tok, err := token.Rotate(path); err == nil {
+		t.Fatalf("Rotate accepted a symlinked token and returned %q", tok)
+	}
+	if onDisk, err := os.ReadFile(target); err != nil || string(onDisk) != want {
+		t.Errorf("the link's target holds %q (%v), want it left at %q", onDisk, err, want)
+	}
+}
+
+// A rename that fails with anything but a transient hold is returned at once,
+// not retried: only a hold Windows reports clears with time.
+func TestRotateToken_DoesNotRetryAnErrorThatIsNotAHold(t *testing.T) {
+	path := filepath.Join(pathtest.RealTempDir(t), "token")
+	if _, err := token.Ensure(path); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	token.SetRotateBudget(t, 40*time.Millisecond, 8*time.Millisecond)
+	calls := 0
+	fail := errors.New("disk full")
+	token.SetRenameToken(t, func(string, string) error {
+		calls++
+		return fail
+	})
+
+	if _, err := token.Rotate(path); !errors.Is(err, fail) {
+		t.Errorf("Rotate error = %v, want it to surface the rename error", err)
+	}
+	if calls != 1 {
+		t.Errorf("Rotate renamed %d times, want it to give up at once on an error that is not a hold", calls)
 	}
 }
 

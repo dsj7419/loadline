@@ -17,6 +17,12 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
+// installThenRotate is how the message for a file in the data directory that
+// admits others ends: install makes it private again, and the token it may
+// have leaked is changed.
+const installThenRotate = "; run loadline install, then loadline token rotate with the same --config-dir flags as install, " +
+	"since whoever it let in may have read the token"
+
 // The tests take the temporary folder they build in, with every folder above
 // it, for a drive root. It is made private first, so that what the machine's
 // own temporary folder passes down, which may let other accounts in, is no
@@ -125,7 +131,7 @@ func TestCheck_ReportsADataDirectoryOthersCanGetInto(t *testing.T) {
 	got, err := datadir.Check(home, filepath.Dir(home))
 
 	if err != nil || !strings.HasPrefix(got, home+" is not private: its access list also admits ") ||
-		!strings.HasSuffix(got, "; run loadline install") {
+		!strings.HasSuffix(got, installThenRotate) {
 		t.Errorf("Check = %q, %v; want it to say %s is not private and that install fixes it", got, err, home)
 	}
 }
@@ -254,7 +260,7 @@ func TestCheck_ReportsAFileOfLoadlinesOthersCanGetInto(t *testing.T) {
 			got, err := datadir.Check(home, top)
 
 			if err != nil || !strings.HasPrefix(got, path+" is not private: its access list also admits ") ||
-				!strings.HasSuffix(got, "; run loadline install") {
+				!strings.HasSuffix(got, installThenRotate) {
 				t.Errorf("Check = %q, %v; want it to say %s is not private and that install fixes it", got, err, path)
 			}
 		})
@@ -540,7 +546,7 @@ func TestCheck_ReportsATemporaryFileOthersCanRead(t *testing.T) {
 			got, err := datadir.Check(home, top)
 
 			if err != nil || !strings.HasPrefix(got, path+" is not private: its access list also admits ") ||
-				!strings.Contains(got, fspermtest.AuthenticatedUsers(t)) || !strings.HasSuffix(got, "; run loadline install") {
+				!strings.Contains(got, fspermtest.AuthenticatedUsers(t)) || !strings.HasSuffix(got, installThenRotate) {
 				t.Errorf("Check = %q, %v; want it to say %s lets %s in, and that install fixes it",
 					got, err, path, fspermtest.AuthenticatedUsers(t))
 			}

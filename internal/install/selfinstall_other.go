@@ -8,8 +8,6 @@ package install
 const movesRunningBinaryAside = false
 
 // Renames do not fail because another process has a file open here, so
-// nothing is worth waiting out.
+// moveAside has nothing to wait out.
 
 func isSharingViolation(error) bool { return false }
-
-func isHeld(error) bool { return false }
