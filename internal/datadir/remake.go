@@ -161,7 +161,7 @@ func remakeSpool(dir, spool string) (dropped int, err error) {
 	}
 	if err := settle(func() error { return os.Rename(spool, aside) }); err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			// Put created a missing spool first; leave it to that process.
+			// Another process moved the spool away first, and makes the new one.
 			return 0, nil
 		}
 		return 0, errors.New(cannotRemake(dir, spool))
