@@ -62,13 +62,15 @@ test.describe('long text and large amounts', () => {
               { at: '2026-11-21T17:58:00Z', state: 'ended', reason: oneLongWord },
             ],
           }),
-          // A waiting session whose tool name is one unbroken, overlong token.
+          // A waiting session whose tool name and target are each one unbroken,
+          // overlong token.
           sessionOf({
             id: 'waiting-long',
             name: 'copper-lantern',
             state: 'needs_you',
             waitReason: 'permission prompt',
             waitTool: `mcp__acme__${'extremely_long_subagent_tool_identifier_'.repeat(6)}finally`,
+            waitTarget: `…/${'extremely_long_unbroken_target_segment_'.repeat(4)}end`,
             waitSince: '2026-11-21T17:58:48Z',
             stateAt: '2026-11-21T17:58:48Z',
           }),
@@ -86,7 +88,8 @@ test.describe('long text and large amounts', () => {
     await expect(page.getByRole('button', { name: /harbor-api/ })).toBeVisible();
     expect(await sidewaysOverflow(page360(page))).toBe(0);
 
-    // The overlong tool name wraps inside its row rather than widening it.
+    // The overlong tool name and target are cut to one line rather than
+    // widening the row.
     const waitingRow = page.getByRole('listitem').filter({ hasText: 'copper-lantern' });
     await expect(waitingRow).toBeVisible();
     expect(await sidewaysOverflow(waitingRow)).toBe(0);

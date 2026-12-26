@@ -133,10 +133,15 @@ type SessionView struct {
 	// in needs_you whenever it isn't certain which prompt the user is asked.
 	// WaitTool can be empty while WaitSince is set: the prompt named no tool,
 	// or one too long to send.
-	WaitTool  string    `json:"waitTool"`
-	WaitSince Timestamp `json:"waitSince"`
-	Name      string    `json:"name"`
-	Project   string    `json:"project"`
+	WaitTool string `json:"waitTool"`
+	// WaitTarget is the short target of that prompt — what it is for — or empty
+	// when it has none. It is set and cleared with WaitTool, and like it the
+	// history never keeps it. It is text, not markup, cut with an ellipsis for
+	// width and given whole in a title.
+	WaitTarget string    `json:"waitTarget"`
+	WaitSince  Timestamp `json:"waitSince"`
+	Name       string    `json:"name"`
+	Project    string    `json:"project"`
 	// AssignedAccount is the label of the account that the config assigns
 	// Project to, and AssignedBy the pattern that does so, as the user wrote
 	// it. Both are empty when Project belongs to none.
@@ -451,6 +456,7 @@ func sessionView(e *sessionEntry, account string, share float64, models []ModelT
 		State:          s.State,
 		WaitReason:     s.WaitReason,
 		WaitTool:       s.WaitTool,
+		WaitTarget:     s.WaitTarget,
 		WaitSince:      Timestamp(s.WaitSince),
 		Name:           s.Name,
 		Project:        s.ProjectDir,

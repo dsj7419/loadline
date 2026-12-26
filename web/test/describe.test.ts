@@ -100,6 +100,11 @@ describe('timeInState', () => {
     const session = sessionOf({ state: 'needs_you', stateAt: '2026-11-21T17:58:48Z', waitSince: null });
     expect(timeInState(session, now)).toBe('waiting 1m 12s');
   });
+
+  it('carries the waiting tool and its target', () => {
+    const session = sessionOf({ state: 'needs_you', stateAt: '2026-11-21T17:58:48Z', waitTool: 'Edit', waitTarget: '…/tracker/view.go' });
+    expect(timeInState(session, now)).toBe('waiting 1m 12s (Edit …/tracker/view.go)');
+  });
 });
 
 describe('waitingOn', () => {
@@ -112,6 +117,24 @@ describe('waitingOn', () => {
     const nothing = waitingOn(sessionOf({ state: 'needs_you', waitTool: '', waitReason: '' }));
     expect(nothing).toBe('');
     expect(nothing).not.toMatch(/unknown/i);
+  });
+
+  it('names the tool and the target it is for', () => {
+    expect(waitingOn(sessionOf({ state: 'needs_you', waitTool: 'Edit', waitTarget: '…/tracker/view.go' }))).toBe('Edit …/tracker/view.go');
+  });
+
+  it('shows the tool alone when the prompt names no target', () => {
+    expect(waitingOn(sessionOf({ state: 'needs_you', waitTool: 'Bash', waitTarget: '' }))).toBe('Bash');
+  });
+
+  it('names a tool-less prompt by its reason, ignoring a target that cannot be its', () => {
+    expect(waitingOn(sessionOf({ state: 'needs_you', waitTool: '', waitTarget: '…/x', waitReason: 'permission prompt' }))).toBe(
+      'permission prompt',
+    );
+  });
+
+  it('leaves a question its name even were a target sent', () => {
+    expect(waitingOn(sessionOf({ state: 'needs_you', waitTool: 'AskUserQuestion', waitTarget: 'ignored' }))).toBe('a question');
   });
 });
 

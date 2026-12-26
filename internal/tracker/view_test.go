@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -145,11 +146,12 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 	tr.Apply(statusAt(minutes(-24), dirA, needsYouID, "copper-lantern", "/home/dev/src/loadline", copper))
 	tr.Apply(hookAt(minutes(-23), dirA, needsYouID, 4101, "UserPromptSubmit"))
 	for _, prompt := range []struct {
-		ago  time.Duration
-		tool string
-	}{{72 * time.Second, "Read"}, {40 * time.Second, "Bash"}} {
+		ago    time.Duration
+		tool   string
+		target string
+	}{{72 * time.Second, "Read", ""}, {40 * time.Second, "Edit", "…/harbor-api/README.md"}} {
 		request := hookAt(now.Add(-prompt.ago), dirA, needsYouID, 4101, "PermissionRequest")
-		request.ToolName = prompt.tool
+		request.ToolName, request.ToolTarget = prompt.tool, prompt.target
 		tr.Apply(request)
 	}
 	tr.Apply(statusAt(now.Add(-5*time.Second), dirA, needsYouID, "copper-lantern", "/home/dev/src/loadline", copper))
@@ -323,7 +325,7 @@ func assertGoldenCoverage(t *testing.T, v tracker.View) {
 		t.Errorf("windows: with a pace %v, without %v; want both", withPace, withoutPace)
 	}
 
-	var lost, exited, activeBeforeSeen, subagents, share, waitReason, waitsOnATool, waitsOnNothing, backgroundWithoutProcess bool
+	var lost, exited, activeBeforeSeen, subagents, share, waitReason, waitsOnATool, waitsOnATarget, waitsOnNothing, backgroundWithoutProcess bool
 	for _, s := range v.Sessions {
 		lost = lost || s.Lost
 		exited = exited || s.Exited
@@ -333,12 +335,13 @@ func assertGoldenCoverage(t *testing.T, v tracker.View) {
 		waitReason = waitReason || s.WaitReason != ""
 		// Told apart from stateAt only by a value that differs.
 		waitsOnATool = waitsOnATool || s.State == domain.StateNeedsYou && s.WaitTool != "" && time.Time(s.WaitSince).After(s.StateAt)
+		waitsOnATarget = waitsOnATarget || s.WaitTarget != ""
 		waitsOnNothing = waitsOnNothing || s.WaitTool == "" && time.Time(s.WaitSince).IsZero()
 		backgroundWithoutProcess = backgroundWithoutProcess || (s.Kind == domain.KindBackground && s.PID == 0)
 	}
-	if !lost || !exited || !activeBeforeSeen || !subagents || !share || !waitReason || !waitsOnATool || !waitsOnNothing || !backgroundWithoutProcess {
-		t.Errorf("sessions: lost %v, exited %v, active before last seen %v, with subagents %v, with a share %v, with a wait reason %v, needing you for a tool since after stateAt %v, waiting on nothing %v, background without a process %v; want all",
-			lost, exited, activeBeforeSeen, subagents, share, waitReason, waitsOnATool, waitsOnNothing, backgroundWithoutProcess)
+	if !lost || !exited || !activeBeforeSeen || !subagents || !share || !waitReason || !waitsOnATool || !waitsOnATarget || !waitsOnNothing || !backgroundWithoutProcess {
+		t.Errorf("sessions: lost %v, exited %v, active before last seen %v, with subagents %v, with a share %v, with a wait reason %v, needing you for a tool since after stateAt %v, with a target %v, waiting on nothing %v, background without a process %v; want all",
+			lost, exited, activeBeforeSeen, subagents, share, waitReason, waitsOnATool, waitsOnATarget, waitsOnNothing, backgroundWithoutProcess)
 	}
 	// The names of these fields are told apart only by values that differ.
 	assigned := assignment{account: "Main", by: "//files/shared/**", mismatch: true}
@@ -587,6 +590,47 @@ func TestView_NeedsYouShowsWhatItWaitsOn(t *testing.T) {
 	}
 }
 
+func TestView_NeedsYouShowsTheTarget(t *testing.T) {
+	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+	request := hook(4, s1, "PermissionRequest")
+	request.ToolName, request.ToolTarget = "Edit", `…\memory\notes.md`
+	h.tr.Apply(hook(1, s1, "UserPromptSubmit"))
+	h.tr.Apply(request)
+	h.clock.Set(at(30))
+
+	s := h.session(s1)
+	if s.State != domain.StateNeedsYou || s.WaitTool != "Edit" || s.WaitTarget != `…\memory\notes.md` {
+		t.Errorf("session is %s, waitTool %q, waitTarget %q; want needs_you Edit with the short target",
+			s.State, s.WaitTool, s.WaitTarget)
+	}
+}
+
+// The target a prompt waits on is shown on the dashboard but never written to
+// an alert's message, which the history and an OS notification carry.
+func TestTracker_TheNeedsYouAlertNamesNoTarget(t *testing.T) {
+	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+	request := hook(1, s1, "PermissionRequest")
+	request.ToolName, request.ToolTarget = "Edit", `…\memory\secret-plan.md`
+	h.tr.Apply(request)
+	h.clock.Set(at(30))
+
+	v := h.tr.Snapshot()
+	var alerted bool
+	for _, a := range v.Alerts {
+		if a.Session == s1 {
+			alerted = true
+		}
+		for _, leak := range []string{"secret-plan", "memory", "Edit", "…"} {
+			if strings.Contains(a.Message, leak) {
+				t.Errorf("alert %q names %q of the prompt", a.Message, leak)
+			}
+		}
+	}
+	if !alerted {
+		t.Fatal("no alert fired for the waiting session, so the test would prove nothing")
+	}
+}
+
 // The history does not keep what a session waits on, so a change of that alone
 // is not worth a write.
 func TestTracker_AChangeOfWhatASessionWaitsOnAloneIsNotRecorded(t *testing.T) {
@@ -602,10 +646,10 @@ func TestTracker_AChangeOfWhatASessionWaitsOnAloneIsNotRecorded(t *testing.T) {
 	before, _, _, _ := h.rec.recorded()
 
 	late := hook(20, s1, "PermissionRequest")
-	late.ToolName = "Edit"
+	late.ToolName, late.ToolTarget = "Edit", "…/memory/notes.md"
 	h.tr.Apply(late)
-	if got := h.session(s1).WaitTool; got != "Edit" {
-		t.Fatalf("waiting on %q, want Edit", got)
+	if s := h.session(s1); s.WaitTool != "Edit" || s.WaitTarget != "…/memory/notes.md" {
+		t.Fatalf("waiting on %q for %q, want Edit for the target", s.WaitTool, s.WaitTarget)
 	}
 	beside := hook(30, s1, "PermissionRequest")
 	beside.AgentID = "agent-7"
@@ -616,6 +660,28 @@ func TestTracker_AChangeOfWhatASessionWaitsOnAloneIsNotRecorded(t *testing.T) {
 
 	if after, _, _, _ := h.rec.recorded(); len(after) != len(before) {
 		t.Errorf("recorded %+v, want nothing", after[len(before):])
+	}
+}
+
+// A resumed session whose running process a later event finally names has
+// changed only in what the store does not keep, so that alone is not a write.
+func TestTracker_LearningAStartedSessionsProcessAloneIsNotRecorded(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	start := hook(0, s1, "SessionStart")
+	start.Source = "startup"
+	h.tr.Apply(start)
+	resume := hook(10, s1, "SessionStart")
+	resume.Source, resume.PID = "resume", 0 // a new process, its ID not yet named
+	h.tr.Apply(resume)
+	before, _, _, _ := h.rec.recorded()
+
+	// The running process names itself, at the same instant so no sighting
+	// moves: only that the session's process is now known changes.
+	learn := hook(10, s1, "SessionStart") // a compact, in the process now known
+	h.tr.Apply(learn)
+
+	if after, _, _, _ := h.rec.recorded(); len(after) != len(before) {
+		t.Errorf("recorded %+v on learning the process, want nothing", after[len(before):])
 	}
 }
 

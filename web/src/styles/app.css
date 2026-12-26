@@ -950,6 +950,15 @@ button.notify:hover {
 .is-needs_you .meta-time {
   font-weight: 500;
   color: var(--accent);
+  /* The time carries the waiting tool and its target; keep it to one line and
+     cut it with an ellipsis rather than let a long tool or target reflow or
+     widen the row. min-width lets the flex item shrink below its text so the
+     ellipsis takes over; the span's title holds the whole of it. */
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .meta-lost {

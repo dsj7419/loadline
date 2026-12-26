@@ -43,7 +43,7 @@ func runHookCommand(ctx context.Context, stdio IO) int {
 // for the server to drain later; one the server could never take, such as
 // an event without a session, is dropped.
 func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg config.Config) int {
-	input, err := protocol.ReadHookInput(in)
+	input, err := protocol.ReadClaudeHookInput(in)
 	if err != nil {
 		return exitOK
 	}
@@ -65,16 +65,39 @@ func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg
 	}
 
 	spool := forward.Spool{Dir: paths.SpoolDir, MaxFiles: forward.DefaultMaxFiles}
+	// A spooled copy carries no target: it goes to disk, and the target never
+	// does, so a spooled prompt shows its tool and no target. The copy is made
+	// only when there is something to spool, never on the send that succeeds.
+	spoolCopy := func() {
+		if spoolEnvelope, err := withoutTarget(envelope, input); err == nil {
+			_ = spool.Put(spoolEnvelope)
+		}
+	}
+
 	tok, err := token.Ensure(paths.TokenFile)
 	if err != nil {
-		_ = spool.Put(envelope)
+		spoolCopy()
 		return exitOK
 	}
 	client.Token = tok
 	ctx, cancel := context.WithTimeout(ctx, hookSendTimeout)
 	defer cancel()
 	if err := client.Send(ctx, wire.HookPath, envelope); err != nil {
-		_ = spool.Put(envelope)
+		spoolCopy()
 	}
 	return exitOK
+}
+
+// withoutTarget returns a copy of envelope, under the same ID and time, whose
+// payload carries no tool_target. The server keeps a target in memory only
+// while a prompt waits; a spooled event is drained later, so its copy carries
+// none, and the target reaches neither the spool nor the disk beneath it.
+func withoutTarget(envelope protocol.Envelope, input protocol.HookInput) (protocol.Envelope, error) {
+	input.ToolTarget = ""
+	payload, err := json.Marshal(input)
+	if err != nil {
+		return protocol.Envelope{}, err
+	}
+	envelope.Payload = payload
+	return envelope, nil
 }

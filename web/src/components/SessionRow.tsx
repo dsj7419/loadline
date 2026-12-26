@@ -67,6 +67,11 @@ export function SessionRow({ session, now, contextAlertPct, onOpen, action, onAc
   const share = shareOfAccount(session);
   const { model, effort } = modelText(session);
   const newPrompt = useNewPrompt(session.waitSince);
+  // Only a needs_you row's time carries the tool and its target, which the
+  // layout cuts to one line; its title gives the whole of it on hover. No
+  // other row's time overflows, so none other gets a title that repeats it.
+  const timeText = timeInState(session, now.value);
+  const timeTitle = session.state === 'needs_you' ? timeText : undefined;
   return (
     <li
       class={`session row is-${session.state}${session.exited ? ' has-action' : ''}${newPrompt ? ' waiting-changed' : ''}`}
@@ -104,7 +109,7 @@ export function SessionRow({ session, now, contextAlertPct, onOpen, action, onAc
       </span>
       <span class="row-cost num">{formatUSD(session.costUSD)}</span>
       <span class="row-meta">
-        <span class="meta-item meta-time">{timeInState(session, now.value)}</span>
+        <span class="meta-item meta-time" title={timeTitle}>{timeText}</span>
         {share !== null && <span class="meta-item">{share}</span>}
         {session.subagents > 0 && (
           <span class="meta-item">

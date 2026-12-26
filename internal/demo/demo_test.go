@@ -269,6 +269,9 @@ func TestScenario_SessionsShowWhatThePageDraws(t *testing.T) {
 	if waiting.WaitReason != "permission prompt" {
 		t.Errorf("the waiting session waits for %q, want a permission prompt", waiting.WaitReason)
 	}
+	if waiting.WaitTool != "Edit" || waiting.WaitTarget != "…/copper-lantern/README.md" {
+		t.Errorf("the waiting session waits on %q for %q, want Edit for a short target", waiting.WaitTool, waiting.WaitTarget)
+	}
 	if wait := now.Sub(waiting.StateAt); wait <= alertConfig.NeedsYouAfter {
 		t.Errorf("the waiting session has waited %v, want longer than the %v alert threshold", wait, alertConfig.NeedsYouAfter)
 	}

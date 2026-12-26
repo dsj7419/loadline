@@ -216,11 +216,15 @@ place: once the server has stopped, which `loadline stop` does at once and the s
 - **Loopback only.** The server listens on `127.0.0.1` and nowhere else. It refuses any request
   whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>`, which stops DNS rebinding, and any
   state-changing request from a page of another origin.
-- **No content.** Loadline never forwards or stores prompts, responses, tool input, tool output or
-  file contents. The hook handler keeps only `session_id`, `hook_event_name`, `source`, `reason`,
-  `notification_type`, `tool_name`, `agent_id`, `agent_type`, `permission_mode` and `cwd`, and
-  drops everything else before the event leaves the hook process. Install never enables Claude
-  Code's content logging (`OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`, `OTEL_LOG_TOOL_CONTENT`,
+- **No content.** Loadline never forwards or stores prompts, responses, tool output or file
+  contents. The hook handler keeps only `session_id`, `hook_event_name`, `source`, `reason`,
+  `notification_type`, `tool_name`, `agent_id`, `agent_type`, `permission_mode` and `cwd`, and drops
+  everything else before the event leaves the hook process. The one exception is a permission
+  request, for which it also sends a short form of what the request is for: a file's name and the
+  folder it is in, a command's program name, or a web address's host. The server keeps that in memory
+  while the prompt waits and shows it on the dashboard. It is never written to disk: not to the
+  spool, the history or the log. Install never enables Claude Code's content logging
+  (`OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS`, `OTEL_LOG_TOOL_CONTENT`,
   `OTEL_LOG_RAW_API_BODIES`).
 - **Nothing leaves the machine.** Loadline connects to nothing but its own server on `127.0.0.1`.
   The programs it starts are:
