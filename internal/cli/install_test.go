@@ -332,6 +332,10 @@ func TestInstall_YesInstallsAndUninstallRestores(t *testing.T) {
 		t.Errorf("uninstall did not restore the original settings:\n%s", got)
 	}
 
+	if strings.Contains(removed.stdout, "other Claude Code config directories") {
+		t.Errorf("uninstall with --config-dir still points to other folders:\n%s", removed.stdout)
+	}
+
 	nothing := run(t, "uninstall", "--config-dir", dir, "--yes")
 
 	if nothing.code != 0 || !strings.Contains(nothing.stdout, "Nothing to remove.") {
@@ -597,6 +601,33 @@ func TestUninstall_MissingSettingsHasNothingToRemove(t *testing.T) {
 	}
 	if names := entries(t, dir); len(names) != 0 {
 		t.Errorf("uninstall created %q", names)
+	}
+}
+
+// Run with no --config-dir, uninstall touches only the default config dir, so
+// it closes by naming the other folders a user may have installed into, which
+// it cannot reach for them.
+func TestUninstall_WithoutConfigDirPointsToOtherFolders(t *testing.T) {
+	sandbox(t, "")
+	userHome := t.TempDir()
+	t.Setenv("HOME", userHome)
+	t.Setenv("USERPROFILE", userHome)
+	claudeDir := filepath.Join(userHome, ".claude")
+	if err := os.Mkdir(claudeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeSettings(t, claudeDir, ownerSettings)
+	if got := run(t, "install", "--yes"); got.code != 0 {
+		t.Fatalf("install: %s", got.stderr)
+	}
+
+	got := run(t, "uninstall", "--yes")
+
+	if got.code != 0 {
+		t.Fatalf("uninstall exit code = %d, want 0; stderr: %s", got.code, got.stderr)
+	}
+	if !strings.Contains(got.stdout, "other Claude Code config directories") {
+		t.Errorf("uninstall without --config-dir does not point to the other folders:\n%s", got.stdout)
 	}
 }
 

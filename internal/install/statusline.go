@@ -200,8 +200,8 @@ func isPlainRune(r rune) bool {
 // operator and one space, or nothing, ahead of the program, and its path in
 // ASCII double quotes. A command that starts with Loadline in any other way
 // counts as edited: behind whitespace or an operator spaced otherwise, or
-// with the path bare, in other quotes or in guillemets, wherever cutLauncher
-// or otherReadings finds it.
+// with the path bare or in other quotes, wherever cutLauncher or otherReadings
+// finds it.
 func parseTapCommand(literal, exe string) (tapCommand, tapMatch) {
 	chars := splitString(literal)
 	launcher := trimLeadingSpace(chars)
@@ -289,19 +289,14 @@ func cutLauncher(chars []char) (path, rest []char, quote quoteKind) {
 	return path, rest, unquoted
 }
 
-// otherReadings returns the programs a command that starts with a quote or a
-// guillemet names in the readings cutLauncher does not take, each of which a
-// hand edit can leave: its first word, quotes and all, which still ends in
-// the program's name when the quotes cover only part of the path or one is
-// left open; bash's reading of a path in ASCII single quotes, which ends at
-// the next one; PowerShell's of a path in ASCII double quotes, which ends at
-// the next double quote of any kind; and a path in guillemets, which no shell
-// reads as quotes but a word processor can put in their place. None of them
-// is a form install writes.
+// otherReadings returns the programs a command that starts with a quote names
+// in the readings cutLauncher does not take, each of which a hand edit can
+// leave: its first word, quotes and all, which still ends in the program's
+// name when the quotes cover only part of the path or one is left open; bash's
+// reading of a path in ASCII single quotes, which ends at the next one; and
+// PowerShell's of a path in ASCII double quotes, which ends at the next double
+// quote of any kind. None of them is a form install writes.
 func otherReadings(chars []char) []string {
-	if path, ok := inGuillemets(chars); ok {
-		return []string{path}
-	}
 	if len(chars) == 0 || !isDoubleQuote(chars[0].r) && !isSingleQuote(chars[0].r) {
 		return nil
 	}
@@ -316,21 +311,6 @@ func otherReadings(chars []char) []string {
 		readings = append(readings, text(path))
 	}
 	return readings
-}
-
-// inGuillemets returns what stands between the guillemet chars start with and
-// the first that closes it, without the spaces French sets inside the two, and
-// whether chars start with such a pair.
-func inGuillemets(chars []char) (content string, found bool) {
-	if len(chars) == 0 {
-		return "", false
-	}
-	opening, after := chars[0].r, chars[1:]
-	end := slices.IndexFunc(after, func(c char) bool { return isGuillemetPair(opening, c.r) })
-	if end < 0 {
-		return "", false
-	}
-	return strings.TrimSpace(text(after[:end])), true
 }
 
 // cutWord splits chars at the first blank.
@@ -378,13 +358,6 @@ func isDoubleQuote(r rune) bool { return strings.ContainsRune(`"“”„`, r) }
 
 // isSingleQuote reports whether PowerShell reads r as a single quote.
 func isSingleQuote(r rune) bool { return strings.ContainsRune(`'‘’‚‛`, r) }
-
-// isGuillemetPair reports whether opening and closing are a pair of
-// guillemets, pointing out («…») or in (»…«). No shell reads either as a
-// quote.
-func isGuillemetPair(opening, closing rune) bool {
-	return opening == '«' && closing == '»' || opening == '»' && closing == '«'
-}
 
 func parsePipe(rest []char) (tapCommand, tapMatch) {
 	after, ok := cutText(rest, tapPipe)

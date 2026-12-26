@@ -64,6 +64,10 @@ All notable changes to Loadline are recorded here. The format follows
   starting, and says how to stop it. It used to report the demo as the running server. (#33)
 - `loadline doctor` names another program that answers on the configured port, and says what to do.
   It used to say that the next session starts the server there. (#33)
+- `loadline uninstall`, run with no `--config-dir`, now ends by noting that it reached only the
+  default Claude Code config directory: if you installed Loadline into other config directories, run
+  it again with the same `--config-dir` flags you gave `loadline install`, or sessions there keep
+  using Loadline.
 - An account's `label` in `config.json` can no longer hold a control character, such as a line break
   within it, or a hidden format character, such as a zero-width space or a right-to-left override:
   it could make the text around it read as something else. Loadline refuses such a config and names
@@ -150,6 +154,10 @@ All notable changes to Loadline are recorded here. The format follows
   process reaps nothing. They used to wait out their full time and say that it still ran. (#93)
 - On Linux and macOS, install reports a rename that the system refuses with the binary it could not
   replace and the reason, instead of trying to move the installed binary aside. (#93)
+- On macOS and Linux, `loadline install` replaces the installed binary when it has lost its execute
+  bit and can no longer be run, as it does when the binary's bytes differ, and `loadline doctor`
+  fails its binary check for such a binary instead of passing it. Windows has no execute bit, so it
+  is unaffected.
 - A subscription account that goes on working on usage credits at a plan limit shows ON CREDITS on
   its card, and since when, even when no credits are recorded for it in `config.json`. Its spend is
   estimated only from recorded credits, as before, and the card says that none are recorded. (#95)
@@ -189,8 +197,6 @@ All notable changes to Loadline are recorded here. The format follows
 - On Windows, an empty data directory or a spool that other users of the computer could write to is now
   made anew when Loadline secures it, and hook events waiting in such a spool are dropped. The default
   location is not affected.
-- Install recognises its own status line when its path is quoted with guillemets (`«…»` or `»…«`),
-  as a word processor can leave it, and no longer wraps it a second time. (#92)
 - On Windows, a browser given as a batch file is refused when its path holds a character that
   `cmd.exe`, which runs it, can act on, as a folder named `R&D`, `Tools(x64)` or `100%` does.
   Before, `cmd.exe` could run another program in its place, or the dashboard did not open and

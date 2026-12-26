@@ -129,6 +129,11 @@ func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 	t.Cleanup(w.http.CloseIdleConnections)
 	w.write(w.tokenFile, token)
 	w.write(filepath.FromSlash(w.exe), "the installed binary")
+	// A real installed binary is executable; without the bit the binary check
+	// fails on macOS and Linux.
+	if err := os.Chmod(filepath.FromSlash(w.exe), 0o700); err != nil {
+		t.Fatal(err)
+	}
 
 	w.listener = httptest.NewUnstartedServer(nil)
 	addr, ok := w.listener.Listener.Addr().(*net.TCPAddr)
