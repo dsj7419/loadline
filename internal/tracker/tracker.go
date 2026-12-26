@@ -23,9 +23,8 @@ const (
 	// finishedKeep is how long a session is shown after it was parked, ended,
 	// or failed and left no process.
 	finishedKeep = 24 * time.Hour
-	// MaxTimeline is how many state changes each session keeps. The history
-	// store returns this many per session, so a restored tracker holds what a
-	// running one would.
+	// MaxTimeline is how many state changes each session keeps, and how many
+	// of them the history gives back after a restart.
 	MaxTimeline = 50
 	// clearLinkWindow is how close the start of a session must come to the
 	// /clear that ended its predecessor in the same process.
@@ -459,7 +458,7 @@ func (t *Tracker) HasLiveIn(dir domain.ConfigDir) bool {
 }
 
 // anyLive reports whether any session that match accepts is live and not
-// hidden. It holds the lock while it reads the sessions.
+// hidden.
 func (t *Tracker) anyLive(match func(domain.Session) bool) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
