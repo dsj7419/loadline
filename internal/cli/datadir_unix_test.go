@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/token"
 )
 
 // openDir creates dir with mode 0755, as a user who made LOADLINE_HOME
@@ -106,7 +106,7 @@ func TestServe_TakesGroupAndOthersOffTheDataDir(t *testing.T) {
 	f := newServeFixture(t)
 	data := f.paths.DataDir
 	openDir(t, data)
-	if _, err := config.EnsureToken(f.paths.TokenFile); err != nil {
+	if _, err := token.Ensure(f.paths.TokenFile); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(data, 0o755); err != nil {

@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
@@ -24,6 +23,7 @@ import (
 	"github.com/dsj7419/loadline/internal/logfile"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/store"
+	"github.com/dsj7419/loadline/internal/token"
 )
 
 // usedHome returns a data directory after Loadline has been at work in it:
@@ -33,7 +33,7 @@ func usedHome(t *testing.T) (home, top string) {
 	t.Helper()
 	top = privateTop(t)
 	home = filepath.Join(top, "loadline")
-	if _, err := config.EnsureToken(filepath.Join(home, "token")); err != nil {
+	if _, err := token.Ensure(filepath.Join(home, "token")); err != nil {
 		t.Fatal(err)
 	}
 	for _, binary := range []string{"loadline v1", "loadline v2, longer"} {

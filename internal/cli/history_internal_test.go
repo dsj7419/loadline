@@ -23,6 +23,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/store"
+	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -189,7 +190,7 @@ func TestServe_TakesNoEventUntilTheHistoryIsRestored(t *testing.T) {
 		t.Fatal(err)
 	}
 	storedSession(t, paths.DBFile, account)
-	token, err := config.EnsureToken(paths.TokenFile)
+	token, err := token.Ensure(paths.TokenFile)
 	if err != nil {
 		t.Fatal(err)
 	}

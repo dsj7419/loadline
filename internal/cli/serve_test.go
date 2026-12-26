@@ -39,6 +39,7 @@ import (
 	"github.com/dsj7419/loadline/internal/poll"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -392,9 +393,9 @@ func (f *serveFixture) url(path string) string { return wire.BaseURL(f.port) + p
 
 func (f *serveFixture) token() []byte {
 	f.t.Helper()
-	token, err := config.EnsureToken(f.paths.TokenFile)
+	token, err := token.Ensure(f.paths.TokenFile)
 	if err != nil {
-		f.t.Fatalf("EnsureToken: %v", err)
+		f.t.Fatalf("Ensure: %v", err)
 	}
 	return token
 }
@@ -1499,9 +1500,9 @@ func TestRunServe_DemoAndPortFlags(t *testing.T) {
 	client := forward.Client{BaseURL: wire.BaseURL(port)}
 	waitServing(t, "the demo on the --port port", client)
 
-	token, err := config.ReadToken(filepath.Join(home, "token"))
+	token, err := token.Read(filepath.Join(home, "token"))
 	if err != nil {
-		t.Fatalf("ReadToken: %v", err)
+		t.Fatalf("Read: %v", err)
 	}
 	client.Token = token
 	body, err := client.Get(t.Context(), "/api/snapshot", 32<<20)

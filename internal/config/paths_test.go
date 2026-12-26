@@ -14,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/token"
 )
 
 func TestDefaultPaths_LoadlineHomeHoldsEverything(t *testing.T) {
@@ -376,7 +377,7 @@ func TestEnsureToken_BesideABackupOfTheConfigFile(t *testing.T) {
 		t.Fatalf("the edits left the backups %q, %v; want one, or the test proves nothing", backups, err)
 	}
 
-	if _, err := config.EnsureToken(paths.TokenFile); err != nil {
-		t.Errorf("EnsureToken = %v, want a token made", err)
+	if _, err := token.Ensure(paths.TokenFile); err != nil {
+		t.Errorf("Ensure = %v, want a token made", err)
 	}
 }

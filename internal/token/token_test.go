@@ -1,4 +1,4 @@
-package config_test
+package token_test
 
 import (
 	"bytes"
@@ -11,28 +11,28 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/token"
 )
 
 func ensureToken(t *testing.T, path string) []byte {
 	t.Helper()
 
-	token, err := config.EnsureToken(path)
+	tok, err := token.Ensure(path)
 	if err != nil {
-		t.Fatalf("EnsureToken(%s): %v", path, err)
+		t.Fatalf("Ensure(%s): %v", path, err)
 	}
-	return token
+	return tok
 }
 
 func TestEnsureToken_CreatesRandomHexToken(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "token")
 
-	token := ensureToken(t, path)
+	tok := ensureToken(t, path)
 
-	raw, err := hex.DecodeString(string(token))
+	raw, err := hex.DecodeString(string(tok))
 	if err != nil {
-		t.Fatalf("token %q is not hex: %v", token, err)
+		t.Fatalf("token %q is not hex: %v", tok, err)
 	}
 	if len(raw) != 32 {
 		t.Errorf("token carries %d random bytes, want 32", len(raw))
@@ -41,8 +41,8 @@ func TestEnsureToken_CreatesRandomHexToken(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read token file: %v", err)
 	}
-	if !bytes.Equal(onDisk, token) {
-		t.Errorf("token file holds %q, EnsureToken returned %q", onDisk, token)
+	if !bytes.Equal(onDisk, tok) {
+		t.Errorf("token file holds %q, Ensure returned %q", onDisk, tok)
 	}
 }
 
@@ -124,13 +124,13 @@ func TestEnsureToken_LeavesOnlyTheTokenFile(t *testing.T) {
 
 func TestEnsureToken_ToleratesTrailingNewline(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "token")
-	const token = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
-	if err := os.WriteFile(path, []byte(token+"\n"), 0o600); err != nil {
+	const want = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+	if err := os.WriteFile(path, []byte(want+"\n"), 0o600); err != nil {
 		t.Fatalf("write token fixture: %v", err)
 	}
 
-	if got := ensureToken(t, path); string(got) != token {
-		t.Errorf("EnsureToken = %q, want %q", got, token)
+	if got := ensureToken(t, path); string(got) != want {
+		t.Errorf("Ensure = %q, want %q", got, want)
 	}
 }
 
@@ -150,8 +150,8 @@ func TestEnsureToken_CorruptFileIsAnErrorAndStaysUntouched(t *testing.T) {
 				t.Fatalf("write token fixture: %v", err)
 			}
 
-			if token, err := config.EnsureToken(path); err == nil {
-				t.Fatalf("EnsureToken accepted a corrupt token file and returned %q", token)
+			if tok, err := token.Ensure(path); err == nil {
+				t.Fatalf("Ensure accepted a corrupt token file and returned %q", tok)
 			}
 
 			onDisk, err := os.ReadFile(path)
@@ -166,8 +166,8 @@ func TestEnsureToken_CorruptFileIsAnErrorAndStaysUntouched(t *testing.T) {
 }
 
 func TestEnsureToken_UnreadablePathIsAnError(t *testing.T) {
-	if _, err := config.EnsureToken(t.TempDir()); err == nil {
-		t.Fatal("EnsureToken accepted a directory as the token file")
+	if _, err := token.Ensure(t.TempDir()); err == nil {
+		t.Fatal("Ensure accepted a directory as the token file")
 	}
 }
 
@@ -177,8 +177,8 @@ func TestEnsureToken_UncreatableDirectoryIsAnError(t *testing.T) {
 		t.Fatalf("write fixture: %v", err)
 	}
 
-	if _, err := config.EnsureToken(filepath.Join(blocker, "state", "token")); err == nil {
-		t.Fatal("EnsureToken succeeded with a regular file where the directory belongs")
+	if _, err := token.Ensure(filepath.Join(blocker, "state", "token")); err == nil {
+		t.Fatal("Ensure succeeded with a regular file where the directory belongs")
 	}
 }
 
@@ -195,7 +195,7 @@ func TestEnsureToken_ConcurrentCallersAgreeOnOneToken(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			tokens[i], errs[i] = config.EnsureToken(path)
+			tokens[i], errs[i] = token.Ensure(path)
 		}()
 	}
 	close(start)
@@ -206,9 +206,9 @@ func TestEnsureToken_ConcurrentCallersAgreeOnOneToken(t *testing.T) {
 			t.Fatalf("caller %d: %v", i, err)
 		}
 	}
-	for i, token := range tokens {
-		if !bytes.Equal(token, tokens[0]) {
-			t.Errorf("caller %d got %q, caller 0 got %q", i, token, tokens[0])
+	for i, tok := range tokens {
+		if !bytes.Equal(tok, tokens[0]) {
+			t.Errorf("caller %d got %q, caller 0 got %q", i, tok, tokens[0])
 		}
 	}
 	if onDisk, err := os.ReadFile(path); err != nil || !bytes.Equal(onDisk, tokens[0]) {
@@ -222,32 +222,32 @@ func TestEnsureToken_ConcurrentCallersAgreeOnOneToken(t *testing.T) {
 func TestEnsureToken_WritesFirstToAFileTheDataDirectoryLeavesToItsWriter(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "token")
 	var temps []string
-	config.SetBeforePublish(t, func(temp string) { temps = append(temps, temp) })
+	token.SetBeforePublish(t, func(temp string) { temps = append(temps, temp) })
 
 	ensureToken(t, path)
 
 	if len(temps) != 1 || filepath.Dir(temps[0]) != filepath.Dir(path) || !datadir.Temporary(filepath.Base(temps[0])) {
-		t.Errorf("EnsureToken wrote the token first to %q, want one file beside %s that datadir.Temporary takes", temps, path)
+		t.Errorf("Ensure wrote the token first to %q, want one file beside %s that datadir.Temporary takes", temps, path)
 	}
 }
 
 func TestReadToken_ReadsWithoutCreating(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "token")
 
-	if _, err := config.ReadToken(path); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("ReadToken of a missing file: err = %v, want fs.ErrNotExist", err)
+	if _, err := token.Read(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Read of a missing file: err = %v, want fs.ErrNotExist", err)
 	}
 	if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("ReadToken created %s", path)
+		t.Fatalf("Read created %s", path)
 	}
 
 	created := ensureToken(t, path)
-	got, err := config.ReadToken(path)
+	got, err := token.Read(path)
 	if err != nil {
-		t.Fatalf("ReadToken: %v", err)
+		t.Fatalf("Read: %v", err)
 	}
 	if !bytes.Equal(got, created) {
-		t.Errorf("ReadToken = %q, want %q", got, created)
+		t.Errorf("Read = %q, want %q", got, created)
 	}
 }
 
@@ -257,7 +257,7 @@ func TestReadToken_RejectsWhatEnsureTokenRejects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := config.ReadToken(path); err == nil || errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("ReadToken of a corrupt file: err = %v, want a format error", err)
+	if _, err := token.Read(path); err == nil || errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("Read of a corrupt file: err = %v, want a format error", err)
 	}
 }

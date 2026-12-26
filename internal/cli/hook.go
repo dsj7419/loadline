@@ -9,6 +9,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -64,12 +65,12 @@ func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg
 	}
 
 	spool := forward.Spool{Dir: paths.SpoolDir, MaxFiles: forward.DefaultMaxFiles}
-	token, err := config.EnsureToken(paths.TokenFile)
+	tok, err := token.Ensure(paths.TokenFile)
 	if err != nil {
 		_ = spool.Put(envelope)
 		return exitOK
 	}
-	client.Token = token
+	client.Token = tok
 	ctx, cancel := context.WithTimeout(ctx, hookSendTimeout)
 	defer cancel()
 	if err := client.Send(ctx, wire.HookPath, envelope); err != nil {

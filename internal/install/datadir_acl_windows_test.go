@@ -12,9 +12,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/token"
 )
 
 // sharedDataDir returns where a fresh data directory goes under a folder
@@ -30,7 +30,7 @@ func TestEnsureToken_TheDataDirAdmitsOnlyTheUser(t *testing.T) {
 	dir := sharedDataDir(t)
 	tokenFile := filepath.Join(dir, "token")
 
-	if _, err := config.EnsureToken(tokenFile); err != nil {
+	if _, err := token.Ensure(tokenFile); err != nil {
 		t.Fatal(err)
 	}
 	// What Loadline writes there later, the spool, the log and the history,

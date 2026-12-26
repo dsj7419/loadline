@@ -24,12 +24,12 @@ import (
 
 	"github.com/dsj7419/loadline/internal/batchfile"
 	"github.com/dsj7419/loadline/internal/claudecli"
-	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -296,14 +296,14 @@ func checkDataDir(dir string, check func(string) (string, error)) Check {
 // checkToken returns the ingest token, or nil when it cannot be read.
 func checkToken(path string) ([]byte, Check) {
 	const name = "token"
-	token, err := config.ReadToken(path)
+	tok, err := token.Read(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, Check{Name: name, Status: Fail, Detail: path + " does not exist; " + installHint}
 	case err != nil:
 		return nil, Check{Name: name, Status: Fail, Detail: err.Error()}
 	}
-	return token, Check{Name: name, Status: OK, Detail: path}
+	return tok, Check{Name: name, Status: OK, Detail: path}
 }
 
 // checkSettings reports whether the settings file at path is wired to

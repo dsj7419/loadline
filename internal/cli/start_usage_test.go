@@ -17,6 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 	"github.com/dsj7419/loadline/internal/server"
 	"github.com/dsj7419/loadline/internal/store"
+	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
@@ -148,7 +149,7 @@ func serveUsage(t *testing.T, f *startFixture, week map[string]float64) *usageSe
 	t.Cleanup(state.Close)
 	state.Restore(restored)
 
-	token, err := config.EnsureToken(paths.TokenFile)
+	token, err := token.Ensure(paths.TokenFile)
 	if err != nil {
 		t.Fatal(err)
 	}

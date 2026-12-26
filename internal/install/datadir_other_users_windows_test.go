@@ -16,9 +16,9 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/token"
 )
 
 // permissiveParent is a temporary folder that lets every signed-in user
@@ -58,8 +58,8 @@ func TestSelfInstall_NoFolderLoadlineCreatesOnTheWayCanBeMovedAside(t *testing.T
 	parent := permissiveParent(t)
 	home := filepath.Join(parent, "tools", "loadline")
 
-	if _, err := config.EnsureToken(filepath.Join(home, "token")); err != nil {
-		t.Fatalf("EnsureToken: %v", err)
+	if _, err := token.Ensure(filepath.Join(home, "token")); err != nil {
+		t.Fatalf("Ensure: %v", err)
 	}
 	exe, err := install.SelfInstall(testExe(t), home)
 	if err != nil {
@@ -93,8 +93,8 @@ func TestEnsureToken_TheDataDirectoryIsNeverSeenOpen(t *testing.T) {
 			}
 			result <- 0
 		}()
-		if _, err := config.EnsureToken(filepath.Join(home, "token")); err != nil {
-			t.Fatalf("EnsureToken: %v", err)
+		if _, err := token.Ensure(filepath.Join(home, "token")); err != nil {
+			t.Fatalf("Ensure: %v", err)
 		}
 		switch <-result {
 		case 2:
@@ -111,7 +111,7 @@ func TestEnsureToken_TheDataDirectoryIsNeverSeenOpen(t *testing.T) {
 }
 
 // What a watcher can plant while the new data directory is still open: a
-// token it knows, which EnsureToken would hand out, and a bin junction to a
+// token it knows, which Ensure would hand out, and a bin junction to a
 // folder of its own, into which install would write the binary every hook
 // runs. It plants only while the directory is still open, as another user
 // could.
@@ -147,9 +147,9 @@ func TestEnsureToken_NothingCanBePlantedBeforeTheDataDirectoryIsPrivate(t *testi
 			_ = os.Rename(prepared, filepath.Join(home, "bin"))
 			result <- openStill(home)
 		}()
-		token, err := config.EnsureToken(filepath.Join(home, "token"))
+		token, err := token.Ensure(filepath.Join(home, "token"))
 		if err != nil {
-			t.Fatalf("EnsureToken: %v", err)
+			t.Fatalf("Ensure: %v", err)
 		}
 		if !<-result {
 			continue
@@ -205,15 +205,15 @@ func TestEnsureToken_LeavesAFolderThatIsNotLoadlinesAlone(t *testing.T) {
 	}
 	before := fspermtest.Others(t, shared, fspermtest.Read)
 
-	_, err := config.EnsureToken(filepath.Join(home, "token"))
+	_, err := token.Ensure(filepath.Join(home, "token"))
 
 	if err == nil || !strings.Contains(err.Error(), "shared, which is not Loadline's") || !strings.Contains(err.Error(), "LOADLINE_HOME") {
-		t.Errorf("EnsureToken = %v, want it refused: %s holds shared, which is not Loadline's", err, home)
+		t.Errorf("Ensure = %v, want it refused: %s holds shared, which is not Loadline's", err, home)
 	}
 	if after := fspermtest.Others(t, shared, fspermtest.Read); strings.Join(after, ", ") != strings.Join(before, ", ") {
-		t.Errorf("EnsureToken changed who can read %s, a file that is not Loadline's, from %v to %v", shared, before, after)
+		t.Errorf("Ensure changed who can read %s, a file that is not Loadline's, from %v to %v", shared, before, after)
 	}
 	if _, err := os.Stat(filepath.Join(home, "token")); !os.IsNotExist(err) {
-		t.Errorf("EnsureToken created the token in %s although it refused", home)
+		t.Errorf("Ensure created the token in %s although it refused", home)
 	}
 }

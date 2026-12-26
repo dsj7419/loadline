@@ -14,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/termtext"
+	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -75,7 +76,7 @@ func RunStatus(ctx context.Context, stdio IO) int {
 		_, _ = io.WriteString(stdio.Err, "loadline is not running\n")
 		return exitFailure
 	}
-	if client.Token, err = config.EnsureToken(paths.TokenFile); err != nil {
+	if client.Token, err = token.Ensure(paths.TokenFile); err != nil {
 		return fail(stdio, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)

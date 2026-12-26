@@ -22,6 +22,7 @@ import (
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/token"
 )
 
 // statusInput is a status-line payload with every field Loadline reads and
@@ -739,8 +740,8 @@ func newBenchTap(b *testing.B) benchTap {
 	b.Cleanup(ts.Close)
 	dir := b.TempDir()
 	paths := config.Paths{DataDir: dir, TokenFile: filepath.Join(dir, "token"), SpoolDir: filepath.Join(dir, "spool")}
-	if _, err := config.EnsureToken(paths.TokenFile); err != nil {
-		b.Fatalf("EnsureToken: %v", err)
+	if _, err := token.Ensure(paths.TokenFile); err != nil {
+		b.Fatalf("Ensure: %v", err)
 	}
 	cfg := config.Defaults()
 	cfg.Port = portOf(b, ts.Listener.Addr())

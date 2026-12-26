@@ -256,13 +256,13 @@ func indexDecls(files map[string]*ast.File, taint map[string]bool) declIndex {
 	return index
 }
 
-// tokenReader returns the function of package config that file takes to read the
+// tokenReader returns the function of package token that file takes to read the
 // running server's token, or nothing.
 func tokenReader(file *ast.File) string {
-	config, reader := "", ""
+	pkg, reader := "", ""
 	for _, spec := range file.Imports {
-		if unquoted(spec.Path) == module+"internal/config" {
-			config = importName(spec)
+		if unquoted(spec.Path) == module+"internal/token" {
+			pkg = importName(spec)
 		}
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -270,8 +270,8 @@ func tokenReader(file *ast.File) string {
 		if !ok {
 			return true
 		}
-		if of, ok := use.X.(*ast.Ident); ok && of.Name == config && (use.Sel.Name == "ReadToken" || use.Sel.Name == "EnsureToken") {
-			reader = "config." + use.Sel.Name
+		if of, ok := use.X.(*ast.Ident); ok && of.Name == pkg && (use.Sel.Name == "Read" || use.Sel.Name == "Ensure") {
+			reader = "token." + use.Sel.Name
 		}
 		return true
 	})

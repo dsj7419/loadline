@@ -29,6 +29,7 @@ import (
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
@@ -236,9 +237,9 @@ func (f *fixture) wantConfigDir() string {
 
 func (f *fixture) token() []byte {
 	f.t.Helper()
-	token, err := config.EnsureToken(f.paths.TokenFile)
+	token, err := token.Ensure(f.paths.TokenFile)
 	if err != nil {
-		f.t.Fatalf("EnsureToken: %v", err)
+		f.t.Fatalf("Ensure: %v", err)
 	}
 	return token
 }

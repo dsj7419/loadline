@@ -1,5 +1,6 @@
 // Package config locates Loadline's files on each platform and reads its
-// configuration file and ingest token.
+// configuration file. The ingest token's own file, whose path it names, is
+// read and created by package token.
 package config
 
 import (
