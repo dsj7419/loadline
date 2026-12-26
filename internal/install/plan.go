@@ -184,7 +184,7 @@ func (p *planner) hookEvent(event hookEvent) error {
 		return fmt.Errorf("%w: %s must be an array", ErrInvalidSettings, path)
 	}
 
-	found, repaired, err := p.repairHandlers(path, groups)
+	found, repaired, err := p.repairHandlers(path, event, groups)
 	switch {
 	case err != nil:
 		return err
@@ -213,13 +213,18 @@ func (p *planner) hookEvent(event hookEvent) error {
 
 // repairHandlers brings every Loadline handler under one event up to date,
 // wherever it sits, and reports whether there was one and whether any needed
-// repair.
-func (p *planner) repairHandlers(path string, groups gjson.Result) (found, repaired bool, _ error) {
+// repair. A group that holds Loadline's handler and nothing else also has its
+// matcher set back to what install writes; a mixed group keeps the matcher the
+// user gave it.
+func (p *planner) repairHandlers(path string, event hookEvent, groups gjson.Result) (found, repaired bool, _ error) {
 	for gi, group := range jsonedit.Elements(groups) {
-		for hi, handler := range jsonedit.Elements(group.Get("hooks")) {
+		handlers := jsonedit.Elements(group.Get("hooks"))
+		own := 0
+		for hi, handler := range handlers {
 			if !isOwnHandler(handler, p.opts.Exe) {
 				continue
 			}
+			own++
 			found = true
 			fixed, err := p.repairHandler(fmt.Sprintf("%s.%d.hooks.%d", path, gi, hi), handler)
 			if err != nil {
@@ -227,8 +232,36 @@ func (p *planner) repairHandlers(path string, groups gjson.Result) (found, repai
 			}
 			repaired = repaired || fixed
 		}
+		if own == 0 || own != len(handlers) {
+			continue
+		}
+		fixed, err := p.repairMatcher(fmt.Sprintf("%s.%d", path, gi), event, group)
+		if err != nil {
+			return false, false, err
+		}
+		repaired = repaired || fixed
 	}
 	return found, repaired, nil
+}
+
+// repairMatcher sets a group's matcher back to the one install writes for the
+// event, adding, changing or removing the key so the group matches again.
+func (p *planner) repairMatcher(path string, event hookEvent, group gjson.Result) (bool, error) {
+	matcher := group.Get("matcher")
+	if event.matcher == "" {
+		if !matcher.Exists() {
+			return false, nil
+		}
+		return true, p.doc.RemoveMember(path, "matcher")
+	}
+	if matcher.Type == gjson.String && matcher.Str == event.matcher {
+		return false, nil
+	}
+	literal := []byte(jsonedit.Quote(event.matcher))
+	if matcher.Exists() {
+		return true, p.doc.Set(path+".matcher", literal)
+	}
+	return true, p.doc.AppendMember(path, "matcher", literal)
 }
 
 // repairHandler sets each field of a Loadline handler that differs from what

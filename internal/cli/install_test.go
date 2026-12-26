@@ -332,6 +332,10 @@ func TestInstall_YesInstallsAndUninstallRestores(t *testing.T) {
 		t.Errorf("uninstall did not restore the original settings:\n%s", got)
 	}
 
+	if strings.Contains(removed.stdout, "other Claude Code config directories") {
+		t.Errorf("uninstall with --config-dir still points to other folders:\n%s", removed.stdout)
+	}
+
 	nothing := run(t, "uninstall", "--config-dir", dir, "--yes")
 
 	if nothing.code != 0 || !strings.Contains(nothing.stdout, "Nothing to remove.") {
@@ -597,6 +601,113 @@ func TestUninstall_MissingSettingsHasNothingToRemove(t *testing.T) {
 	}
 	if names := entries(t, dir); len(names) != 0 {
 		t.Errorf("uninstall created %q", names)
+	}
+}
+
+// defaultClaudeDir points Loadline's own files at a sandbox and gives the
+// environment a default `~/.claude` config dir holding settings, so a command
+// run with no --config-dir finds it there.
+func defaultClaudeDir(t *testing.T, settings string) {
+	t.Helper()
+
+	sandbox(t, "")
+	userHome := t.TempDir()
+	t.Setenv("HOME", userHome)
+	t.Setenv("USERPROFILE", userHome)
+	claudeDir := filepath.Join(userHome, ".claude")
+	if err := os.Mkdir(claudeDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeSettings(t, claudeDir, settings)
+}
+
+// Run with no --config-dir, uninstall touches only the default config dir, so
+// it closes by naming the other folders a user may have installed into, which
+// it cannot reach for them. It does so on every run that ends well: a removal,
+// a dry run, and one that finds nothing to remove.
+func TestUninstall_WithoutConfigDirPointsToOtherFolders(t *testing.T) {
+	const notice = "other Claude Code config directories"
+
+	t.Run("removal", func(t *testing.T) {
+		defaultClaudeDir(t, ownerSettings)
+		if got := run(t, "install", "--yes"); got.code != 0 {
+			t.Fatalf("install: %s", got.stderr)
+		}
+
+		got := run(t, "uninstall", "--yes")
+
+		if got.code != 0 {
+			t.Fatalf("uninstall exit code = %d, want 0; stderr: %s", got.code, got.stderr)
+		}
+		if !strings.Contains(got.stdout, notice) {
+			t.Errorf("a removal does not point to the other folders:\n%s", got.stdout)
+		}
+	})
+
+	t.Run("nothing to remove", func(t *testing.T) {
+		defaultClaudeDir(t, `{}`)
+
+		got := run(t, "uninstall", "--yes")
+
+		if got.code != 0 || !strings.Contains(got.stdout, "Nothing to remove.") {
+			t.Fatalf("code %d, stdout:\n%s", got.code, got.stdout)
+		}
+		if !strings.Contains(got.stdout, notice) {
+			t.Errorf("a run with nothing to remove does not point to the other folders:\n%s", got.stdout)
+		}
+	})
+
+	t.Run("dry run", func(t *testing.T) {
+		defaultClaudeDir(t, ownerSettings)
+		if got := run(t, "install", "--yes"); got.code != 0 {
+			t.Fatalf("install: %s", got.stderr)
+		}
+
+		got := run(t, "uninstall", "--dry-run")
+
+		if got.code != 0 || !strings.Contains(got.stdout, "Dry run") {
+			t.Fatalf("code %d, stdout:\n%s", got.code, got.stdout)
+		}
+		if !strings.Contains(got.stdout, notice) {
+			t.Errorf("a dry run does not point to the other folders:\n%s", got.stdout)
+		}
+	})
+
+	t.Run("declined says nothing", func(t *testing.T) {
+		defaultClaudeDir(t, ownerSettings)
+		if got := run(t, "install", "--yes"); got.code != 0 {
+			t.Fatalf("install: %s", got.stderr)
+		}
+
+		got := runWithInput(t, "n\n", "uninstall")
+
+		if got.code != 1 || !strings.Contains(got.stdout, "Nothing was changed.") {
+			t.Fatalf("code %d, stdout:\n%s", got.code, got.stdout)
+		}
+		if strings.Contains(got.stdout, notice) {
+			t.Errorf("a declined uninstall still points to the other folders:\n%s", got.stdout)
+		}
+	})
+}
+
+// When uninstall cannot write its output, it reports that once, not twice:
+// review ends the run on the write error, and the command does not also fall
+// through to a second report of it.
+func TestUninstall_OutputWriteErrorIsReportedOnce(t *testing.T) {
+	_, dir := sandbox(t, ownerSettings)
+	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
+		t.Fatalf("install: %s", got.stderr)
+	}
+
+	var stderr bytes.Buffer
+	code := cli.Run(context.Background(), []string{"uninstall", "--config-dir", dir, "--yes"},
+		cli.IO{In: strings.NewReader(""), Out: failingWriter{}, Err: &stderr}, cli.SealedPlatform)
+
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1 when the output cannot be written", code)
+	}
+	if n := strings.Count(stderr.String(), "write output"); n != 1 {
+		t.Errorf("the write-output error appears %d times, want once:\n%s", n, stderr.String())
 	}
 }
 
