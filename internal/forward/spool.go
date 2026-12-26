@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/protocol"
 )
@@ -80,6 +81,9 @@ type spooled struct {
 // since another process may be deleting or reading the same files.
 func (s Spool) Put(env protocol.Envelope) error {
 	if err := env.Validate(); err != nil {
+		return fmt.Errorf("spool event: %w", err)
+	}
+	if err := datadir.CheckLink(s.Dir); err != nil {
 		return fmt.Errorf("spool event: %w", err)
 	}
 	data, err := json.Marshal(env)
@@ -204,6 +208,9 @@ func (s Spool) Drain(fn func(protocol.Envelope) error) (int, error) {
 // running when a `claude -p` session ends. Other files, such as a put's
 // temporary file while the put runs and the bad directory, are neither.
 func (s Spool) scan() (files []spooled, orphans []string, err error) {
+	if err := datadir.CheckLink(s.Dir); err != nil {
+		return nil, nil, err
+	}
 	entries, err := os.ReadDir(s.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil, nil

@@ -74,8 +74,11 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 	// else to change: the doctor sends the user here for a data directory
 	// that lets others in, or keeps them out of either. A new one is made
 	// only once the user has agreed.
+	out := &printer{w: stdio.Out}
 	if _, err := os.Stat(paths.DataDir); err == nil && !edit.dryRun {
-		if err := secureDataDir(paths.DataDir); err != nil {
+		dropped, err := secureDataDir(paths.DataDir)
+		noteDroppedSpoolEvents(out, dropped)
+		if err != nil {
 			return fail(stdio, err)
 		}
 	}
@@ -104,7 +107,6 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 		return fail(stdio, err)
 	}
 
-	out := &printer{w: stdio.Out}
 	code, proceed := review(out, stdio, edits, reviewOptions{
 		dryRun: edit.dryRun, yes: edit.yes, nothingToDo: "Already installed.",
 		binary: binary, binaryPath: filepath.FromSlash(opts.Exe),
@@ -249,6 +251,20 @@ func sayAsideRemoved(out *printer, dataDir string, removed []string) {
 	}
 }
 
+// noteDroppedSpoolEvents reports that securing the data directory made a spool
+// that other users of the computer could write to anew, which drops the hook
+// events that were waiting in it, since a file name does not show who wrote
+// one. It says nothing when none were dropped, as for the common data
+// directory, which nobody else can write to.
+func noteDroppedSpoolEvents(out *printer, dropped int) {
+	switch {
+	case dropped == 1:
+		out.printf("Note: other users of the computer could write to the spool, so it was made anew and 1 waiting hook event was dropped.\n")
+	case dropped > 1:
+		out.printf("Note: other users of the computer could write to the spool, so it was made anew and %d waiting hook events were dropped.\n", dropped)
+	}
+}
+
 // noteAside says, in a dry run, which binaries earlier upgrades moved aside
 // in dataDir an install would remove.
 func noteAside(out *printer, stdio IO, dataDir string) {
@@ -332,7 +348,10 @@ func statusLineShell(settings []byte) install.Shell {
 // into place and creates the token, which the settings are about to refer
 // to.
 func prepareInstall(src string, paths config.Paths, opts install.Options) (install.Options, error) {
-	if err := secureDataDir(paths.DataDir); err != nil {
+	// The count is not reported here: an existing spool that others could write
+	// to was already made anew before the review (secureDataDir above), and a
+	// first install has no spool yet.
+	if _, err := secureDataDir(paths.DataDir); err != nil {
 		return opts, err
 	}
 	exe, err := install.SelfInstall(src, paths.DataDir)

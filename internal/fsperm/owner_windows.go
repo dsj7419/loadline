@@ -34,18 +34,31 @@ func ForeignOwner(path string) (Owner, error) {
 	if err != nil {
 		return Owner{}, err
 	}
-	trusted, err := trustedSIDs()
+	trusted, err := trustedWithInstaller()
 	if err != nil {
 		return Owner{}, err
 	}
-	trustedInstaller, err := windows.StringToSid(trustedInstallerSID)
-	if err != nil {
-		return Owner{}, fmt.Errorf("identify TrustedInstaller: %w", err)
-	}
-	if slices.ContainsFunc(append(trusted, trustedInstaller), owner.Equals) {
+	if slices.ContainsFunc(trusted, owner.Equals) {
 		return Owner{}, nil
 	}
 	return ownerAccount(owner), nil
+}
+
+// trustedWithInstaller are the SIDs trustedSIDs gives and TrustedInstaller,
+// which owns the system's own folders. These four may hold any right on a
+// file or folder of Loadline's: the user owns it, SYSTEM and Administrators
+// can take any file on the machine anyway, and TrustedInstaller owns the
+// folders above a data directory under a system path.
+func trustedWithInstaller() ([]*windows.SID, error) {
+	trusted, err := trustedSIDs()
+	if err != nil {
+		return nil, err
+	}
+	installer, err := windows.StringToSid(trustedInstallerSID)
+	if err != nil {
+		return nil, fmt.Errorf("identify TrustedInstaller: %w", err)
+	}
+	return append(trusted, installer), nil
 }
 
 // lookupAccount names the account sid stands for, and the domain that holds

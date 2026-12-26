@@ -170,7 +170,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 	}
 	// Before the token is read, which a list of its own may keep from the
 	// user, and the log and the history are written there.
-	relaxed, err := secureServedDataDir(o.Paths.DataDir, trust, o.Demo)
+	droppedSpoolEvents, relaxed, err := secureServedDataDir(o.Paths.DataDir, trust, o.Demo)
 	if err != nil {
 		return failToStart(err)
 	}
@@ -223,6 +223,10 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 	defer func() { _ = logs.Close() }()
 
 	log := slog.New(slog.NewTextHandler(logs, nil))
+	if droppedSpoolEvents > 0 {
+		log.Warn("the spool let other users of the computer write to it, so it was made anew and waiting hook events were dropped",
+			"dropped", droppedSpoolEvents)
+	}
 	if relaxed != nil {
 		log.Warn("data directory check relaxed for the demo", "problem", relaxed)
 	}
@@ -305,14 +309,15 @@ func removeAsideAndLog(log *slog.Logger, dataDir string) {
 // nobody else can move the directory aside only reports, as relaxed, what it
 // would refuse, for the log: the directory is still made private, with
 // nothing in it but Loadline's own files and no link among them.
-func secureServedDataDir(dir, trustFrom string, demoMode bool) (relaxed, err error) {
+func secureServedDataDir(dir, trustFrom string, demoMode bool) (dropped int, relaxed, err error) {
 	if !demoMode {
-		return nil, datadir.Secure(dir, trustFrom)
+		dropped, err = datadir.SecureAndReport(dir, trustFrom)
+		return dropped, nil, err
 	}
 	if err := datadir.Make(dir); err != nil {
-		return nil, err
+		return 0, nil, err
 	}
-	return datadir.Verify(dir, trustFrom), nil
+	return 0, datadir.Verify(dir, trustFrom), nil
 }
 
 // listenRefusal explains a listen that failed, or returns nil for a port

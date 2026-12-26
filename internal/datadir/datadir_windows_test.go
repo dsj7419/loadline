@@ -214,17 +214,20 @@ func writeFile(t *testing.T, path string) {
 func TestSecure_RemovesExplicitEntriesFromLoadlinesFiles(t *testing.T) {
 	top := driveRoot(t)
 	home := filepath.Join(top, "loadline")
-	token, event := filepath.Join(home, "token"), filepath.Join(home, "spool", "event.json")
+	// The binary sits in bin, which holds a file and so is put right where it
+	// is, its explicit entry cleared. An exposed spool is made anew instead of
+	// repaired, so it cannot show an explicit entry being cleared.
+	token, binary := filepath.Join(home, "token"), filepath.Join(home, "bin", "loadline.exe")
 	writeFile(t, token)
-	writeFile(t, event)
+	writeFile(t, binary)
 	fspermtest.Grant(t, token, fspermtest.Read, windows.NO_INHERITANCE)
-	fspermtest.Grant(t, event, fspermtest.Read, windows.NO_INHERITANCE)
+	fspermtest.Grant(t, binary, fspermtest.Read, windows.NO_INHERITANCE)
 
 	if err := datadir.Secure(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
-	for _, path := range []string{token, event, filepath.Dir(event)} {
+	for _, path := range []string{token, binary, filepath.Dir(binary)} {
 		if others := fspermtest.Others(t, path, fspermtest.Any); len(others) > 0 {
 			t.Errorf("%s admits %s after Secure, want only the user, SYSTEM and Administrators", path, strings.Join(others, ", "))
 		}
@@ -592,6 +595,13 @@ func TestSecure_TakesADataDirectoryWhileAnotherProcessDeletesItsFile(t *testing.
 // going file gone.
 func TestSecure_LeavesATemporaryFileBeingDeleted(t *testing.T) {
 	for _, name := range inFlight {
+		if name == filepath.Join("spool", ".put-1234.tmp") {
+			// An exposed spool is made anew, dropping the files a put is
+			// writing, so a being-deleted one in it never reaches the
+			// judge-and-pass-down path this test covers at the data directory
+			// and bin. The exposed-spool states are tested in remake_windows_test.go.
+			continue
+		}
 		t.Run(filepath.Base(name), func(t *testing.T) {
 			dir, parent := openDataDir(t, privateTop(t))
 			for _, folder := range []string{"bin", "spool"} {

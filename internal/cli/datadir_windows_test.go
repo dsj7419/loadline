@@ -74,12 +74,15 @@ func assertOnlyTheUser(t *testing.T, paths ...string) {
 func TestInstall_MakesTheDataDirPrivate(t *testing.T) {
 	home := sharedHome(t)
 	earlier := map[string]string{
-		filepath.Join(home, "token"):               knownToken,
-		filepath.Join(home, "spool", "event.json"): `{}`,
-		filepath.Join(home, "loadline.log"):        "loadline started",
-		filepath.Join(home, "loadline.db"):         "history",
+		filepath.Join(home, "token"):        knownToken,
+		filepath.Join(home, "loadline.log"): "loadline started",
+		filepath.Join(home, "loadline.db"):  "history",
 	}
 	writeAll(t, earlier)
+	// A waiting event in the exposed spool is dropped when install makes the
+	// spool anew; its own test covers the drop. Here it only makes the spool
+	// exist so the remade, empty spool can be checked private.
+	writeAll(t, map[string]string{filepath.Join(home, "spool", "1-0000000a.json"): `{}`})
 	dir := t.TempDir()
 
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
@@ -92,6 +95,35 @@ func TestInstall_MakesTheDataDirPrivate(t *testing.T) {
 		paths = append(paths, path)
 	}
 	assertOnlyTheUser(t, paths...)
+}
+
+// A spool that others could write to, holding only waiting events, is made
+// anew when install secures the data directory, which drops those events,
+// since a file name does not show who wrote one. Install says how many it
+// dropped, and the spool is left new, empty and private.
+func TestInstall_RemakesASpoolOthersCouldWriteToAndReportsTheDroppedEvents(t *testing.T) {
+	home := sharedHome(t)
+	writeAll(t, map[string]string{
+		filepath.Join(home, "token"):                     knownToken,
+		filepath.Join(home, "spool", "1-0000000a.json"):  `{}`,
+		filepath.Join(home, "spool", "2-0000000b.json"):  `{}`,
+		filepath.Join(home, "spool", "30-000000cd.json"): `{}`,
+	})
+	dir := t.TempDir()
+
+	got := run(t, "install", "--config-dir", dir, "--yes")
+
+	if got.code != 0 {
+		t.Fatalf("install = %d, stderr %q", got.code, got.stderr)
+	}
+	if want := "3 waiting hook events were dropped"; !strings.Contains(got.stdout, want) {
+		t.Errorf("install stdout:\n%s\nwant it to report %q", got.stdout, want)
+	}
+	spool := filepath.Join(home, "spool")
+	if left, err := os.ReadDir(spool); err != nil || len(left) > 0 {
+		t.Errorf("%s holds %v, %v after install, want the spool made anew and empty", spool, left, err)
+	}
+	assertOnlyTheUser(t, spool)
 }
 
 // The doctor tells a user whose data directory admits others to install

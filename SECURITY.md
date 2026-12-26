@@ -172,8 +172,11 @@ What it defends against:
   you cannot, and Loadline makes it again".
   `loadline doctor` fails while the data directory or one of Loadline's files in it, one still
   being written among them, lets anyone else in. If it did before, they may have read the token,
-  so change it as described below. On macOS and Linux install also takes group and other
-  permissions off the settings files it edits, which hold the token too, and off their backups.
+  so change it as described below. On Windows, a data directory that already holds Loadline's files
+  is put right where it is rather than made anew, so a program that opened it before Loadline
+  secured it keeps that access until the computer restarts, which ends it. On macOS and Linux
+  install also takes group and other permissions off the settings files it edits, which hold the
+  token too, and off their backups.
   On Windows those files rely on the permissions of the folder they are in, which in your profile
   by default admits only you, administrators and the system.
 - **Other users and the folders above the data directory.** Whoever can delete or rename a folder
