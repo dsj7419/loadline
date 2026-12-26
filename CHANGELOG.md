@@ -41,7 +41,8 @@ All notable changes to Loadline are recorded here. The format follows
   `settings.json` it was installed into, and starts the server again, so a page must sign in again.
   Give it the same `--config-dir` flags you gave `loadline install`, so that every installation
   takes the new token. A session already running keeps sending the old token, so its token counts
-  and cost are not recorded, until it restarts. (#63)
+  and cost are not recorded, until it restarts. If it cannot be sure that no server still takes the
+  old token, it says why and how to finish, and exits 1. (#63)
 
 ### Changed
 
