@@ -48,6 +48,8 @@ func runDoctor(ctx context.Context, args []string, stdio IO) int {
 	claude := claudeRunner(cfg, home)
 	checks = append(checks, doctor.Run(ctx, doctor.Deps{
 		SettingsFiles: files,
+		Home:          home,
+		OtherAccounts: otherAccounts(cfg, home),
 		Exe:           install.InstalledPath(paths.DataDir),
 		Port:          cfg.Port,
 		PortGuessed:   !configLoaded,
@@ -78,6 +80,22 @@ func runDoctor(ctx context.Context, args []string, stdio IO) int {
 		Now:            time.Now,
 	})...)
 	return printChecks(stdio, checks)
+}
+
+// otherAccounts returns the folders of the accounts that cfg lists besides
+// Claude Code's default one, or none without a home directory to start from.
+func otherAccounts(cfg config.Config, home string) []string {
+	if home == "" {
+		return nil
+	}
+	var folders []string
+	usual := config.ResolveConfigDir("", home)
+	for _, account := range cfg.Accounts {
+		if !config.SameConfigDir(account.Dir(home), usual) {
+			folders = append(folders, account.Folder(home))
+		}
+	}
+	return folders
 }
 
 // replacesBinary reports whether install, run from this binary, would replace

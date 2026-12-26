@@ -326,6 +326,62 @@ func TestEditAccounts_RefusesAKeyGivenTwice(t *testing.T) {
 	}
 }
 
+// Which one counts depends on all of them, and not on the first two.
+func TestEditAccounts_SaysWhichOfThreeCounts(t *testing.T) {
+	const entry = `{"configDir":"~/.claude-b","label":"B"}`
+	for _, tt := range []struct {
+		contents, want string
+		// counts reports whether Load reads what want says.
+		counts func(config.Config) bool
+	}{
+		{
+			`{"port":9000,"port":9001,"port":null,"accounts":[` + entry + `]}`,
+			`the top level has the key "port" more than once: Loadline goes by the last one that is not null`,
+			func(c config.Config) bool { return c.Port == 9001 },
+		},
+		{
+			`{"accounts":[{"Label":"A","label":"B","LABEL":null,"configDir":"~/.claude-b"}]}`,
+			`accounts[0] has the key "Label" more than once, as "Label", "label" and "LABEL": Loadline goes by the last one that is not null`,
+			func(c config.Config) bool { return c.Accounts[0].Label == "B" },
+		},
+		{
+			`{"accounts":[{"label":"A","label":null,"Label":"B","configDir":"~/.claude-b"}]}`,
+			`accounts[0] has the key "label" more than once, as "label" and "Label": Loadline goes by the last one`,
+			func(c config.Config) bool { return c.Accounts[0].Label == "B" },
+		},
+		{
+			`{"accounts":[{"label":"B","label":null,"label":null,"configDir":"~/.claude-b"}]}`,
+			`accounts[0] has the key "label" more than once: Loadline goes by the last one that is not null`,
+			func(c config.Config) bool { return c.Accounts[0].Label == "B" },
+		},
+		{
+			`{"projects":[{"path":"~/x","account":"B"}],"projects":null,"projects":null,"accounts":[` + entry + `]}`,
+			`the top level has the key "projects" more than once: Loadline goes by the last one`,
+			func(c config.Config) bool { return len(c.Projects) == 0 },
+		},
+		{
+			`{"alerts":{"weeklyPct":1},"alerts":{"contextPct":2},"alerts":null,"accounts":[` + entry + `]}`,
+			`the top level has the key "alerts" more than once: Loadline puts together those that are not null`,
+			func(c config.Config) bool { return c.Alerts.WeeklyPct == 1 && c.Alerts.ContextPct == 2 },
+		},
+		{
+			`{"alerts":{"weeklyPct":1},"alerts":{"contextPct":2},"alerts":{"weeklyPct":3},"accounts":[` + entry + `]}`,
+			`the top level has the key "alerts" more than once: Loadline puts them together`,
+			func(c config.Config) bool { return c.Alerts.WeeklyPct == 3 && c.Alerts.ContextPct == 2 },
+		},
+		{
+			`{"alerts":{"weeklyPct":1},"alerts":null,"accounts":[` + entry + `]}`,
+			`the top level has the key "alerts" more than once: Loadline passes over the one that is null`,
+			func(c config.Config) bool { return c.Alerts.WeeklyPct == 1 },
+		},
+	} {
+		if cfg := mustLoad(t, tt.contents); !tt.counts(cfg) {
+			t.Errorf("Load(%s) = %+v, which is not what the error says", tt.contents, cfg)
+		}
+		assertAddRefused(t, tt.contents, accountB, jsonedit.ErrInvalid, tt.want)
+	}
+}
+
 // The reason is the one Load gives, and an edit doesn't hide it. A file that
 // is there and empty isn't a missing one.
 func TestEditAccounts_RefusesAFileThatLoadRefuses(t *testing.T) {

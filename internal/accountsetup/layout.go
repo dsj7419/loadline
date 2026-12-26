@@ -5,21 +5,27 @@
 // commands, plugins, projects, the file history and the prompt history. Its
 // CLAUDE.md imports the main account's.
 //
-// Plan looks and changes nothing. Apply takes the steps that Plan gave. Both
-// work in folders that people use, so nothing in them is lost:
+// Plan and PlanRemoval look and change nothing. The first says how to set the
+// account up, and the second how to take it apart from the main one again. Apply
+// takes their steps. All work in folders that people use, so nothing in them is
+// lost:
 //
 //   - What Loadline did not make stays as it is, and is reported.
-//   - A name is only ever taken when it is free. No file is written over.
+//   - A name is only ever taken when it is free. One file is changed that is
+//     there: in the account's settings.json, how long transcripts are kept. It
+//     is kept beside that as it was.
 //   - A history that is not the shared one gets another name. Nothing else is
 //     moved.
-//   - Only three things are removed: an empty folder, where a link belongs or
-//     where a run made it and stopped before anything was in it; a temporary
-//     name that Loadline gave; and a file of Loadline's own that it could not
-//     finish.
+//   - To set an account up, only three things are removed: an empty folder, where
+//     a link belongs or where a run made it and stopped before anything was in
+//     it; a temporary name that Loadline gave; and a file of Loadline's own that
+//     it could not finish.
+//   - To take it apart, only what Plan sets up is removed again: the links, the
+//     account's name for the shared history, and launchers that hold what
+//     Loadline writes. The account's folder stays, with everything else in it.
 //   - Whoever follows the advice in a text to the letter loses nothing.
 //
-// Plan and Apply can be run again after a run that stopped anywhere, and go on
-// from there.
+// Each can be run again after a run that stopped anywhere, and goes on from there.
 package accountsetup
 
 import (

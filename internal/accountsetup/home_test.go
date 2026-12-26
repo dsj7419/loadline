@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -29,7 +30,7 @@ const firstBackup = "history.jsonl.unlinked-20261224-205959"
 const settingsName = "settings.json"
 
 // signInFiles are the files of an account that no step may be about.
-var signInFiles = []string{".credentials.json", ".claude.json", settingsName}
+var signInFiles = []string{".credentials.json", ".claude.json"}
 
 // layoutIn is the layout of the account b in home, with claude in the folder of
 // the native install.
@@ -45,10 +46,16 @@ func layoutIn(home string) Layout {
 // launchers, so that every step in these homes is about the folder.
 func newHome(t *testing.T) Layout {
 	t.Helper()
-	home := filepath.Join(t.TempDir(), "home")
+	// On some computers the temporary folder is itself behind a link, and Ties says
+	// where a way really ends.
+	top, err := fsperm.FinalPath(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home := filepath.Join(top, "home")
 	for _, name := range []string{
 		".claude.json",
-		".claude/.credentials.json", ".claude/settings.json", ".claude/settings.local.json",
+		".claude/.credentials.json", ".claude/settings.local.json",
 		".claude/CLAUDE.md", ".claude/history.jsonl",
 		".claude/skills/moor/SKILL.md", ".claude/agents/pilot.md", ".claude/commands/dock.md",
 		".claude/plugins/config.json", ".claude/projects/harbor-api/session.jsonl", ".claude/file-history/harbor-api/1",
@@ -57,6 +64,7 @@ func newHome(t *testing.T) Layout {
 		fileAt(t, filepath.Join(home, filepath.FromSlash(name)), "the main account's "+name)
 	}
 	l := layoutIn(home)
+	fileAt(t, filepath.Join(l.Main, settingsName), `{"model": "opus"}`)
 	folderAt(t, l.Bin)
 	for _, launcher := range Launchers(l) {
 		fileAt(t, launcher.Path, string(launcher.Content))
@@ -71,6 +79,7 @@ func useAccount(t *testing.T, l Layout) {
 	for _, name := range append([]string{"settings.local.json", "todos/2.json", "shell-snapshots/1.sh"}, signInFiles...) {
 		fileAt(t, filepath.Join(l.Folder, filepath.FromSlash(name)), "account b's "+name)
 	}
+	fileAt(t, filepath.Join(l.Folder, settingsName), `{"model": "sonnet"}`)
 }
 
 // setUp makes the account's folder as Apply would, but without it.
@@ -190,19 +199,22 @@ func wantTree(t *testing.T, top string, want map[string]string) {
 }
 
 // wantFilesKept checks that every file in before, an earlier tree of top, is
-// still there with what it held. The history may have the name of a backup.
+// still there with what it held. The history and the settings may have the name
+// of a backup.
 func wantFilesKept(t *testing.T, top string, before map[string]string) {
 	t.Helper()
+	backups := map[string]string{historyFile: ".unlinked-", settingsName: ".loadline-"}
 	now := tree(t, top)
 	for name, was := range before {
 		if !strings.HasPrefix(was, fileOf("")) || now[name] == was {
 			continue
 		}
+		backup, mayMove := backups[path.Base(name)]
 		kept := false
 		for other, is := range now {
-			kept = kept || is == was && strings.HasPrefix(other, name+".unlinked-")
+			kept = kept || is == was && strings.HasPrefix(other, name+backup)
 		}
-		if !strings.HasSuffix(name, "/"+historyFile) || !kept {
+		if !mayMove || !kept {
 			t.Errorf("%s was %q and is %q now, and no backup holds it", name, was, now[name])
 		}
 	}
@@ -276,7 +288,7 @@ func mustPlanSteps(t *testing.T, l Layout) []Step {
 // mustApply applies steps, or ends the test.
 func mustApply(t *testing.T, steps []Step) Applied {
 	t.Helper()
-	applied, err := Apply(steps)
+	applied, err := Apply(t.Context(), steps)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -317,9 +329,9 @@ type fakeEntry struct {
 	target  string
 	names   []string
 	content string
-	// inspectErr, followErr, readErr and sameErr are what the calls answer
-	// instead.
-	inspectErr, followErr, readErr, sameErr error
+	// inspectErr, followErr, targetErr, readErr and sameErr are what the calls
+	// answer instead.
+	inspectErr, followErr, targetErr, readErr, sameErr error
 }
 
 // fakeHome is an FS in which the main account has been used, and the layout of
@@ -328,6 +340,9 @@ func fakeHome(t *testing.T) (*fakeFS, Layout) {
 	t.Helper()
 	l := layoutIn(t.TempDir())
 	f := &fakeFS{entries: map[string]fakeEntry{}, asked: map[string]bool{}, read: map[string]bool{}}
+	for path := l.Home; path != filepath.Dir(path); path = filepath.Dir(path) {
+		f.folder(path)
+	}
 	f.folder(l.Main)
 	for _, name := range SharedDirs {
 		f.folder(filepath.Join(l.Main, name), "harbor-api")
@@ -417,12 +432,29 @@ func (f *fakeFS) Target(path string) (string, error) {
 	if err == nil && entry.target == "" {
 		err = fslink.ErrNotALink
 	}
-	return entry.target, err
+	return entry.target, errors.Join(err, entry.targetErr)
 }
 
 func (f *fakeFS) Names(path string) ([]string, error) {
 	entry, err := f.follow(path)
 	return entry.names, errors.Join(err, entry.readErr)
+}
+
+func (f *fakeFS) List(path string) (folders, links []string, err error) {
+	entry, err := f.at(path)
+	if err := errors.Join(err, entry.readErr); err != nil {
+		return nil, nil, err
+	}
+	for at, entry := range f.entries {
+		switch {
+		case filepath.Dir(at) != filepath.Clean(path):
+		case entry.Link:
+			links = append(links, filepath.Base(at))
+		case entry.Folder:
+			folders = append(folders, filepath.Base(at))
+		}
+	}
+	return folders, links, nil
 }
 
 func (f *fakeFS) ReadFile(path string) ([]byte, error) {

@@ -181,7 +181,7 @@ func prepareStart(args []string) preparation {
 	}
 	if p.plan.Replaced != "" {
 		p.notices = append(p.notices, fmt.Sprintf(
-			"your --settings takes the place of %s, so its permission rules and hooks don't apply here", p.plan.Replaced))
+			"your --settings takes the place of %s, so its permission rules, hooks and cleanupPeriodDays don't apply here", p.plan.Replaced))
 	}
 	return p
 }

@@ -121,7 +121,7 @@ func TestClassify_WhatCannotBeRead(t *testing.T) {
 	f, l = fakeHome(t)
 	f.folder(l.Folder)
 	f.change(l.Folder, func(e *fakeEntry) { e.followErr = os.ErrPermission })
-	if got := Classify(l.Home, l.Folder, f); got != SharingOwnFiles {
-		t.Errorf("with a folder that cannot be looked at, Classify = %d; want SharingOwnFiles, %d", got, SharingOwnFiles)
+	if got := Classify(l.Home, l.Folder, f); got != SharingUnknown {
+		t.Errorf("with a folder that cannot be looked at, Classify = %d; want SharingUnknown, %d", got, SharingUnknown)
 	}
 }

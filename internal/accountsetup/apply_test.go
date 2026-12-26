@@ -1,6 +1,7 @@
 package accountsetup
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -116,6 +117,66 @@ func TestApply_KeepsEveryFileAndGoesOnFromAnyStep(t *testing.T) {
 	}
 }
 
+// Ctrl+C lets the step under way end and begins none after it. One that comes in
+// the last step has nothing left to end.
+func TestApply_AnInterruptBeginsNoFurtherStep(t *testing.T) {
+	steps := mustPlanSteps(t, newHome(t))
+	for i, during := range steps {
+		if during.Op == MakeDir {
+			continue // Nothing can interrupt it from within.
+		}
+		t.Run(fmt.Sprintf("during step %d", i+1), func(t *testing.T) {
+			l := newHome(t)
+			before := tree(t, l.Home)
+			steps := mustPlanSteps(t, l)
+			ctx, interrupt := context.WithCancel(t.Context())
+			defer interrupt()
+			interruptAt := func(link string) {
+				if link == steps[i].Path {
+					interrupt()
+				}
+			}
+			replace(t, &linkDir, func(link, target string) error {
+				interruptAt(link)
+				return fslink.LinkDir(link, target)
+			})
+			replace(t, &hardLink, func(link, target string) error {
+				interruptAt(link)
+				return fslink.HardLink(link, target)
+			})
+
+			applied, err := Apply(ctx, steps)
+
+			if last := i == len(steps)-1; last && err != nil || !last && (!errors.Is(err, ErrInterrupted) || err.Error() != "interrupted") {
+				t.Errorf("Apply = %v; want that it was interrupted, unless nothing was left to do", err)
+			}
+			if got, want := lines(applied.Steps), lines(steps[:i+1]); !slices.Equal(got, want) {
+				t.Errorf("the steps done are\n%q\nwant\n%q", got, want)
+			}
+			if ctx.Err() == nil {
+				t.Error("the interrupt never came")
+			}
+			mustApply(t, mustPlanSteps(t, l))
+			wantFilesKept(t, l.Home, before)
+			wantShared(t, l)
+		})
+	}
+}
+
+func TestApply_BeginsNothingOnceInterrupted(t *testing.T) {
+	l := newHome(t)
+	before := tree(t, l.Home)
+	ctx, interrupt := context.WithCancel(t.Context())
+	interrupt()
+
+	applied, err := Apply(ctx, mustPlanSteps(t, l))
+
+	if !errors.Is(err, ErrInterrupted) || len(applied.Steps) != 0 {
+		t.Errorf("Apply = %+v, %v; want no step, and that it was interrupted", applied, err)
+	}
+	wantTree(t, l.Home, before)
+}
+
 // A run can also stop within a step that takes more than one call.
 func TestApply_GoesOnAfterAStopWithinAStep(t *testing.T) {
 	stopped := errors.New("stopped")
@@ -141,7 +202,7 @@ func TestApply_GoesOnAfterAStopWithinAStep(t *testing.T) {
 			steps := mustPlanSteps(t, l)
 			stop(t)
 
-			if _, err := Apply(steps); !errors.Is(err, stopped) {
+			if _, err := Apply(t.Context(), steps); !errors.Is(err, stopped) {
 				t.Fatalf("Apply = %v; want that it stopped", err)
 			}
 			wantFilesKept(t, l.Home, before)
@@ -170,7 +231,7 @@ func TestApply_LeavesNoHalfWrittenFile(t *testing.T) {
 		return stopped
 	})
 
-	if _, err := Apply(mustPlanSteps(t, l)); !errors.Is(err, stopped) {
+	if _, err := Apply(t.Context(), mustPlanSteps(t, l)); !errors.Is(err, stopped) {
 		t.Errorf("Apply = %v; want that it stopped", err)
 	}
 	wantTree(t, l.Home, before)
@@ -179,7 +240,7 @@ func TestApply_LeavesNoHalfWrittenFile(t *testing.T) {
 // The error speaks of the file that was to be made, not of a temporary one.
 func TestApply_NamesTheFileItCouldNotWrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing", memoryFile)
-	_, err := Apply([]Step{{Op: WriteNew, Path: path, Mode: 0o600}})
+	_, err := Apply(t.Context(), []Step{{Op: WriteNew, Path: path, Mode: 0o600}})
 	if !errors.Is(err, fs.ErrNotExist) || !strings.HasPrefix(err.Error(), "write "+path+": ") {
 		t.Errorf("Apply = %v; want fs.ErrNotExist for %s", err, path)
 	}
@@ -247,7 +308,7 @@ func TestApply_LeavesNothingOfAFileItCouldNotWrite(t *testing.T) {
 				makes := 0
 				makeFail(t, kind == "no hard links", with, func() { makes++ })
 
-				applied, err := Apply([]Step{{Op: WriteNew, Path: path, Content: []byte("new"), Mode: 0o600}})
+				applied, err := Apply(t.Context(), []Step{{Op: WriteNew, Path: path, Content: []byte("new"), Mode: 0o600}})
 
 				if !errors.Is(err, refused) || err.Error() != "write "+path+": the disk is full" || len(applied.Steps) != 0 {
 					t.Errorf("Apply = %+v, %v; want no step, and that %s could not be written", applied, err, path)
@@ -305,7 +366,7 @@ func TestApply_TakesAwayOnlyWhatItWrote(t *testing.T) {
 				return os.Rename(from, to)
 			})
 
-			_, err := Apply([]Step{{Op: WriteNew, Path: path, Content: []byte("new"), Mode: 0o600}})
+			_, err := Apply(t.Context(), []Step{{Op: WriteNew, Path: path, Content: []byte("new"), Mode: 0o600}})
 
 			if !errors.Is(err, refused) || !strings.HasPrefix(err.Error(), "write "+path+": the disk is full") {
 				t.Fatalf("Apply = %v; want that %s could not be written", err, path)
@@ -342,7 +403,7 @@ func TestApply_LeavesAnEmptyHistoryItCouldNotFinish(t *testing.T) {
 					open = file
 				})
 
-				_, err := Apply([]Step{{Op: WriteNew, Path: path, Mode: 0o600}})
+				_, err := Apply(t.Context(), []Step{{Op: WriteNew, Path: path, Mode: 0o600}})
 
 				if open != nil {
 					_, writeErr := open.WriteString(prompt)
@@ -367,7 +428,7 @@ func TestApply_SaysThatHalfAFileStays(t *testing.T) {
 	replace(t, &rename, func(string, string) error { return held })
 	makeFail(t, true, failingFile{write: full}, func() {})
 
-	_, err := Apply([]Step{{Op: WriteNew, Path: path, Content: []byte("new!"), Mode: 0o600}})
+	_, err := Apply(t.Context(), []Step{{Op: WriteNew, Path: path, Content: []byte("new!"), Mode: 0o600}})
 
 	if !errors.Is(err, full) || !errors.Is(err, held) || !strings.Contains(err.Error(), "stays") {
 		t.Errorf("Apply = %v; want both errors, and that the file stays", err)
@@ -505,7 +566,7 @@ func TestApply_NeverOverwrites(t *testing.T) {
 				put(t, l, path)
 				before := tree(t, l.Home)
 
-				applied, err := Apply([]Step{step(l, path)})
+				applied, err := Apply(t.Context(), []Step{step(l, path)})
 
 				if !errors.Is(err, fs.ErrExist) || !strings.Contains(err.Error(), path) || len(applied.Steps) != 0 {
 					t.Fatalf("Apply = %+v, %v; want no step, and fs.ErrExist for %s", applied, err, path)
@@ -538,7 +599,7 @@ func TestApply_WritesOnAFileSystemWithoutHardLinks(t *testing.T) {
 	wantTree(t, top, map[string]string{".": "a folder", memoryFile: fileOf("new")})
 
 	step.Content = []byte("newer")
-	if _, err := Apply([]Step{step}); !errors.Is(err, fs.ErrExist) {
+	if _, err := Apply(t.Context(), []Step{step}); !errors.Is(err, fs.ErrExist) {
 		t.Errorf("Apply = %v; want fs.ErrExist", err)
 	}
 	wantTree(t, top, map[string]string{".": "a folder", memoryFile: fileOf("new")})
@@ -557,7 +618,7 @@ func TestApply_StopsAtTheFirstSurprise(t *testing.T) {
 		return fslink.ErrHardLinkUnsupported
 	})
 
-	applied, err := Apply(append(slices.Clone(steps), last))
+	applied, err := Apply(t.Context(), append(slices.Clone(steps), last))
 
 	if !errors.Is(err, fs.ErrExist) || !strings.Contains(err.Error(), taken) {
 		t.Errorf("Apply = %v; want fs.ErrExist for %s", err, taken)
@@ -578,7 +639,7 @@ func TestApply_StopsAtTheFirstSurprise(t *testing.T) {
 
 func TestApply_RefusesAStepItDoesNotKnow(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "skills")
-	if _, err := Apply([]Step{{Path: path}}); err == nil || err.Error() != path+": unknown step 0" {
+	if _, err := Apply(t.Context(), []Step{{Path: path}}); err == nil || err.Error() != path+": unknown step 0" {
 		t.Errorf("Apply = %v; want that the step is unknown", err)
 	}
 }
@@ -654,7 +715,7 @@ func TestApply_LooksAgain(t *testing.T) {
 			tt.change(t, l, path)
 			before := tree(t, l.Home)
 
-			applied, err := Apply(steps)
+			applied, err := Apply(t.Context(), steps)
 
 			if err == nil || !strings.Contains(err.Error(), path) || len(applied.Steps) != 0 {
 				t.Errorf("Apply = %+v, %v; want no step, and an error that names %s", applied, err, path)
@@ -720,7 +781,7 @@ func TestApply_KeepsThePromptsOfAHistoryThatIsReplacedTwice(t *testing.T) {
 				}
 			}
 
-			applied, err := Apply(steps)
+			applied, err := Apply(t.Context(), steps)
 
 			if linkedFirst != (err == nil) || !linkedFirst && (!errors.Is(err, fs.ErrExist) || !strings.Contains(err.Error(), path)) {
 				t.Errorf("Apply = %v; want fs.ErrExist for %s only where it was taken before the link", err, path)
@@ -800,7 +861,7 @@ func TestApply_MoveAsideSaysThatTheNameStays(t *testing.T) {
 	held := errors.New("the file is in use")
 	replace(t, &rename, func(from, to string) error { return &os.LinkError{Op: "rename", Old: from, New: to, Err: held} })
 
-	applied, err := Apply([]Step{{Op: MoveAside, Path: path, Target: filepath.Join(l.Folder, firstBackup+"-*"), Shared: filepath.Join(l.Main, historyFile)}})
+	applied, err := Apply(t.Context(), []Step{{Op: MoveAside, Path: path, Target: filepath.Join(l.Folder, firstBackup+"-*"), Shared: filepath.Join(l.Main, historyFile)}})
 
 	if !errors.Is(err, held) || !strings.Contains(err.Error(), path+" ") || len(applied.Steps) != 0 {
 		t.Errorf("Apply = %+v, %v; want no step, and an error that names %s", applied, err, path)
@@ -819,7 +880,7 @@ func TestApply_MoveAsideSaysWhyTheHistoryStays(t *testing.T) {
 		return fmt.Errorf("give %s the second name %s: %w", target, link, &os.LinkError{Op: "link", Old: target, New: link, Err: fs.ErrPermission})
 	})
 
-	_, err := Apply([]Step{{Op: MoveAside, Path: path, Target: filepath.Join(l.Folder, firstBackup+"-*"), Shared: main}})
+	_, err := Apply(t.Context(), []Step{{Op: MoveAside, Path: path, Target: filepath.Join(l.Folder, firstBackup+"-*"), Shared: main}})
 
 	want := path + " stays as it is, because " + main + " cannot be linked there: permission denied"
 	if !errors.Is(err, fs.ErrPermission) || err.Error() != want {
@@ -843,7 +904,7 @@ func TestApply_MoveAsideKeepsTheOnlyNameOfAnOlderHistory(t *testing.T) {
 		return err
 	})
 
-	_, err := Apply([]Step{{Op: MoveAside, Path: path, Target: filepath.Join(l.Folder, firstBackup+"-*"), Shared: main}})
+	_, err := Apply(t.Context(), []Step{{Op: MoveAside, Path: path, Target: filepath.Join(l.Folder, firstBackup+"-*"), Shared: main}})
 
 	if !errors.Is(err, fslink.ErrOnlyName) || !strings.HasPrefix(err.Error(), path+" stays as it is") || !strings.Contains(err.Error(), tried) {
 		t.Errorf("Apply = %v; want fslink.ErrOnlyName in an error that names %s and %s", err, path, tried)
@@ -886,7 +947,7 @@ func TestApply_LeavesNoEmptyFolderOnANetworkShare(t *testing.T) {
 				return fmt.Errorf("link %s to %s: %w", link, target, fslink.ErrNetworkTarget)
 			})
 
-			applied, err := Apply(mustPlanSteps(t, l))
+			applied, err := Apply(t.Context(), mustPlanSteps(t, l))
 
 			if !errors.Is(err, fslink.ErrNetworkTarget) ||
 				!strings.HasPrefix(err.Error(), "the account's folder "+l.Folder+" needs a home directory on a drive of this computer") {
@@ -914,7 +975,7 @@ func TestApply_LeavesNoEmptyFolderAfterAnotherSurprise(t *testing.T) {
 	fileAt(t, skills, "mine")
 	before := tree(t, l.Home)
 
-	applied, err := Apply(steps)
+	applied, err := Apply(t.Context(), steps)
 
 	if !errors.Is(err, fs.ErrExist) || len(applied.Steps) != 0 {
 		t.Errorf("Apply = %q, %v; want no step, and fs.ErrExist", lines(applied.Steps), err)
@@ -935,7 +996,7 @@ func TestApply_LeavesAnEmptyFolderThatALinkLeadsTo(t *testing.T) {
 		return fslink.LinkDir(link, target)
 	})
 
-	applied, err := Apply(steps)
+	applied, err := Apply(t.Context(), steps)
 
 	if !errors.Is(err, fs.ErrPermission) || !reflect.DeepEqual(applied.Steps, steps[:3]) {
 		t.Errorf("Apply = %q, %v; want %q, and fs.ErrPermission", lines(applied.Steps), err, lines(steps[:3]))
@@ -974,7 +1035,7 @@ func TestApply_MoveAsideLeavesALink(t *testing.T) {
 	symlinkAt(t, path, kept)
 	before := tree(t, l.Home)
 
-	applied, err := Apply(steps)
+	applied, err := Apply(t.Context(), steps)
 
 	if err == nil || !strings.Contains(err.Error(), path) || len(applied.Steps) != 0 {
 		t.Errorf("Apply = %+v, %v; want no step, and an error that names %s", applied, err, path)
@@ -984,7 +1045,7 @@ func TestApply_MoveAsideLeavesALink(t *testing.T) {
 
 // removers are the calls that can take a file away, write over one or change
 // its attributes.
-var removers = regexp.MustCompile(`(?i:remove|unlink|rmdir|delete|rename|trunc|writefile|copyfs|setfile|chmod)|^Create$`)
+var removers = regexp.MustCompile(`(?i:remove|unlink|rmdir|delete|rename|trunc|writefile|copyfs|setfile|chmod)|^(Create|Apply)$`)
 
 // The package works in people's folders, so what it removes with is all here,
 // and nothing in it removes a folder with what is in it.
@@ -1026,9 +1087,10 @@ func TestPackage_RemovesWithTheseCallsAlone(t *testing.T) {
 	}
 	slices.Sort(found)
 	want := []string{
-		"apply.go: os.Rename",
+		"apply.go: fslink.RemoveName", "apply.go: os.Rename",
+		"detachLink: fslink.RemoveLink", "keepDays: jsonedit.Apply", "removeLauncher: os.Remove",
 		"rmdir: os.Chmod", "rmdir: os.Chmod", "rmdir: syscall.Rmdir", "rmdir: syscall.Rmdir", "rmdir: syscall.Rmdir",
-		"takeBack: os.Remove", "tryName: fslink.RemoveName", "writeNew: os.Remove",
+		"takeBack: os.Remove", "writeNew: os.Remove",
 	}
 	if !slices.Equal(found, want) {
 		t.Errorf("the package removes with %q; want %q", found, want)

@@ -57,6 +57,7 @@ func TestMain(m *testing.M) {
 	if fakeclaude.Invoked() {
 		fakeclaude.Main()
 	}
+	playMCPClaude()
 	hermetictest.StandIn()
 	playStartPart()
 	exetest.Hold()
@@ -92,10 +93,15 @@ var unsealedEnv []string
 
 // privateTempRoot creates a temporary folder that admits only the user,
 // SYSTEM and Administrators, and makes it the one every later temporary
-// folder of the run is created in.
+// folder of the run is created in. It returns the folder's real path: the system's
+// can be behind a link or have a short name, the commands name some folders by
+// their real path, and TrustFoldersFrom goes by how a path is written.
 func privateTempRoot() (string, error) {
 	root, err := os.MkdirTemp("", "loadline-cli-")
 	if err != nil {
+		return "", err
+	}
+	if root, err = fsperm.FinalPath(root); err != nil {
 		return "", err
 	}
 	if err := fsperm.Private(root); err != nil {

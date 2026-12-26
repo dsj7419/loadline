@@ -71,6 +71,9 @@ With Go 1.26 or later you can also build it yourself:
 | `loadline open` | Opens the dashboard, starting the server first if none is running. |
 | `loadline stop [--port N]` | Asks the server on the configured port, or on `--port` for one started with `serve --port`, to stop, and waits until its process has exited. Exits 0 once it has stopped or when none is running, 1 when it could not stop it, saying what to do, and 2 for a usage error. It does not keep the server down: a live session's status line starts it again within 30 seconds. |
 | `loadline status` | Prints the accounts and the sessions that have not ended, as a table. |
+| `loadline accounts add NAME --purpose TEXT [--label TEXT] [--no-mcp] [--dry-run] [--yes]` | Sets up `~/.claude-NAME` as an account that shares the main one's files, or finishes or repairs one. See [Multiple accounts](#multiple-accounts). |
+| `loadline accounts list` | Lists the accounts in `config.json`, what each is for, and whether it shares the main one's files. |
+| `loadline accounts remove NAME [--dry-run] [--yes]` | Takes `~/.claude-NAME` apart from `~/.claude` again. Its folder stays, with everything in it that is its own. |
 | `loadline serve [--port N] [--no-open] [--demo]` | Runs the server in the foreground, logging to `loadline.log` in the data directory. The hooks start it in the background for you. `--no-open` keeps it from opening the dashboard; `--demo` serves made-up data and takes no events. |
 | `loadline hook` | Run by Claude Code's hooks. Forwards the hook event on stdin and prints nothing. |
 | `loadline tap [--print \| --run CMD \| --run-b64 CMD]` | Run by the status line. Passes the status-line input through and forwards it. `--print` prints a one-line status of its own; `--run` and `--run-b64` run your status-line command (the latter base64url-encoded) with the input on its stdin. |
@@ -115,7 +118,7 @@ Loadline works without a config file. To change a default, create one with just 
 | `alerts.weeklyPct` | `90` | Alert when an account reaches this share of its weekly limit. |
 | `alerts.contextPct` | `85` | Alert when a session's context window is this full. |
 | `alerts.needsYouSeconds` | `20` | Alert when a session has waited on you this long. |
-| `accounts` | `[]` | Claude Code config directories to watch from the start, each with `configDir` (absolute, or starting with `~/`), an optional `label` (up to 32 characters), an optional `plan` (up to 32 characters), an optional `dailyBudgetUSD` and optional `credits` (see [Usage credits](#usage-credits)). Claude Code may report a legacy tier name; set `plan` to show your own. |
+| `accounts` | `[]` | Claude Code config directories to watch from the start, each with `configDir` (absolute, or starting with `~/`), an optional `label` (up to 32 characters), an optional `purpose` (up to 40 characters), which says what the account is for and which `loadline accounts add` sets, an optional `plan` (up to 32 characters), an optional `dailyBudgetUSD` and optional `credits` (see [Usage credits](#usage-credits)). Claude Code may report a legacy tier name; set `plan` to show your own. |
 
 Unknown keys and out-of-range values are errors, which `loadline doctor` reports. The server reads
 the file when it starts.
@@ -223,14 +226,20 @@ place: once the server has stopped, which `loadline stop` does at once and the s
   The programs it starts are:
   - itself, as `loadline serve`, when no server is running;
   - `claude`, for `claude agents --json --all`, `claude auth status --json` and
-    `claude --version`;
+    `claude --version`, and for `claude mcp add-json` when `loadline accounts add` copies MCP
+    servers;
   - your browser, or with `browser: auto` the system's opener: `rundll32` on Windows, `open` on
     macOS, `xdg-open` on Linux;
   - your own status-line command, when the status line runs it through `tap --run` or
     `--run-b64`: through `sh`, or on Windows through PowerShell 7 (`pwsh`) when it is on `PATH`
     and Windows PowerShell otherwise.
 
-  It never reads transcripts, `.claude.json` or credentials. The server, `claude` and the browser
+  It never reads transcripts or credentials. It reads `.claude.json` only for `loadline accounts
+  add`: the main account's for its MCP servers, and before and after the copy the new account's own,
+  `~/.claude-NAME/.claude.json`, for which of them are there. It keeps nothing else of the two and
+  writes neither. A server's keys and tokens go to `claude` on its standard input, and `claude` keeps
+  them in the new account's own `.claude.json`, where they stay after `loadline accounts remove`.
+  `--no-mcp` leaves both files unread. The server, `claude` and the browser
   don't get the variables of the Claude Code session whose hook started the server: every
   `ANTHROPIC_*`, `CLAUDE_*` but `CLAUDE_CODE_GIT_BASH_PATH`, `CLAUDECODE` and `OTEL_*` is removed,
   so one account's API key or token never reaches another account's `claude`. They keep the rest of
@@ -364,6 +373,44 @@ loadline install --config-dir ~/.claude --config-dir ~/.claude-work
 
 A launcher that starts the second account with `--settings ~/.claude/settings.json` already gives
 it the first account's wiring, and needs no install of its own.
+
+`loadline accounts add` sets up a second account that shares the main one's skills, agents,
+commands, plugins, `CLAUDE.md`, settings, prompt history and transcripts, and signs in for itself:
+
+```sh
+loadline accounts add work --purpose "Client work"
+```
+
+The history is shared because it belongs to your projects and not to an account: when you assign a
+project to another account, or have started a session on the wrong one, the project keeps its
+transcripts and its prompt history.
+
+It makes `~/.claude-work`, whose folders are links to those in `~/.claude`, and beside Claude Code's
+native install in `~/.local/bin` the launcher `claude-work`, which starts `claude` on that account. It
+copies the MCP servers that you added for every project, and enters the account in `config.json`. It
+shows every step and asks first; `--dry-run` only shows them.
+
+- **What is there stays.** Anything in the way that Loadline did not make is named and left alone. A
+  prompt history that the account already has gets another name beside the shared one. Running the
+  command again finishes a run that stopped, or puts back what is missing.
+- **Transcripts are kept at least as long as the main account keeps them.** Claude Code deletes
+  transcripts that are older than `cleanupPeriodDays`, through the links the main account's too. So
+  an account with a shorter time gets the main account's value in its own `settings.json` before
+  anything is linked, and `loadline doctor` warns when its own value is the shorter one later. A
+  longer value there keeps nothing longer: the main account's sessions delete the shared transcripts
+  after their own time. To keep them longer, raise `cleanupPeriodDays` in `~/.claude/settings.json`.
+  The same goes for an account whose links you made by hand.
+- **MCP servers come without their sign-ins.** If a server asks for one, run `/mcp` in the account.
+  The keys and tokens that a server's definition holds do come along: `claude` keeps them in
+  `~/.claude-work/.claude.json`.
+- **An API key in the shared `settings.json` is shared too,** and then every account uses it instead
+  of its own sign-in. `accounts add` and `loadline doctor` warn of that.
+
+`loadline accounts remove work` takes out the links and the launchers, and then the entry in
+`config.json`. No file of yours is deleted: `~/.claude-work` stays, with all that is the account's own and
+the keys of its MCP servers, and the command says whether anything still needs it. A launcher that
+you have changed or put a comment in stays too. Close the account's sessions before you add or
+remove it.
 
 A session reports its config directory with its first event. To watch a directory, and label it,
 before any session has run there, list it under `accounts` in the config file. Labels default to
