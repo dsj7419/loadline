@@ -46,7 +46,7 @@ func PrepareBrowserProfile(dir string) error {
 	}
 	// The profile is in the data directory, which a refusal for its owner
 	// may offer to take back.
-	if err := problemError(ownerProblem(filepath.Dir(dir), dir)); err != nil {
+	if err := problemError(ownFileProblem(filepath.Dir(dir), dir, dir)); err != nil {
 		return err
 	}
 	// MkdirAll fails on a file in words that say nothing of what to do.

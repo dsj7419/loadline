@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -1286,6 +1287,33 @@ func TestRegainList_KeepsEntryOrderAndControlBits(t *testing.T) {
 	}
 }
 
+// Windows does not always report a list as the folder has it. One that it has
+// not worked out inheritance for it reports as protected, or with the entries
+// that match what the folder above passes down as inherited. RegainList
+// stores the list the folder has, with the entry added, and not the list
+// Windows reports.
+func TestRegainList_KeepsAListThatWindowsReportsAsAnother(t *testing.T) {
+	const same = "D:(A;OICI;FA;;;SY)"
+	dir := lockedFolder(t, same)
+	if got := fspermtest.AccessList(t, dir); got.Equal(fspermtest.ParseList(t, same)) {
+		t.Fatalf("Windows reports %s as it is, so the test proves nothing", got)
+	}
+
+	if changed, err := fsperm.RegainList(dir); err != nil || !changed {
+		t.Fatalf("RegainList = %t, %v; want it changed", changed, err)
+	}
+
+	want, err := windows.SecurityDescriptorFromString(same + "(A;;0x1200a9;;;" + fspermtest.UserSID(t) + ")")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := fspermtest.Descriptor(t, dir)
+	//nolint:gosec // G103: a self-relative security descriptor, as Windows stores it
+	if got := (*windows.SECURITY_DESCRIPTOR)(unsafe.Pointer(&stored[0])).String(); got != want.String() {
+		t.Errorf("after RegainList, %s holds %s, want %s", dir, got, want)
+	}
+}
+
 // An allow entry cannot override a denial before it, so the entry does not
 // let the user list a folder whose list denies them that. The list is put
 // back exactly as it was, byte for byte: removing the denial would let in
@@ -1300,6 +1328,18 @@ func TestRegainList_PutsBackTheListWhenADenialKeepsTheUserOut(t *testing.T) {
 		"inheriting and worked out": func(t *testing.T, dir string) {
 			t.Helper()
 			fspermtest.SetAccessListAsIs(t, dir, "D:AI(D;;CC;;;WD)(A;;FA;;;"+user+")(A;ID;FA;;;SY)")
+		},
+		"given explicitly what the folder above passes down, not worked out": func(t *testing.T, dir string) {
+			t.Helper()
+			fspermtest.SetAccessListAsIs(t, dir, "D:(D;;CC;;;WD)(A;OICI;FA;;;"+user+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+		},
+		"for many accounts": func(t *testing.T, dir string) {
+			t.Helper()
+			list := "D:P(D;;CC;;;WD)(A;OICI;FA;;;" + user + ")"
+			for account := range 100 {
+				list += fmt.Sprintf("(A;OICI;FR;;;S-1-5-21-1000000001-1000000002-1000000003-%d)", 1001+account)
+			}
+			fspermtest.SetAccessListAsIs(t, dir, list)
 		},
 		"with unused bytes after a SID": func(t *testing.T, dir string) {
 			t.Helper()
@@ -1414,6 +1454,32 @@ func TestListableOnceRegained_TellsWhetherTheEntryWouldLetTheUserIn(t *testing.T
 				t.Errorf("RegainList(%s), whose list is %s = %t, %v; want %t", dir, tt.list, changed, err, tt.want)
 			}
 		})
+	}
+}
+
+// The entry goes after the denials a folder was given explicitly, and before
+// those it inherited. Where Windows has not worked out what a folder
+// inherits, it reports entries as inherited that the folder was given
+// explicitly, when the folder above passes the same down. The answer must be
+// the one RegainList comes to, which goes by the list the folder has.
+func TestListableOnceRegained_AgreesWithRegainListWhereWindowsReportsAnotherList(t *testing.T) {
+	user := fspermtest.UserSID(t)
+	trio := "(A;OICI;FA;;;" + user + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+	dir := lockedFolder(t, "D:P"+trio)
+	above := filepath.Dir(dir)
+	fspermtest.SetAccessListAsIs(t, above, "D:P(D;OICIIO;CC;;;WD)"+trio)
+	t.Cleanup(func() { _ = fsperm.PrivateHere(above) })
+	const denied = "D:(D;OICI;CC;;;WD)"
+	fspermtest.SetAccessListAsIs(t, dir, denied+trio)
+	if got := fspermtest.AccessList(t, dir); got.Equal(fspermtest.ParseList(t, denied+trio)) {
+		t.Fatalf("Windows reports %s as it is, so the test proves nothing", got)
+	}
+
+	if got, err := fsperm.ListableOnceRegained(dir); err != nil || got {
+		t.Errorf("ListableOnceRegained = %t, %v; want false", got, err)
+	}
+	if changed, err := fsperm.RegainList(dir); changed || !errors.Is(err, fsperm.ErrStillLocked) {
+		t.Errorf("RegainList = %t, %v; want %v", changed, err, fsperm.ErrStillLocked)
 	}
 }
 

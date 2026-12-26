@@ -35,7 +35,7 @@ func letBackIn(dir string) error {
 			return err
 		}
 	}
-	return errors.New(lockedOutProblem(dir))
+	return errors.New(lockedOutProblem(dir, changeable))
 }
 
 // lockout reports, changing nothing, whether dir keeps the user from listing
@@ -53,34 +53,49 @@ func lockout(dir string) (problem string, regainable bool, err error) {
 			return "", regainable, err
 		}
 	}
-	return lockedOutProblem(dir), false, nil
+	return lockedOutProblem(dir, changeable), false, nil
 }
 
 // shutOut reports whether dir keeps the user from listing it, and if so,
 // whether they may change its permissions. A dir that does not exist keeps
 // nobody out, and neither does a link, which Make refuses for what it is
 // before it judges anything else (dirLinkProblem), whether or not what it
-// leads to can be listed.
+// leads to can be listed. One that Windows does not even let the user look at
+// (lookAt) keeps them out.
 func shutOut(dir string) (locked, changeable bool, err error) {
-	entry, err := inspect(dir)
+	entry, err := lookAt(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist), err == nil && entry.Link:
 		return false, false, nil
-	case err != nil:
+	case err != nil && !fsperm.Transient(err):
 		return false, false, err
-	}
-	listable, err := fsperm.Listable(dir)
-	switch {
-	case errors.Is(err, fs.ErrNotExist), err == nil && listable:
-		return false, false, nil
-	case err != nil:
-		return false, false, err
+	case err == nil:
+		listable, err := fsperm.Listable(dir)
+		switch {
+		case errors.Is(err, fs.ErrNotExist), err == nil && listable:
+			return false, false, nil
+		case err != nil:
+			return false, false, err
+		}
 	}
 	changeable, err = canChangeList(dir)
 	if err != nil {
 		return false, false, err
 	}
 	return true, changeable, nil
+}
+
+// lookAt tells what dir, the data directory, itself is, as inspect does, also
+// where neither dir's own list nor the folder above, which the user may not
+// list then, lets them look at it: its owner can still tell
+// (fsperm.InspectAsOwner). So a link is refused as the link it is, and never
+// changed to let the user back into it.
+func lookAt(dir string) (fsperm.Entry, error) {
+	entry, err := inspect(dir)
+	if fsperm.Transient(err) {
+		return fsperm.InspectAsOwner(dir)
+	}
+	return entry, err
 }
 
 // unchangeable reports dir, a folder the user may list, as one whose
@@ -98,16 +113,37 @@ func unchangeable(dir string) (string, error) {
 	if err != nil || changeable {
 		return "", err
 	}
-	return dir + " cannot be made private, since you may not change who may use it; " + ownerClause(dir) +
-		": set LOADLINE_HOME to a folder of your own, or have an administrator " + fsperm.ResetAdvice(dir) +
-		", then run loadline install", nil
+	return dir + " cannot be made private, since you may not change who may use it; " + ownerClause(dir) + ": " +
+		takeOverTail(dir), nil
 }
 
 // lockedOutProblem refuses dir, whose permissions keep the user out and which
 // Loadline cannot let them back into without widening who else may use it.
-func lockedOutProblem(dir string) string {
-	return dir + " keeps you out, and Loadline cannot let you back in without widening who else may use it; " + ownerClause(dir) +
-		": an administrator can " + fsperm.ResetAdvice(dir) + ", then run loadline install"
+// changeable says whether they may change its permissions. A denial keeps
+// them out then, which a reset takes off, and which the user, as much as an
+// administrator, may run; otherwise the folder has to be taken over first,
+// and the user, who may not change its list, is told the ways open to them
+// without an administrator too (takeOverTail).
+func lockedOutProblem(dir string, changeable bool) string {
+	prefix := dir + " keeps you out, and Loadline cannot let you back in without widening who else may use it; " +
+		ownerClause(dir) + ": "
+	if changeable {
+		return prefix + "you or an administrator can " + fsperm.ResetAdvice(dir) + ", then run loadline install"
+	}
+	return prefix + takeOverTail(dir)
+}
+
+// takeOverTail ends the refusal of dir, the data directory, whose permissions
+// the user may not change and which Loadline cannot make private. It names
+// every way out: set LOADLINE_HOME to a folder of their own; rename this one,
+// which keeps everything in it, and let install make a new one, both of which
+// they may do without an administrator; or, if the folder is theirs, have an
+// administrator take it over and give them full control of it and all it
+// holds (fsperm.TakeOverAdvice).
+func takeOverTail(dir string) string {
+	return "set LOADLINE_HOME to a folder of your own; or rename this one and run loadline install, which makes a new, " +
+		"private one and leaves this one as it is; or, if this one is yours, have an administrator " + fsperm.TakeOverAdvice(dir) +
+		", then run loadline install"
 }
 
 // ownerClause names the owner of dir, who may always change its permissions, as

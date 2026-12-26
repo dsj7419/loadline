@@ -3,6 +3,7 @@ package datadir
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,6 +51,58 @@ func TestOwnerProblem_WaitsOutADeletionAndLeavesOutWhatHasGone(t *testing.T) {
 
 	if got, err := ownerProblem(filepath.Dir(path), path); err != nil || got != "" {
 		t.Errorf("ownerProblem(%s), deleted meanwhile = %q, %v; want \"\", nil", path, got, err)
+	}
+}
+
+func TestOwnFileProblem_WaitsOutADeletionAndLeavesOutWhatHasGone(t *testing.T) {
+	path := going(t)
+
+	if got, err := ownFileProblem(filepath.Dir(path), path, ""); err != nil || got != "" {
+		t.Errorf("ownFileProblem(%s), deleted meanwhile = %q, %v; want \"\", nil", path, got, err)
+	}
+}
+
+// A step that was refused on one of Loadline's own files tells nothing of why.
+// Only of a file that is there, and that no deletion keeps the step from, does
+// the refusal speak of its permissions and of what an administrator can do.
+func TestOwnRefusal_SpeaksOfPermissionsOnlyWhenTheyRefusedTheStep(t *testing.T) {
+	refused := &fs.PathError{Op: "read", Path: "token", Err: windows.ERROR_ACCESS_DENIED}
+	other := errors.New("the disk is full")
+	there := func(*testing.T, string) {}
+	for name, tt := range map[string]struct {
+		err     error
+		prepare func(t *testing.T, path string)
+		want    func(path string) string
+	}{
+		"no refusal":    {nil, there, func(string) string { return "" }},
+		"another error": {other, there, func(string) string { return other.Error() }},
+		"a refusal of a file that has gone": {refused, func(t *testing.T, path string) {
+			t.Helper()
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		}, func(string) string { return "" }},
+		"a refusal of a file that is being deleted": {refused, func(t *testing.T, path string) {
+			t.Helper()
+			fspermtest.DeletePending(t, path)
+		}, func(string) string { return refused.Error() }},
+		"a refusal of a file that is there": {refused, there, func(path string) string {
+			return ownKeptOutProblem(filepath.Dir(path), path)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "token")
+			writeAt(t, path)
+			tt.prepare(t, path)
+
+			got := ""
+			if err := ownRefusal(filepath.Dir(path), path, tt.err); err != nil {
+				got = err.Error()
+			}
+			if want := tt.want(path); got != want {
+				t.Errorf("ownRefusal = %q\nwant %q", got, want)
+			}
+		})
 	}
 }
 

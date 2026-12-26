@@ -58,12 +58,14 @@ What it defends against:
   `loadline install` puts right a token or binary you are kept out of. Install, the server and the
   creation of the token refuse a symbolic link or junction among them, which writing through would
   follow elsewhere, a file with another name, a hard link, which making it private would change
-  wherever that name is too, and one that belongs to anyone but you, SYSTEM, Administrators or
-  TrustedInstaller, since its owner may always change who can use it. The temporary name the token
+  wherever that name is too, one that belongs to anyone but you, SYSTEM, Administrators or
+  TrustedInstaller, since its owner may always change who can use it, and on Windows one whose
+  permissions you may not both read and change, as described below. The temporary name the token
   was written under, left beside it in its folder when the process that made it was ended or a
   scanner held the file, is no other name: install and the server remove it as far as they can,
   and go on. A data directory whose own permissions keep you from listing it, or on macOS and
-  Linux from passing through it, is first let back into, where that widens nobody else's access:
+  Linux from passing through it, is first let back into, where that widens nobody else's access,
+  whether or not you may list the folder that holds it:
   on Windows, install, the server and the creation of the token add one entry to its list, for you
   alone and for that folder alone, that lets you list it, after every entry it was given
   explicitly, so after each denial given to it, and before what it inherits, so that, as any entry
@@ -101,22 +103,45 @@ What it defends against:
   out, as when it belongs to someone else or an OWNER RIGHTS entry takes your rights as its owner
   away. So when such a refusal lasts, they look at the file again, asking only to read its
   attributes, which the right to list its folder allows whatever the file's own permissions say,
-  and which only a pending deletion refuses. A file they find there, and one whose permissions
-  they would put right but you may not change, install, the server and `loadline doctor` refuse
-  in the same words: "\<file> does not let you both read and change who may use it, so Loadline
-  cannot make sure it is private; it belongs to \<owner>: remove it, or have an administrator
-  remove it if you cannot, then run loadline install", or "its owner cannot be read" when they
-  may not read that either. Its folder is yours, so you may remove it, unless it is read-only and
-  its permissions also take away your right to change its attributes, which only an
-  administrator may then do. Save for the config file's, a file with a second temporary name beside
-  it in its folder, which no Loadline process makes, they neither judge by its owner nor put right,
-  and doctor does not report it: it stays as it is, but for what the data directory passes down when
-  it is first made private, which leaves what was given to the file explicitly, and a data
-  directory that is private already passes nothing down again. The impact is low: no Loadline
-  process writes into such a file, since each writes to a new file that it creates under a name of
-  its own, and never opens one that is there already. A name they cannot judge, because its file
-  goes or its deletion is pending, keeps the data directory, and the folder that holds it, from
-  passing a list down, which would reach that file; the next run judges what is there then.
+  and which only a pending deletion refuses. A temporary file they find there, and one whose
+  permissions they would put right but you may not change, install, the server and `loadline doctor`
+  refuse in the same words: "\<file> does not let you both read and change who may use it, so
+  Loadline cannot make sure it is private; it belongs to \<owner>: remove it, or have an
+  administrator remove it if you cannot, then run loadline install", or "its owner cannot be read"
+  when they may not read that either. Its folder is yours, so you may remove it, unless it is
+  read-only and its permissions also take away your right to change its attributes, which only an
+  administrator may then do. A temporary copy of the config file is the exception: since it may hold
+  your settings, which must not be lost, it is never offered for plain removal, but put right to be
+  read and then removed only if what it holds is not yours. They look again in the same way at a file
+  or folder of Loadline's own, such as the token, a spooled event or the installed binary. One whose
+  deletion is still pending is an error, as they never pass over Loadline's own. One that is there
+  they refuse in a sentence that starts the same, and leave its permissions as they are: they cannot
+  tell whose a file is when they may not read its owner, and could not put back permissions they may
+  not read. When its owner can be read, it is yours: the sentence says how an administrator puts the
+  permissions right, which keeps what the file holds, and that you can instead remove a spooled
+  event, which costs that one event, or the installed binary, which install puts back. When its
+  owner cannot be read, someone else may have put it there under one of Loadline's names, so the
+  sentence does not have you keep it, nor read it. The token, the installed binary and a spooled
+  event hold nothing of yours, so you remove the one named and install makes it again; removing it
+  works whatever its own list says, since its folder is yours. Everything else — the config file and
+  its copies, the history, the logs, the spool and bin as folders — may hold what is yours, which
+  removing would lose and which a move cannot reach, so instead you run loadline stop, close the
+  dashboard and rename the whole data directory aside, which keeps all it holds, and then run
+  loadline install, which makes a new one with an empty history, and with default settings if your
+  config file was in it. Stopping first is what lets the
+  rename through: while the server holds the history, or the dashboard its browser profile, the
+  rename is refused. Nothing from the renamed-aside folder is put back unless you know it is yours.
+  A file or folder of Loadline's own that keeps you out, but whose permissions you may read and
+  change, is no such case: they make it private. Save for the
+  config file's, a file with a second temporary name beside it in its folder, which no Loadline
+  process makes, they neither judge by its owner nor put right, and doctor does not report it: it
+  stays as it is, but for what the data directory passes down when it is first made private, which
+  leaves what was given to the file explicitly, and a data directory that is private already passes
+  nothing down again. The impact is low: no Loadline process writes into such a file, since each
+  writes to a new file that it creates under a name of its own, and never opens one that is there
+  already. A name they cannot judge, because its file goes or its deletion is pending, keeps the
+  data directory, and the folder that holds it, from passing a list down, which would reach that
+  file; the next run judges what is there then.
   Since everything in the data directory is made private with it, `LOADLINE_HOME` must be a
   folder of Loadline's own: install, the server and the creation of the token refuse one that
   holds anything else, and change nothing in it. Only the files that Windows Explorer and the
@@ -139,9 +164,12 @@ What it defends against:
   Windows, when Loadline offers to take back a data directory that an account this computer no
   longer has owns, does it list what the profile holds and look at each entry's attributes, to tell
   whether `takeown /r` may be offered (see "Folders owned by an old account or a group" below).
-  Install, the server and `loadline doctor` judge the folder itself as they judge Loadline's own,
-  and refuse a `browser` folder that is not private as Loadline makes it, since the files in it may
-  have inherited other users' access: remove it, and Loadline makes it again.
+  Install, the server and `loadline doctor` judge the folder itself, but never repair it as they do
+  Loadline's other files. A `browser` folder that is not private as Loadline makes it, since the
+  files in it may have inherited other users' access, they refuse: remove it, and Loadline makes it
+  again. One whose permissions keep even its owner out they refuse the same way, whoever owns it,
+  rather than take it over and keep what it holds: "remove it, or have an administrator remove it if
+  you cannot, and Loadline makes it again".
   `loadline doctor` fails while the data directory or one of Loadline's files in it, one still
   being written among them, lets anyone else in. If it did before, they may have read the token,
   so change it as described below. On macOS and Linux install also takes group and other
@@ -318,19 +346,30 @@ or is narrow.
     let you change them, as on a folder that Administrators own and Loadline now runs without
     elevation for, one that belongs to another account, or one whose OWNER RIGHTS entry withholds
     that from its owner. Permissions that only leave out your right to list it, on a folder you may
-    change, no longer count: install and the server let you back in.
+    change, do not count, in whatever folder it is: install and the server let you back in.
   - *Impact:* install, the server and `loadline doctor` refuse it, and leave its permissions exactly
     as they were, but for the entry, or your rights, that two runs at once may leave, as described
     above, which let in you alone.
-    - One that keeps you from listing it: "\<folder> keeps you out, and Loadline cannot let you
-      back in without widening who else may use it; it belongs to \<owner>: an administrator can
-      reset it with icacls "\<folder>" /reset, then run loadline install".
-    - One you may list but not change, as with that OWNER RIGHTS entry: "\<folder> cannot be made
-      private, since you may not change who may use it; it belongs to \<owner>: set LOADLINE_HOME
-      to a folder of your own, or have an administrator reset it with icacls "\<folder>" /reset,
-      then run loadline install".
-    - When its owner cannot be read either, as on a folder that gives you nothing, the sentence
-      says "its owner cannot be read" in its place.
+    - One that denies you the right to list it, on a folder you may change: "\<folder> keeps you out,
+      and Loadline cannot let you back in without widening who else may use it; it belongs to
+      \<owner>: you or an administrator can reset it with icacls "\<folder>" /reset, then run loadline
+      install". You need no administrator for that.
+    - One that keeps you from listing it, or that you may list but not change, as on a folder that
+      Administrators own or whose OWNER RIGHTS entry withholds the right to change it: "\<folder>
+      keeps you out, and Loadline cannot let you back in without widening who else may use it", or
+      "\<folder> cannot be made private, since you may not change who may use it", then "it belongs to
+      \<owner>: set LOADLINE_HOME to a folder of your own; or rename this one and run loadline install,
+      which makes a new, private one and leaves this one as it is; or, if this one is yours, have an
+      administrator \<take it over>, then run loadline install". Renaming it needs no administrator and
+      keeps everything in it.
+    - The take-over is the two commands "run takeown /f "\<folder>" /a and then icacls "\<folder>"
+      /reset" where the folder above is private, which is enough there and clears any denial on the
+      list; elsewhere, where a reset would leave you less than Loadline needs, it is in words: "take
+      it over for Administrators with takeown /a, take off whatever denies you access, and give you
+      full control of it and all it holds with icacls". A `/grant` alone would leave a denial in
+      force, and a reset can be refused to an administrator where the owner may not change the list.
+    - When its owner cannot be read either, as on a folder that gives you nothing, the sentence says
+      "its owner cannot be read" in its place.
     - A path that holds `"`, `%`, `$`, `!`, a backtick, a typographic double quote, a control
       character or a line or paragraph separator, which a shell would read as another path, or a
       format character, such as a bidirectional override or a zero-width space, which shows another
@@ -339,9 +378,10 @@ or is narrow.
       too, which fish reads as an escape even in single quotes.
     - On macOS and Linux the command gives the folder alone to you, with
       `sudo chown <you> '<folder>'`. Install then judges the owner of each of Loadline's files in it.
-  - *Mitigation:* use the default. Otherwise have an administrator do what the message says, then
-    run `loadline install`. A folder that belongs to another account is refused then for its owner,
-    as above: set `LOADLINE_HOME` to a folder of your own instead.
+  - *Mitigation:* use the default. Otherwise set `LOADLINE_HOME` to a folder of your own, or have an
+    administrator do what the message says, then run `loadline install`. Do not take over a folder
+    that belongs to another account: `takeown /a` gives it to Administrators, whom Loadline trusts,
+    so install would not refuse it afterwards; set `LOADLINE_HOME` to a folder of your own instead.
 - **Cloud and deduplicated files.**
   - *What it takes:* on Windows, a data directory in a folder that a cloud service keeps in sync,
     such as a OneDrive folder.

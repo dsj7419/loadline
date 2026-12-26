@@ -1,9 +1,11 @@
 package fsperm
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"unsafe"
 
@@ -60,7 +62,9 @@ func reparseKind(tag uint32) ReparseKind {
 // Inspect tells what path itself is, a link not followed. It reads the
 // path's attributes alone, which the folder that holds it lets its lister
 // read, so that a file or a link whose own list keeps the user out is read
-// too.
+// too. In a folder that the user may list, only a deletion still pending
+// refuses it. In one that they may not, that list alone counts, and
+// InspectAsOwner tells what a path is whose list keeps them out.
 func Inspect(path string) (Entry, error) {
 	handle, err := openItself(path, windows.FILE_READ_ATTRIBUTES)
 	if err != nil {
@@ -80,13 +84,55 @@ func Inspect(path string) (Entry, error) {
 		return Entry{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	return Entry{
-		Link:    reparse != NotReparse && reparse != Deduplicated,
+		Link:    isLink(reparse),
 		Reparse: reparse,
 		Tag:     tag,
 		Folder:  info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0,
 		Names:   uint64(info.NumberOfLinks),
 		ID:      id,
 	}, nil
+}
+
+// InspectAsOwner is Inspect for a path in a folder that the user may not
+// list, which then does not let them read the path's attributes. It takes the
+// right to read the path's permissions instead, which its owner has whatever
+// its access list says, unless an OWNER RIGHTS entry says otherwise, and asks
+// nothing that takes the right to read its attributes. A path that is being
+// deleted it is refused, as Inspect is.
+func InspectAsOwner(path string) (Entry, error) {
+	handle, err := openItself(path, windows.READ_CONTROL)
+	if err != nil {
+		return Entry{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	defer func() { _ = windows.CloseHandle(handle) }()
+	var info fileStandardInfo
+	//nolint:gosec // G103: the call fills exactly the FILE_STANDARD_INFO it is given, of the size it is told
+	if err := windows.GetFileInformationByHandleEx(handle, windows.FileStandardInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		return Entry{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	id, err := readFileID(handle)
+	if err != nil {
+		return Entry{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	folder := info.Directory != 0
+	reparse, tag, err := storedReparse(handle, folder)
+	if err != nil {
+		return Entry{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	return Entry{Link: isLink(reparse), Reparse: reparse, Tag: tag, Folder: folder, Names: uint64(info.NumberOfLinks), ID: id}, nil
+}
+
+// isLink reports whether a reparse point of kind is a link (Entry.Link).
+func isLink(kind ReparseKind) bool { return kind != NotReparse && kind != Deduplicated }
+
+// fileStandardInfo is FILE_STANDARD_INFO, what GetFileInformationByHandleEx
+// gives for FileStandardInfo.
+type fileStandardInfo struct {
+	AllocationSize int64
+	EndOfFile      int64
+	NumberOfLinks  uint32
+	DeletePending  byte
+	Directory      byte
 }
 
 // fileAttributeTagInfo is FILE_ATTRIBUTE_TAG_INFO, what
@@ -99,8 +145,7 @@ type fileAttributeTagInfo struct {
 // reparseOf tells what kind of reparse point the file handle is open on is,
 // and its tag, from attributes, the file's attributes read on that handle.
 // The tag is read only from a reparse point: a file system that has none
-// need not answer for it. Deduplication makes files alone reparse points,
-// so a folder with its tag is of a kind Loadline does not know.
+// need not answer for it.
 func reparseOf(handle windows.Handle, attributes uint32) (ReparseKind, uint32, error) {
 	if attributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
 		return NotReparse, 0, nil
@@ -110,11 +155,56 @@ func reparseOf(handle windows.Handle, attributes uint32) (ReparseKind, uint32, e
 	if err := windows.GetFileInformationByHandleEx(handle, windows.FileAttributeTagInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
 		return NotReparse, 0, err
 	}
-	kind := reparseKind(info.ReparseTag)
-	if kind == Deduplicated && attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
-		kind = OtherReparse
+	return reparseKindOf(info.ReparseTag, attributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0), info.ReparseTag, nil
+}
+
+// reparseKindOf tells the kind of a reparse point that is a file, or when
+// folder is set, a folder, from its tag. Deduplication makes files alone
+// reparse points, so a folder with its tag is of a kind Loadline does not
+// know.
+func reparseKindOf(tag uint32, folder bool) ReparseKind {
+	kind := reparseKind(tag)
+	if kind == Deduplicated && folder {
+		return OtherReparse
 	}
-	return kind, info.ReparseTag, nil
+	return kind
+}
+
+// storedReparse is reparseOf for a handle without the right to read the
+// attributes of the file, or when folder is set, the folder it is open on. It
+// reads the tag from the reparse point itself, which takes no right. The
+// handle, opened without the right to wait on it (openItself), is one Windows
+// may answer on later, so the call gets an event to wait on instead.
+func storedReparse(handle windows.Handle, folder bool) (ReparseKind, uint32, error) {
+	event, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return NotReparse, 0, err
+	}
+	defer func() { _ = windows.CloseHandle(event) }()
+	// Windows writes to both until the call is done, which can be after
+	// DeviceIoControl returns, so neither may move.
+	var pinned runtime.Pinner
+	defer pinned.Unpin()
+	stored := make([]byte, windows.MAXIMUM_REPARSE_DATA_BUFFER_SIZE)
+	pending := &windows.Overlapped{HEvent: event}
+	pinned.Pin(&stored[0])
+	pinned.Pin(pending)
+	var size uint32
+	err = windows.DeviceIoControl(handle, windows.FSCTL_GET_REPARSE_POINT, nil, 0, &stored[0], windows.MAXIMUM_REPARSE_DATA_BUFFER_SIZE, nil, pending)
+	if err == nil || errors.Is(err, windows.ERROR_IO_PENDING) {
+		err = windows.GetOverlappedResult(handle, pending, &size, true)
+	}
+	switch {
+	case errors.Is(err, windows.ERROR_NOT_A_REPARSE_POINT):
+		return NotReparse, 0, nil
+	case err != nil:
+		return NotReparse, 0, err
+	case size < 4:
+		return NotReparse, 0, windows.ERROR_INVALID_REPARSE_DATA
+	}
+	// A reparse point's data starts with its tag.
+	tag := binary.LittleEndian.Uint32(stored)
+	return reparseKindOf(tag, folder), tag, nil
 }
 
 // fileIDInfo is FILE_ID_INFO, what GetFileInformationByHandleEx gives for
