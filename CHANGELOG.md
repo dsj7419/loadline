@@ -124,6 +124,9 @@ All notable changes to Loadline are recorded here. The format follows
 - The table of `loadline status` and the checks of `loadline doctor` show a space for a line
   separator, U+2028, or a paragraph separator, U+2029, in a name or a folder. They printed the
   character itself, at which some terminals break the line. (#149)
+- When the server on the port belongs to another installation, `loadline status` and `loadline open`
+  say so. They used to make a token, and the data directory for it, before they failed with
+  `401 Unauthorized`.
 - A session's name is no longer written to disk. When you give a session no name, Claude Code makes
   one from your first prompt, and earlier versions kept it in the history. The dashboard,
   `loadline status` and desktop notifications still show names, from memory alone: after the server

@@ -1107,3 +1107,14 @@ func TestPlan_AcceptsALinkWrittenInAnotherCase(t *testing.T) {
 		t.Errorf("with nothing there yet, Plan = %+v; want %+v", setup, want)
 	}
 }
+
+func TestLastName_TrimsATrailingSlash(t *testing.T) {
+	// Windows takes '/' too.
+	folder, name := lastName("a/b/")
+	if name != "b" {
+		t.Errorf("lastName(%q) name = %q; want %q", "a/b/", name, "b")
+	}
+	if folder != "a/" {
+		t.Errorf("lastName(%q) folder = %q; want %q", "a/b/", folder, "a/")
+	}
+}

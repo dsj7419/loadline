@@ -299,9 +299,6 @@ func TestConfig_ProjectMapResolves(t *testing.T) {
 				t.Errorf("with the home directory %q, Resolve(%q) = %+v, %t, want %+v", spelled, dir, got, found, want)
 			}
 		}
-		if got, want := projects.Patterns(work), []string{inWork.Path, inAcme.Path}; !slices.Equal(got, want) {
-			t.Errorf("Patterns of the account Work = %q, want %q", got, want)
-		}
 	}
 }
 

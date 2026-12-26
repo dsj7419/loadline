@@ -1138,3 +1138,14 @@ func TestCopyMCPServers_HandsTheSecretsOverOnStdinAlone(t *testing.T) {
 	wantTree(t, l.Home, before)
 	wantTree(t, temporary, map[string]string{".": "a folder"})
 }
+
+func TestShownName_KeepsANameOfExactlyTheCap(t *testing.T) {
+	atCap := strings.Repeat("a", maxShownName)
+	if got := shownName(atCap); got != atCap {
+		t.Errorf("shownName(%d runes) = %q; want it unchanged", maxShownName, got)
+	}
+	overCap := strings.Repeat("a", maxShownName+1)
+	if got, want := shownName(overCap), atCap+"…"; got != want {
+		t.Errorf("shownName(%d runes) = %q; want %q", maxShownName+1, got, want)
+	}
+}

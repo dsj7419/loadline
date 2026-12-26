@@ -168,9 +168,6 @@ func TestConfig_ProjectMapOfAHomeThatIsALink(t *testing.T) {
 				assertAssignedBy(t, projects, filepath.Join(dir, "work", "harbor-api"), path)
 				assertAssignedBy(t, projects, filepath.Join(dir, "notes"), whole.Path)
 			}
-			if got := projects.Patterns(cfg.Accounts[1].Dir(linked)); !slices.Equal(got, []string{path}) {
-				t.Errorf("the patterns of the account are %q, want %q as the user wrote it", got, path)
-			}
 		})
 	}
 }

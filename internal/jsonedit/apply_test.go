@@ -751,6 +751,7 @@ func TestApply_KeepsOnlyTheNewestThreeBackups(t *testing.T) {
 		"settings.json.loadline-20261121-093003-02.bak",
 		"settings.json.loadline-20261121-093003-101.bak",
 		"settings.json.loadline-20261121-093003.bak.old",
+		"settings.json.loadline-20261121-093004",
 		"other.json.loadline-20200101-000000.bak",
 		"Xsettings.json.loadline-20200101-000000.bak",
 	}

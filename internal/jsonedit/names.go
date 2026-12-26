@@ -66,9 +66,8 @@ func backupName(file string, stamp backupStamp) string {
 // base, and reports whether backupName, for a backup Apply can make, gives just
 // that name.
 func parseBackupName(base, name string) (backupStamp, bool) {
-	rest, ours := strings.CutPrefix(name, base+loadlineMark)
-	rest, backup := strings.CutSuffix(rest, backupSuffix)
-	if !ours || !backup || len(rest) < len(backupTimeLayout) {
+	rest := strings.TrimSuffix(strings.TrimPrefix(name, base+loadlineMark), backupSuffix)
+	if len(rest) < len(backupTimeLayout) {
 		return backupStamp{}, false
 	}
 	at, err := time.Parse(backupTimeLayout, rest[:len(backupTimeLayout)])

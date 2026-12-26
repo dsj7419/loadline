@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/pathkey"
 )
 
 // mostLinks is more than any system follows for one path.
@@ -82,7 +83,7 @@ func wayFrom(fsys FS, from string) (way, error) {
 // the names after that.
 func rootAndNames(path string) (root string, names []string) {
 	volume := filepath.VolumeName(path)
-	names = strings.FieldsFunc(path[len(volume):], func(r rune) bool { return r == '/' || r == filepath.Separator })
+	names = strings.FieldsFunc(path[len(volume):], pathkey.IsSeparator)
 	return volume + string(filepath.Separator), names
 }
 
