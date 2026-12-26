@@ -78,6 +78,10 @@ All notable changes to Loadline are recorded here. The format follows
   place. (#133)
 - The error for a value of the wrong type in `config.json` names its key and what it must be, as
   `accounts[1].label: must be a string, not a number`, instead of a type in Loadline's code. (#133)
+- `loadline install`, the server and `loadline doctor` refuse a `LOADLINE_HOME` below a folder that
+  you may pass through but not look at, and name that folder. Until now they passed over it, although
+  someone else might have been able to move the data directory aside through it. The default location
+  isn't affected. (#90)
 
 ### Fixed
 

@@ -756,6 +756,70 @@ func TestMovableAncestor_TheDefaultDataDirectoryPasses(t *testing.T) {
 	}
 }
 
+// A folder above the data directory that this account may pass through but
+// not look at, with no right to read its attributes and inside a folder it
+// may not list, as a folder someone else shared can be, is refused: Loadline
+// cannot tell whether another user could move the data directory aside
+// through it. "shared" here lets every signed-in user delete or rename what
+// it holds, so an unseen one would go unjudged. The deny binds Administrators
+// too, so the elevated CI runner finds the same, not a right the test says
+// this account lacks.
+func TestMovableAncestor_RefusesAFolderTheUserCannotLookAt(t *testing.T) {
+	top := privateTop(t)
+	holder := filepath.Join(top, "dropbox")
+	open := filepath.Join(holder, "shared")
+	dir := filepath.Join(open, "loadline")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Everyone may delete or rename what "shared" holds but may not read its
+	// attributes; "dropbox" above it everyone may pass through and add to but
+	// not list. Either keeps os.Stat from looking at "shared".
+	fspermtest.SetAccessListAsIs(t, open, "D:P(D;;LO;;;WD)(A;OICI;FA;;;AU)")
+	fspermtest.SetAccessListAsIs(t, holder, "D:P(A;;0x1200a6;;;WD)")
+	t.Cleanup(func() {
+		_ = fsperm.PassDown(holder)
+		_ = fsperm.PassDown(open)
+	})
+	_, lookErr := os.Stat(open)
+	if lookErr == nil {
+		if os.Getenv("CI") == "true" {
+			t.Fatal("this account can look at the folder in CI, where the deny must bind; the test cannot prove refusal")
+		}
+		t.Skip("this account can look at the folder all the same, so the test proves nothing")
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("the data directory cannot be reached through it: %v", err)
+	}
+
+	_, err := fsperm.MovableAncestor(dir, top)
+
+	// A permission denial, so the refusal both names the cause and adds how to grant access.
+	want := open + ", above the data directory, cannot be looked at (" + leafOf(lookErr) + "), so Loadline cannot tell who may move the data directory aside: " +
+		"set LOADLINE_HOME to a folder of your own, or have that folder's owner let you read its attributes"
+	if err == nil || err.Error() != want {
+		t.Errorf("MovableAncestor(%s) = %v; want it refused with %q", dir, err, want)
+	}
+}
+
+// A folder whose name Windows rejects is refused with that cause, and without
+// advice on permissions, which are not the problem.
+func TestMovableAncestor_RefusesAFolderWhoseNameIsNotValid(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "a<b", "mid")
+	_, statErr := os.Stat(folder)
+	if statErr == nil || errors.Is(statErr, fs.ErrNotExist) {
+		t.Fatalf("os.Stat(%s) = %v; the test needs a name that Windows rejects", folder, statErr)
+	}
+
+	_, err := fsperm.MovableAncestor(filepath.Join(folder, "loadline"), "")
+
+	want := folder + ", above the data directory, cannot be looked at (" + leafOf(statErr) +
+		"), so Loadline cannot tell who may move the data directory aside: set LOADLINE_HOME to a folder of your own"
+	if err == nil || err.Error() != want {
+		t.Errorf("MovableAncestor = %v; want it refused with %q", err, want)
+	}
+}
+
 // fileDeleteChild is FILE_DELETE_CHILD: the right to delete, and so to
 // rename, what a folder holds, whatever their own access lists say.
 const fileDeleteChild = 0x40

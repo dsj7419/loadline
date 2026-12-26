@@ -12,6 +12,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+// notDir never adds to what fs.ErrNotExist already covers here: a file where
+// a folder belongs makes Windows answer ERROR_PATH_NOT_FOUND, which os.Stat
+// gives as fs.ErrNotExist, so exists reads such a path as not made yet.
+func notDir(error) bool { return false }
+
 // IsLink reports whether path itself is a link (Entry.Link): a symbolic
 // link, a junction or any other reparse point but a deduplicated file.
 func IsLink(path string) (bool, error) {

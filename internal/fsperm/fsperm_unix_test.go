@@ -163,6 +163,90 @@ func TestMovableAncestor_JudgesTheFoldersThatReallyHoldTheDirectory(t *testing.T
 	}
 }
 
+// A folder above the data directory that the user cannot reach, because a
+// folder higher up denies everyone the right to enter it, is refused:
+// Loadline cannot tell whether another user could move the data directory
+// aside through it. Root may enter any folder, so the test proves nothing then.
+func TestMovableAncestor_RefusesAFolderTheUserCannotReach(t *testing.T) {
+	if os.Geteuid() == 0 {
+		if os.Getenv("CI") == "true" {
+			t.Fatal("CI runs as a non-root user, so this test must run; it is root here")
+		}
+		t.Skip("root can reach every folder, so the test proves nothing")
+	}
+	top := t.TempDir()
+	locked := filepath.Join(top, "locked")
+	inner := filepath.Join(locked, "inner")
+	dir := filepath.Join(inner, "loadline")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	_, reachErr := os.Stat(inner)
+	if reachErr == nil {
+		if os.Getenv("CI") == "true" {
+			t.Fatal("this account can reach the folder in CI, where the deny must bind; the test cannot prove refusal")
+		}
+		t.Skip("this account can reach the folder all the same, so the test proves nothing")
+	}
+
+	_, err := fsperm.MovableAncestor(dir, top)
+
+	// A permission denial, so the refusal both names the cause and adds how to grant access.
+	want := inner + ", above the data directory, cannot be looked at (" + leafOf(reachErr) + "), so Loadline cannot tell who may move the data directory aside: " +
+		"set LOADLINE_HOME to a folder of your own, or have that folder's owner let you read its attributes"
+	if err == nil || err.Error() != want {
+		t.Errorf("MovableAncestor(%s) = %v; want it refused with %q", dir, err, want)
+	}
+}
+
+// A data directory reached through a symbolic link that leads to itself is
+// refused, not passed over: Loadline cannot follow the name to see what holds
+// it. The cause is named and no permission advice is given.
+func TestMovableAncestor_RefusesAFolderReachedThroughASelfLink(t *testing.T) {
+	top := t.TempDir()
+	loop := filepath.Join(top, "loop")
+	if err := os.Symlink(loop, loop); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(loop, "mid", "loadline")
+	folder := filepath.Dir(dir)
+	_, statErr := os.Stat(folder)
+	if statErr == nil {
+		t.Fatalf("os.Stat(%s) succeeded; the test needs a link that cannot be followed", folder)
+	}
+
+	_, err := fsperm.MovableAncestor(dir, top)
+
+	want := folder + ", above the data directory, cannot be looked at (" + leafOf(statErr) +
+		"), so Loadline cannot tell who may move the data directory aside: set LOADLINE_HOME to a folder of your own"
+	if err == nil || err.Error() != want {
+		t.Errorf("MovableAncestor(%s) = %v; want it refused with %q", dir, err, want)
+	}
+}
+
+// A file where a folder belongs leaves os.Stat failing with ENOTDIR, which is
+// not fs.ErrNotExist. The check reads such a path as one not made yet:
+// Loadline would create the folder private, and the file is no ancestor it
+// must judge. The file sits two levels up, so the check meets ENOTDIR on an
+// ancestor it would otherwise refuse, not on the data directory.
+func TestMovableAncestor_PassesOverAFileWhereAFolderBelongs(t *testing.T) {
+	top := t.TempDir()
+	file := filepath.Join(top, "file")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := fsperm.MovableAncestor(filepath.Join(file, "mid", "loadline"), top)
+
+	if err != nil || got.Problem != "" {
+		t.Errorf("MovableAncestor through %s = %+v, %v; want it passed over, as a path not made yet", file, got, err)
+	}
+}
+
 func TestIsLink_TellsASymlinkFromAFile(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "token")

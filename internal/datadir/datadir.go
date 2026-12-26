@@ -273,11 +273,13 @@ func clearOwnEntries(path string) error {
 // do, or nil when Secure would go ahead. It refuses a dir that another user
 // could move aside, by deleting or renaming one of the folders above it that
 // already exist, and then put a folder of their own, and a binary of their
-// own, at the path the hooks run. It refuses what Make refuses. It changes
-// nothing. A dir whose own permissions keep the user from listing it, which
-// Secure lets them back into first, it refuses when Secure could not, and
-// otherwise judges no further: neither what it holds nor where it really is
-// can be seen until then, and Secure judges both once it has.
+// own, at the path the hooks run. It refuses a dir above which a folder exists
+// that it cannot look at, since it cannot tell whether that folder admits such
+// a move. It refuses what Make refuses. It changes nothing. A dir whose own
+// permissions keep the user from listing it, which Secure lets them back into
+// first, it refuses when Secure could not, and otherwise judges no further:
+// neither what it holds nor where it really is can be seen until then, and
+// Secure judges both once it has.
 func Verify(dir, top string) error {
 	dir = filepath.Clean(dir)
 	problem, regainable, err := lockout(dir)
