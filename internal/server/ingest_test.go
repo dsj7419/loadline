@@ -130,6 +130,35 @@ func TestIngest_HookAppliesAndKicks(t *testing.T) {
 	}
 }
 
+// The target reaches the state the dashboard reads, but never the log: no
+// record the server writes, at any level, carries it — not from applying a
+// prompt that holds it, and not from rejecting a forged one that does. The
+// target is never written to disk: not to the spool, the history or the log.
+func TestIngest_TheTargetNeverReachesTheLog(t *testing.T) {
+	logs := &logRecorder{}
+	h := newHarness(t, withLog(logs))
+	const target = "…/SECRET-a1b2c3/notes.md"
+	payload := `{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"Edit",` +
+		`"tool_target":"` + target + `"}`
+
+	assertStatus(t, h.do(hookRequest(envelope(t, protocol.KindHook, eventID(1), payload))), http.StatusOK)
+	forged := hookRequest(envelope(t, protocol.KindHook, eventID(2), payload))
+	forged.Header.Set(tokenHeader, strings.Repeat("f", len(testToken)))
+	assertStatus(t, h.do(forged), http.StatusUnauthorized)
+
+	// The target must reach the applied event, or this test proves nothing.
+	events, _ := h.sink.recorded()
+	if len(events) != 1 {
+		t.Fatalf("applied %d events, want the one with a token", len(events))
+	}
+	if hook, ok := events[0].(domain.Hook); !ok || hook.ToolTarget != target {
+		t.Fatalf("applied %+v, want a hook carrying the target", events[0])
+	}
+	if record := logs.mentions("SECRET-a1b2c3"); record != "" {
+		t.Errorf("a log record carries the target: %q", record)
+	}
+}
+
 func TestIngest_StatusAppliesAndNotesTheDir(t *testing.T) {
 	h := newHarness(t)
 

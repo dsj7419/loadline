@@ -24,6 +24,7 @@ const sessionDefaults = {
   state: 'working',
   waitReason: '',
   waitTool: '',
+  waitTarget: '',
   waitSince: null,
   name: 'harbor-api',
   project: 'C:/Users/example/projects/harbor-api',

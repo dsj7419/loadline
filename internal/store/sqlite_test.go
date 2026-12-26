@@ -120,7 +120,7 @@ func fullAccount(dir domain.ConfigDir) domain.Account {
 // notKept are the fields of a session that the history leaves out. The tracker
 // works out the last activity and the exit from the others when it restores the
 // session; what the session waits on stays unknown until it asks again.
-var notKept = []string{"Session.LastActivityAt", "Session.Exited", "Session.WaitTool", "Session.WaitSince"}
+var notKept = []string{"Session.LastActivityAt", "Session.Exited", "Session.WaitTool", "Session.WaitTarget", "Session.WaitSince"}
 
 // fullSession is a session with every exported field set but those notKept
 // names, and running and stopped subagent IDs.
@@ -222,6 +222,39 @@ func TestSQLite_RoundTripRestored(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Timelines, wantTimelines) {
 		t.Errorf("timelines\n got %+v\nwant %+v", got.Timelines, wantTimelines)
+	}
+}
+
+// The store never keeps what a prompt waits on, its target least of all: the
+// target reaches no column, and none of the bytes the database writes to disk.
+func TestSQLite_NeverHoldsAToolTarget(t *testing.T) {
+	s, path := openStore(t)
+	const target = "…/harbor-api/memory/secret-plan.md"
+	session := fullSession(s1)
+	session.WaitTool, session.WaitTarget = "Edit", target
+	must(t, s.UpsertSession(t.Context(), session))
+	must(t, s.Close())
+
+	matches, err := filepath.Glob(path + "*") // the database and any WAL beside it
+	if err != nil {
+		t.Fatalf("glob the database files: %v", err)
+	}
+	for _, file := range matches {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("read %s: %v", file, err)
+		}
+		if strings.Contains(string(raw), target) || strings.Contains(string(raw), "secret-plan") {
+			t.Errorf("%s holds the target", file)
+		}
+	}
+
+	got := load(t, reopen(t, path), at(-3600))
+	if len(got.Sessions) != 1 {
+		t.Fatalf("restored %d sessions, want 1", len(got.Sessions))
+	}
+	if restored := got.Sessions[0]; restored.WaitTarget != "" || restored.WaitTool != "" {
+		t.Errorf("restored waitTool %q, target %q; want neither kept", restored.WaitTool, restored.WaitTarget)
 	}
 }
 

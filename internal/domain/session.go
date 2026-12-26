@@ -150,7 +150,7 @@ func applyOvertaken(s Session, h Hook) Session {
 		return s
 	}
 	then := rule(s, h)
-	s.WaitTool, s.WaitSince = then.WaitTool, then.WaitSince
+	s.WaitTool, s.WaitTarget, s.WaitSince = then.WaitTool, then.WaitTarget, then.WaitSince
 	return s
 }
 
@@ -203,7 +203,7 @@ func askUser(s Session, reason string, h Hook) Session {
 	if h.At.Before(s.unclearUntil) {
 		return s.forgetWait()
 	}
-	s.WaitTool, s.WaitSince = h.ToolName, h.At
+	s.WaitTool, s.WaitTarget, s.WaitSince = h.ToolName, h.ToolTarget, h.At
 	return s
 }
 
@@ -539,7 +539,7 @@ func (s Session) observed(at time.Time) Session {
 
 // forgetWait returns s with nothing known of what it waits on.
 func (s Session) forgetWait() Session {
-	s.WaitTool, s.WaitSince = "", time.Time{}
+	s.WaitTool, s.WaitTarget, s.WaitSince = "", "", time.Time{}
 	return s
 }
 

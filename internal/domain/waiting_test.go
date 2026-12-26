@@ -16,6 +16,12 @@ func permissionRequest(sec int, tool string) domain.Hook {
 	return h
 }
 
+func permissionRequestFor(sec int, tool, target string) domain.Hook {
+	h := permissionRequest(sec, tool)
+	h.ToolTarget = target
+	return h
+}
+
 func postToolUse(sec int, tool string) domain.Hook {
 	h := hook(sec, "PostToolUse")
 	h.ToolName = tool
@@ -105,32 +111,33 @@ func TestSession_AnOvertakenHookStillAnswersOrReplacesThePrompt(t *testing.T) {
 		tool  string
 		since time.Time
 	}{
-		"the next prompt":                    {[]domain.Event{permissionRequest(30, "Edit")}, "Edit", at(30)},
-		"a question":                         {[]domain.Event{preToolUse(30, "AskUserQuestion")}, "AskUserQuestion", at(30)},
-		"the tool's end":                     {[]domain.Event{postToolUse(30, "Bash")}, "", time.Time{}},
-		"the user's next prompt":             {[]domain.Event{hook(30, "UserPromptSubmit")}, "", time.Time{}},
-		"the end of the turn":                {[]domain.Event{hook(30, "Stop")}, "", time.Time{}},
-		"the end of the session":             {[]domain.Event{sessionEnd(30, "other")}, "", time.Time{}},
-		"a failed turn":                      {[]domain.Event{hook(30, "StopFailure")}, "", time.Time{}},
-		"a compaction":                       {[]domain.Event{hook(30, "PreCompact")}, "", time.Time{}},
-		"a notification that it is idle":     {[]domain.Event{notification(30, "idle_prompt")}, "", time.Time{}},
-		"a notification of another wait":     {[]domain.Event{notification(30, "elicitation_dialog")}, "", time.Time{}},
-		"another start of the session":       {[]domain.Event{hookFrom(0, sessionStart(30, "resume"))}, "", time.Time{}},
-		"a first start of the session":       {[]domain.Event{hookFrom(0, sessionStart(30, "startup"))}, "", time.Time{}},
-		"another process's prompt":           {[]domain.Event{hookFrom(newPID, permissionRequest(30, "Edit"))}, "", time.Time{}},
-		"another process's subagent":         {[]domain.Event{hookFrom(newPID, inSubagent(preToolUse(30, "Read")))}, "", time.Time{}},
-		"another process, before the prompt": {[]domain.Event{hookFrom(newPID, permissionRequest(15, "Edit"))}, "Bash", at(20)},
-		"the next prompt before the answer":  {[]domain.Event{permissionRequest(30, "Edit"), postToolUse(25, "Bash")}, "Edit", at(30)},
-		"the answer before the next prompt":  {[]domain.Event{postToolUse(25, "Bash"), permissionRequest(30, "Edit")}, "", time.Time{}},
-		"a prompt and its answer, reversed":  {[]domain.Event{postToolUse(35, "Edit"), hook(34, "Stop"), permissionRequest(30, "Edit")}, "", time.Time{}},
-		"a notification of the same wait":    {[]domain.Event{notification(26, "permission_prompt")}, "Bash", at(20)},
-		"an answer from before the prompt":   {[]domain.Event{postToolUse(15, "Bash"), hook(18, "Stop")}, "Bash", at(20)},
-		"the prompt itself, a second time":   {[]domain.Event{permissionRequest(20, "Bash")}, "Bash", at(20)},
-		"a subagent's prompt":                {[]domain.Event{inSubagent(permissionRequest(30, "Edit"))}, "", time.Time{}},
-		"a subagent's older prompt":          {[]domain.Event{inSubagent(permissionRequest(15, "Edit"))}, "Bash", at(20)},
-		"a tool that a subagent has used":    {[]domain.Event{inSubagent(postToolUse(30, "Bash"))}, "Bash", at(20)},
-		"a hook that says nothing about it":  {[]domain.Event{hook(30, "TeammateIdle")}, "Bash", at(20)},
-		"a compaction of the same process's": {[]domain.Event{sessionStart(30, "compact")}, "Bash", at(20)},
+		"the next prompt":                      {[]domain.Event{permissionRequest(30, "Edit")}, "Edit", at(30)},
+		"the next prompt, its process unnamed": {[]domain.Event{hookFrom(0, permissionRequest(30, "Edit"))}, "Edit", at(30)},
+		"a question":                           {[]domain.Event{preToolUse(30, "AskUserQuestion")}, "AskUserQuestion", at(30)},
+		"the tool's end":                       {[]domain.Event{postToolUse(30, "Bash")}, "", time.Time{}},
+		"the user's next prompt":               {[]domain.Event{hook(30, "UserPromptSubmit")}, "", time.Time{}},
+		"the end of the turn":                  {[]domain.Event{hook(30, "Stop")}, "", time.Time{}},
+		"the end of the session":               {[]domain.Event{sessionEnd(30, "other")}, "", time.Time{}},
+		"a failed turn":                        {[]domain.Event{hook(30, "StopFailure")}, "", time.Time{}},
+		"a compaction":                         {[]domain.Event{hook(30, "PreCompact")}, "", time.Time{}},
+		"a notification that it is idle":       {[]domain.Event{notification(30, "idle_prompt")}, "", time.Time{}},
+		"a notification of another wait":       {[]domain.Event{notification(30, "elicitation_dialog")}, "", time.Time{}},
+		"another start of the session":         {[]domain.Event{hookFrom(0, sessionStart(30, "resume"))}, "", time.Time{}},
+		"a first start of the session":         {[]domain.Event{hookFrom(0, sessionStart(30, "startup"))}, "", time.Time{}},
+		"another process's prompt":             {[]domain.Event{hookFrom(newPID, permissionRequest(30, "Edit"))}, "", time.Time{}},
+		"another process's subagent":           {[]domain.Event{hookFrom(newPID, inSubagent(preToolUse(30, "Read")))}, "", time.Time{}},
+		"another process, before the prompt":   {[]domain.Event{hookFrom(newPID, permissionRequest(15, "Edit"))}, "Bash", at(20)},
+		"the next prompt before the answer":    {[]domain.Event{permissionRequest(30, "Edit"), postToolUse(25, "Bash")}, "Edit", at(30)},
+		"the answer before the next prompt":    {[]domain.Event{postToolUse(25, "Bash"), permissionRequest(30, "Edit")}, "", time.Time{}},
+		"a prompt and its answer, reversed":    {[]domain.Event{postToolUse(35, "Edit"), hook(34, "Stop"), permissionRequest(30, "Edit")}, "", time.Time{}},
+		"a notification of the same wait":      {[]domain.Event{notification(26, "permission_prompt")}, "Bash", at(20)},
+		"an answer from before the prompt":     {[]domain.Event{postToolUse(15, "Bash"), hook(18, "Stop")}, "Bash", at(20)},
+		"the prompt itself, a second time":     {[]domain.Event{permissionRequest(20, "Bash")}, "Bash", at(20)},
+		"a subagent's prompt":                  {[]domain.Event{inSubagent(permissionRequest(30, "Edit"))}, "", time.Time{}},
+		"a subagent's older prompt":            {[]domain.Event{inSubagent(permissionRequest(15, "Edit"))}, "Bash", at(20)},
+		"a tool that a subagent has used":      {[]domain.Event{inSubagent(postToolUse(30, "Bash"))}, "Bash", at(20)},
+		"a hook that says nothing about it":    {[]domain.Event{hook(30, "TeammateIdle")}, "Bash", at(20)},
+		"a compaction of the same process's":   {[]domain.Event{sessionStart(30, "compact")}, "Bash", at(20)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := applyAll(asked, tc.late...)
@@ -298,6 +305,55 @@ func TestSession_LeavingNeedsYouClearsWhatItWaitedOn(t *testing.T) {
 	}
 }
 
+func TestSession_APermissionRequestRecordsItsTarget(t *testing.T) {
+	s := applyAll(working(), permissionRequestFor(20, "Edit", `…\memory\notes.md`))
+
+	assertWaitsOn(t, s, "Edit", at(20))
+	if s.WaitTarget != `…\memory\notes.md` {
+		t.Errorf("WaitTarget = %q, want the short target", s.WaitTarget)
+	}
+}
+
+func TestSession_ANewPromptReplacesItsTarget(t *testing.T) {
+	s := applyAll(working(),
+		permissionRequestFor(20, "Edit", "…/a/first.go"),
+		permissionRequestFor(30, "Write", "…/b/second.go"),
+	)
+	if s.WaitTarget != "…/b/second.go" {
+		t.Errorf("WaitTarget = %q, want the newest prompt's target", s.WaitTarget)
+	}
+
+	// A newer prompt that names no target clears the one before it, as it does
+	// the tool.
+	cleared := applyAll(working(),
+		permissionRequestFor(20, "Edit", "…/a/first.go"),
+		permissionRequest(30, "Bash"),
+	)
+	if cleared.WaitTarget != "" {
+		t.Errorf("WaitTarget = %q, want it cleared by a prompt with no target", cleared.WaitTarget)
+	}
+}
+
+func TestSession_LeavingNeedsYouClearsTheTarget(t *testing.T) {
+	asked := applyAll(working(), permissionRequestFor(20, "Edit", "…/memory/notes.md"))
+	if asked.WaitTarget == "" {
+		t.Fatal("the target was not recorded, so the test would prove nothing")
+	}
+	for name, event := range map[string]domain.Event{
+		"the tool ran":      hook(30, "PostToolUse"),
+		"the turn ended":    hook(30, "Stop"),
+		"the session ended": sessionEnd(30, "other"),
+		"another prompt":    permissionRequest(30, "Bash"),
+		"the process gone":  poll(30, "idle"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := domain.Apply(asked, event).WaitTarget; got != "" {
+				t.Errorf("WaitTarget = %q, want it cleared on leaving the prompt", got)
+			}
+		})
+	}
+}
+
 // A prompt is gone with the process that showed it, even where nothing told
 // that the process had ended.
 func TestSession_AnotherProcessWaitsOnNothingTheLastOneAsked(t *testing.T) {
@@ -385,6 +441,7 @@ func TestSession_ASubagentsPromptSetsNothing(t *testing.T) {
 			assertWaitsOnNothing(t, applyAll(working(), own, ask(30)), domain.StateNeedsYou)
 			assertWaitsOnNothing(t, applyAll(working(), own, ask(20), still), domain.StateNeedsYou)
 			assertWaitsOnNothing(t, applyAll(working(), ask(30), own, still), domain.StateNeedsYou)
+			assertWaitsOnNothing(t, applyAll(working(), ask(30), ask(10), own, still), domain.StateNeedsYou)
 			assertWaitsOnNothing(t, applyAll(working(), own, still, ask(30), permissionRequest(25, "Read")), domain.StateNeedsYou)
 
 			assertWaitsOn(t, applyAll(working(), ask(10), own, still), "Bash", at(20))

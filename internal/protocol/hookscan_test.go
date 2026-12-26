@@ -73,6 +73,11 @@ func oracle(input []byte) (in protocol.HookInput, ok bool) {
 			fields.Field(i).SetString("")
 		}
 	}
+	// The server keeps a tool_target only for a permission request, and only
+	// when it is a valid short target.
+	if in.HookEventName != "PermissionRequest" || !protocol.ValidTarget(in.ToolTarget) {
+		in.ToolTarget = ""
+	}
 	return in, true
 }
 
@@ -401,6 +406,12 @@ func TestReadHookInput_EmptiesFieldsTooLongForAPayload(t *testing.T) {
 			fields := reflect.ValueOf(in)
 			for i := range fields.NumField() {
 				got, name := fields.Field(i).String(), fields.Type().Field(i).Name
+				// ToolTarget has its own length and content rule, checked by
+				// TestReadHookInput_DropsAnOverlongOrControlTarget, so a value
+				// of this size never survives in it.
+				if name == "ToolTarget" {
+					continue
+				}
 				if tt.kept && got != tt.value {
 					t.Errorf("%s = %d bytes, want the %d byte value kept", name, len(got), len(tt.value))
 				}

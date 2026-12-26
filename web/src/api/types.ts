@@ -185,6 +185,13 @@ export type SessionView = {
    * waitSince is set: the prompt named no tool, or one too long to send.
    */
   readonly waitTool: string;
+  /**
+   * The short target of that prompt — what it is for, a file's name, a
+   * program's or a web host — or empty when it has none. Set and cleared with
+   * waitTool. The hook works it out from the tool's input, so it can hold
+   * anything; it is cut to length already, and rendered as plain text.
+   */
+  readonly waitTarget: string;
   readonly waitSince: Timestamp | null;
   readonly name: string;
   readonly project: string;

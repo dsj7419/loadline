@@ -144,6 +144,7 @@ const sessionView = shape<SessionView>({
   state: oneOf(sessionStates),
   waitReason: text,
   waitTool: text,
+  waitTarget: text,
   waitSince: nullable(timestamp),
   name: text,
   project: text,

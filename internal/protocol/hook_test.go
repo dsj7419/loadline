@@ -25,7 +25,7 @@ const (
 
 var allowlistedHookKeys = []string{
 	"session_id", "hook_event_name", "source", "reason", "notification_type",
-	"tool_name", "agent_id", "agent_type", "permission_mode", "cwd",
+	"tool_name", "agent_id", "agent_type", "permission_mode", "cwd", "tool_target",
 }
 
 func fixture(tb testing.TB, name string) []byte {
@@ -448,6 +448,7 @@ func TestHookEvent(t *testing.T) {
 		Reason:           "other",
 		NotificationType: "permission_prompt",
 		ToolName:         "Bash",
+		ToolTarget:       "git …",
 		AgentID:          "agent-1",
 		AgentType:        "Explore",
 		PermissionMode:   "plan",
@@ -469,6 +470,7 @@ func TestHookEvent(t *testing.T) {
 		Reason:           "other",
 		NotificationType: "permission_prompt",
 		ToolName:         "Bash",
+		ToolTarget:       "git …",
 		AgentID:          "agent-1",
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -495,5 +497,120 @@ func TestHookEvent_FromFixture(t *testing.T) {
 
 	if got.Name != "SessionEnd" || got.Reason != "prompt_input_exit" || got.Session != demoSession || got.PID != 0 {
 		t.Errorf("HookEvent() = %+v", got)
+	}
+}
+
+// The hook's reader works out the short target in the hook process, and the
+// rest of the tool's input, a 2 MiB content field among it, never leaves it.
+func TestReadClaudeHookInput_DerivesTheTargetAndDropsTheToolInput(t *testing.T) {
+	const content = 2 << 20
+	input := io.MultiReader(
+		strings.NewReader(`{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"Write","tool_input":{"file_path":"`),
+		strings.NewReader(`/work/harbor-api/memory/notes.md","content":"`),
+		&repeatReader{b: 'x', n: content},
+		strings.NewReader(`"}}`),
+	)
+
+	in, err := protocol.ReadClaudeHookInput(input)
+	if err != nil {
+		t.Fatalf("ReadClaudeHookInput: %v", err)
+	}
+
+	if in.ToolTarget != "…/memory/notes.md" {
+		t.Errorf("ToolTarget = %q, want the short target", in.ToolTarget)
+	}
+	out := marshal(t, in)
+	// The 2 MiB content, inside tool_input, is passed over, not kept: what is
+	// re-encoded is a handful of short fields, far smaller than the input, and
+	// names neither the tool's input nor the file path it held.
+	if len(out) > 4<<10 {
+		t.Errorf("re-encoded input is %d bytes, want the small kept fields, not the %d-byte content", len(out), content)
+	}
+	for _, dropped := range []string{"tool_input", "content", "file_path", `/work/harbor-api`} {
+		if strings.Contains(out, dropped) {
+			t.Errorf("the re-encoded input still holds %q: %.200s", dropped, out)
+		}
+	}
+}
+
+// A subagent's permission prompt carries an agent_id, and the dashboard never
+// shows it, so the hook works out no target for it even though it is a
+// permission request; the tool's input is still dropped.
+func TestReadClaudeHookInput_DerivesNoTargetForASubagentPrompt(t *testing.T) {
+	input := `{"session_id":"s","hook_event_name":"PermissionRequest","agent_id":"a1",` +
+		`"tool_name":"Write","tool_input":{"file_path":"/work/notes.md"}}`
+	in, err := protocol.ReadClaudeHookInput(strings.NewReader(input))
+	if err != nil || in.ToolTarget != "" {
+		t.Errorf("subagent prompt target = %q, %v; want none", in.ToolTarget, err)
+	}
+	if strings.Contains(marshal(t, in), "tool_input") {
+		t.Errorf("the re-encoded subagent input still holds tool_input")
+	}
+}
+
+// Claude Code might send its own tool_target; the hook derives its own and
+// never forwards the one it was sent.
+func TestReadClaudeHookInput_IgnoresATargetClaudeCodeSends(t *testing.T) {
+	derived := `{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"Read",` +
+		`"tool_target":"/injected/evil.sh","tool_input":{"file_path":"notes.md"}}`
+	if in, err := protocol.ReadClaudeHookInput(strings.NewReader(derived)); err != nil || in.ToolTarget != "notes.md" {
+		t.Errorf("ReadClaudeHookInput() target = %q, %v; want the derived notes.md", in.ToolTarget, err)
+	}
+
+	noInput := `{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"Read","tool_target":"/injected/evil.sh"}`
+	if in, err := protocol.ReadClaudeHookInput(strings.NewReader(noInput)); err != nil || in.ToolTarget != "" {
+		t.Errorf("ReadClaudeHookInput() target = %q, %v; want none, the sent one ignored", in.ToolTarget, err)
+	}
+}
+
+// A target is sent only for a permission request; no other event shows one.
+func TestReadClaudeHookInput_DerivesATargetOnlyForAPermissionRequest(t *testing.T) {
+	for _, event := range []string{"PreToolUse", "PostToolUse", "Notification", "Stop"} {
+		input := `{"session_id":"s","hook_event_name":"` + event + `","tool_name":"Write","tool_input":{"file_path":"notes.md"}}`
+		in, err := protocol.ReadClaudeHookInput(strings.NewReader(input))
+		if err != nil || in.ToolTarget != "" {
+			t.Errorf("%s target = %q, %v; want none", event, in.ToolTarget, err)
+		}
+		if strings.Contains(marshal(t, in), "tool_input") {
+			t.Errorf("%s re-encoded input still holds tool_input", event)
+		}
+	}
+}
+
+// The hook sends a target only for a permission request, so the server keeps
+// one only there; a target on any other event is forged or from another
+// version, and is dropped.
+func TestReadHookInput_DropsATargetOnANonPermissionEvent(t *testing.T) {
+	for _, event := range []string{"PreToolUse", "PostToolUse", "Notification", "Stop", "SessionStart"} {
+		raw := `{"session_id":"s","hook_event_name":"` + event + `","tool_target":"…/memory/notes.md"}`
+		in, err := protocol.ReadHookInput(strings.NewReader(raw))
+		if err != nil || in.ToolTarget != "" {
+			t.Errorf("%s target = %q, %v; want none", event, in.ToolTarget, err)
+		}
+	}
+}
+
+// The server re-checks the target it is sent, and keeps only a valid one.
+func TestReadHookInput_DropsAnOverlongOrControlTarget(t *testing.T) {
+	bu := string([]byte{'\\', 'u'})
+	for name, tc := range map[string]struct {
+		target string
+		want   string
+	}{
+		"a short target":     {`…/memory/notes.md`, "…/memory/notes.md"},
+		"129 runes":          {strings.Repeat("a", 129), ""},
+		"a control sequence": {bu + "001b[2K", ""},
+		"a format character": {bu + "202e", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw := `{"session_id":"s","hook_event_name":"PermissionRequest","tool_target":"` + tc.target + `"}`
+			in, err := protocol.ReadHookInput(strings.NewReader(raw))
+			if err != nil {
+				t.Fatalf("ReadHookInput: %v", err)
+			}
+			if in.ToolTarget != tc.want {
+				t.Errorf("ToolTarget = %q, want %q", in.ToolTarget, tc.want)
+			}
+		})
 	}
 }

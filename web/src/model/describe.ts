@@ -38,17 +38,24 @@ const timeVerbs: Readonly<Record<SessionState, { readonly verb: string; readonly
 const questionTool = 'AskUserQuestion';
 
 /**
- * What a session that needs the user is waiting on: the tool it asks about
- * (Edit), a question when it asks one, or the wait reason when it names no
- * tool. Empty when it can name nothing — the row then shows only how long it
- * has waited, with no invented placeholder. The tool is the server's or an MCP
- * server's own text, so whoever shows it must render it as plain text.
+ * What a session that needs the user is waiting on: the tool it asks about and
+ * the short target that tool is for (Edit …/tracker/view.go), the tool alone
+ * when the prompt names no target, a question when it asks one, or the wait
+ * reason when it names no tool. Empty when it can name nothing — the row then
+ * shows only how long it has waited, with no invented placeholder. The tool is
+ * Claude Code's or an MCP server's own text, and the target is worked out from
+ * the tool's input, so whoever shows them must render them as plain text.
  */
 export function waitingOn(session: SessionView): string {
   if (session.waitTool === questionTool) {
     return 'a question';
   }
-  return session.waitTool !== '' ? session.waitTool : session.waitReason;
+  // A target without a tool cannot come from the hook, which derives one only
+  // beside a tool, so a tool-less prompt is named by its reason alone.
+  if (session.waitTool === '') {
+    return session.waitReason;
+  }
+  return session.waitTarget !== '' ? `${session.waitTool} ${session.waitTarget}` : session.waitTool;
 }
 
 const idLength = 8;

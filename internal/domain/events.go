@@ -12,6 +12,10 @@ type Event interface {
 // other strings are the hook's source, reason, notification_type, tool_name
 // and agent_id fields, empty when the payload has none. PID is the Claude
 // process ID, zero when unknown.
+//
+// ToolTarget is the short target of a permission prompt, the hook's own
+// derivation of what the prompt is for (a file's name, a program's name or a
+// web host); empty for every other event. It is never written to disk.
 type Hook struct {
 	At      time.Time
 	Dir     ConfigDir
@@ -19,7 +23,7 @@ type Hook struct {
 	PID     int
 	Name    string
 
-	Source, Reason, NotificationType, ToolName, AgentID string
+	Source, Reason, NotificationType, ToolName, ToolTarget, AgentID string
 }
 
 // Poll is the session's entry in `claude agents --json`. PID and Status
