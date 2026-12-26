@@ -117,16 +117,18 @@ func fullAccount(dir domain.ConfigDir) domain.Account {
 	}
 }
 
-// notKept are the fields of a session that the history leaves out. The tracker
-// works out the last activity and the exit from the others when it restores the
-// session; what the session waits on stays unknown until it asks again.
-var notKept = []string{"Session.LastActivityAt", "Session.Exited", "Session.WaitTool", "Session.WaitTarget", "Session.WaitSince"}
+// notKept are the fields of a session that the history leaves out. The name is
+// never written to disk: it may be a title summarized from the user's first
+// prompt. The tracker works out the last activity and the exit from the others
+// when it restores the session; what the session waits on stays unknown until
+// it asks again.
+var notKept = []string{"Session.Name", "Session.LastActivityAt", "Session.Exited", "Session.WaitTool", "Session.WaitTarget", "Session.WaitSince"}
 
 // fullSession is a session with every exported field set but those notKept
 // names, and running and stopped subagent IDs.
 func fullSession(id domain.SessionID) domain.Session {
 	s := domain.Session{
-		ID: id, Dir: dirA, Kind: domain.KindBackground, PID: 4242, Name: "copper-lantern",
+		ID: id, Dir: dirA, Kind: domain.KindBackground, PID: 4242,
 		ProjectDir: "/work/copper-lantern",
 		State:      domain.StateNeedsYou, WaitReason: "permission prompt", EndReason: "resume",
 		StateAt: at(-60), StartedAt: at(-7200), LastSeenAt: at(-5), LastStatusAt: at(-10), EndedAt: at(-3600),

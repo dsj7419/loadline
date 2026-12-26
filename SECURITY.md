@@ -12,10 +12,12 @@ Fixes go into the latest release only.
 ## Threat model
 
 Loadline runs on one computer, for the user who installed it. It holds metadata about that user's
-Claude Code sessions (account emails and plans, session names, project paths, models, token counts,
-costs and states), the ingest token, and the edits it made to Claude Code's settings. It never holds
-prompts, responses, tool output, file contents or credentials. Of a tool's input it holds only the
-short form of a waiting permission prompt that README describes, in memory, and never on disk.
+Claude Code sessions (account emails and plans, project paths, models, token counts, costs and
+states), the ingest token, and the edits it made to Claude Code's settings. It never holds prompts,
+responses, tool output, file contents or credentials. Two things that can say something about a
+prompt or a tool's input it holds in memory only, never on disk: a session's name, which Claude Code
+makes from your first prompt when you give none, and the short form of a waiting permission prompt
+that README describes.
 
 There is one exception. `loadline accounts add` takes the MCP servers, which can hold keys and
 tokens, out of the main account's `.claude.json`. Before and after it copies them, it also reads the

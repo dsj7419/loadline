@@ -57,6 +57,9 @@ func (s *instance) openHistory(ctx context.Context, retentionDays int) *history 
 		warnHistoryOff(s.log, err)
 		return nil
 	}
+	if err := db.Rebuild(ctx); err != nil && !causedByStop(ctx, err) {
+		s.log.Warn("session names that an earlier version stored may still be on disk; the next start tries again to remove them", "err", err)
+	}
 	return &history{
 		path:      path,
 		db:        db,

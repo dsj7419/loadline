@@ -201,13 +201,15 @@ func whyDone(ctx context.Context, err error) error {
 }
 
 const (
+	// The session's name is left out: when the user gave none, it is a title
+	// Claude Code writes from their first prompt, and no prompt goes to disk.
 	upsertSessionSQL = `INSERT INTO sessions (
-		id, dir, kind, pid, name, project_dir, state, wait_reason, end_reason,
+		id, dir, kind, pid, project_dir, state, wait_reason, end_reason,
 		state_at, started_at, last_seen_at, last_status_at, ended_at,
 		lost, subagents, subagent_ids, metrics_json
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (id) DO UPDATE SET
-		dir = excluded.dir, kind = excluded.kind, pid = excluded.pid, name = excluded.name,
+		dir = excluded.dir, kind = excluded.kind, pid = excluded.pid,
 		project_dir = excluded.project_dir, state = excluded.state, wait_reason = excluded.wait_reason,
 		end_reason = excluded.end_reason, state_at = excluded.state_at, started_at = excluded.started_at,
 		last_seen_at = excluded.last_seen_at, last_status_at = excluded.last_status_at,
@@ -282,7 +284,7 @@ func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx, upsertSessionSQL,
-		s.ID, s.Dir, kind, s.PID, s.Name, s.ProjectDir, state, s.WaitReason, s.EndReason,
+		s.ID, s.Dir, kind, s.PID, s.ProjectDir, state, s.WaitReason, s.EndReason,
 		millis(s.StateAt), millis(s.StartedAt), millis(s.LastSeenAt), millis(s.LastStatusAt), millis(s.EndedAt),
 		s.Lost, s.Subagents, subagentIDs, metrics,
 	); err != nil {
@@ -383,7 +385,7 @@ const (
 	loadAccountsSQL = selectAccountsSQL + `ORDER BY dir`
 
 	selectSessionsSQL = `SELECT
-		id, dir, kind, pid, name, project_dir, state, wait_reason, end_reason,
+		id, dir, kind, pid, project_dir, state, wait_reason, end_reason,
 		state_at, started_at, last_seen_at, last_status_at, ended_at,
 		lost, subagents, subagent_ids, metrics_json
 	FROM sessions `
@@ -533,7 +535,7 @@ func (l *loader) sessions(ctx context.Context, query string, args ...any) ([]dom
 		var s domain.Session
 		var kind, state, subagentIDs, metrics string
 		var stateAt, startedAt, lastSeenAt, lastStatusAt, endedAt sql.NullInt64
-		if err := rows.Scan(&s.ID, &s.Dir, &kind, &s.PID, &s.Name, &s.ProjectDir, &state, &s.WaitReason, &s.EndReason,
+		if err := rows.Scan(&s.ID, &s.Dir, &kind, &s.PID, &s.ProjectDir, &state, &s.WaitReason, &s.EndReason,
 			&stateAt, &startedAt, &lastSeenAt, &lastStatusAt, &endedAt,
 			&s.Lost, &s.Subagents, &subagentIDs, &metrics); err != nil {
 			return err
