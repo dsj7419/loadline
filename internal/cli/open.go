@@ -13,7 +13,6 @@ import (
 	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/timer"
-	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -107,7 +106,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 			return fail(stdio, fmt.Errorf("%w; run loadline serve to see why", err))
 		}
 	}
-	if client.Token, err = token.Ensure(o.Paths.TokenFile); err != nil {
+	if client.Token, err = clientToken(ctx, client, o.Paths.TokenFile, cfg.Port); err != nil {
 		return fail(stdio, err)
 	}
 	// Before the login code is asked for, so that none of the minute it is

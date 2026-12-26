@@ -2,10 +2,8 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"runtime"
 	"strings"
@@ -14,7 +12,6 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/serverctl"
-	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -54,8 +51,8 @@ func runStopCommand(ctx context.Context, args []string, stdio IO, platform confi
 	// Read, never created: a server started later would take a token that
 	// no hook holds. Without one, a server that answers is another
 	// installation's.
-	tok, err := token.Read(paths.TokenFile)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	tok, err := readOptionalToken(paths.TokenFile)
+	if err != nil {
 		return fail(stdio, err)
 	}
 

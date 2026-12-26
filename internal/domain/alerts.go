@@ -271,11 +271,18 @@ func accountLabel(a Account) string {
 // shortIDLength is how much of a session ID names a session that has no name.
 const shortIDLength = 8
 
+// ShortSessionID is the first shortIDLength runes of a session ID, used to
+// name a session that has no name. It counts runes, never bytes, so a
+// multi-byte rune is never cut in half.
+func ShortSessionID(id SessionID) string {
+	runes := []rune(string(id))
+	return string(runes[:min(len(runes), shortIDLength)])
+}
+
 // sessionLabel is the session's name, or else the start of its ID.
 func sessionLabel(s Session) string {
 	if s.Name != "" {
 		return s.Name
 	}
-	id := []rune(string(s.ID))
-	return string(id[:min(len(id), shortIDLength)])
+	return ShortSessionID(s.ID)
 }

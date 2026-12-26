@@ -13,7 +13,6 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/termtext"
-	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -24,8 +23,6 @@ const (
 	// maxSnapshot is the largest snapshot status reads, far more than the
 	// sessions of any machine make.
 	maxSnapshot = 32 << 20
-	// shortIDLength is how much of an unnamed session's ID the table shows.
-	shortIDLength = 8
 	// absent fills a cell that has nothing to show.
 	absent = "-"
 )
@@ -72,7 +69,7 @@ func RunStatus(ctx context.Context, stdio IO, platform config.Platform) int {
 		_, _ = io.WriteString(stdio.Err, "loadline is not running\n")
 		return exitFailure
 	}
-	if client.Token, err = token.Ensure(paths.TokenFile); err != nil {
+	if client.Token, err = clientToken(ctx, client, paths.TokenFile, cfg.Port); err != nil {
 		return fail(stdio, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
@@ -141,11 +138,7 @@ func sessionCell(s tracker.SessionView) string {
 	if s.Name != "" {
 		return s.Name
 	}
-	id := string(s.ID)
-	if len(id) > shortIDLength {
-		return id[:shortIDLength]
-	}
-	return orAbsent(id)
+	return orAbsent(domain.ShortSessionID(s.ID))
 }
 
 func contextCell(s tracker.SessionView) string {
