@@ -54,9 +54,7 @@ func TestServe_PrunesTheHistoryAtStartupAndDaily(t *testing.T) {
 	history := f.openHistory()
 	for _, age := range []time.Duration{25 * time.Hour, 23 * time.Hour} {
 		call := domain.APIRequest{At: t0.Add(-age), Session: "s1", Model: "claude-opus-5-5", CostUSD: 1}
-		if err := history.AddUsage(t.Context(), f.defaultDir(), call); err != nil {
-			t.Fatalf("AddUsage: %v", err)
-		}
+		cli.Record(t, history, func(r tracker.Recorder) { r.UsageRecorded(f.defaultDir(), call, nil) })
 	}
 
 	f.start()
@@ -76,9 +74,7 @@ func TestServe_KeepsTheHistoryForARetentionTooLongToCount(t *testing.T) {
 	f.writeConfig(`{"retentionDays": 106752, "idleExitMinutes": 0}`)
 	history := f.openHistory()
 	call := domain.APIRequest{At: t0.Add(-25 * time.Hour), Session: "s1", Model: "claude-opus-5-5", CostUSD: 1}
-	if err := history.AddUsage(t.Context(), f.defaultDir(), call); err != nil {
-		t.Fatalf("AddUsage: %v", err)
-	}
+	cli.Record(t, history, func(r tracker.Recorder) { r.UsageRecorded(f.defaultDir(), call, nil) })
 
 	f.start()
 	f.waitArmed(24 * time.Hour)
@@ -199,9 +195,7 @@ func TestServe_RestoresAConfiguredAccount(t *testing.T) {
 	b := f.dir(".claude-b")
 	f.writeConfig(`{"accounts":[{"configDir":"~/.claude-b","label":"B"}]}`)
 	kept := domain.Account{Dir: b, Email: "b@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription}
-	if err := f.openHistory().UpsertAccount(t.Context(), kept); err != nil {
-		t.Fatalf("UpsertAccount: %v", err)
-	}
+	cli.Record(t, f.openHistory(), func(r tracker.Recorder) { r.AccountChanged(kept, nil) })
 	f.start()
 
 	a, ok := accountByDir(f.snapshot(), b)
@@ -216,9 +210,7 @@ func TestServe_RestoresAroundARowItCannotRead(t *testing.T) {
 	history := f.openHistory()
 	for _, id := range []domain.SessionID{"kept", "damaged"} {
 		s := domain.NewSession(id, f.defaultDir(), t0.Add(-time.Minute))
-		if err := history.UpsertSession(t.Context(), s); err != nil {
-			t.Fatalf("UpsertSession: %v", err)
-		}
+		cli.Record(t, history, func(r tracker.Recorder) { r.SessionChanged(s) })
 	}
 	raw, err := sql.Open("sqlite", f.paths.DBFile)
 	if err != nil {
@@ -262,25 +254,24 @@ func (f *serveFixture) execHistory(statements string) {
 // before the retention, and what its value per percent is counted from.
 func (f *serveFixture) keepAccountAndSession() {
 	f.t.Helper()
-	dir, ctx := f.defaultDir(), f.t.Context()
+	dir := f.defaultDir()
 	history := f.openHistory()
 	session := domain.NewSession("s1", dir, t0.Add(-2*time.Hour))
 	session.State, session.StateAt, session.LastSeenAt, session.Subagents = domain.StateWorking, t0.Add(-time.Hour), t0.Add(-time.Hour), 2
 	session = session.WithSubagentIDs(domain.SubagentIDs{Running: []string{"agent-1", "agent-2"}})
-	errs := []error{
-		history.UpsertAccount(ctx, domain.Account{Dir: dir, Email: "kept@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription}),
-		history.UpsertSession(ctx, session),
-	}
-	for _, age := range []time.Duration{40 * 24 * time.Hour, time.Hour} {
-		at := t0.Add(-age)
-		errs = append(errs,
-			history.AddLimitSample(ctx, dir, domain.Limits{SevenDay: &domain.Window{UsedPct: 40}, ObservedAt: at}),
-			history.AddUsage(ctx, dir, domain.APIRequest{At: at, Session: "s1", Model: "claude-opus-5-5", CostUSD: 0.25}))
-	}
+	cli.Record(f.t, history, func(r tracker.Recorder) {
+		r.AccountChanged(domain.Account{Dir: dir, Email: "kept@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription}, nil)
+		r.SessionChanged(session)
+		for _, age := range []time.Duration{40 * 24 * time.Hour, time.Hour} {
+			at := t0.Add(-age)
+			r.LimitSampled(dir, domain.Limits{SevenDay: &domain.Window{UsedPct: 40}, ObservedAt: at})
+			r.UsageRecorded(dir, domain.APIRequest{At: at, Session: "s1", Model: "claude-opus-5-5", CostUSD: 0.25}, nil)
+		}
+	})
 	reading := domain.Sample{At: t0.Add(-time.Hour), UsedPct: 40, ResetsAt: t0.Add(48 * time.Hour)}
 	base := tracker.ValueBase{Reading: reading, SpendUSD: 0.25, Latest: tracker.CountedReading{At: reading.At, FreshAs: reading.At, UsedPct: 40}}
 	cli.KeepValueBase(f.t, history, dir, base)
-	if err := errors.Join(append(errs, history.Close())...); err != nil {
+	if err := history.Close(); err != nil {
 		f.t.Fatalf("keep a history: %v", err)
 	}
 }
@@ -372,7 +363,8 @@ func (f *serveFixture) keepOldFailure() domain.Session {
 	s.Kind, s.PID, s.State, s.StateAt, s.LastSeenAt = domain.KindBackground, 4242, domain.StateError, t0.Add(-48*time.Hour), t0.Add(-48*time.Hour)
 	s.Metrics = domain.Metrics{ContextPct: 90, CostUSD: 3}
 	history := f.openHistory()
-	if err := errors.Join(history.UpsertSession(f.t.Context(), s), history.Close()); err != nil {
+	cli.Record(f.t, history, func(r tracker.Recorder) { r.SessionChanged(s) })
+	if err := history.Close(); err != nil {
 		f.t.Fatalf("keep a failed session: %v", err)
 	}
 	return s

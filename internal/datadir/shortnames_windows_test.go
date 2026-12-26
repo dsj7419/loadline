@@ -49,7 +49,7 @@ func TestSecure_TakesADataDirectoryGivenThroughAShortName(t *testing.T) {
 	alias, _ := shortAlias(t, top)
 	home := filepath.Join(alias, "loadline")
 
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure(%s): %v", home, err)
 	}
 
@@ -99,7 +99,7 @@ func TestSecure_ReportsWhereADataDirectoryGivenThroughAShortNameReallyIs(t *test
 	fspermtest.Junction(t, local, target)
 	home := filepath.Join(local, "loadline")
 
-	err := datadir.Secure(home, top)
+	err := secured(home, top)
 
 	if err == nil {
 		t.Fatalf("Secure(%s) succeeded, want it refused: %s lets others empty it", home, holder)
@@ -138,7 +138,7 @@ func TestSecure_RefusesALinkInADataDirectoryGivenThroughAShortName(t *testing.T)
 	bin := filepath.Join(home, "bin")
 	fspermtest.Junction(t, bin, theirs)
 
-	err := datadir.Secure(home, top)
+	err := secured(home, top)
 
 	want := bin + " is a link"
 	if err == nil || !strings.HasPrefix(err.Error(), want) {

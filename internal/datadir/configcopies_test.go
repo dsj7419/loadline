@@ -58,7 +58,7 @@ func steps(t *testing.T, home, top string) map[string]string {
 		run  func() error
 	}{
 		{"Verify", func() error { return datadir.Verify(home, top) }},
-		{"Secure", func() error { return datadir.Secure(home, top) }},
+		{"Secure", func() error { return secured(home, top) }},
 		{"Make", func() error { return datadir.Make(home) }},
 	} {
 		said[step.name] = ""

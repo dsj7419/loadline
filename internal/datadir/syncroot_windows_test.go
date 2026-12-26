@@ -85,7 +85,7 @@ func TestSecure_RefusesADataDirectoryInsideASyncRoot(t *testing.T) {
 	}
 	before := fspermtest.AccessList(t, dir)
 
-	err := Secure(dir, root)
+	err := secured(dir, root)
 
 	assertSynced(t, "Secure", errorText(err), dir, root)
 	if after := fspermtest.AccessList(t, dir); !after.Equal(before) {
@@ -198,7 +198,7 @@ func TestSecure_AcceptsADataDirectoryWhenTheSyncRootQuestionFails(t *testing.T) 
 		}
 	}
 	replaceSyncRoot(t, answering(true, nil))
-	if err := Secure(dir, top); err == nil || !slices.Contains(asked, dir) {
+	if err := secured(dir, top); err == nil || !slices.Contains(asked, dir) {
 		t.Fatalf("Secure = %v, having asked about %q; want it refused for a positive answer about %s, or the test proves nothing", err, asked, dir)
 	}
 
@@ -210,7 +210,7 @@ func TestSecure_AcceptsADataDirectoryWhenTheSyncRootQuestionFails(t *testing.T) 
 		{"the answer is no", answering(false, nil)},
 	} {
 		replaceSyncRoot(t, tt.answer)
-		if err := Secure(dir, top); err != nil {
+		if err := secured(dir, top); err != nil {
 			t.Errorf("%s: Secure = %v; want the data directory taken", tt.name, err)
 		}
 	}
@@ -231,7 +231,7 @@ func TestSecure_NamesTheSyncRootOnlyWhenItIsFound(t *testing.T) {
 	} {
 		replaceSyncRoot(t, func(string) (string, string, bool, error) { return tt.root, testProvider, true, nil })
 
-		if err := Secure(dir, top); errorText(err) != tt.want {
+		if err := secured(dir, top); errorText(err) != tt.want {
 			t.Errorf("Secure, with the root named %q = %v; want %q", tt.root, err, tt.want)
 		}
 	}

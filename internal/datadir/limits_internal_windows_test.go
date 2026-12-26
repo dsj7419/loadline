@@ -20,7 +20,7 @@ func lockedOutDir(t *testing.T, sddl string) (dir, top string) {
 		t.Fatal(err)
 	}
 	dir = filepath.Join(top, "loadline")
-	if err := Secure(dir, top); err != nil {
+	if err := secured(dir, top); err != nil {
 		t.Fatal(err)
 	}
 	fspermtest.SetAccessListAsIs(t, dir, sddl)
@@ -84,7 +84,7 @@ func TestSecure_RefusesALockedDataDirectoryItCannotChange(t *testing.T) {
 			want := dir + " keeps you out, and Loadline cannot let you back in without widening who else may use it; " +
 				tt.says + ": " + takeOverOfferTwoCommands(dir)
 
-			for step, err := range map[string]error{"Secure": Secure(dir, top), "Make": Make(dir), "Verify": Verify(dir, top)} {
+			for step, err := range map[string]error{"Secure": secured(dir, top), "Make": Make(dir), "Verify": Verify(dir, top)} {
 				if err == nil || err.Error() != want {
 					t.Errorf("%s = %v, want %q", step, err, want)
 				}
@@ -120,7 +120,7 @@ func TestSecure_RefusesADataDirectoryItMayListButNotChange(t *testing.T) {
 			want := dir + ` cannot be made private, since you may not change who may use it; it belongs to BUILTIN\Administrators: ` +
 				takeOverOfferTwoCommands(dir)
 
-			for step, err := range map[string]error{"Secure": Secure(dir, top), "Make": Make(dir), "Verify": Verify(dir, top)} {
+			for step, err := range map[string]error{"Secure": secured(dir, top), "Make": Make(dir), "Verify": Verify(dir, top)} {
 				if err == nil || err.Error() != want {
 					t.Errorf("%s = %v, want %q", step, err, want)
 				}
@@ -144,12 +144,12 @@ func TestSecure_TakesAPrivateDataDirectoryItMayNotChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(top, "loadline")
-	if err := Secure(dir, top); err != nil {
+	if err := secured(dir, top); err != nil {
 		t.Fatal(err)
 	}
 	listsUnchangeable(t)
 
-	for step, err := range map[string]error{"Secure": Secure(dir, top), "Make": Make(dir), "Verify": Verify(dir, top)} {
+	for step, err := range map[string]error{"Secure": secured(dir, top), "Make": Make(dir), "Verify": Verify(dir, top)} {
 		if err != nil {
 			t.Errorf("%s = %v, want the private data directory taken", step, err)
 		}
@@ -167,7 +167,7 @@ func TestSecure_TakesPrivateFilesOfLoadlinesItMayNotChange(t *testing.T) {
 	}
 	listsUnchangeable(t)
 
-	for step, err := range map[string]error{"Secure": Secure(dir, filepath.Dir(dir)), "Verify": Verify(dir, filepath.Dir(dir))} {
+	for step, err := range map[string]error{"Secure": secured(dir, filepath.Dir(dir)), "Verify": Verify(dir, filepath.Dir(dir))} {
 		if err != nil {
 			t.Errorf("%s = %v, want the private files taken", step, err)
 		}
