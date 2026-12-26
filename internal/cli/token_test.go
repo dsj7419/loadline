@@ -423,6 +423,9 @@ func TestTokenRotate_StartsNoServerWhenNoneWasRunning(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
 	}
+	if !strings.Contains(got.stdout, "Every dashboard sign-in made with the old one has ended") {
+		t.Errorf("stdout = %q, want the success sentence", got.stdout)
+	}
 	newTok := readTokenFile(t, home)
 	if newTok == oldHeaderToken || !is64Hex(newTok) {
 		t.Errorf("token file holds %q, want a new token", newTok)

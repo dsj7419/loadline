@@ -89,9 +89,7 @@ func (r rotation) look(ctx context.Context, newClient, oldClient forward.Client)
 }
 
 // classifyToken asks a Loadline server what it makes of the new token, and of
-// the old when it refuses the new: the new token taken is the goal, the old
-// taken that it is still on the old token, both refused another installation's,
-// and no clear answer unclear.
+// the old when it refuses the new.
 func (r rotation) classifyToken(ctx context.Context, newClient, oldClient forward.Client) portState {
 	switch serverctl.AskToken(ctx, newClient) {
 	case serverctl.TokenTaken:
@@ -124,23 +122,16 @@ func (r rotation) restart(ctx context.Context, client forward.Client) {
 	}
 }
 
-// restartStopped starts the server again after rotate stopped one but could not
-// change the token, so stopping leaves the port no barer than it found it. The
-// token is unchanged, so a server that answers is rightly on the old one;
-// settle, not this, guards the token after a swap. Elevated, or where a session
-// already started one, it starts none.
+// restartStopped puts the server back after rotate stopped one but could not
+// change the token, so stopping leaves the port no barer than it found it. A
+// server already answers when a session started one meanwhile; otherwise
+// restart starts the installed one, or notes why it could not.
 func (r rotation) restartStopped(ctx context.Context) {
-	if isElevated() {
-		r.out.printf("This shell is elevated, so the server was not started again; run loadline open from a normal shell.\n")
-		return
-	}
 	client := forward.Client{BaseURL: wire.BaseURL(r.port), HealthTimeout: serverHealthTimeout}
 	if _, answers := client.ServerInfo(ctx); answers {
 		return
 	}
-	if err := r.startInstalled(ctx, client); err != nil {
-		r.out.printf("The server did not start again: %v; run loadline open.\n", err)
-	}
+	r.restart(ctx, client)
 }
 
 // startInstalled starts the installed server on the configured port and waits

@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
@@ -73,14 +73,12 @@ func runTokenRotate(ctx context.Context, args []string, stdio IO, platform confi
 	}
 
 	out := &printer{w: stdio.Out}
-	// Secure ends in Make, which would create the data directory; there is
-	// nothing to rotate without one, so only secure one that already exists.
-	if _, statErr := os.Stat(paths.DataDir); statErr == nil {
-		dropped, err := secureDataDir(paths.DataDir)
-		noteDroppedSpoolEvents(out, dropped)
-		if err != nil {
-			return out.exit(stdio, fail(stdio, err))
-		}
+	note, err := datadir.SecureIfPresent(paths.DataDir, trustFrom)
+	if note != "" {
+		out.printf("%s\n", note)
+	}
+	if err != nil {
+		return out.exit(stdio, fail(stdio, err))
 	}
 
 	// Read for the stop that follows; the swap reads the token again under the
@@ -264,14 +262,10 @@ func leafCause(err error) string {
 	}
 }
 
-// report prints what rotate changed and, for any file it could not, the reason
-// and how to finish. It claims that every sign-in has ended only when left is
-// nil: that it is certain the port now serves the new token, or holds nothing.
-// Otherwise left says a server on the port still serves the old token, or
-// belongs to another installation, which it prints instead. It exits non-zero
-// when a file was left behind or left is set: the token has changed, so the
-// rest must be put right by hand. Those lines go to stderr before the exit, so
-// they show even when stdout cannot be written.
+// report prints what rotate changed, and for any file it could not the reason
+// and how to finish. It claims every sign-in has ended only when left is nil;
+// otherwise it prints left, the reason it is not certain, on stderr and exits
+// non-zero, as it also does when a settings file was left behind.
 func (r rotation) report(results []fileResult, left error) int {
 	if left == nil {
 		r.out.printf("Changed the ingest token. Every dashboard sign-in made with the old one has ended: run loadline open to sign in again.\n")

@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -593,17 +592,11 @@ func checkFeeds(ctx context.Context, client forward.Client, now time.Time, token
 	}, serverctl.TokenTaken
 }
 
-// refusedToken reports whether err is a server's refusal of the token.
-func refusedToken(err error) bool {
-	refused, ok := errors.AsType[*forward.StatusError](err)
-	return ok && refused.Code == http.StatusUnauthorized
-}
-
 // unreadable is the feed check when the server would not give the doctor
 // the state it reads. A server that refuses the token in tokenFile holds
 // another one, most likely because it started before the file was replaced.
 func unreadable(what string, err error, tokenFile string) Check {
-	if refusedToken(err) {
+	if serverctl.TokenAnswerOf(err) == serverctl.TokenRefused {
 		return Check{
 			Name:   "feeds",
 			Status: Fail,

@@ -92,3 +92,27 @@ func TestTokenRotate_OldTokenErrorWithoutARecord(t *testing.T) {
 		t.Errorf("oldTokenError = %q, named a process though none is recorded", got)
 	}
 }
+
+// A record for a server on another port is not the one that answers rotate's
+// port, so the warning uses the generic form instead of naming that process.
+func TestTokenRotate_OldTokenErrorWithARecordOnAnotherPort(t *testing.T) {
+	const port = 54321 // rotate's port; never contacted
+	lockPath := filepath.Join(t.TempDir(), "server.lock")
+	lock, err := serverlock.Acquire(context.Background(), lockPath, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lock.Release() })
+	if err := lock.Record(serverlock.Holder{Port: port + 1, PID: os.Getpid()}); err != nil {
+		t.Fatal(err)
+	}
+
+	r := rotation{paths: config.Paths{ServerLock: lockPath}, port: port}
+	got := r.oldTokenError().Error()
+	if !strings.Contains(got, "end that process") {
+		t.Errorf("oldTokenError = %q, want the generic end-the-process message", got)
+	}
+	if strings.Contains(got, "end its process") {
+		t.Errorf("oldTokenError = %q, named a process recorded for another port", got)
+	}
+}
