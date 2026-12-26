@@ -159,18 +159,12 @@ func TestSecure_RefusesADataDirectoryADenyEntryKeepsLocked(t *testing.T) {
 	}
 }
 
-// rotateTokenAdvice ends the reset advice when the folder above a locked data
-// directory lets other users in: a reset there clears the denial but leaves
-// the directory open to them, so whoever read the token is assumed to have it.
 const rotateTokenAdvice = ", then loadline token rotate with the same --config-dir flags as install, " +
 	"since whoever it let in may have read the token"
 
-// A denial the user may take off keeps them out of a data directory. Where the
-// folder above lets every signed-in user modify what it holds, as a second
-// drive's root does, the reset that clears the denial would let them into the
-// directory too, so the refusal goes on to say the token must be changed.
-// Where the folder above is private, the reset lets in nobody else and the
-// refusal stays as it is.
+// A reset gives a folder what the one above passes down. The root of a second
+// drive passes the right to modify to every signed-in user, who could then
+// read the token.
 func TestSecure_AdvisesRotatingTheTokenWhenAResetWouldWidenAccess(t *testing.T) {
 	for name, tt := range map[string]struct {
 		top    func(*testing.T) string

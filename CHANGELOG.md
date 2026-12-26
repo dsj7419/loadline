@@ -49,11 +49,9 @@ All notable changes to Loadline are recorded here. The format follows
 - When the data directory or a settings file lets other users in, `loadline doctor` and the server's
   refusal now add that, once it is made private again, you should run `loadline token rotate`, since
   whoever it let in may have read the token. (#63)
-- When you are locked out of a data directory under a folder that lets other users in, the reset that
-  `loadline install`, the server and `loadline doctor` tell you to run would let them into the
-  directory too, so the advice now adds that you should then run `loadline token rotate`, since
-  whoever it let in may have read the token. Under a folder that keeps others out, it is unchanged.
-  (#63)
+- On Windows, the advice for a data directory that keeps you out is to reset its permissions. Where
+  that would let other users in, as on a second drive, it now adds that you should run
+  `loadline token rotate` afterwards. (#63)
 - When no server answers on the configured port, but one on another port holds the data directory,
   `loadline doctor` and `loadline stop` name that one and say how to stop it. For one that a change
   of `port` left on the old port, the doctor says to run `loadline install`, which moves it or says

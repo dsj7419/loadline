@@ -293,8 +293,8 @@ func ResetAdvice(dir string) string {
 // so to give it to the user is all it takes.
 func TakeOverAdvice(dir string) string { return ResetAdvice(dir) }
 
-// ResetWouldWiden reports no here: the reset ResetAdvice gives is a change of
-// owner, which takes nothing from the folder above, so it lets nobody new in.
+// ResetWouldWiden is never so here: ResetAdvice gives a change of owner, which
+// takes nothing from the folder above.
 func ResetWouldWiden(string) (bool, error) { return false, nil }
 
 // InProfile never says a path is in the user's profile here. It tells only

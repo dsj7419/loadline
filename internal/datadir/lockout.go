@@ -121,19 +121,15 @@ func unchangeable(dir string) (string, error) {
 // Loadline cannot let them back into without widening who else may use it.
 // changeable says whether they may change its permissions. A denial keeps
 // them out then, which a reset takes off, and which the user, as much as an
-// administrator, may run; where that reset would let others into the directory
-// (fsperm.ResetWouldWiden), the advice adds the token rotation that follows.
-// Otherwise the folder has to be taken over first, and the user, who may not
-// change its list, is told the ways open to them without an administrator too
-// (takeOverTail).
+// administrator, may run; otherwise the folder has to be taken over first,
+// and the user, who may not change its list, is told the ways open to them
+// without an administrator too (takeOverTail).
 func lockedOutProblem(dir string, changeable bool) string {
 	prefix := dir + " keeps you out, and Loadline cannot let you back in without widening who else may use it; " +
 		ownerClause(dir) + ": "
 	if changeable {
 		advice := prefix + "you or an administrator can " + fsperm.ResetAdvice(dir) + ", then run loadline install"
-		// Where the reset would let others in (ResetWouldWiden), the token they
-		// could then read is changed too. An error reading that is taken to mean
-		// it might, so the advice is not dropped on a folder it cannot judge.
+		// A folder above that cannot be judged may let others in as well.
 		if widen, err := fsperm.ResetWouldWiden(dir); err != nil || widen {
 			advice += rotateTokenHint
 		}
