@@ -27,9 +27,9 @@ All notable changes to Loadline are recorded here. The format follows
   folder it is in, a command's program name, or a web address's host. The time counts from the
   latest prompt, so an answer that leaves the session waiting starts the clock again and the row
   flashes briefly. If Loadline's server has restarted since that prompt, the time counts from when
-  the session entered the state. The detail panel has a new **Waiting on** field. The short form is
-  worked out in the hook process; the rest of the tool's input never leaves it, and Loadline keeps
-  the short form in memory only, never on disk. (#74)
+  the session entered the state. The detail panel has a new **Waiting on** field, and the session's
+  alert says it too. The short form is worked out in the hook process; the rest of the tool's input
+  never leaves it, and Loadline keeps the short form in memory only, never on disk. (#74)
 - Each account card shows what the account is for, in your own words. A session that runs on a
   different account than the one its project is assigned to carries a quiet note saying so, and the
   detail panel names the assigned account and the pattern that set it. A subscription card also
@@ -49,6 +49,9 @@ All notable changes to Loadline are recorded here. The format follows
 - When the data directory or a settings file lets other users in, `loadline doctor` and the server's
   refusal now add that, once it is made private again, you should run `loadline token rotate`, since
   whoever it let in may have read the token. (#63)
+- On Windows, the advice for a data directory that keeps you out is to reset its permissions. Where
+  that would let other users in, as on a second drive, it now adds that you should run
+  `loadline token rotate` afterwards. (#63)
 - When no server answers on the configured port, but one on another port holds the data directory,
   `loadline doctor` and `loadline stop` name that one and say how to stop it. For one that a change
   of `port` left on the old port, the doctor says to run `loadline install`, which moves it or says
@@ -93,6 +96,14 @@ All notable changes to Loadline are recorded here. The format follows
 - The dashboard colours the weekly limit and a session's context bar by `alerts.weeklyPct` and
   `alerts.contextPct`, so each turns red where its alert fires, and amber from five sixths of that.
   The percentages were fixed, whatever `config.json` said. (#137)
+- While it reconnects, the dashboard says `Reconnecting. Showing the last update.` It used to dim the
+  page, with no more than a word in the header to say why. A page that is out of date is no longer
+  dimmed, which made its text hard to read; the line that says so stays in sight as you scroll.
+- The number of alerts in the dashboard's header is no longer orange, the colour of a session that
+  waits for you, whatever the alerts are about. The **On credits** badge is amber, as its alert is,
+  and no longer red. **On** beside the notifications button is easier to read.
+- The tooltip of a window's pace reads `Using 1.4 times the rate that would reach 100% at reset.` It
+  used to say `1.4× faster` than that rate, which would be more.
 - Turning the dashboard's desktop notifications on or off now applies to all its open tabs. The others
   used to keep their own setting until they were reloaded, so one could go on notifying.
 - The dashboard no longer says `No alerts` before it has heard from the server.
@@ -113,6 +124,9 @@ All notable changes to Loadline are recorded here. The format follows
 - The table of `loadline status` and the checks of `loadline doctor` show a space for a line
   separator, U+2028, or a paragraph separator, U+2029, in a name or a folder. They printed the
   character itself, at which some terminals break the line. (#149)
+- When the server on the port belongs to another installation, `loadline status` and `loadline open`
+  say so. They used to make a token, and the data directory for it, before they failed with
+  `401 Unauthorized`.
 - A session's name is no longer written to disk. When you give a session no name, Claude Code makes
   one from your first prompt, and earlier versions kept it in the history. The dashboard,
   `loadline status` and desktop notifications still show names, from memory alone: after the server

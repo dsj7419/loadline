@@ -57,6 +57,12 @@ export function waitingOn(session: SessionView): string {
   return session.waitTarget !== '' ? `${session.waitTool} ${session.waitTarget}` : session.waitTool;
 }
 
+/** What a waiting session's alert says, such as "api-server needs you: Edit …/src/main.go". */
+export function waitingAlert(session: SessionView): string {
+  const on = waitingOn(session);
+  return `${sessionTitle(session)} needs you${on === '' ? '' : `: ${on}`}`;
+}
+
 /**
  * States, as a plain fact, that a session runs on an account other than the one
  * its project is assigned to. Null when it runs where its project is assigned,

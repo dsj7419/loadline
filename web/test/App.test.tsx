@@ -286,6 +286,19 @@ describe('App', () => {
     ]);
   });
 
+  it("says what a waiting session's alert is waiting on, as its row does", () => {
+    const { send } = renderApp();
+    send(
+      viewOf({
+        sessions: [sessionOf({ ...waiting, waitTool: 'Edit', waitTarget: '…/tracker/view.go' })],
+        alerts: [alertOf({ session: 'waiting-1', message: 'copper-lantern needs you: permission prompt' })],
+      }),
+    );
+
+    const alert = within(screen.getByRole('region', { name: /alerts/i })).getByRole('listitem');
+    expect(alert.querySelector('.alert-message')?.textContent).toBe('copper-lantern needs you: Edit …/tracker/view.go');
+  });
+
   it('labels the credit alerts', () => {
     const { send } = renderApp();
     send(
@@ -342,12 +355,24 @@ describe('App', () => {
     expect(screen.getByRole('region', { name: 'Sessions' })).toBeTruthy();
   });
 
+  it('says it is reconnecting and showing the last update, once it has a view', () => {
+    const { send, lose } = renderApp();
+    // Before any view there is nothing to show, so the page waits instead.
+    lose('reconnecting');
+    expect(screen.queryByText('Reconnecting. Showing the last update.')).toBeNull();
+    expect(screen.getByText(/waiting for the loadline server/i)).toBeTruthy();
+
+    send(viewOf({ sessions: [sessionOf({ ...waiting })] }));
+    lose('reconnecting');
+    expect(screen.getByText('Reconnecting. Showing the last update.').closest('.notice')).not.toBeNull();
+  });
+
   const cannotRead: readonly [StreamStatus, string][] = [
     ['outdated', 'This page is from another version than the Loadline server. Reload to see live data.'],
     ['unreadable', 'The Loadline server sent something this page cannot read.'],
   ];
 
-  it.each(cannotRead)('says so while it is %s, with a button to reload, and keeps the last data as out of date', async (status, text) => {
+  it.each(cannotRead)('says so while it is %s, with a button to reload, and keeps the last data', async (status, text) => {
     const user = userEvent.setup();
     const { send, report, reload } = renderApp();
     send(viewOf({ sessions: [sessionOf({ ...waiting })], alerts: [alertOf()] }));
@@ -356,7 +381,6 @@ describe('App', () => {
     report(status);
     expect(screen.getByRole('alert').textContent).toBe(text);
     expect(linkText()).toBe('Not updating');
-    expect(screen.getByRole('main').classList.contains('is-stale')).toBe(true);
     expect(screen.getByRole('button', { name: /copper-lantern/ })).toBeTruthy();
 
     expect(reload).not.toHaveBeenCalled();
@@ -394,7 +418,6 @@ describe('App', () => {
     expect(drawFavicon).toHaveBeenLastCalledWith(true);
     expect(screen.getByText('2 alerts')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('main').classList.contains('is-stale')).toBe(false);
   });
 
   it('keeps the count of a page that lost its connection with every view read', () => {
@@ -414,7 +437,6 @@ describe('App', () => {
     expect(screen.getByText('Loadline was updated. Reload to use the new page.').getAttribute('role')).toBe('status');
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByText('Live').getAttribute('role')).toBe('status');
-    expect(screen.getByRole('main').classList.contains('is-stale')).toBe(false);
     expect(document.title).toBe('(1) Loadline');
     expect(drawFavicon).toHaveBeenLastCalledWith(true);
 
@@ -436,7 +458,7 @@ describe('App', () => {
     expect(line.textContent).toBe('');
   });
 
-  it('claims no count and marks its data as out of date when it is signed out after a view it could not read', () => {
+  it('claims no count when it is signed out after a view it could not read', () => {
     const { send, report } = renderApp();
     send(viewOf({ alerts: [alertOf()] }));
     report('outdated');
@@ -444,7 +466,6 @@ describe('App', () => {
     report('signed_out');
     expect(document.title).toBe('Not updating · Loadline');
     expect(screen.queryByText('1 alert')).toBeNull();
-    expect(screen.getByRole('main').classList.contains('is-stale')).toBe(true);
   });
 
   describe('with the details of a session open', () => {
@@ -499,11 +520,11 @@ describe('App', () => {
       ['signed_out', true],
       ['outdated', true],
       ['unreadable', true],
-    ])('marks them as out of date just as the page: %s, %s', async (status, stale) => {
+    ])('says in them, and there alone, that they are out of date: %s, %s', async (status, outOfDate) => {
       const { report, dialog } = await openDetails();
       report(status);
-      expect(dialog.classList.contains('is-stale')).toBe(stale);
-      expect(screen.getByRole('main').classList.contains('is-stale')).toBe(stale);
+      const notices = [...document.querySelectorAll('.notice:not(.notice-quiet)')];
+      expect(notices.map((notice) => dialog.contains(notice))).toEqual(outOfDate ? [true] : []);
     });
 
     it('leaves the quiet line on the page behind them', async () => {

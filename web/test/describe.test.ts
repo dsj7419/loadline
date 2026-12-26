@@ -9,6 +9,7 @@ import {
   shareOfAccount,
   stateLabels,
   timeInState,
+  waitingAlert,
   waitingOn,
   windowNote,
 } from '../src/model/describe';
@@ -141,6 +142,18 @@ describe('waitingOn', () => {
 
   it('leaves a question its name even were a target sent', () => {
     expect(waitingOn(sessionOf({ state: 'needs_you', waitTool: 'AskUserQuestion', waitTarget: 'ignored' }))).toBe('a question');
+  });
+});
+
+describe('waitingAlert', () => {
+  it('names the session and what it waits on', () => {
+    const session = sessionOf({ name: 'copper-lantern', state: 'needs_you', waitTool: 'Edit', waitTarget: '…/tracker/view.go' });
+    expect(waitingAlert(session)).toBe('copper-lantern needs you: Edit …/tracker/view.go');
+  });
+
+  it('says only that the session needs the user when it can name nothing', () => {
+    const session = sessionOf({ name: 'copper-lantern', state: 'needs_you', waitTool: '', waitReason: '' });
+    expect(waitingAlert(session)).toBe('copper-lantern needs you');
   });
 });
 

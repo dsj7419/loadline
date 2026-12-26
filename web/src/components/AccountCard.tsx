@@ -1,9 +1,9 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { useId } from 'preact/hooks';
 import type { AccountView, CreditSource, CreditsView, ValuePerPctView, WindowView } from '../api/types';
-import { billedPerToken, fixedAlertPct, mayHaveCredits, paceTone, paceTooltip, planOf, usageTone } from '../model/account';
+import { billedPerToken, fixedAlertPct, mayHaveCredits, paceInWords, paceTone, planOf, usageTone } from '../model/account';
 import { isCurrent, windowNote } from '../model/describe';
-import { formatPace, formatPct, formatUSD, formatUSDBrief, formatWhen, paceCap, roundPace } from '../model/format';
+import { formatPace, formatPct, formatUSD, formatUSDBrief, formatWhen, roundPace } from '../model/format';
 import { Gauge } from './Gauge';
 import { WarningIcon } from './Icons';
 import { ModelSplit, rangeLegend, type Range } from './ModelsBar';
@@ -118,20 +118,19 @@ function WindowGauge({ label, window, ownerId, now, alertPct }: WindowGaugeProps
   );
 }
 
-// How fast a window is burning, as a multiplier of the pace that reaches 100%
-// at reset. A screen reader hears it in words rather than as a × sign, and
-// the tooltip, on the figure itself, is not read out a second time. The
-// colour and the words both go by the figure shown.
+// How fast a window is burning, as a multiple of the rate that would reach
+// 100% at reset. A screen reader hears the tooltip's words in place of the
+// figure and its × sign. The colour goes by the figure shown.
 function Pace({ pace }: { readonly pace: number }) {
   const rounded = roundPace(pace);
   const shown = formatPace(pace);
-  const spoken = rounded > paceCap ? `more than ${paceCap}` : shown;
+  const words = paceInWords(rounded, shown);
   return (
     <>
-      <span class={`pace num tone-${paceTone(rounded)}`} aria-hidden="true" title={paceTooltip(rounded, shown)}>
+      <span class={`pace num tone-${paceTone(rounded)}`} aria-hidden="true" title={words}>
         ×{shown}
       </span>
-      <span class="visually-hidden">Pace {spoken} times the rate that reaches 100% at reset</span>
+      <span class="visually-hidden">{words}</span>
     </>
   );
 }
@@ -160,7 +159,7 @@ function Credits({ credits, now }: CreditsProps) {
       {why === null && <CreditFigures credits={credits} />}
       {credits.active && (
         <p class="credits-state">
-          <span class="badge badge-bad">
+          <span class="badge badge-warn">
             <WarningIcon />
             On credits
           </span>

@@ -134,6 +134,16 @@ for (const colorScheme of ['dark', 'light'] as const) {
       expect(await seriousViolations(page)).toEqual([]);
     });
 
+    test('axe finds none with notifications on and pointed at', async ({ context, dashboard: page }) => {
+      await context.grantPermissions(['notifications']);
+      await page.reload();
+      const toggle = page.getByRole('button', { name: 'Notifications' });
+      await toggle.click();
+      await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+      await toggle.hover();
+      expect(await seriousViolations(page)).toEqual([]);
+    });
+
     test('axe finds none with a dismissed session shown', async ({ dashboard: page }) => {
       await page.getByRole('button', { name: 'Dismiss release-notes' }).click();
       await page.getByRole('button', { name: 'Show dismissed sessions' }).click();
