@@ -17,7 +17,9 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  cleanup();
+  // Preact ends the effects of what it removes only after the next paint, when
+  // a test file that is done has no window left. act does not wait for that.
+  act(cleanup);
   vi.useRealTimers();
   // Spies on shared prototypes, such as HTMLElement's focus, must not outlive
   // their test, even one that fails.
