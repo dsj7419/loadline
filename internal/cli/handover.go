@@ -302,7 +302,7 @@ func stopToHandOver(ctx context.Context, out *printer, o handoverOptions, target
 // to go on. While it holds the history, as this installation's own does when
 // the token file was replaced, no server starts on another port either.
 func noteNotOurs(out *printer, target stopTarget) {
-	out.printf("Note: %v.\n", notOursError(target.port))
+	out.printf("Note: %v.\n", leftRunningError(target.port))
 	if target.holderPID != 0 {
 		out.printf("It holds the data directory, so no other server starts while it runs. If it is yours, end its process, %d, then run loadline install again; "+
 			"a running session then starts the installed server.\n", target.holderPID)
