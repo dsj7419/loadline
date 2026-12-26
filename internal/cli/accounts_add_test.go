@@ -926,3 +926,73 @@ func TestAccountsAdd_NeedsAMainAccount(t *testing.T) {
 	}
 	f.wantTree(before)
 }
+
+// installProgram puts a Loadline binary of content into the data directory,
+// where install keeps the one every hook runs.
+func (f *accountsFixture) installProgram(content string) {
+	f.t.Helper()
+	exe := "loadline"
+	if runtime.GOOS == "windows" {
+		exe = "loadline.exe"
+	}
+	bin := filepath.Join(f.loadlineHome, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, exe), []byte(content), 0o700); err != nil { //nolint:gosec // G306: a file of the test's own
+		f.t.Fatal(err)
+	}
+}
+
+const installedIsAnotherLine = "The installed Loadline is another version, which may not be able to read what this " +
+	"command writes to config.json. Run loadline install first, then this command again.\n"
+
+// When the installed binary is a different program than the one now running,
+// accounts add writes nothing and says to run install first, because what it
+// would write to config.json may be unreadable to the installed hooks and
+// server until install replaces them.
+func TestAccountsAdd_RefusesWhenAnotherProgramIsInstalled(t *testing.T) {
+	for _, flags := range [][]string{{"--yes"}, {"--dry-run"}} {
+		t.Run(strings.Join(flags, " "), func(t *testing.T) {
+			f := newAccountsFixture(t)
+			f.installProgram("the loadline of an earlier install")
+			before := f.tree()
+
+			got := f.run("y\n", append([]string{"add", "work", "--purpose", "client work", "--no-mcp"}, flags...)...)
+
+			if got.code != 1 || got.stderr != installedIsAnotherLine || got.stdout != "" {
+				t.Errorf("add = %d, stdout %q, stderr %q; want 1 and the exact refusal on stderr", got.code, got.stdout, got.stderr)
+			}
+			f.wantTree(before)
+		})
+	}
+}
+
+// Nothing installed is not a different program: install would add the binary,
+// not replace one, so accounts add goes ahead as before.
+func TestAccountsAdd_ProceedsWhenNothingIsInstalled(t *testing.T) {
+	f := newAccountsFixture(t)
+	got := f.run("y\n", "add", "work", "--purpose", "client work", "--no-mcp")
+	if got.code != 0 || strings.Contains(got.stdout+got.stderr, installedIsAnotherLine) {
+		t.Errorf("add = %d, stdout %q; want it to go ahead with no refusal", got.code, got.stdout)
+	}
+}
+
+// The installed binary that is this one, byte for byte, is not another
+// program, so accounts add goes ahead.
+func TestAccountsAdd_ProceedsWhenTheInstalledProgramIsThisOne(t *testing.T) {
+	f := newAccountsFixture(t)
+	running, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(running)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.installProgram(string(content))
+	got := f.run("y\n", "add", "work", "--purpose", "client work", "--no-mcp")
+	if got.code != 0 || strings.Contains(got.stdout+got.stderr, installedIsAnotherLine) {
+		t.Errorf("add = %d, stdout %q; want it to go ahead with no refusal", got.code, got.stdout)
+	}
+}

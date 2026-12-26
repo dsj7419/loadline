@@ -41,6 +41,14 @@ type Paths struct {
 	ServerLock string
 }
 
+// ConfigInDataDir reports whether the config file sits inside the data
+// directory, as it does under LOADLINE_HOME and by default on macOS. A command
+// that writes the config then touches the data directory itself.
+func (p Paths) ConfigInDataDir() bool {
+	name, err := filepath.Rel(p.DataDir, p.ConfigFile)
+	return err == nil && filepath.IsLocal(name)
+}
+
 // DefaultPaths returns the paths for this platform and user. When
 // LOADLINE_HOME is set, everything lives under that absolute directory
 // instead. It creates nothing; callers create the directories they write to.
