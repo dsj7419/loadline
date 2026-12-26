@@ -88,6 +88,11 @@ describe('timeInState', () => {
     expect(timeInState(sessionOf({ state: 'working', stateAt: '2026-11-21T18:00:05Z' }), now)).toBe('working 0s');
   });
 
+  it('counts no wait when the browser clock is behind the server', () => {
+    const waiting = sessionOf({ state: 'needs_you', stateAt: '2026-11-21T18:00:02Z', waitSince: null, waitReason: '' });
+    expect(timeInState(waiting, now)).toBe('waiting 0s');
+  });
+
   it('shows a dash for the time when now is not a time', () => {
     expect(timeInState(sessionOf({ state: 'idle' }), new Date(Number.NaN))).toBe('idle —');
   });

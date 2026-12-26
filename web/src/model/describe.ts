@@ -1,6 +1,5 @@
 import { isTimestamp } from '../api/guard';
 import type { SessionState, SessionView, WindowView } from '../api/types';
-import { needsYouSince } from './alerts';
 import { formatDuration, formatPct, formatRelative, formatReset, formatTokens } from './format';
 import { modelLabel } from './models';
 
@@ -120,13 +119,10 @@ export function timeInState(session: SessionView, now: Date): string {
 // How long the session has been where the time counts from: since its latest
 // prompt for one that needs the user, or since it entered its state. After a
 // restart a waiting session has no prompt time, so it falls back to the state.
+// A browser clock behind the server's counts no time rather than a negative.
 function elapsedSince(session: SessionView, now: Date): number {
   if (session.state === 'needs_you' && session.waitSince !== null) {
     return Math.max(0, now.getTime() - Date.parse(session.waitSince));
-  }
-  const waited = needsYouSince(session, now);
-  if (waited !== null) {
-    return waited;
   }
   if (!isTimestamp(session.stateAt)) {
     return Number.NaN;
