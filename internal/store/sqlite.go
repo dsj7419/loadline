@@ -24,13 +24,8 @@ import (
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
-const (
-	// maxTimeline is how many state changes Load returns for each session,
-	// the number the tracker keeps.
-	maxTimeline = 50
-	// maxCount is the largest token count an INTEGER column holds.
-	maxCount int64 = math.MaxInt64
-)
+// maxCount is the largest token count an INTEGER column holds.
+const maxCount int64 = math.MaxInt64
 
 // connOptions configure every connection: up to busyTimeout of waiting for
 // another connection's lock; the syncs that write-ahead logging needs to
@@ -258,23 +253,10 @@ const (
 // read: that row is kept for a version that can, and a state change beside it
 // would no longer fit it.
 func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
-	state, err := textOf(s.State)
+	kind, state, subagentIDs, metrics, err := encodeSession(s)
 	if err != nil {
 		return fmt.Errorf("store session %s: %w", s.ID, err)
 	}
-	kind, err := textOf(s.Kind)
-	if err != nil {
-		return fmt.Errorf("store session %s: %w", s.ID, err)
-	}
-	subagentIDs, err := encodeSubagentIDs(s.SubagentIDs())
-	if err != nil {
-		return fmt.Errorf("store session %s: %w", s.ID, err)
-	}
-	metrics, err := encodeMetrics(s.Metrics)
-	if err != nil {
-		return fmt.Errorf("store session %s: %w", s.ID, err)
-	}
-
 	l := &loader{tx: tx}
 	stored, err := l.sessions(ctx, sessionSQL, s.ID)
 	if err != nil {
@@ -297,6 +279,20 @@ func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
 		return fmt.Errorf("store a state change of session %s: %w", s.ID, err)
 	}
 	return nil
+}
+
+func encodeSession(s domain.Session) (kind, state, subagentIDs, metrics string, err error) {
+	if state, err = textOf(s.State); err != nil {
+		return
+	}
+	if kind, err = textOf(s.Kind); err != nil {
+		return
+	}
+	if subagentIDs, err = encodeSubagentIDs(s.SubagentIDs()); err != nil {
+		return
+	}
+	metrics, err = encodeMetrics(s.Metrics)
+	return
 }
 
 // upsertAccount stores the account as it now stands, unless the history holds
@@ -434,14 +430,22 @@ type Skipped struct {
 // A row that cannot be read is left out and counted in skipped: it costs that
 // row alone, and UpsertAccount and UpsertSession do not write over it. A value
 // base is written over once its account's count changes again.
-func (s *SQLite) Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped Skipped, err error) {
-	ended, err := textOf(domain.StateEnded)
+func (s *SQLite) Load(ctx context.Context, since time.Time) (tracker.Restored, Skipped, error) {
+	r, skipped, err := s.load(ctx, since)
 	if err != nil {
 		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
 	}
+	return r, skipped, nil
+}
+
+func (s *SQLite) load(ctx context.Context, since time.Time) (tracker.Restored, Skipped, error) {
+	ended, err := textOf(domain.StateEnded)
+	if err != nil {
+		return tracker.Restored{}, Skipped{}, err
+	}
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: begin: %w", err)
+		return tracker.Restored{}, Skipped{}, fmt.Errorf("begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -449,22 +453,22 @@ func (s *SQLite) Load(ctx context.Context, since time.Time) (restored tracker.Re
 	cut := since.UnixMilli()
 	var r tracker.Restored
 	if r.Accounts, err = l.accounts(ctx, loadAccountsSQL); err != nil {
-		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
+		return tracker.Restored{}, Skipped{}, err
 	}
 	if r.Sessions, err = l.sessions(ctx, loadSessionsSQL, ended, cut); err != nil {
-		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
+		return tracker.Restored{}, Skipped{}, err
 	}
 	if r.Timelines, err = l.timelines(ctx, ended, cut); err != nil {
-		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
+		return tracker.Restored{}, Skipped{}, err
 	}
 	if r.Samples, err = l.samplesFrom(ctx, cut); err != nil {
-		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
+		return tracker.Restored{}, Skipped{}, err
 	}
 	if r.Usage, err = l.usage(ctx, cut); err != nil {
-		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
+		return tracker.Restored{}, Skipped{}, err
 	}
 	if r.ValueBases, err = l.valueBases(ctx); err != nil {
-		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
+		return tracker.Restored{}, Skipped{}, err
 	}
 	return r, l.skipped, nil
 }
@@ -583,7 +587,7 @@ func (l *loader) timelines(ctx context.Context, ended string, cut int64) (map[do
 		tr.At = fromMillis(at)
 		timelines[session] = append(timelines[session], tr)
 		return nil
-	}, ended, cut, maxTimeline)
+	}, ended, cut, tracker.MaxTimeline)
 	return timelines, err
 }
 

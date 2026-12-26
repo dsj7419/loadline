@@ -23,8 +23,10 @@ const (
 	// finishedKeep is how long a session is shown after it was parked, ended,
 	// or failed and left no process.
 	finishedKeep = 24 * time.Hour
-	// maxTimeline is how many state changes each session keeps.
-	maxTimeline = 50
+	// MaxTimeline is how many state changes each session keeps. The history
+	// store returns this many per session, so a restored tracker holds what a
+	// running one would.
+	MaxTimeline = 50
 	// clearLinkWindow is how close the start of a session must come to the
 	// /clear that ended its predecessor in the same process.
 	clearLinkWindow = 10 * time.Second
@@ -427,11 +429,11 @@ func isDated(s domain.Session) bool {
 	return !s.StartedAt.IsZero() && !s.StateAt.IsZero() && !s.LastSeenAt.IsZero()
 }
 
-// datedTimeline returns the last maxTimeline of the transitions that carry a
+// datedTimeline returns the last MaxTimeline of the transitions that carry a
 // time, in a new slice.
 func datedTimeline(timeline []domain.Transition) []domain.Transition {
 	dated := slices.DeleteFunc(slices.Clone(timeline), func(tr domain.Transition) bool { return tr.At.IsZero() })
-	return dated[max(0, len(dated)-maxTimeline):]
+	return dated[max(0, len(dated)-MaxTimeline):]
 }
 
 // KnownDirs returns the config dir of every account seen, in order.
@@ -447,25 +449,23 @@ func (t *Tracker) KnownDirs() []domain.ConfigDir {
 // more than the polls a server without a live session makes, the first of them
 // at once.
 func (t *Tracker) HasLive() bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	now := t.now()
-	for _, e := range t.sessions {
-		if isLive(e.session) && !isHidden(e.session, now) {
-			return true
-		}
-	}
-	return false
+	return t.anyLive(func(domain.Session) bool { return true })
 }
 
 // HasLiveIn reports whether any session of dir's account is live, as HasLive
 // has it.
 func (t *Tracker) HasLiveIn(dir domain.ConfigDir) bool {
+	return t.anyLive(func(s domain.Session) bool { return s.Dir == dir })
+}
+
+// anyLive reports whether any session that match accepts is live and not
+// hidden. It holds the lock while it reads the sessions.
+func (t *Tracker) anyLive(match func(domain.Session) bool) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := t.now()
 	for _, e := range t.sessions {
-		if e.session.Dir == dir && isLive(e.session) && !isHidden(e.session, now) {
+		if match(e.session) && isLive(e.session) && !isHidden(e.session, now) {
 			return true
 		}
 	}
@@ -602,7 +602,7 @@ func findsNoProcess(e domain.Event) bool {
 }
 
 func appendTransition(timeline []domain.Transition, tr domain.Transition) []domain.Transition {
-	if len(timeline) < maxTimeline {
+	if len(timeline) < MaxTimeline {
 		return append(timeline, tr)
 	}
 	copy(timeline, timeline[1:])
