@@ -494,6 +494,25 @@ func spoolHolds(t *testing.T, dir, text string) string {
 	return ""
 }
 
+// After loadline token rotate changes the token, a session still running
+// posts with the old one, which the server refuses with 401. The hook spools
+// the event rather than lose it, so it counts once the session restarts and
+// the spool is drained.
+func TestRunHook_SpoolsAnEventTheServerRefusesForItsToken(t *testing.T) {
+	f := newFixture(t)
+	srv := f.serve(func(s *ingestServer) { s.answer = http.StatusUnauthorized })
+
+	if code := f.hook(strings.NewReader(hookInput(t, "PostToolUse", 16))); code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
+
+	posts, spooled := srv.received(), f.spooled()
+	if len(posts) != 1 || len(spooled) != 1 {
+		t.Fatalf("server received %d posts and spool holds %d events, want 1 and 1", len(posts), len(spooled))
+	}
+	assertHookAllowlisted(t, spooled[0], "PostToolUse")
+}
+
 func TestRunHook_InvalidJSONExitsZero(t *testing.T) {
 	inputs := map[string]string{
 		"empty":      "",

@@ -36,6 +36,7 @@ Commands:
   tap        Pass a status line's input through and forward it
   install    Wire Loadline into Claude Code's settings
   uninstall  Remove Loadline from Claude Code's settings
+  token      Change the ingest token and end every dashboard sign-in (token rotate)
   doctor     Check the setup, the server and the feeds that reach it
   accounts   Add, list or remove Claude Code accounts that share your main one's files
   shell-init Print a claude wrapper for bash or zsh to add to a shell profile
@@ -71,6 +72,8 @@ func Run(ctx context.Context, args []string, stdio IO) int {
 		return runInstall(ctx, args[1:], stdio)
 	case "uninstall":
 		return runUninstall(ctx, args[1:], stdio)
+	case "token":
+		return runToken(ctx, args[1:], stdio)
 	case "doctor":
 		return runDoctor(ctx, args[1:], stdio)
 	case "accounts":

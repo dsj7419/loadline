@@ -68,22 +68,34 @@ func runStopCommand(ctx context.Context, args []string, stdio IO) int {
 
 	client := forward.Client{BaseURL: wire.BaseURL(*port), Token: tok, HealthTimeout: serverHealthTimeout}
 	outcome := stopServer(ctx, client, nil)
-	switch outcome.Kind {
-	case serverctl.Stopped:
+	if code, handled := stopOutcomeFailure(stdio, *port, outcome); handled {
+		return code
+	}
+	if outcome.Kind == serverctl.Stopped {
 		return printStdout(stdio, fmt.Sprintf("Stopped the Loadline server on port %d. A running Claude Code session starts it again within 30 seconds.\n", *port))
-	case serverctl.NoServer:
-		return printStdout(stdio, noServerMessage(*port, paths.ServerLock))
+	}
+	return printStdout(stdio, noServerMessage(*port, paths.ServerLock))
+}
+
+// stopOutcomeFailure handles the outcomes of a stop that are neither a clean
+// stop nor no server: it writes the reason and returns the exit code and true.
+// For Stopped and NoServer it returns false, which the caller reports in its
+// own words. rotate shares these five cases with loadline stop.
+func stopOutcomeFailure(stdio IO, port int, outcome serverctl.Outcome) (code int, handled bool) {
+	switch outcome.Kind {
+	case serverctl.Stopped, serverctl.NoServer:
+		return 0, false
 	case serverctl.CannotAsk:
-		_, _ = io.WriteString(stdio.Err, oldServerInstruction(runtime.GOOS, *port))
-		return exitFailure
+		_, _ = io.WriteString(stdio.Err, oldServerInstruction(runtime.GOOS, port))
+		return exitFailure, true
 	case serverctl.NotOurs:
-		return fail(stdio, notOursError(*port))
+		return fail(stdio, notOursError(port)), true
 	case serverctl.StillRunning:
-		return fail(stdio, fmt.Errorf("%w; run loadline stop again in a moment", stillRunningError(*port, outcome)))
+		return fail(stdio, fmt.Errorf("%w; run loadline stop again in a moment", stillRunningError(port, outcome))), true
 	case serverctl.Unwatched:
-		return fail(stdio, unwatchedError(*port, outcome.PID))
+		return fail(stdio, unwatchedError(port, outcome.PID)), true
 	default:
-		return fail(stdio, fmt.Errorf("stop the server on port %d: %w; run loadline doctor to check the server", *port, outcome.Err))
+		return fail(stdio, fmt.Errorf("stop the server on port %d: %w; run loadline doctor to check the server", port, outcome.Err)), true
 	}
 }
 

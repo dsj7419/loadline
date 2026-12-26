@@ -1390,7 +1390,8 @@ func TestLevel_String(t *testing.T) {
 // anyone else it admits can read the one and replace the other.
 func TestDoctor_DataDirThatAdmitsOthersFails(t *testing.T) {
 	w := newWorld(t)
-	w.problem = w.dataDir + ` is not private: its access list also admits BUILTIN\Users; run loadline install`
+	w.problem = w.dataDir + ` is not private: its access list also admits BUILTIN\Users; run loadline install, ` +
+		`then loadline token rotate with the same --config-dir flags as install, since whoever it let in may have read the token`
 
 	got := w.run()
 

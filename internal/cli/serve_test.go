@@ -2293,6 +2293,71 @@ func TestServe_LeavesQuietlyWhileAnotherServerStartsOrStops(t *testing.T) {
 	}
 }
 
+// diagStatus asks the server for its diagnostics with tok and returns the
+// status: 200 when the server takes the token, 401 when it refuses it.
+func diagStatus(t *testing.T, f *serveFixture, tok []byte) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, f.url("/api/diag"), http.NoBody)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	req.Header.Set("X-Loadline-Token", string(tok))
+	resp, err := f.http.Do(req)
+	if err != nil {
+		t.Fatalf("GET /api/diag: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode
+}
+
+// A server that keeps the history reads the ingest token only once it holds
+// the history's lock, so a loadline token rotate that swaps the token while it
+// holds that lock has finished before the server reads it. Here the test holds
+// the lock and rotates the token while the server waits for it; once the test
+// lets go, the server takes the new token on /api/diag and refuses the old.
+func TestServe_ReadsTheTokenOnceItHoldsTheHistory(t *testing.T) {
+	f := newServeFixture(t)
+	old := f.token()
+	lock, err := serverlock.Acquire(context.Background(), f.paths.ServerLock, 0, nil)
+	if err != nil {
+		t.Fatalf("Acquire: %v", err)
+	}
+	released := false
+	defer func() {
+		if !released {
+			_ = lock.Release()
+		}
+	}()
+
+	r := f.launch()
+	// The server arms the budget for its wait on the lock and the first retry.
+	f.clock.WaitForTimers(t, 2)
+
+	fresh, err := token.Rotate(f.paths.TokenFile)
+	if err != nil {
+		t.Fatalf("Rotate: %v", err)
+	}
+	if bytes.Equal(fresh, old) {
+		t.Fatal("Rotate returned the old token")
+	}
+
+	// Let go of the lock and let the server's next try take it and read the
+	// token that is there now.
+	released = true
+	if err := lock.Release(); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	f.clock.Advance(f.clock.Pending()[0])
+	r.awaitReady(t)
+
+	if code := diagStatus(t, f, fresh); code != http.StatusOK {
+		t.Errorf("GET /api/diag with the new token = %d, want 200", code)
+	}
+	if code := diagStatus(t, f, old); code != http.StatusUnauthorized {
+		t.Errorf("GET /api/diag with the old token = %d, want 401", code)
+	}
+}
+
 // holdHistory takes the history's lock at path, as a server does, records
 // holder in it unless holder is the zero Holder, as a server from before
 // servers recorded themselves leaves it, and holds it until the test ends.

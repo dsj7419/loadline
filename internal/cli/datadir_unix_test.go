@@ -141,7 +141,9 @@ func TestDoctor_FailsWhileTheDataDirAdmitsOthers(t *testing.T) {
 
 	got := run(t, "doctor", "--config-dir", t.TempDir())
 
-	want := "✖ data directory: " + home + " is not private: its mode 0755 also admits group and others; run loadline install\n"
+	want := "✖ data directory: " + home + " is not private: its mode 0755 also admits group and others; " +
+		"run loadline install, then loadline token rotate with the same --config-dir flags as install, " +
+		"since whoever it let in may have read the token\n"
 	if got.code != 1 || !strings.Contains(got.stdout, want) {
 		t.Errorf("doctor = %d, stdout:\n%s\nwant 1 and %q", got.code, got.stdout, want)
 	}

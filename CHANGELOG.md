@@ -36,9 +36,18 @@ All notable changes to Loadline are recorded here. The format follows
   estimates what one percent of its weekly limit is worth, in list-price dollars — reckoned from
   this computer's calls alone, so use on claude.ai or on another computer makes it read low. (#31,
   #32)
+- `loadline token rotate` changes the ingest token and ends every dashboard sign-in. It stops the
+  server, writes a new token to the data directory and into the OpenTelemetry headers of each
+  `settings.json` it was installed into, and starts the server again, so a page must sign in again.
+  Give it the same `--config-dir` flags you gave `loadline install`, so that every installation
+  takes the new token. A session already running keeps sending the old token, so its token counts
+  and cost are not recorded, until it restarts. (#63)
 
 ### Changed
 
+- When the data directory or a settings file lets other users in, `loadline doctor` and the server's
+  refusal now add that, once it is made private again, you should run `loadline token rotate`, since
+  whoever it let in may have read the token. (#63)
 - When no server answers on the configured port, but one on another port holds the data directory,
   `loadline doctor` and `loadline stop` name that one and say how to stop it. For one that a change
   of `port` left on the old port, the doctor says to run `loadline install`, which moves it or says

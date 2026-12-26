@@ -338,6 +338,16 @@ func Transient(err error) bool {
 	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)
 }
 
+// Held reports whether err is how Windows refuses a rename over, or an open of,
+// a file another process holds for a moment: everything Transient takes, plus a
+// lock violation. The lock violation is the difference: Transient waits out a
+// pending deletion, which fails with access denied or a sharing violation but
+// never a lock violation, while a rename over a file a reader or antivirus
+// scanner holds does fail that way.
+func Held(err error) bool {
+	return Transient(err) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+}
+
 // EntryExposure is Exposure for a file or folder inside a private folder:
 // on Windows an entry can carry access of its own besides what the folder
 // passes down.

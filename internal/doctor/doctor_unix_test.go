@@ -40,7 +40,9 @@ func TestDoctor_SettingsOthersCanReadWarn(t *testing.T) {
 			Name:   "token in " + w.settings,
 			Status: doctor.Warn,
 			Detail: "its mode 0644 lets group and others in, and it holds the ingest token; " +
-				"a rewrite by Claude Code can leave it so; run chmod go-rwx " + w.settings,
+				"a rewrite by Claude Code can leave it so; run chmod go-rwx " + w.settings +
+				", then loadline token rotate with the same --config-dir flags as install, " +
+				"since whoever it let in may have read the token",
 		},
 	})
 }

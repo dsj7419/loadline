@@ -1,0 +1,947 @@
+package cli_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/exetest"
+	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/wire"
+)
+
+// oldHeaderToken is the token the settings and the token file start with: 64
+// hex digits, the form the server takes.
+const oldHeaderToken = "abababababababababababababababababababababababababababababababab" //nolint:gosec // G101: a dummy token for tests, not a credential
+
+// headerSettings is a settings file whose OpenTelemetry header carries
+// oldHeaderToken, as install writes it, among other settings it leaves alone.
+func headerSettings() string {
+	return `{
+  "model": "opus",
+  "env": {
+    "OTEL_LOGS_EXPORTER": "otlp",
+    "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
+    "OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=` + oldHeaderToken + `"
+  }
+}
+`
+}
+
+// writeTokenFile writes oldHeaderToken as the ingest token in home, the one the
+// installation starts with.
+func writeTokenFile(t *testing.T, home string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(home, "token"), []byte(oldHeaderToken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readTokenFile returns the ingest token in home.
+func readTokenFile(t *testing.T, home string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(home, "token"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// is64Hex reports whether s is 64 hexadecimal digits, the form of a token.
+func is64Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
+// uiCookie is the UI cookie value for token: the hex HMAC-SHA256 of "ui" under
+// it, as the server computes it for a signed-in dashboard.
+func uiCookie(token string) string {
+	mac := hmac.New(sha256.New, []byte(token))
+	mac.Write([]byte("ui"))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// rotateHome is an installation in a sandbox whose token file and settings
+// hold oldHeaderToken, with a fake server on the configured port that takes
+// that token. Rotate runs as from a normal shell.
+func rotateHome(t *testing.T) (home, dir string, fake *fakeLoadline) {
+	t.Helper()
+	cli.SetElevated(t, false)
+	home = stopHome(t)
+	writeTokenFile(t, home)
+	dir = t.TempDir()
+	writeSettings(t, dir, headerSettings())
+	fake = newFakeLoadline(t, ours([]byte(oldHeaderToken)))
+	writeConfigPort(t, home, fake.port)
+	return home, dir, fake
+}
+
+// recordStartsThatServe records every server rotate starts and, in its place,
+// starts a fake on port that takes whatever token the token file in home holds
+// by then, so the start answers as a server on the new token does.
+func recordStartsThatServe(t *testing.T, home string, port int) *serverStarts {
+	t.Helper()
+	starts := &serverStarts{}
+	cli.SetServerSpawn(t, func(exe string, args ...string) error {
+		starts.record(exe, args...)
+		fakeAt(t, port, ours([]byte(readTokenFile(t, home))))
+		return nil
+	})
+	return starts
+}
+
+// runRealServeInBackground starts a real in-process serve, reading
+// config.DefaultPaths and the config's port, as the hooks' server runs. It
+// waits for the serve to stop at the test's end, so its data directory can be
+// removed.
+func runRealServeInBackground(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = cli.RunServe(ctx, []string{"--no-open"}, cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(hangBound):
+			t.Error("the background serve did not stop")
+		}
+	})
+}
+
+// startsRealServe records every server rotate starts and, in its place, runs
+// a real in-process serve on the configured port and data directory. It reads
+// the new token behind the history's lock.
+func startsRealServe(t *testing.T) *serverStarts {
+	t.Helper()
+	starts := &serverStarts{}
+	cli.SetServerSpawn(t, func(exe string, args ...string) error {
+		starts.record(exe, args...)
+		runRealServeInBackground(t)
+		return nil
+	})
+	return starts
+}
+
+// snapshotWithCookie asks the server on port for the dashboard's snapshot with
+// a UI cookie and no token, and returns the status: 200 when the server takes
+// the cookie, 401 when it refuses it.
+func snapshotWithCookie(t *testing.T, port int, cookie string) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, wire.BaseURL(port)+wire.SnapshotPath, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Cookie", "loadline_ui="+cookie)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET snapshot: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode
+}
+
+// makeSettingsWriteFail makes the next write to the settings file in dir fail,
+// however this platform best forbids it: a read-only file cannot be replaced
+// on Windows, even by an administrator, and a directory with no write bit
+// takes no backup or temporary file elsewhere.
+func makeSettingsWriteFail(t *testing.T, dir string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		path := filepath.Join(dir, "settings.json")
+		if err := os.Chmod(path, 0o400); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
+		return
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+}
+
+// diagStatusOn asks the server on port for its diagnostics with tok and
+// returns the status: 200 when the server takes the token, 401 when it refuses
+// it.
+func diagStatusOn(t *testing.T, port int, tok string) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, wire.BaseURL(port)+wire.DiagPath, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(wire.TokenHeader, tok)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET diag: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode
+}
+
+// takeHistoryOnPortWhenFree answers on port as a fake that holds the data
+// directory, once the server that had the port lets it go, as a session's
+// server does after rotate stops the one it found. It retries the bind rather
+// than probe and release, which on Windows can leave the port briefly taken.
+func takeHistoryOnPortWhenFree(t *testing.T, home string, port int) {
+	t.Helper()
+	deadline := time.Now().Add(hangBound)
+	var listener net.Listener
+	for {
+		l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+		if err == nil {
+			listener = l
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("take port %d within %v: %v", port, hangBound, err)
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	f := &fakeLoadline{t: t, version: "0.1.1", port: port, token: []byte(oldHeaderToken), process: exetest.Start(t)}
+	f.serve(listener)
+	holdHistoryFor(t, home, f, serverlock.Holder{Port: port, PID: f.process.PID()})
+}
+
+// assertNoTokenPrinted fails when either token appears in rotate's output.
+func assertNoTokenPrinted(t *testing.T, got result, home string) {
+	t.Helper()
+	all := got.stdout + got.stderr
+	if strings.Contains(all, oldHeaderToken) {
+		t.Error("the old token was printed")
+	}
+	if data, err := os.ReadFile(filepath.Join(home, "token")); err == nil && strings.Contains(all, string(data)) {
+		t.Error("the new token was printed")
+	}
+}
+
+// Rotate stops the server, changes the token in the file and the settings, and
+// starts a server again on the new token, saying what it did without printing
+// either token.
+func TestTokenRotate_ChangesTheTokenAndTheSettingsAndRestartsTheServer(t *testing.T) {
+	home, dir, fake := rotateHome(t)
+	starts := recordStartsThatServe(t, home, fake.port)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+	}
+	newTok := readTokenFile(t, home)
+	if newTok == oldHeaderToken || !is64Hex(newTok) {
+		t.Errorf("token file holds %q, want a new 64-hex token", newTok)
+	}
+	settings := readSettings(t, dir)
+	if !strings.Contains(settings, "x-loadline-token="+newTok) || strings.Contains(settings, oldHeaderToken) {
+		t.Errorf("settings = %q, want the new token and not the old", settings)
+	}
+	if want := filepath.FromSlash(installedExe(home)) + " serve --no-open"; !slices.Equal(starts.started(), []string{want}) {
+		t.Errorf("rotate started %q, want %q", starts.started(), []string{want})
+	}
+	for _, want := range []string{
+		"Changed the ingest token. Every dashboard sign-in made with the old one has ended: run loadline open to sign in again.\n",
+		"Changed the token in " + filepath.Join(dir, "settings.json") + ".\n",
+		"run loadline install with the same --config-dir flags",
+		"send OpenTelemetry with the old token until they restart",
+	} {
+		if !strings.Contains(got.stdout, want) {
+			t.Errorf("stdout %q lacks %q", got.stdout, want)
+		}
+	}
+	if strings.Contains(got.stdout, "did not start") {
+		t.Errorf("stdout %q says the server did not start, though it restarted one", got.stdout)
+	}
+	assertNoTokenPrinted(t, got, home)
+}
+
+// Rotate names each settings file whose token it changed.
+func TestTokenRotate_NamesTheSettingsFilesItChanged(t *testing.T) {
+	home, dir, fake := rotateHome(t)
+	second := t.TempDir()
+	writeSettings(t, second, headerSettings())
+	recordStartsThatServe(t, home, fake.port)
+
+	got := run(t, "token", "rotate", "--config-dir", dir, "--config-dir", second)
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+	}
+	newTok := readTokenFile(t, home)
+	for _, d := range []string{dir, second} {
+		if s := readSettings(t, d); !strings.Contains(s, "x-loadline-token="+newTok) || strings.Contains(s, oldHeaderToken) {
+			t.Errorf("settings in %s = %q, want the new token and not the old", d, s)
+		}
+		if want := "Changed the token in " + filepath.Join(d, "settings.json") + ".\n"; !strings.Contains(got.stdout, want) {
+			t.Errorf("stdout %q lacks %q", got.stdout, want)
+		}
+	}
+	assertNoTokenPrinted(t, got, home)
+}
+
+// A live server that holds the data directory on another port keeps rotate
+// from taking the lock, so rotate changes nothing and does not stop the server
+// on the configured port.
+func TestTokenRotate_RefusesWhileAServerOnAnotherPortHoldsTheDataDirectory(t *testing.T) {
+	home, dir, fake := rotateHome(t)
+	elsewhere := freePort(t)
+	lock, err := serverlock.Acquire(context.Background(), filepath.Join(home, "server.lock"), 0, nil)
+	if err != nil {
+		t.Fatalf("Acquire: %v", err)
+	}
+	t.Cleanup(func() { _ = lock.Release() })
+	if err := lock.Record(serverlock.Holder{Port: elsewhere, PID: os.Getpid()}); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	before := readSettings(t, dir)
+	noStarts(t)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	want := fmt.Sprintf("loadline: the server on port %d holds the data directory; stop it with loadline stop --port %d, then run loadline token rotate again\n",
+		elsewhere, elsewhere)
+	if got.code != 1 || got.stderr != want {
+		t.Errorf("token rotate = %d, stderr %q; want 1 and %q", got.code, got.stderr, want)
+	}
+	if n := fake.stopsAsked(); n != 0 {
+		t.Errorf("the server on the configured port was asked to stop %d times, want none", n)
+	}
+	if readTokenFile(t, home) != oldHeaderToken {
+		t.Error("the token changed")
+	}
+	if readSettings(t, dir) != before {
+		t.Error("the settings changed")
+	}
+}
+
+// Where the file system takes no lock, rotate goes on without one, as serve
+// does.
+func TestTokenRotate_ChangesTheTokenWhereNoLockCanBeTaken(t *testing.T) {
+	home, dir, fake := rotateHome(t)
+	cli.LocksUnsupported(t)
+	recordStartsThatServe(t, home, fake.port)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+	}
+	newTok := readTokenFile(t, home)
+	if newTok == oldHeaderToken || !is64Hex(newTok) {
+		t.Errorf("token file holds %q, want a new token", newTok)
+	}
+	if s := readSettings(t, dir); !strings.Contains(s, "x-loadline-token="+newTok) {
+		t.Errorf("settings = %q, want the new token", s)
+	}
+}
+
+// Rotate elevated starts no server: one it started would run elevated for as
+// long as it lived. It says to run loadline open from a normal shell.
+func TestTokenRotate_StartsNoServerWhenElevated(t *testing.T) {
+	home, dir, _ := rotateHome(t)
+	cli.SetElevated(t, true)
+	noStarts(t)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+	}
+	if readTokenFile(t, home) == oldHeaderToken {
+		t.Error("the token did not change")
+	}
+	if !strings.Contains(got.stdout, "run loadline open from a normal shell") {
+		t.Errorf("stdout %q does not say to run loadline open from a normal shell", got.stdout)
+	}
+}
+
+// When no server was running, rotate stops and starts none.
+func TestTokenRotate_StartsNoServerWhenNoneWasRunning(t *testing.T) {
+	cli.SetElevated(t, false)
+	home := stopHome(t)
+	writeTokenFile(t, home)
+	dir := t.TempDir()
+	writeSettings(t, dir, headerSettings())
+	writeConfigPort(t, home, freePort(t))
+	noStarts(t)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+	}
+	newTok := readTokenFile(t, home)
+	if newTok == oldHeaderToken || !is64Hex(newTok) {
+		t.Errorf("token file holds %q, want a new token", newTok)
+	}
+	if s := readSettings(t, dir); !strings.Contains(s, "x-loadline-token="+newTok) {
+		t.Errorf("settings = %q, want the new token", s)
+	}
+}
+
+// Without a token there is nothing to change, and rotate makes no folder.
+func TestTokenRotate_WithoutATokenSaysToInstall(t *testing.T) {
+	cli.SetElevated(t, false)
+	home := stopHome(t)
+	dir := t.TempDir()
+	writeSettings(t, dir, headerSettings())
+	writeConfigPort(t, home, freePort(t))
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 1 || got.stdout != "" || got.stderr != "loadline: no token to change yet; run loadline install\n" {
+		t.Errorf("token rotate = %d, stdout %q, stderr %q; want 1 and the install note", got.code, got.stdout, got.stderr)
+	}
+	if _, err := os.Stat(filepath.Join(home, "token")); !os.IsNotExist(err) {
+		t.Errorf("rotate made a token (%v)", err)
+	}
+}
+
+// Rotate prints neither the old token nor the new one.
+func TestTokenRotate_NeverPrintsAToken(t *testing.T) {
+	home, dir, fake := rotateHome(t)
+	recordStartsThatServe(t, home, fake.port)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 0 {
+		t.Fatalf("token rotate = %d, stderr %q; want 0", got.code, got.stderr)
+	}
+	assertNoTokenPrinted(t, got, home)
+}
+
+// A dashboard sign-in made with the old token no longer opens the server that
+// starts; one made with the new token does.
+func TestTokenRotate_EndsEverySignInMadeWithTheOldToken(t *testing.T) {
+	home, dir, fake := rotateHome(t)
+	startsRealServe(t)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+	}
+	if code := snapshotWithCookie(t, fake.port, uiCookie(oldHeaderToken)); code != http.StatusUnauthorized {
+		t.Errorf("snapshot with the old sign-in = %d, want 401", code)
+	}
+	if code := snapshotWithCookie(t, fake.port, uiCookie(readTokenFile(t, home))); code != http.StatusOK {
+		t.Errorf("snapshot with the new sign-in = %d, want 200", code)
+	}
+}
+
+// A settings write that fails after the token changed names the file it could
+// not write and says to install, and starts the server again all the same.
+func TestTokenRotate_RestartsTheServerWhenASettingsWriteFails(t *testing.T) {
+	home, dir, fake := rotateHome(t)
+	starts := recordStartsThatServe(t, home, fake.port)
+	makeSettingsWriteFail(t, dir)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 1 {
+		t.Fatalf("token rotate = %d, stderr %q; want 1", got.code, got.stderr)
+	}
+	if readTokenFile(t, home) == oldHeaderToken {
+		t.Error("the token did not change, though the swap reached the settings write")
+	}
+	if want := "loadline: " + filepath.Join(dir, "settings.json") + ": it could not be written:"; !strings.Contains(got.stderr, want) {
+		t.Errorf("stderr %q does not name the file it could not write", got.stderr)
+	}
+	if !strings.Contains(got.stderr, "run loadline install with the same --config-dir flags to finish") {
+		t.Errorf("stderr %q does not say how to finish", got.stderr)
+	}
+	if len(starts.started()) != 1 {
+		t.Errorf("rotate started %d servers, want it to restart the one it stopped", len(starts.started()))
+	}
+}
+
+// A session can start a server that takes the history in the moment between
+// rotate stopping the one on the configured port and rotate taking the lock.
+// Rotate stops that one too and tries again, and so changes the token.
+func TestTokenRotate_AServerThatTakesTheHistoryFirstIsStoppedAgain(t *testing.T) {
+	cli.SetElevated(t, false)
+	home := stopHome(t)
+	writeTokenFile(t, home)
+	dir := t.TempDir()
+	writeSettings(t, dir, headerSettings())
+	port := freePort(t)
+	writeConfigPort(t, home, port)
+
+	// The server on the configured port; its process outlasts its answers
+	// (late), so when it is asked to stop, a session's server takes the port
+	// and the history before rotate takes the lock.
+	fakeAt(t, port, ours([]byte(oldHeaderToken)), late, func(f *fakeLoadline) {
+		f.onStop = func() {
+			go takeHistoryOnPortWhenFree(t, home, port)
+		}
+	})
+	starts := recordStartsThatServe(t, home, port)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+	}
+	newTok := readTokenFile(t, home)
+	if newTok == oldHeaderToken || !is64Hex(newTok) {
+		t.Errorf("token file holds %q, want a new token", newTok)
+	}
+	if code := diagStatusOn(t, port, newTok); code != http.StatusOK {
+		t.Errorf("diag with the new token = %d, want 200", code)
+	}
+	if code := diagStatusOn(t, port, oldHeaderToken); code != http.StatusUnauthorized {
+		t.Errorf("diag with the old token = %d, want 401", code)
+	}
+	if len(starts.started()) != 1 {
+		t.Errorf("rotate started %d servers, want it to start one once the token changed", len(starts.started()))
+	}
+}
+
+// While rotate holds the history's lock to change the token, a hook can start
+// a server, as a session's does. It waits for the lock, then reads the new
+// token behind it, so it refuses the old token and takes the new.
+func TestTokenRotate_AServerAHookStartsMeanwhileTakesTheNewToken(t *testing.T) {
+	home, dir, fake := rotateHome(t)
+	// Rotate takes the lock twice: the step-3 check, which lets go at once,
+	// and then the lock it holds to change the token. On the second, a hook
+	// starts a real server, which waits for the lock rotate holds.
+	var acquires atomic.Int32
+	cli.AfterHistoryLock(t, func(err error) {
+		if err != nil || acquires.Add(1) != 2 {
+			return
+		}
+		runRealServeInBackground(t)
+	})
+	// Rotate's own start finds a server answering already, so it starts none;
+	// a start would be a no-op here all the same.
+	cli.SetServerSpawn(t, func(string, ...string) error { return nil })
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+	}
+	newTok := readTokenFile(t, home)
+	if code := diagStatusOn(t, fake.port, newTok); code != http.StatusOK {
+		t.Errorf("diag with the new token = %d, want 200", code)
+	}
+	if code := diagStatusOn(t, fake.port, oldHeaderToken); code != http.StatusUnauthorized {
+		t.Errorf("diag with the old token = %d, want 401", code)
+	}
+}
+
+// When a server is already answering on the configured port by the time rotate
+// would start one, rotate starts none.
+func TestTokenRotate_StartsNoServerWhenOneAlreadyAnswers(t *testing.T) {
+	home, dir, fake := rotateHome(t)
+	port := fake.port
+	// Rotate takes the lock twice: the step-3 check and then the lock it holds
+	// to change the token. On the second, a session's server comes up again on
+	// the configured port, which rotate's stop had freed.
+	var acquires atomic.Int32
+	cli.AfterHistoryLock(t, func(err error) {
+		if err == nil && acquires.Add(1) == 2 {
+			fakeAt(t, port, ours([]byte(oldHeaderToken)))
+		}
+	})
+	noStarts(t)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+	}
+	if readTokenFile(t, home) == oldHeaderToken {
+		t.Error("the token did not change")
+	}
+}
+
+// When the server it stopped cannot be started again, rotate says so and leaves
+// it to loadline open, the token already changed.
+func TestTokenRotate_SaysWhenTheServerDoesNotStartAgain(t *testing.T) {
+	home, dir, _ := rotateHome(t)
+	cli.SetServerSpawn(t, func(string, ...string) error { return fmt.Errorf("no server binary here") })
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 0 {
+		t.Fatalf("token rotate = %d, stderr %q; want 0", got.code, got.stderr)
+	}
+	if readTokenFile(t, home) == oldHeaderToken {
+		t.Error("the token did not change")
+	}
+	if !strings.Contains(got.stdout, "The server did not start again:") || !strings.Contains(got.stdout, "run loadline open") {
+		t.Errorf("stdout %q does not say the server did not start again", got.stdout)
+	}
+}
+
+// A stop outcome that is neither a clean stop nor no server leaves the token
+// and the settings as they are and starts no server.
+func TestTokenRotate_AStopOutcomeThatIsNotCleanChangesNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		edit        func(*fakeLoadline)
+		stopWait    time.Duration
+		cannotWatch bool
+		want        string
+	}{
+		"still running": {
+			edit:     func(f *fakeLoadline) { f.keepsProcess = true },
+			stopWait: 100 * time.Millisecond,
+			want:     "still runs after",
+		},
+		"a process that cannot be watched": {
+			edit:        func(f *fakeLoadline) { f.keepsProcess = true },
+			cannotWatch: true,
+			want:        "could not be watched",
+		},
+		"a refused stop": {
+			edit: func(f *fakeLoadline) { f.refuse = http.StatusInternalServerError },
+			want: "stop the server on port",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli.SetElevated(t, false)
+			if tc.stopWait > 0 {
+				cli.SetStopWait(t, tc.stopWait)
+			}
+			if tc.cannotWatch {
+				cli.CannotWatchProcesses(t)
+			}
+			home := stopHome(t)
+			writeTokenFile(t, home)
+			dir := t.TempDir()
+			writeSettings(t, dir, headerSettings())
+			fake := newFakeLoadline(t, ours([]byte(oldHeaderToken)), tc.edit)
+			writeConfigPort(t, home, fake.port)
+			before := readSettings(t, dir)
+			noStarts(t)
+
+			got := run(t, "token", "rotate", "--config-dir", dir)
+
+			if got.code != 1 || !strings.Contains(got.stderr, tc.want) {
+				t.Errorf("token rotate = %d, stderr %q; want 1 and %q", got.code, got.stderr, tc.want)
+			}
+			if readTokenFile(t, home) != oldHeaderToken {
+				t.Error("the token changed")
+			}
+			if readSettings(t, dir) != before {
+				t.Error("the settings changed")
+			}
+		})
+	}
+}
+
+// When a session keeps starting a server that takes the history back before
+// rotate can take the lock, rotate gives up after a few tries and says so,
+// changing nothing.
+func TestTokenRotate_GivesUpWhenTheLockStaysHeld(t *testing.T) {
+	cli.SetElevated(t, false)
+	cli.SetRotateLockWait(t, 20*time.Millisecond)
+	var attempts atomic.Int32
+	cli.AfterHistoryLock(t, func(error) { attempts.Add(1) })
+	home := stopHome(t)
+	writeTokenFile(t, home)
+	dir := t.TempDir()
+	writeSettings(t, dir, headerSettings())
+	port := freePort(t)
+	writeConfigPort(t, home, port)
+	// Hold the history on the configured port and never let go.
+	lock, err := serverlock.Acquire(context.Background(), filepath.Join(home, "server.lock"), 0, nil)
+	if err != nil {
+		t.Fatalf("Acquire: %v", err)
+	}
+	t.Cleanup(func() { _ = lock.Release() })
+	if err := lock.Record(serverlock.Holder{Port: port, PID: os.Getpid()}); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	before := readSettings(t, dir)
+	noStarts(t)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	want := "loadline: a session started the server again before the token could change; run loadline token rotate again\n"
+	if got.code != 1 || got.stderr != want {
+		t.Errorf("token rotate = %d, stderr %q; want 1 and %q", got.code, got.stderr, want)
+	}
+	// The step-3 holder check, then maxRotateStops tries that each take the lock
+	// once and check the holder once: 1 + 3*2 attempts before it gives up. More
+	// would mean it tried past its budget.
+	if n := attempts.Load(); n != 7 {
+		t.Errorf("rotate made %d lock attempts, want 7", n)
+	}
+	if readTokenFile(t, home) != oldHeaderToken {
+		t.Error("the token changed")
+	}
+	if readSettings(t, dir) != before {
+		t.Error("the settings changed")
+	}
+}
+
+// Once the token has changed, rotate goes through every settings file: it puts
+// the new token into the one it can and names the one it cannot, with the
+// reason and how to finish, and exits non-zero. Each case breaks the first of
+// two files and leaves the second healthy.
+func TestTokenRotate_ChangesWhatItCanAndReportsTheRest(t *testing.T) {
+	for name, tc := range map[string]struct {
+		breakFirst func(t *testing.T, dir string)
+		reason     string
+		cause      bool // the reason ends in ": <OS cause>"
+	}{
+		"not valid JSON": {
+			breakFirst: func(t *testing.T, dir string) {
+				t.Helper()
+				writeSettings(t, dir, "{ not json")
+			},
+			reason: "it is not valid JSON",
+		},
+		"cannot be read": {
+			breakFirst: func(t *testing.T, dir string) {
+				t.Helper()
+				if err := os.Mkdir(filepath.Join(dir, "settings.json"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			},
+			reason: "it cannot be read",
+			cause:  true,
+		},
+		"no header of this installation's": {
+			breakFirst: func(t *testing.T, dir string) {
+				t.Helper()
+				writeSettings(t, dir, `{"model":"opus"}`)
+			},
+			reason: "it holds no header with this installation's token",
+		},
+		"cannot be written": {
+			breakFirst: func(t *testing.T, dir string) {
+				t.Helper()
+				writeSettings(t, dir, headerSettings())
+				makeSettingsWriteFail(t, dir)
+			},
+			reason: "it could not be written",
+			cause:  true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli.SetElevated(t, false)
+			home := stopHome(t)
+			writeTokenFile(t, home)
+			fake := newFakeLoadline(t, ours([]byte(oldHeaderToken)))
+			writeConfigPort(t, home, fake.port)
+			recordStartsThatServe(t, home, fake.port)
+
+			first, second := t.TempDir(), t.TempDir()
+			tc.breakFirst(t, first)
+			writeSettings(t, second, headerSettings())
+
+			got := run(t, "token", "rotate", "--config-dir", first, "--config-dir", second)
+
+			if got.code != 1 {
+				t.Fatalf("token rotate = %d, stderr %q; want 1", got.code, got.stderr)
+			}
+			newTok := readTokenFile(t, home)
+			if newTok == oldHeaderToken || !is64Hex(newTok) {
+				t.Error("the token did not change")
+			}
+			// The healthy file changed and was named on stdout.
+			if s := readSettings(t, second); !strings.Contains(s, "x-loadline-token="+newTok) {
+				t.Errorf("second file = %q, want the new token", s)
+			}
+			if want := "Changed the token in " + filepath.Join(second, "settings.json") + ".\n"; !strings.Contains(got.stdout, want) {
+				t.Errorf("stdout %q lacks %q", got.stdout, want)
+			}
+			// The broken file was named on stderr, once, with its reason and how
+			// to finish. A read or write failure adds the OS cause.
+			firstFile := filepath.Join(first, "settings.json")
+			line := stderrLineNaming(got.stderr, firstFile)
+			prefix := "loadline: " + firstFile + ": " + tc.reason
+			if tc.cause {
+				if !strings.HasPrefix(line, prefix+": ") || line == prefix+": " {
+					t.Errorf("stderr line %q does not give the reason and a cause", line)
+				}
+			} else if line != prefix {
+				t.Errorf("stderr line %q is not %q", line, prefix)
+			}
+			if n := strings.Count(line, firstFile); n != 1 {
+				t.Errorf("stderr line %q names the file %d times, want once", line, n)
+			}
+			if !strings.Contains(got.stderr, "run loadline install with the same --config-dir flags to finish") {
+				t.Errorf("stderr %q lacks the install hint", got.stderr)
+			}
+		})
+	}
+}
+
+// stderrLineNaming returns the first line of stderr that names substr, without
+// its trailing newline.
+func stderrLineNaming(stderr, substr string) string {
+	for _, line := range strings.Split(stderr, "\n") {
+		if strings.Contains(line, substr) {
+			return line
+		}
+	}
+	return ""
+}
+
+// Even when stdout cannot be written, rotate still prints to stderr the files
+// it left behind, so the user learns what to finish.
+func TestTokenRotate_PrintsLeftBehindFilesWhenStdoutFails(t *testing.T) {
+	home, dir, fake := rotateHome(t)
+	recordStartsThatServe(t, home, fake.port)
+	writeSettings(t, dir, `{"model":"opus"}`) // foreign: rotate leaves it behind
+
+	var stderr bytes.Buffer
+	code := cli.Run(context.Background(), []string{"token", "rotate", "--config-dir", dir}, cli.IO{
+		In:  strings.NewReader(""),
+		Out: failingWriter{},
+		Err: &stderr,
+	})
+
+	if code != 1 {
+		t.Fatalf("token rotate = %d, stderr %q; want 1", code, stderr.String())
+	}
+	if readTokenFile(t, home) == oldHeaderToken {
+		t.Error("the token did not change")
+	}
+	got := stderr.String()
+	if want := filepath.Join(dir, "settings.json") + ": it holds no header with this installation's token"; !strings.Contains(got, want) {
+		t.Errorf("stderr %q does not name the left-behind file", got)
+	}
+	if !strings.Contains(got, "run loadline install with the same --config-dir flags to finish") {
+		t.Errorf("stderr %q lacks the install hint", got)
+	}
+}
+
+// The old token is read again under the lock for the swap, so a rotate that
+// another changed the token under does not call its settings foreign. Here a
+// change lands between rotate's first read and the lock, and rotate still
+// matches and rewrites the header.
+func TestTokenRotate_SwapReadsTheTokenUnderTheLock(t *testing.T) {
+	home, dir, fake := rotateHome(t)
+	recordStartsThatServe(t, home, fake.port)
+	concurrent := strings.Repeat("cd", 32)
+	// On the lock rotate holds for the swap (its second take), stand in for
+	// another rotate that already replaced the token and the header.
+	var acquires atomic.Int32
+	cli.AfterHistoryLock(t, func(err error) {
+		if err != nil || acquires.Add(1) != 2 {
+			return
+		}
+		if e := os.WriteFile(filepath.Join(home, "token"), []byte(concurrent), 0o600); e != nil {
+			t.Error(e)
+		}
+		writeSettings(t, dir, strings.Replace(headerSettings(), oldHeaderToken, concurrent, 1))
+	})
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+	}
+	newTok := readTokenFile(t, home)
+	settings := readSettings(t, dir)
+	if !strings.Contains(settings, "x-loadline-token="+newTok) {
+		t.Errorf("settings = %q, want the new token read under the lock", settings)
+	}
+	if strings.Contains(settings, concurrent) || strings.Contains(settings, oldHeaderToken) {
+		t.Errorf("settings = %q, want neither the token swapped in under the lock nor the first one", settings)
+	}
+}
+
+// When the token could not be changed and the stopped server does not start
+// again either, rotate's sentence is neutral: it never claims the token
+// changed.
+func TestTokenRotate_NeutralSentenceWhenNothingChangedAndNoRestart(t *testing.T) {
+	cli.SetElevated(t, false)
+	cli.SetRotateLockWait(t, 20*time.Millisecond)
+	home := stopHome(t)
+	writeTokenFile(t, home)
+	dir := t.TempDir()
+	writeSettings(t, dir, headerSettings())
+	fake := newFakeLoadline(t, ours([]byte(oldHeaderToken)))
+	port := fake.port
+	writeConfigPort(t, home, port)
+	// Hold the history on the configured port and never let go: rotate stops the
+	// fake, then cannot take the lock and gives up, the token still unchanged.
+	lock, err := serverlock.Acquire(context.Background(), filepath.Join(home, "server.lock"), 0, nil)
+	if err != nil {
+		t.Fatalf("Acquire: %v", err)
+	}
+	t.Cleanup(func() { _ = lock.Release() })
+	if err := lock.Record(serverlock.Holder{Port: port, PID: os.Getpid()}); err != nil {
+		t.Fatalf("Record: %v", err)
+	}
+	cli.SetServerSpawn(t, func(string, ...string) error { return fmt.Errorf("no server binary here") })
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+
+	if got.code != 1 {
+		t.Fatalf("token rotate = %d; want 1", got.code)
+	}
+	if readTokenFile(t, home) != oldHeaderToken {
+		t.Error("the token changed, though the lock could not be taken")
+	}
+	if !strings.Contains(got.stdout, "The server did not start again:") || !strings.Contains(got.stdout, "run loadline open") {
+		t.Errorf("stdout %q is not the neutral did-not-start sentence", got.stdout)
+	}
+	if strings.Contains(got.stdout, "token changed") || strings.Contains(got.stdout, "Changed the ingest token") {
+		t.Errorf("stdout %q claims the token changed, but it did not", got.stdout)
+	}
+}
+
+// A stop that rotate cannot make leaves the token and the settings as they are
+// and starts no server.
+func TestTokenRotate_AStopItCannotMakeChangesNothing(t *testing.T) {
+	for name, edit := range map[string]func(*fakeLoadline){
+		"cannot be asked":        earlier(http.StatusMethodNotAllowed),
+		"another installation's": ours(tokenFor(2)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli.SetElevated(t, false)
+			home := stopHome(t)
+			writeTokenFile(t, home)
+			dir := t.TempDir()
+			writeSettings(t, dir, headerSettings())
+			fake := newFakeLoadline(t, edit)
+			writeConfigPort(t, home, fake.port)
+			before := readSettings(t, dir)
+			noStarts(t)
+
+			got := run(t, "token", "rotate", "--config-dir", dir)
+
+			if got.code != 1 {
+				t.Errorf("token rotate = %d, stderr %q; want 1", got.code, got.stderr)
+			}
+			if readTokenFile(t, home) != oldHeaderToken {
+				t.Error("the token changed")
+			}
+			if readSettings(t, dir) != before {
+				t.Error("the settings changed")
+			}
+			if !fake.answers() {
+				t.Error("the server stopped answering, want it left running")
+			}
+		})
+	}
+}

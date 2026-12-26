@@ -169,7 +169,7 @@ func TestRun_Help(t *testing.T) {
 func TestRun_HelpListsServeStatusAndStart(t *testing.T) {
 	got := run(t, "help")
 
-	for _, command := range []string{"\n  serve ", "\n  status ", "\n  start ", "\n  shell-init "} {
+	for _, command := range []string{"\n  serve ", "\n  status ", "\n  start ", "\n  shell-init ", "\n  token "} {
 		if !strings.Contains(got.stdout, command) {
 			t.Errorf("usage %q does not list %q", got.stdout, strings.TrimSpace(command))
 		}
