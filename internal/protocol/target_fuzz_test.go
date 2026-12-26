@@ -14,7 +14,7 @@ var commandTarget = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,32}( …)?$`)
 
 // hostSet is the whole of a WebFetch host: ASCII letters, digits, a dot,
 // hyphen or underscore, or a colon for IPv6. Nothing else may reach a target.
-var hostSet = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
+var hostSet = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 func FuzzToolTarget(f *testing.F) {
 	f.Add("Write", `D:\work\harbor-api\memory\notes.md`, "git push origin main", "https://example.com/a?token=x", "sk-example")

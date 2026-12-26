@@ -148,29 +148,23 @@ func cutSegment(segment string) string {
 }
 
 // A command's first word must be a program as a whole: its name, or a path to
-// it. Each pattern captures the name, and matches nothing when the word could
-// be data. PowerShell reads a quoted word as a value unless & or . stands
-// before it, and a word that begins with a digit or an operator as an
-// expression.
+// it. The patterns capture the name, and match nothing when the word could be
+// data. A quoted word is a program only as a path from a root or the current
+// folder, and in PowerShell only after & or ., since it is a value there.
 const (
 	space       = `[ \t\r\n]`
+	wordEnd     = `(?:` + space + `|$)`
 	assignments = `(?:[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:@%+,-]*` + space + `+)*`
 
-	root          = `(?:~[/\\]|[A-Za-z]:[/\\])?`
-	folders       = `(?:[A-Za-z0-9_.+-]*[/\\])*`
-	quotedFolders = `(?:[A-Za-z0-9_.+ ()-]*[/\\])*`
-	name          = `([A-Za-z0-9][A-Za-z0-9_.+-]{0,31})`
-	program       = `(?:` + root + folders + name + `|"` + root + quotedFolders + name + `"|'` + root + quotedFolders + name + `')`
-
-	bareFolders = `(?:(?:~|[A-Za-z]:|\.*(?:[A-Za-z][A-Za-z0-9_.+-]*)?)[/\\]` + folders + `)?`
-	bareName    = `([A-Za-z][A-Za-z0-9_.+-]{0,31})`
-
-	wordEnd = `(?:` + space + `|$)`
+	name   = `([A-Za-z][A-Za-z0-9_.+-]{0,31})`
+	bare   = `(?:(?:~|[A-Za-z]:|\.*(?:[A-Za-z][A-Za-z0-9_.+-]*)?)[/\\](?:[A-Za-z0-9_.+-]*[/\\])*)?` + name
+	path   = `(?:~|[A-Za-z]:|\.{0,2})[/\\](?:[A-Za-z0-9_.+ ()-]*[/\\])*` + name
+	quoted = `"` + path + `"|'` + path + `'`
 )
 
 var (
-	bashProgram       = regexp.MustCompile(`^` + space + `*` + assignments + `(?:\.` + space + `+)?` + program + wordEnd)
-	powershellProgram = regexp.MustCompile(`^` + space + `*(?:[&.]` + space + `+` + program + `|` + bareFolders + bareName + `)` + wordEnd)
+	bashProgram       = regexp.MustCompile(`^` + space + `*` + assignments + `(?:\.` + space + `+)?(?:` + bare + `|` + quoted + `)` + wordEnd)
+	powershellProgram = regexp.MustCompile(`^` + space + `*(?:` + bare + `|[&.]` + space + `+(?:` + bare + `|` + quoted + `))` + wordEnd)
 )
 
 // commandTarget is the name of the program that command runs, as pattern finds
@@ -188,9 +182,9 @@ func commandTarget(pattern *regexp.Regexp, command string) string {
 	return target
 }
 
-// hostChars is the whole of a kept host: ASCII letters, digits, dot, hyphen,
-// underscore, or colon for IPv6. A zone or another script gives no target.
-var hostChars = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
+// hostChars is what a kept host may hold. An IPv6 address and a name in
+// another script give no target.
+var hostChars = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 // webTarget is the host of an http or https URL alone — no user, port, path or
 // query — and empty for any other scheme or a host of other characters.

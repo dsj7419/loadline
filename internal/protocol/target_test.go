@@ -92,8 +92,20 @@ func TestToolTarget(t *testing.T) {
 		"a PowerShell leading operator": {
 			tool: "PowerShell", in: protocol.ToolInput{Command: "-join $parts"}, want: "",
 		},
-		"a Bash quoted leading command": {
-			tool: "Bash", in: protocol.ToolInput{Command: `'mytool' --flag`}, want: "mytool …",
+		"a Bash quoted word that is no path": {
+			tool: "Bash", in: protocol.ToolInput{Command: `"hunter2" | ConvertTo-SecureString -AsPlainText -Force`}, want: "", forbid: "hunter2",
+		},
+		"a Bash quoted word with a separator inside": {
+			tool: "Bash", in: protocol.ToolInput{Command: `'vault/hunter2' > key.txt`}, want: "", forbid: "hunter2",
+		},
+		"a Bash number": {
+			tool: "Bash", in: protocol.ToolInput{Command: "482913 | clip"}, want: "", forbid: "482913",
+		},
+		"a Bash quoted path from the current folder": {
+			tool: "Bash", in: protocol.ToolInput{Command: `"./my tools/run.sh" x`}, want: "run.sh …",
+		},
+		"a PowerShell operator before a separator": {
+			tool: "PowerShell", in: protocol.ToolInput{Command: "-split/hunter2 x"}, want: "", forbid: "hunter2",
 		},
 		"an unterminated quote": {
 			tool: "Bash", in: protocol.ToolInput{Command: "'unterminated"}, want: "",
@@ -122,6 +134,12 @@ func TestToolTarget(t *testing.T) {
 		"a web address with a user, port, path and query": {
 			tool: "WebFetch", in: protocol.ToolInput{URL: "https://user:pw@example.com:8443/a?token=x"}, //nolint:gosec // G101: a deliberate password in a URL; the test proves only the host is kept
 			want: "example.com", forbid: "token",
+		},
+		"a web address with an IPv6 host": {
+			tool: "WebFetch", in: protocol.ToolInput{URL: "http://[fe80::1%25hunter2]:8080/"}, want: "", forbid: "hunter2",
+		},
+		"a web address in another script": {
+			tool: "WebFetch", in: protocol.ToolInput{URL: "https://ex\u0430mple.com/"}, want: "",
 		},
 		"a web address that is not http": {
 			tool: "WebFetch", in: protocol.ToolInput{URL: "ftp://example.com"}, want: "",
@@ -195,10 +213,10 @@ func TestToolTarget(t *testing.T) {
 			tool: "Bash", in: protocol.ToolInput{Command: ". ./env.sh"}, want: "env.sh",
 		},
 		"a digit-leading program": {
-			tool: "Bash", in: protocol.ToolInput{Command: "7z.exe backup"}, want: "7z.exe …",
+			tool: "Bash", in: protocol.ToolInput{Command: "7z.exe backup"}, want: "",
 		},
 		"a digit-leading program after a call": {
-			tool: "PowerShell", in: protocol.ToolInput{Command: `& C:\tools\7z.exe a`}, want: "7z.exe …",
+			tool: "PowerShell", in: protocol.ToolInput{Command: `& C:\tools\7z.exe a`}, want: "",
 		},
 		"a digit-leading program without a call": {
 			tool: "PowerShell", in: protocol.ToolInput{Command: `C:\tools\7z.exe a`}, want: "", forbid: "7z",
