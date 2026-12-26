@@ -9,24 +9,8 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
-
-// symlink makes link a symbolic link to target. Where the user may make
-// none, as on Windows without the privilege, the test is skipped, except in
-// CI (which sets CI=true), whose runners may make them: a skip there would
-// pass unseen.
-func symlink(t *testing.T, target, link string) {
-	t.Helper()
-
-	err := os.Symlink(target, link)
-	switch {
-	case err == nil:
-	case os.Getenv("CI") == "true":
-		t.Fatalf("cannot create symlinks in CI: %v", err)
-	default:
-		t.Skipf("cannot create symlinks here, as Windows lets only an administrator or a developer: %v", err)
-	}
-}
 
 // mustLinkDir makes link lead to the folder target, or ends the test.
 func mustLinkDir(t *testing.T, link, target string) {
@@ -203,7 +187,7 @@ func TestTarget_OfAJunctionAndASymlink(t *testing.T) {
 		make func(t *testing.T, link, target string)
 	}{
 		{"what LinkDir makes", mustLinkDir},
-		{"an absolute symbolic link", func(t *testing.T, link, target string) { t.Helper(); symlink(t, target, link) }},
+		{"an absolute symbolic link", func(t *testing.T, link, target string) { t.Helper(); fspermtest.Symlink(t, link, target) }},
 		{"a link that leads nowhere", func(t *testing.T, link, target string) {
 			t.Helper()
 			mustLinkDir(t, link, target)
@@ -235,9 +219,9 @@ func TestTarget_OfARelativeSymlink(t *testing.T) {
 	folderAt(t, holder)
 	folderAt(t, filepath.Join(top, "real", "shared"))
 	folderAt(t, filepath.Join(top, "shared"))
-	symlink(t, filepath.Join("..", "shared"), filepath.Join(holder, "skills"))
+	fspermtest.Symlink(t, filepath.Join(holder, "skills"), filepath.Join("..", "shared"))
 	mustLinkDir(t, filepath.Join(top, "alias"), holder)
-	symlink(t, holder, filepath.Join(top, "symlink"))
+	fspermtest.Symlink(t, filepath.Join(top, "symlink"), holder)
 
 	for _, folder := range []string{holder, filepath.Join(top, "alias"), filepath.Join(top, "symlink")} {
 		link := filepath.Join(folder, "skills")
@@ -296,12 +280,12 @@ func TestRemoveLink_LeavesTheTarget(t *testing.T) {
 		{"a symbolic link to a folder", func(t *testing.T, top, link string) {
 			t.Helper()
 			folderAt(t, filepath.Join(top, "shared"))
-			symlink(t, filepath.Join(top, "shared"), link)
+			fspermtest.Symlink(t, link, filepath.Join(top, "shared"))
 		}},
 		{"a symbolic link to a file", func(t *testing.T, top, link string) {
 			t.Helper()
 			fileAt(t, filepath.Join(top, "notes.md"))
-			symlink(t, filepath.Join(top, "notes.md"), link)
+			fspermtest.Symlink(t, link, filepath.Join(top, "notes.md"))
 		}},
 		{"a link to a link", func(t *testing.T, top, link string) {
 			t.Helper()
@@ -442,7 +426,7 @@ func TestRemoveName_LeavesTheTargetOfALink(t *testing.T) {
 	if err := HardLink(filepath.Join(top, "second.jsonl"), file); err != nil {
 		t.Fatal(err)
 	}
-	symlink(t, file, link)
+	fspermtest.Symlink(t, link, file)
 	before := tree(t, top)
 
 	if err := RemoveName(link); !errors.Is(err, ErrOnlyName) {

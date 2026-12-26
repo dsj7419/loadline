@@ -23,6 +23,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fslink"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathkey"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -309,7 +310,7 @@ func TestAccountsAdd_AdoptsTheReferenceSetup(t *testing.T) {
 	f.write(".claude-b/CLAUDE.md", "@~/.claude/CLAUDE.md\r\n")
 	f.write(".claude-b/.credentials.json", "account b's sign-in")
 	for _, name := range accountsetup.SharedDirs {
-		linkFolder(t, f.path(".claude-b/"+name), f.path(".claude/"+name))
+		fspermtest.LinkFolder(t, f.path(".claude-b/"+name), f.path(".claude/"+name))
 	}
 	if err := os.Link(f.path(".claude/history.jsonl"), f.path(".claude-b/history.jsonl")); err != nil {
 		t.Fatal(err)

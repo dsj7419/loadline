@@ -20,6 +20,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/outputtest"
 )
@@ -512,7 +513,7 @@ func TestAccountsList_PutsTheMainAccountFirstWhenConfigDoesNotListIt(t *testing.
 	}
 
 	// By whatever path, it is listed once.
-	linkFolder(t, f.path("claude"), f.path(".claude"))
+	fspermtest.LinkFolder(t, f.path("claude"), f.path(".claude"))
 	f.configure(fmt.Sprintf(`{"accounts": [{"configDir": %q, "label": "Main"}]}`, f.path("claude")))
 	if got := f.run("", "list"); strings.Count(got.stdout, "\n") != 2 {
 		t.Errorf("listed through a link: list =\n%s\nwant one account", got.stdout)
@@ -540,7 +541,7 @@ func TestAccounts_ShowErrorsAsText(t *testing.T) {
 	}
 	t.Setenv("HOME", turned)
 	t.Setenv("USERPROFILE", turned)
-	linkFolder(t, filepath.Join(turned, ".claude-b"), filepath.Join(turned, ".claude-c"))
+	fspermtest.LinkFolder(t, filepath.Join(turned, ".claude-b"), filepath.Join(turned, ".claude-c"))
 	for _, args := range [][]string{{"remove", "zz"}, {"remove", "b"}} {
 		got := f.run("", args...)
 		if got.code != 1 || !strings.Contains(got.stderr, "home") || strings.Contains(got.stdout+got.stderr, "\u202e") {
@@ -574,7 +575,7 @@ func TestDoctor_LooksAtWhatTheListedAccountsShare(t *testing.T) {
 		"! shared settings: "+f.path(".claude/settings.json")+" sets ANTHROPIC_API_KEY. ",
 		"! transcripts: "+f.path(".claude-b/settings.json")+" has no cleanupPeriodDays")
 
-	linkFolder(t, f.path("claude"), f.path(".claude"))
+	fspermtest.LinkFolder(t, f.path("claude"), f.path(".claude"))
 	for _, main := range []string{"~/.claude", f.path("claude")} {
 		f.configure(fmt.Sprintf(`{"accounts": [{"configDir": %q}]}`, main))
 		wantLacks(t, "doctor's stdout", doctor(), "shared settings", "transcripts")

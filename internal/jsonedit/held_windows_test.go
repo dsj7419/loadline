@@ -1097,7 +1097,7 @@ func TestApply_StopsWhenThePathLeadsElsewhere(t *testing.T) {
 	t.Run("the file itself", func(t *testing.T) {
 		root, before, after := folders(t)
 		path := filepath.Join(root, "settings.json")
-		symlink(t, filepath.Join(before, "settings.json"), path)
+		fspermtest.Symlink(t, path, filepath.Join(before, "settings.json"))
 		holder := hold(t, path, windows.GENERIC_READ, shareAll)
 
 		var backup string

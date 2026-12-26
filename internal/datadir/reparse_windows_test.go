@@ -134,9 +134,7 @@ func TestEveryLinkCheck_RefusesEachReparseKindButDeduplicated(t *testing.T) {
 			name: "a symbolic link",
 			make: func(t *testing.T, top, path string, folder, _ bool) {
 				t.Helper()
-				if err := os.Symlink(linkTarget(t, top, folder), path); err != nil {
-					t.Skipf("make a symbolic link here: %v", err)
-				}
+				fspermtest.Symlink(t, path, linkTarget(t, top, folder))
 			},
 			refusal: linkRefusal,
 		},

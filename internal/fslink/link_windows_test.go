@@ -249,7 +249,7 @@ func TestLinkDir_DirectorySymlinkWhereElevated(t *testing.T) {
 	top := t.TempDir()
 	shared, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
 	folderAt(t, shared)
-	symlink(t, shared, link)
+	fspermtest.Symlink(t, link, shared)
 	if got, err := fsperm.Inspect(link); err != nil || got.Tag != windows.IO_REPARSE_TAG_SYMLINK || !got.Folder {
 		t.Fatalf("Inspect(%s) = %+v, %v; want a directory symbolic link, or the test proves nothing", link, got, err)
 	}

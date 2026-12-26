@@ -326,12 +326,8 @@ func TestRotateToken_NeverWritesThroughASecondName(t *testing.T) {
 }
 
 // Rotate refuses a token file that is a link: renaming over it would not put
-// the new token where readers of the token look. (Making a symbolic link needs
-// privilege on Windows, so CI checks this one.)
+// the new token where readers of the token look.
 func TestRotateToken_RefusesATokenThatIsALink(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("creating a symbolic link needs privilege on Windows; CI checks the Unix link")
-	}
 	dir := t.TempDir()
 	const want = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
 	target := filepath.Join(dir, "real-token")
@@ -339,9 +335,7 @@ func TestRotateToken_RefusesATokenThatIsALink(t *testing.T) {
 		t.Fatalf("write the link's target: %v", err)
 	}
 	path := filepath.Join(dir, "token")
-	if err := os.Symlink(target, path); err != nil {
-		t.Fatalf("symlink the token: %v", err)
-	}
+	fspermtest.Symlink(t, path, target)
 
 	if tok, err := token.Rotate(path); err == nil {
 		t.Fatalf("Rotate accepted a symlinked token and returned %q", tok)

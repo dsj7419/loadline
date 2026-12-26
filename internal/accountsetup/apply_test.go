@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/fslink"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
 func TestApply_RealFolders(t *testing.T) {
@@ -1013,7 +1014,7 @@ func TestApply_LeavesAHistoryThatIsALink(t *testing.T) {
 	path, kept := filepath.Join(l.Folder, historyFile), filepath.Join(l.Home, "kept.jsonl")
 	removeAt(t, path)
 	fileAt(t, kept, "my own")
-	symlinkAt(t, path, kept)
+	fspermtest.Symlink(t, path, kept)
 	before := tree(t, l.Home)
 
 	setup := mustPlan(t, l)
@@ -1032,7 +1033,7 @@ func TestApply_MoveAsideLeavesALink(t *testing.T) {
 	path, kept := filepath.Join(l.Folder, historyFile), filepath.Join(l.Home, "kept.jsonl")
 	steps := slices.DeleteFunc(mustPlanSteps(t, l), func(step Step) bool { return step.Op != MoveAside })
 	moveTo(t, path, kept)
-	symlinkAt(t, path, kept)
+	fspermtest.Symlink(t, path, kept)
 	before := tree(t, l.Home)
 
 	applied, err := Apply(t.Context(), steps)

@@ -22,6 +22,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/outputtest"
 )
@@ -227,7 +228,7 @@ func TestReadMCPServers_ABrokenLinkIsNotAMissingFile(t *testing.T) {
 		"the file": func(t *testing.T, folder, path string) string {
 			t.Helper()
 			folderAt(t, folder)
-			symlinkAt(t, path, filepath.Join(filepath.Dir(folder), "dotfiles", ".claude.json"))
+			fspermtest.Symlink(t, path, filepath.Join(filepath.Dir(folder), "dotfiles", ".claude.json"))
 			return path
 		},
 		"its folder": func(t *testing.T, folder, _ string) string {

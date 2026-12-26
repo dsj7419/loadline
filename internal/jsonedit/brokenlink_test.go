@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
@@ -19,7 +20,7 @@ import (
 func TestReadWhenFree_RefusesALinkToAMissingFile(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "settings.json")
 	target := filepath.Join(t.TempDir(), "gone.json")
-	symlink(t, target, link)
+	fspermtest.Symlink(t, link, target)
 
 	_, err := jsonedit.ReadWhenFree(t.Context(), link)
 	if err == nil {
@@ -53,7 +54,7 @@ func TestApply_RefusesToReplaceALinkToAMissingFile(t *testing.T) {
 	dir := t.TempDir()
 	link := filepath.Join(dir, "settings.json")
 	target := filepath.Join(t.TempDir(), "gone.json")
-	symlink(t, target, link)
+	fspermtest.Symlink(t, link, target)
 
 	_, err := jsonedit.Apply(t.Context(), link, nil, []byte(`{}`), applyTime)
 	if err == nil {

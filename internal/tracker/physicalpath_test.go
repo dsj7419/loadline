@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathkey"
 	"github.com/dsj7419/loadline/internal/projectmap"
 	"github.com/dsj7419/loadline/internal/tracker"
@@ -572,6 +573,15 @@ func TestTracker_LooksUpNoRelativeFolder(t *testing.T) {
 			t.Errorf("looked up %q, want nothing", got)
 		}
 	})
+}
+
+// linkTo makes a directory link named shortcut in top to the folder folder,
+// and returns the link's path.
+func linkTo(t *testing.T, folder, top string) string {
+	t.Helper()
+	path := filepath.Join(top, "shortcut")
+	fspermtest.LinkFolder(t, path, folder)
+	return path
 }
 
 // link is a way to a folder other than its own path, as the system has it.

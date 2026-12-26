@@ -28,6 +28,7 @@ import (
 	"github.com/dsj7419/loadline/internal/doctor"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
@@ -35,6 +36,18 @@ import (
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
 )
+
+// linkFolder makes link a directory link to the folder target, after making
+// target and the folder that is to hold link.
+func linkFolder(t *testing.T, link, target string) {
+	t.Helper()
+	for _, dir := range []string{target, filepath.Dir(link)} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fspermtest.LinkFolder(t, link, target)
+}
 
 const (
 	token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -1436,9 +1449,7 @@ func TestDoctor_SymlinkedSettingsWarn(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "dotfiles", "settings.json")
 	w.install(target, `{}`, install.ShellBash)
 	link := filepath.Join(t.TempDir(), "settings.json")
-	if err := os.Symlink(target, link); err != nil {
-		t.Skipf("cannot create symlinks here: %v", err)
-	}
+	fspermtest.Symlink(t, link, target)
 	w.deps.SettingsFiles = []string{link}
 	resolved, err := filepath.EvalSymlinks(target)
 	if err != nil {
@@ -1608,9 +1619,7 @@ func TestSymlinked_StillWarnsFirstOfTheFileAndItsFolder(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(target, settings); err != nil {
-			t.Skipf("cannot create symlinks here: %v", err)
-		}
+		fspermtest.Symlink(t, settings, target)
 		w.deps.SettingsFiles = []string{settings}
 		resolved, err := filepath.EvalSymlinks(target)
 		if err != nil {

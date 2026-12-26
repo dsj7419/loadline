@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
 // Two config dirs that reach one settings file edit it once. settingsFiles
@@ -20,7 +22,7 @@ func TestSettingsFiles_FoldsConfigDirsThatReachOneFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		second := filepath.Join(root, "second")
-		linkDir(t, second, realDir)
+		fspermtest.LinkFolder(t, second, realDir)
 
 		got, err := settingsFiles([]string{realDir, second})
 		if err != nil {
@@ -38,7 +40,7 @@ func TestSettingsFiles_FoldsConfigDirsThatReachOneFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		other := t.TempDir()
-		linkFile(t, accountSettings, filepath.Join(other, "settings.json"))
+		fspermtest.Symlink(t, filepath.Join(other, "settings.json"), accountSettings)
 
 		got, err := settingsFiles([]string{account, other})
 		if err != nil {

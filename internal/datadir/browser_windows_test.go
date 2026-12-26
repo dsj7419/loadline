@@ -27,13 +27,6 @@ func networkSandbox(t *testing.T) *windows.SID {
 	return sid
 }
 
-// linkFolder makes link a junction to target, as any user may in a folder
-// they can create folders in.
-func linkFolder(t *testing.T, link, target string) {
-	t.Helper()
-	fspermtest.Junction(t, link, target)
-}
-
 // lookPrivate gives path, a file, the protected list Loadline gives its
 // folders, which fsperm.DirPrivate reads alone. It is stored as is, as
 // SetFileSecurity or a backup tool stores it: set the usual way, a file's

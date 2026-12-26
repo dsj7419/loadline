@@ -14,18 +14,6 @@ import (
 	"github.com/dsj7419/loadline/internal/install"
 )
 
-// linkFolder makes link a junction to the folder target, after making
-// target and the folder that is to hold link. A junction needs no privilege.
-func linkFolder(t *testing.T, link, target string) {
-	t.Helper()
-	for _, dir := range []string{target, filepath.Dir(link)} {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fspermtest.Junction(t, link, target)
-}
-
 // A config dir that is itself a link into a dotfiles repository, a junction
 // here, puts settings.json, and the token install writes into it, in that
 // repository just as a linked file does.

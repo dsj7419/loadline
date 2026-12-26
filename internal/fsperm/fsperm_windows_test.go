@@ -978,15 +978,13 @@ func TestInspect_SortsReparsePointsByKind(t *testing.T) {
 	targetFile, targetFolder := filepath.Join(targets, "target.txt"), filepath.Join(targets, "target")
 	plainEntry(t, targetFile, false)
 	plainEntry(t, targetFolder, true)
-	symlink := func(t *testing.T, path string, folder bool) {
+	symlinkTo := func(t *testing.T, path string, folder bool) {
 		t.Helper()
 		target := targetFile
 		if folder {
 			target = targetFolder
 		}
-		if err := os.Symlink(target, path); err != nil {
-			t.Skipf("make a symbolic link here: %v", err)
-		}
+		fspermtest.Symlink(t, path, target)
 	}
 	// A junction is a folder.
 	junctionTo := func(t *testing.T, path string, _ bool) {
@@ -1003,7 +1001,7 @@ func TestInspect_SortsReparsePointsByKind(t *testing.T) {
 	}{
 		{name: "an ordinary one", make: plainEntry, reparse: fsperm.NotReparse},
 		{name: "a junction", make: junctionTo, foldersOnly: true, reparse: fsperm.NameSurrogate, tag: windows.IO_REPARSE_TAG_MOUNT_POINT},
-		{name: "a symbolic link", make: symlink, reparse: fsperm.NameSurrogate, tag: windows.IO_REPARSE_TAG_SYMLINK},
+		{name: "a symbolic link", make: symlinkTo, reparse: fsperm.NameSurrogate, tag: windows.IO_REPARSE_TAG_SYMLINK},
 		{name: "a Linux symbolic link", make: planted(fspermtest.TagLXSymlink), reparse: fsperm.NameSurrogate, tag: fspermtest.TagLXSymlink},
 		{name: "a third party's link", make: planted(fspermtest.TagThirdPartySurrogate), reparse: fsperm.NameSurrogate, tag: fspermtest.TagThirdPartySurrogate},
 		{name: "a cloud file", make: planted(fspermtest.TagOneDrive), reparse: fsperm.CloudFile, tag: fspermtest.TagOneDrive},

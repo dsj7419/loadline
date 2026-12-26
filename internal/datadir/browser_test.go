@@ -8,6 +8,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
 // notPrivateProfile ends what every step refuses a browser profile with when
@@ -131,7 +132,7 @@ func TestPrepareBrowserProfile_RefusesALink(t *testing.T) {
 	home, _ := securedHome(t)
 	outside := openFolder(t)
 	profile := filepath.Join(home, "browser")
-	linkFolder(t, profile, outside)
+	fspermtest.LinkFolder(t, profile, outside)
 
 	err := datadir.PrepareBrowserProfile(profile)
 
@@ -169,7 +170,7 @@ func TestMake_JudgesTheBrowserProfileItself(t *testing.T) {
 			name: "a link",
 			prepare: func(t *testing.T, profile string) {
 				t.Helper()
-				linkFolder(t, profile, openFolder(t))
+				fspermtest.LinkFolder(t, profile, openFolder(t))
 			},
 			want: " is a link",
 		},
