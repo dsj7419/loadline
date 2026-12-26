@@ -168,6 +168,48 @@ describe('AccountCard', () => {
     expect(card.textContent).not.toContain('claude-');
   });
 
+  it("shows the account's purpose under its label, and nothing when it has none", () => {
+    const { unmount } = render(
+      <AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, purpose: 'Client work — Acme' })} now={signal(now)} />,
+    );
+    expect(screen.getByRole('article', { name: 'Main' }).querySelector('.account-purpose')?.textContent).toBe('Client work — Acme');
+    unmount();
+
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, purpose: '' })} now={signal(now)} />);
+    expect(screen.getByRole('article', { name: 'Main' }).querySelector('.account-purpose')).toBeNull();
+  });
+
+  const value = { usd: 0.82, since: '2026-11-21T09:00:00Z' };
+
+  it('shows the API value per 1% on a subscription card, with the word estimate', () => {
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, valuePerPct: value })} now={signal(now)} />);
+
+    const line = screen.getByRole('article', { name: 'Main' }).querySelector('.value-per-pct');
+    expect(line?.textContent).toBe('API value ≈ $0.82 per 1% (estimate) · since 09:00');
+    expect(line?.getAttribute('title')).toContain('list-price cost');
+  });
+
+  it('shows no value per 1% for an API account or without one', () => {
+    // The server sends null for an account billed per token; the card shows none.
+    const api = accountOf({ label: 'API', auth: 'api_key', plan: '', email: '', budgetUSD: 25, valuePerPct: null });
+    const { unmount } = render(<AccountCard range="today" weeklyAlertPct={90} account={api} now={signal(now)} />);
+    expect(screen.getByRole('article', { name: 'API' }).querySelector('.value-per-pct')).toBeNull();
+    unmount();
+
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, valuePerPct: null })} now={signal(now)} />);
+    expect(screen.getByRole('article', { name: 'Main' }).querySelector('.value-per-pct')).toBeNull();
+  });
+
+  it('renders purposes, labels and patterns as text, never markup', () => {
+    const markup = '<img src=x onerror=alert(1)>';
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ label: markup, purpose: markup, sevenDay: week })} now={signal(now)} />);
+
+    const card = screen.getByRole('article', { name: markup });
+    expect(card.querySelector('img')).toBeNull();
+    expect(card.querySelector('.account-label')?.textContent).toBe(markup);
+    expect(card.querySelector('.account-purpose')?.textContent).toBe(markup);
+  });
+
   it('says the limits reset once every window has passed its reset time', () => {
     render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ fiveHour, sevenDay: null })} now={signal(new Date('2026-11-21T20:10:00Z'))} />);
     expect(screen.queryByRole('meter')).toBeNull();

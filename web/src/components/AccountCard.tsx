@@ -1,6 +1,6 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { useId } from 'preact/hooks';
-import type { AccountView, CreditSource, CreditsView, WindowView } from '../api/types';
+import type { AccountView, CreditSource, CreditsView, ValuePerPctView, WindowView } from '../api/types';
 import { billedPerToken, fixedAlertPct, mayHaveCredits, paceTone, paceTooltip, planOf, usageTone } from '../model/account';
 import { isCurrent, windowNote } from '../model/describe';
 import { formatPace, formatPct, formatUSD, formatUSDBrief, formatWhen, paceCap, roundPace } from '../model/format';
@@ -34,6 +34,7 @@ export function AccountCard({ account, now, range, weeklyAlertPct }: AccountCard
         </h3>
         {plan !== '' && <span class="chip">{plan}</span>}
         {account.email !== '' && <p class="account-email">{account.email}</p>}
+        {account.purpose !== '' && <p class="account-purpose">{account.purpose}</p>}
       </header>
       {billedPerToken(account) ? (
         <Spend account={account} ownerId={titleId} />
@@ -43,6 +44,7 @@ export function AccountCard({ account, now, range, weeklyAlertPct }: AccountCard
       {mayHaveCredits(account) && account.credits !== null && (
         <Credits credits={account.credits} now={now.value} />
       )}
+      {account.valuePerPct !== null && <ValuePerPct value={account.valuePerPct} now={now.value} />}
       <div class="account-foot">
         <ModelSplit
           models={range === 'today' ? account.models : account.modelsWeek}
@@ -189,6 +191,24 @@ function CreditFigures({ credits }: { readonly credits: CreditsView }) {
 
 function Amount({ usd }: { readonly usd: number }) {
   return <span class="num">{formatUSDBrief(usd)}</span>;
+}
+
+const valueTooltip =
+  "Estimate: the list-price cost of this account's calls on this computer since then, " +
+  'divided by the share of the weekly limit used since then. ' +
+  'Use on claude.ai or another computer makes it read low.';
+
+// What one percent of a subscription's own week is worth, as a list-price
+// estimate. The time it reckons from follows it, unless that time is one the
+// API cannot hold.
+function ValuePerPct({ value, now }: { readonly value: ValuePerPctView; readonly now: Date }) {
+  const since = value.since === null ? null : formatWhen(value.since, now);
+  return (
+    <p class="fine value-per-pct" title={valueTooltip}>
+      API value ≈ <span class="num">{formatUSD(value.usd)}</span> per 1% (estimate)
+      {since !== null && ` · since ${since}`}
+    </p>
+  );
 }
 
 type SpendProps = {

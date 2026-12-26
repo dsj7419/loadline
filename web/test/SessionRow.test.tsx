@@ -76,6 +76,42 @@ describe('SessionRow', () => {
     expect(row.textContent).toContain('lost');
   });
 
+  it("marks a session that runs on another account than its project's, as a fact", () => {
+    const { row } = renderRow({ account: 'Main', assignedAccount: 'B', mismatch: true });
+    const marker = row.querySelector('.meta-assignment');
+    expect(marker?.textContent).toBe('runs on Main; project assigned to B');
+    expect(marker?.querySelectorAll('a, button, [role]')).toHaveLength(0);
+  });
+
+  it("shows no marker for a session on its project's account, or with none", () => {
+    const onProject = renderRow({ account: 'Main', assignedAccount: 'Main', mismatch: false });
+    expect(onProject.row.querySelector('.meta-assignment')).toBeNull();
+    cleanup();
+
+    const none = renderRow({ account: 'Main', assignedAccount: '', mismatch: false });
+    expect(none.row.querySelector('.meta-assignment')).toBeNull();
+  });
+
+  it('shows a needs-you row’s waiting-on short form and assignment marker as distinct, non-truncating meta-items', () => {
+    const { row } = renderRow({
+      ...waiting,
+      waitTool: 'Edit',
+      waitTarget: '…/tracker/view.go',
+      account: 'Main',
+      assignedAccount: 'B',
+      mismatch: true,
+    });
+    const time = row.querySelector('.meta-time');
+    const marker = row.querySelector('.meta-assignment');
+    expect(time?.textContent).toContain('Edit …/tracker/view.go');
+    expect(marker?.textContent).toBe('runs on Main; project assigned to B');
+    // Two separate meta-items: the one-line time with its ellipsis never
+    // swallows the marker, and the marker, free of that treatment, wraps at a
+    // narrow width rather than cutting its text.
+    expect(marker?.classList.contains('meta-time')).toBe(false);
+    expect(time?.contains(marker ?? null)).toBe(false);
+  });
+
   it('shows the tool on a row that needs you', () => {
     const { row } = renderRow({ ...waiting, waitTool: 'Edit', waitReason: 'permission prompt' });
     expect(row.textContent).toContain('Edit');

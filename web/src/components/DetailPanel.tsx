@@ -99,6 +99,11 @@ export function DetailPanel({ session, now, stale, notice, onClose }: DetailPane
         <dl class="facts">
           {waitsOn !== '' && <Fact term="Waiting on">{waitsOn}</Fact>}
           <Fact term="Account">{session.account}</Fact>
+          {session.assignedAccount !== '' && (
+            <Fact term="Assigned to">
+              {session.assignedAccount} ({session.assignedBy})
+            </Fact>
+          )}
           <Fact term="Model">
             {model}
             {effort !== null && ` ${effort}`}

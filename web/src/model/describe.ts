@@ -58,6 +58,15 @@ export function waitingOn(session: SessionView): string {
   return session.waitTarget !== '' ? `${session.waitTool} ${session.waitTarget}` : session.waitTool;
 }
 
+/**
+ * States, as a plain fact, that a session runs on an account other than the one
+ * its project is assigned to. Null when it runs where its project is assigned,
+ * or no account is assigned to it.
+ */
+export function assignmentNote(session: SessionView): string | null {
+  return session.mismatch ? `runs on ${session.account}; project assigned to ${session.assignedAccount}` : null;
+}
+
 const idLength = 8;
 
 /** What the page calls a session: its name, or the start of its ID. */
