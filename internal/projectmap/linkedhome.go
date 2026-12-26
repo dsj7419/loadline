@@ -22,7 +22,7 @@ func (m *Map) WithLinkedHome(named, physical string) *Map {
 	}
 	rules := slices.Clone(m.rules)
 	sortRules(rules, &home)
-	return &Map{entries: m.entries, rules: rules, home: &home}
+	return &Map{rules: rules, home: &home}
 }
 
 // literals counts the literal characters of pattern, as if it began with the

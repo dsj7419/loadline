@@ -433,9 +433,8 @@ func shares(fsys FS, path, main string) bool {
 // filepath.Clean would take it out together with the name before it, which the
 // system follows first where that is a link.
 func lastName(path string) (folder, name string) {
-	isSeparator := func(r rune) bool { return r == '/' || r == filepath.Separator }
 	for {
-		folder, name = filepath.Split(strings.TrimRightFunc(path, isSeparator))
+		folder, name = filepath.Split(strings.TrimRightFunc(path, pathkey.IsSeparator))
 		if name != "." {
 			return folder, name
 		}

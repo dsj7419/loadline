@@ -37,3 +37,7 @@ func key(path string, foldCase bool) string {
 	}
 	return path
 }
+
+// IsSeparator reports whether r separates the names of a path as it may be
+// written: on Windows, either slash does.
+func IsSeparator(r rune) bool { return r == '/' || r == filepath.Separator }
