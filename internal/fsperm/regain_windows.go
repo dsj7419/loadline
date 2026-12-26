@@ -424,3 +424,14 @@ func ResetAdvice(dir string) string {
 	}
 	return `reset it with icacls "` + dir + `" /reset`
 }
+
+// ResetWouldWiden reports whether resetting dir, with the reset ResetAdvice
+// gives, would let anyone in besides its owner: the reset makes dir take what
+// the folder above passes down, and that folder admits someone other than the
+// user, SYSTEM and Administrators (Exposure). It is the question the advice
+// for a reset asks before it tells the user to change a token the reset could
+// expose.
+func ResetWouldWiden(dir string) (bool, error) {
+	exposure, err := Exposure(filepath.Dir(dir))
+	return exposure != "", err
+}
