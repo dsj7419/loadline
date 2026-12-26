@@ -137,17 +137,7 @@ func publish(path string, data []byte) error {
 func readPublished(t *testing.T, path, what string) []byte {
 	t.Helper()
 	waitForFile(t, path, what)
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		data, err := os.ReadFile(path)
-		if err == nil {
-			return data
-		}
-		if !fspermtest.IsSharingViolation(err) || time.Now().After(deadline) {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	return fspermtest.ReadWhenPlaced(t, path)
 }
 
 func runSpawner() int {
