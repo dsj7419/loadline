@@ -426,6 +426,10 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, project
 	}
 	if o.Demo {
 		trackerCfg.Plans, trackerCfg.Budgets, trackerCfg.Credits = demo.Plans(), demo.Budgets(), demo.Credits(clock())
+		trackerCfg.Purposes = demo.Purposes()
+		// The demo's patterns are constants, and a test builds the map from
+		// them, so New never fails here.
+		trackerCfg.Projects, _ = projectmap.New(demo.Projects())
 		s.tracker = tracker.New(clock, trackerCfg, tracker.NopRecorder{})
 		seedDemo(s.tracker, clock())
 		deps.State = s.tracker
