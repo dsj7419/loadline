@@ -189,7 +189,9 @@ All notable changes to Loadline are recorded here. The format follows
   the only right its permissions deny you is reading its attributes. It lets you back in and makes
   the directory private, as the server already did, and `loadline doctor` says that it will. (#90)
 - On Windows, `loadline install` and the server let you back into a data directory whose permissions
-  keep you out even when you cannot list the folder that holds it. (#90)
+  keep you out even when you cannot list the folder that holds it. `loadline install` now prepares
+  such a directory before it reads what is already there, so one it cannot even look at no longer
+  stops the install. (#90)
 - On Windows, when `loadline install`, the server or `loadline doctor` refuses a data directory, or
   a file of Loadline's in it, because its permissions keep you out, it names the folder or file and
   its owner, and says what to do without losing anything of yours. In some cases all it said was
@@ -200,6 +202,15 @@ All notable changes to Loadline are recorded here. The format follows
 - On Windows, an empty data directory or a spool that other users of the computer could write to is now
   made anew when Loadline secures it, and hook events waiting in such a spool are dropped. The default
   location is not affected.
+- `loadline accounts add` and `loadline accounts remove` prepare the data directory, as `loadline
+  install` does, before they write `config.json` into it, which they do under a custom `LOADLINE_HOME`
+  and by default on macOS. A data directory or a spool that other users of the computer could write to
+  is made anew, the hook events waiting in such a spool are dropped and counted, and the command
+  refuses the cases `loadline install` refuses, rather than writing into the folder as it stood.
+- `loadline accounts add` stops, changes nothing and tells you to run `loadline install` first when the
+  installed Loadline, the one every Claude Code hook runs, is a different version than the one you run
+  the command with. What it writes to `config.json` can be more than an older version reads, which
+  would leave that version unable to load the file until `loadline install` replaces it.
 - On Windows, a browser given as a batch file is refused when its path holds a character that
   `cmd.exe`, which runs it, can act on, as a folder named `R&D`, `Tools(x64)` or `100%` does.
   Before, `cmd.exe` could run another program in its place, or the dashboard did not open and

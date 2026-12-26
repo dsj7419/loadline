@@ -381,3 +381,23 @@ func TestEnsureToken_BesideABackupOfTheConfigFile(t *testing.T) {
 		t.Errorf("Ensure = %v, want a token made", err)
 	}
 }
+
+func TestPaths_ConfigInDataDir(t *testing.T) {
+	for name, tt := range map[string]struct {
+		paths config.Paths
+		want  bool
+	}{
+		"config inside the data directory": {
+			config.Paths{DataDir: filepath.Join("srv", "loadline"), ConfigFile: filepath.Join("srv", "loadline", "config.json")}, true,
+		},
+		"config kept apart from it": {
+			config.Paths{DataDir: filepath.Join("srv", "state"), ConfigFile: filepath.Join("srv", "etc", "config.json")}, false,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := tt.paths.ConfigInDataDir(); got != tt.want {
+				t.Errorf("ConfigInDataDir() = %t, want %t", got, tt.want)
+			}
+		})
+	}
+}
