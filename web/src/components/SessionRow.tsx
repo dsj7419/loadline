@@ -23,7 +23,9 @@ const newPromptMs = 600;
 
 // Whether a new prompt has just arrived, so the row can mark itself for a
 // moment. The first render is never marked, only a later change to the time of
-// the prompt the user is asked about; a row with no prompt never marks.
+// the prompt the user is asked about, and only to a real prompt: a session
+// whose prompt clears (a restart, or one that stops needing the user) stays
+// calm. A row with no prompt never marks.
 function useNewPrompt(waitSince: SessionView['waitSince']): boolean {
   const [fresh, setFresh] = useState(false);
   const previous = useRef(waitSince);
@@ -32,6 +34,10 @@ function useNewPrompt(waitSince: SessionView['waitSince']): boolean {
       return;
     }
     previous.current = waitSince;
+    if (waitSince === null) {
+      setFresh(false);
+      return;
+    }
     setFresh(true);
     const timer = setTimeout(() => setFresh(false), newPromptMs);
     return () => clearTimeout(timer);

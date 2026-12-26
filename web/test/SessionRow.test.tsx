@@ -112,6 +112,25 @@ describe('SessionRow', () => {
     expect(screen.getByRole('listitem').className).toContain('waiting-changed');
   });
 
+  it('does not mark a row whose prompt cleared', () => {
+    const base = { ...waiting, waitTool: 'Edit', waitSince: '2026-11-21T17:58:48Z' };
+    const row = (fields: Parameters<typeof sessionOf>[0]) => (
+      <ul>
+        <SessionRow
+          session={sessionOf(fields)}
+          now={signal(now)}
+          contextAlertPct={85}
+          onOpen={vi.fn()}
+          action="Dismiss"
+          onAction={vi.fn()}
+        />
+      </ul>
+    );
+    const { rerender } = render(row(base));
+    rerender(row({ ...base, waitSince: null }));
+    expect(screen.getByRole('listitem').className).not.toContain('waiting-changed');
+  });
+
   it('opens on Space as well as on click', async () => {
     const user = userEvent.setup();
     const { button, onOpen } = renderRow({});
