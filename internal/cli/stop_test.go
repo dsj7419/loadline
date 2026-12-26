@@ -86,6 +86,11 @@ type fakeLoadline struct {
 	// letGo, when set, lets go of the history that the fake holds
 	// (holdHistoryFor).
 	letGo func()
+	// tokenFile, when set, is the file whose current contents the fake takes
+	// as its token, read afresh for each request. It stands in for a server
+	// that read the token after it waited for the history's lock, so it takes
+	// whichever token the file holds by the time it is asked.
+	tokenFile string
 
 	port     int
 	listener net.Listener
@@ -154,7 +159,15 @@ func (f *fakeLoadline) serve(listener net.Listener) {
 
 // takes reports whether r carries the fake's token.
 func (f *fakeLoadline) takes(r *http.Request) bool {
-	return len(f.token) > 0 && r.Header.Get("X-Loadline-Token") == string(f.token)
+	token := f.token
+	if f.tokenFile != "" {
+		data, err := os.ReadFile(f.tokenFile)
+		if err != nil {
+			return false
+		}
+		token = data
+	}
+	return len(token) > 0 && r.Header.Get("X-Loadline-Token") == string(token)
 }
 
 func (f *fakeLoadline) handleStop(w http.ResponseWriter, r *http.Request) {
@@ -247,8 +260,6 @@ func earlier(status int) func(*fakeLoadline) {
 }
 
 // tokenFor is a token of the form the server takes.
-//
-//nolint:unparam // b keeps tokens apart, and one installation besides the test's own is all these tests need so far
 func tokenFor(b byte) []byte { return []byte(strings.Repeat(fmt.Sprintf("%02x", b), 32)) }
 
 func receiveWithin[T any](t *testing.T, ch <-chan T) T {

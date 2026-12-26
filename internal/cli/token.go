@@ -127,7 +127,9 @@ type rotation struct {
 }
 
 // finish takes the history's lock, swaps the token and the settings headers
-// behind it, starts the stopped server again, and reports what changed.
+// behind it, makes certain the port serves the new token, and reports what
+// changed. When the lock cannot be taken or the swap fails, the token has not
+// changed, so it only starts the server it stopped again and reports the error.
 func (r rotation) finish(ctx context.Context, stopped bool) int {
 	restart := func() {
 		if stopped {
@@ -141,7 +143,7 @@ func (r rotation) finish(ctx context.Context, stopped bool) int {
 		return r.out.exit(r.stdio, fail(r.stdio, lockErr))
 	}
 
-	results, swapErr := r.swap(ctx)
+	results, oldTok, newTok, swapErr := r.swap(ctx)
 	if lock != nil {
 		_ = lock.Release()
 	}
@@ -150,8 +152,8 @@ func (r rotation) finish(ctx context.Context, stopped bool) int {
 		return r.out.exit(r.stdio, fail(r.stdio, swapErr))
 	}
 
-	restart()
-	return r.report(results)
+	left := r.settle(ctx, stopped, oldTok, newTok)
+	return r.report(results, left)
 }
 
 // acquireLock takes the history's lock, returning a nil lock and no error on a
@@ -197,21 +199,21 @@ type fileResult struct {
 // whatever happens to one, returning a result each: a file that cannot be read,
 // is not valid JSON, cannot be written, or holds no header of this
 // installation's is left unchanged and the rest are still done.
-func (r rotation) swap(ctx context.Context) ([]fileResult, error) {
-	oldTok, err := token.Read(r.paths.TokenFile)
+func (r rotation) swap(ctx context.Context) (results []fileResult, oldTok, newTok []byte, err error) {
+	oldTok, err = token.Read(r.paths.TokenFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	newTok, err := token.Rotate(r.paths.TokenFile)
+	newTok, err = token.Rotate(r.paths.TokenFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 
-	results := make([]fileResult, 0, len(r.files))
+	results = make([]fileResult, 0, len(r.files))
 	for _, file := range r.files {
 		results = append(results, swapOneFile(ctx, file, oldTok, newTok))
 	}
-	return results, nil
+	return results, oldTok, newTok, nil
 }
 
 // swapOneFile puts newTok into one settings file in place of oldTok, with a
@@ -232,9 +234,22 @@ func swapOneFile(ctx context.Context, file string, oldTok, newTok []byte) fileRe
 		return fileResult{file: file, reason: "it holds no header with this installation's token"}
 	}
 	if _, applyErr := install.Apply(ctx, file, original, out, time.Now()); applyErr != nil {
-		return fileResult{file: file, reason: "it could not be written: " + leafCause(applyErr)}
+		return fileResult{file: file, reason: "it could not be written: " + writeFailureReason(applyErr)}
 	}
 	return fileResult{file: file, changed: true}
+}
+
+// writeFailureReason says why a settings write failed, in the leaf cause, and
+// names any file the failed write left behind so the token in it can be
+// deleted: install.Apply leaves a backup, or the new text, when another program
+// keeps it from removing them. Left names those files by path, never their
+// contents, so the token value is not printed.
+func writeFailureReason(err error) string {
+	reason := leafCause(err)
+	if leftover, ok := errors.AsType[*jsonedit.LeftoverError](err); ok {
+		reason += " (" + leftover.Left + ")"
+	}
+	return reason
 }
 
 // leafCause is the message at the end of err's chain: the cause itself, such as
@@ -251,11 +266,19 @@ func leafCause(err error) string {
 }
 
 // report prints what rotate changed and, for any file it could not, the reason
-// and how to finish. It exits non-zero when a file was left behind: the token
-// has changed, so the rest must be put right by hand. Those lines go to stderr
-// before the exit, so they show even when stdout cannot be written.
-func (r rotation) report(results []fileResult) int {
-	r.out.printf("Changed the ingest token. Every dashboard sign-in made with the old one has ended: run loadline open to sign in again.\n")
+// and how to finish. It claims that every sign-in has ended only when left is
+// nil: that it is certain the port now serves the new token, or holds nothing.
+// Otherwise left says a server on the port still serves the old token, or
+// belongs to another installation, which it prints instead. It exits non-zero
+// when a file was left behind or left is set: the token has changed, so the
+// rest must be put right by hand. Those lines go to stderr before the exit, so
+// they show even when stdout cannot be written.
+func (r rotation) report(results []fileResult, left error) int {
+	if left == nil {
+		r.out.printf("Changed the ingest token. Every dashboard sign-in made with the old one has ended: run loadline open to sign in again.\n")
+	} else {
+		r.out.printf("Changed the ingest token.\n")
+	}
 	var stuck []fileResult
 	for _, res := range results {
 		if res.changed {
@@ -269,11 +292,15 @@ func (r rotation) report(results []fileResult) int {
 		"their hooks and status lines are not affected.\n")
 
 	code := exitOK
+	for _, res := range stuck {
+		_, _ = fmt.Fprintf(r.stdio.Err, "loadline: %s: %s\n", res.file, res.reason)
+	}
 	if len(stuck) > 0 {
-		for _, res := range stuck {
-			_, _ = fmt.Fprintf(r.stdio.Err, "loadline: %s: %s\n", res.file, res.reason)
-		}
 		_, _ = io.WriteString(r.stdio.Err, "loadline: run loadline install with the same --config-dir flags to finish\n")
+		code = exitFailure
+	}
+	if left != nil {
+		_, _ = fmt.Fprintf(r.stdio.Err, "loadline: %v\n", left)
 		code = exitFailure
 	}
 	return r.out.exit(r.stdio, code)
@@ -290,10 +317,63 @@ func anotherPortHolds(lockPath string, port int) error {
 	return nil
 }
 
-// restartStopped starts the server again after rotate stopped one, unless the
-// shell is elevated or a session already started one. It detects the server by
-// its public health endpoint, so it needs no token. What it cannot start it
-// reports, leaving it to loadline open.
+// settle makes certain that what serves the port takes the new token, and
+// returns nil once it is, or once nothing holds the port. After the swap a
+// server that read the old token before it changed may hold the port: one a
+// session started where the file system takes no lock, or one that waited for
+// the lock rotate held. Such a server answers health but refuses the new token,
+// so settle stops it with the old token swap read under the lock and starts the
+// installed server, which reads the new one, up to maxRotateStops times, since
+// a session may start another each time. It checks again after it starts one:
+// what answers may be a server that had the port all along. A server that
+// refuses both tokens is another installation's and is left alone.
+//
+// It returns the server left on the port that still refuses the new token: one
+// on the old token (oldTokenError), or another installation's (notOursError).
+// Elevated, it starts none, as a server it started would keep those rights, and
+// says so. The did-not-start note it prints itself, since the token has changed
+// and loadline open can start one: that is not a failure.
+func (r rotation) settle(ctx context.Context, stopped bool, oldTok, newTok []byte) error {
+	if isElevated() {
+		r.out.printf("This shell is elevated, so the server was not started again; run loadline open from a normal shell.\n")
+		return nil
+	}
+	newClient := forward.Client{BaseURL: wire.BaseURL(r.port), Token: newTok, HealthTimeout: serverHealthTimeout}
+	oldClient := forward.Client{BaseURL: wire.BaseURL(r.port), Token: oldTok, HealthTimeout: serverHealthTimeout}
+	for stops := 0; ; {
+		switch {
+		case !r.aServerAnswers(ctx, newClient):
+			// Nothing holds the port. A server rotate stopped is started again;
+			// where it stopped none, none is started, as before.
+			if !stopped {
+				return nil
+			}
+			if err := r.startInstalled(ctx, newClient); err != nil {
+				r.out.printf("The server did not start again: %v; run loadline open.\n", err)
+				return nil
+			}
+			stopped = false
+		case !serverctl.RefusesToken(ctx, newClient):
+			return nil // the port serves the new token
+		case serverctl.RefusesToken(ctx, oldClient):
+			return notOursError(r.port) // refuses both tokens: another installation's
+		case stops >= maxRotateStops:
+			return r.oldTokenError()
+		default:
+			stops++
+			if stopServer(ctx, oldClient, nil).Kind != serverctl.Stopped {
+				return r.oldTokenError()
+			}
+			stopped = true
+		}
+	}
+}
+
+// restartStopped starts the server again after rotate stopped one but could not
+// change the token, so that stopping the old server does not leave the port
+// bare. The token is unchanged, so a server that answers is on the old token
+// still, which is right; settle, not this, guards the token after a swap.
+// Elevated, or where a session already started one, it starts none.
 func (r rotation) restartStopped(ctx context.Context) {
 	if isElevated() {
 		r.out.printf("This shell is elevated, so the server was not started again; run loadline open from a normal shell.\n")
@@ -303,12 +383,48 @@ func (r rotation) restartStopped(ctx context.Context) {
 	if _, answers := client.ServerInfo(ctx); answers {
 		return
 	}
-	exe := filepath.FromSlash(install.InstalledPath(r.paths.DataDir))
-	// handoverStartWait, not the shorter start wait: the server it starts may
-	// first wait out the history's lock a meanwhile-started session holds until
-	// it reads the new token.
-	start := serverctl.StartOptions{Exe: exe, Spawn: spawnServer, Wait: handoverStartWait}
-	if _, err := startServer(ctx, client, r.port, start); err != nil {
+	if err := r.startInstalled(ctx, client); err != nil {
 		r.out.printf("The server did not start again: %v; run loadline open.\n", err)
 	}
+}
+
+// aServerAnswers reports whether a Loadline server answers on the port, waiting
+// out one that is starting or waiting for the history's lock, which takes the
+// port but says nothing until it serves, as startServer's own wait does.
+func (r rotation) aServerAnswers(ctx context.Context, client forward.Client) bool {
+	switch answer := client.AskPort(ctx); {
+	case answer.IsLoadline:
+		return true
+	case answer.IsSilent:
+		_, answers, _ := serverctl.AwaitAnswer(ctx, client, nil, handoverStartWait)
+		return answers
+	default:
+		return false
+	}
+}
+
+// startInstalled starts the installed server on the configured port and waits
+// for it to answer. handoverStartWait, not the shorter start wait: the server
+// it starts may first wait out the history's lock a meanwhile-started session
+// holds until it reads the new token.
+func (r rotation) startInstalled(ctx context.Context, client forward.Client) error {
+	exe := filepath.FromSlash(install.InstalledPath(r.paths.DataDir))
+	start := serverctl.StartOptions{Exe: exe, Spawn: spawnServer, Wait: handoverStartWait}
+	_, err := startServer(ctx, client, r.port, start)
+	return err
+}
+
+// oldTokenError says that a server on the port still answers the old token and
+// refuses the new one, so a dashboard signed in with the old token still opens,
+// and how to clear it: loadline stop would send the new token that this server
+// refuses, so only ending its process and starting again replaces it. It names
+// the process when the history's record does.
+func (r rotation) oldTokenError() error {
+	const advice = "run loadline open to start the server on the new token"
+	preamble := fmt.Sprintf("the server on port %d still answers the old token and refuses the new one, "+
+		"so a dashboard signed in with the old token still works", r.port)
+	if holder, runs := historyAt(r.paths.ServerLock).Recorded(); runs && holder.Port == r.port {
+		return fmt.Errorf("%s; end its process, %d, then %s", preamble, holder.PID, advice)
+	}
+	return fmt.Errorf("%s; end that process, then %s", preamble, advice)
 }

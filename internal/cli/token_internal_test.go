@@ -1,0 +1,94 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/serverlock"
+)
+
+// A settings write that cannot remove the backup or the new text leaves files
+// that hold the new token. Rotate names each on stderr, with the advice to
+// delete them, and never prints the token value itself.
+func TestTokenRotate_NamesTheFilesAWriteLeftBehind(t *testing.T) {
+	dir := t.TempDir() // on Linux and macOS, a path under the OS temp directory, as on Windows
+	settings := filepath.Join(dir, "settings.json")
+	temp := filepath.Join(dir, ".settings.json.loadline-20261121-093005.tmp")
+	backup := settings + ".loadline-20261121-093005.bak"
+	const newToken = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+	// What jsonedit.Apply puts in LeftoverError.Left for a write it could not
+	// clean up: the files that stay, named by path, not by what they hold.
+	left := "the text that was to replace it is still in " + temp +
+		", which could not be removed; delete that file, as it may hold a secret; " +
+		"what it held before is kept in " + backup
+	err := &jsonedit.LeftoverError{Err: fmt.Errorf("%s: %w", settings, install.ErrChangedSincePlan), Left: left}
+
+	reason := writeFailureReason(err)
+	for _, want := range []string{temp, "may hold a secret", "delete that file", backup} {
+		if !strings.Contains(reason, want) {
+			t.Errorf("writeFailureReason = %q, want it to name %q", reason, want)
+		}
+	}
+	if strings.Contains(reason, newToken) {
+		t.Errorf("writeFailureReason = %q, printed the token value", reason)
+	}
+
+	var out, errOut bytes.Buffer
+	r := rotation{stdio: IO{Out: &out, Err: &errOut}, out: &printer{w: &out}}
+	r.report([]fileResult{{file: settings, reason: "it could not be written: " + reason}}, nil)
+
+	stderr := errOut.String()
+	for _, want := range []string{settings, temp, backup, "may hold a secret", "delete that file"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr %q does not name %q", stderr, want)
+		}
+	}
+	if whole := out.String() + stderr; strings.Contains(whole, newToken) {
+		t.Errorf("rotate printed the new token: %q", whole)
+	}
+}
+
+// When the history's record names the process of the server left on the old
+// token, the warning names it, so the user knows which to end.
+func TestTokenRotate_OldTokenErrorNamesTheRecordedProcess(t *testing.T) {
+	const port = 54321 // never contacted; only the lock's record is read
+	lockPath := filepath.Join(t.TempDir(), "server.lock")
+	lock, err := serverlock.Acquire(context.Background(), lockPath, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lock.Release() })
+	if err := lock.Record(serverlock.Holder{Port: port, PID: os.Getpid()}); err != nil {
+		t.Fatal(err)
+	}
+
+	r := rotation{paths: config.Paths{ServerLock: lockPath}, port: port}
+	got := r.oldTokenError().Error()
+	if want := fmt.Sprintf("end its process, %d,", os.Getpid()); !strings.Contains(got, want) {
+		t.Errorf("oldTokenError = %q, want it to name the recorded process", got)
+	}
+	if !strings.Contains(got, "run loadline open") || strings.Contains(got, "loadline stop") {
+		t.Errorf("oldTokenError = %q, want it to advise loadline open and never loadline stop", got)
+	}
+}
+
+// With no record of the process, the warning tells the user to end that
+// process without naming one it cannot know.
+func TestTokenRotate_OldTokenErrorWithoutARecord(t *testing.T) {
+	r := rotation{paths: config.Paths{ServerLock: filepath.Join(t.TempDir(), "server.lock")}, port: 54321}
+	got := r.oldTokenError().Error()
+	if !strings.Contains(got, "end that process") {
+		t.Errorf("oldTokenError = %q, want the generic end-the-process message", got)
+	}
+	if strings.Contains(got, "end its process") {
+		t.Errorf("oldTokenError = %q, named a process though none is recorded", got)
+	}
+}
