@@ -377,9 +377,9 @@ type instance struct {
 	srv     *server.Server
 	spool   forward.Spool
 	// configured holds the config dirs of the accounts the config names.
-	// configured, dirs, poller and prober are nil in demo mode.
+	// configured, dropped, poller and prober are nil in demo mode.
 	configured []domain.ConfigDir
-	dirs       *existingDirs
+	dropped    *droppedDirs
 	poller     *poll.Poller
 	prober     *accounts.Prober
 	// history is nil in demo mode, when its database cannot be opened, and
@@ -462,10 +462,10 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, project
 		runner = claudeRunner(cfg, o.Home)
 	}
 	client := claudecli.Client{R: runner}
-	s.dirs = newExistingDirs(s.failures)
+	s.dropped = newDroppedDirs()
 	s.poller = &poll.Poller{
 		List:      s.listSessions(client),
-		Sink:      pollSink{Tracker: s.tracker, start: startDirs, dirs: s.dirs},
+		Sink:      pollSink{Tracker: s.tracker, start: startDirs, dropped: s.dropped},
 		Fast:      poll.DefaultFast,
 		Slow:      poll.DefaultSlow,
 		Debounce:  poll.DefaultDebounce,
@@ -550,18 +550,19 @@ func seedDemo(t *tracker.Tracker, now time.Time) {
 // noteDir notes the config dir an event named: a dir dropped for being
 // missing is polled again, and a new one is probed.
 func (s *instance) noteDir(dir domain.ConfigDir) {
-	s.dirs.named(dir)
+	s.dropped.named(dir)
 	s.prober.Observe(dir)
 }
 
 func (s *instance) listSessions(client claudecli.Client) func(context.Context, domain.ConfigDir, time.Time) ([]domain.Poll, error) {
 	return func(ctx context.Context, dir domain.ConfigDir, at time.Time) ([]domain.Poll, error) {
-		if !s.dirs.exists(dir) {
+		if err := checkDir(dir); err != nil {
+			s.failures.note("config dir not found; claude is not run for it", string(dir), err)
 			// claude would list no session there, once it had created the
 			// dir. With none of its sessions live, the dir is neither polled
 			// nor probed again until an event names it.
 			if !s.tracker.HasLiveIn(dir) {
-				s.dirs.drop(dir)
+				s.dropped.drop(dir)
 				s.prober.Forget(dir)
 			}
 			return nil, nil
@@ -576,8 +577,9 @@ func (s *instance) listSessions(client claudecli.Client) func(context.Context, d
 
 func (s *instance) probeAccount(client claudecli.Client) func(context.Context, domain.ConfigDir) (claudecli.AuthStatus, error) {
 	return func(ctx context.Context, dir domain.ConfigDir) (claudecli.AuthStatus, error) {
-		if !s.dirs.exists(dir) {
-			return claudecli.AuthStatus{}, errConfigDirMissing
+		if err := checkDir(dir); err != nil {
+			// The poll of dir logs it: every dir that is probed is polled too.
+			return claudecli.AuthStatus{}, err
 		}
 		status, err := client.AuthStatus(ctx, dir)
 		if err != nil && ctx.Err() == nil {
@@ -762,12 +764,12 @@ func waitIdle(ctx context.Context, live func() bool, idleAfter time.Duration, cl
 // less those dropped for being missing.
 type pollSink struct {
 	*tracker.Tracker
-	start []domain.ConfigDir
-	dirs  *existingDirs
+	start   []domain.ConfigDir
+	dropped *droppedDirs
 }
 
 func (s pollSink) KnownDirs() []domain.ConfigDir {
 	dirs := append(s.Tracker.KnownDirs(), s.start...)
 	slices.Sort(dirs)
-	return s.dirs.known(slices.Compact(dirs))
+	return s.dropped.known(slices.Compact(dirs))
 }
