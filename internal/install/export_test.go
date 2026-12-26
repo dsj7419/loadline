@@ -9,14 +9,6 @@ import (
 // external tests, which run on just one.
 var DetectShellOn = detectShell
 
-// IsEditedTapCommand reports whether parseTapCommand takes a status-line
-// command, given as its JSON string literal, for Loadline's own but changed
-// by hand.
-func IsEditedTapCommand(literal, exe string) bool {
-	_, match := parseTapCommand(literal, exe)
-	return match == edited
-}
-
 // SetRename replaces the rename SelfInstall uses for the rest of the test,
 // so a test can make files look held by another process.
 func SetRename(t *testing.T, f func(from, to string) error) {

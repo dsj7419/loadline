@@ -46,3 +46,21 @@ func TestDoctor_SettingsOthersCanReadWarn(t *testing.T) {
 		},
 	})
 }
+
+// On macOS and Linux the hooks and launchers run the installed binary as the
+// user, so a copy that has lost its execute bit cannot be run and the binary
+// check fails.
+func TestDoctor_NonExecutableBinaryFails(t *testing.T) {
+	w := newWorld(t)
+	if err := os.Chmod(filepath.FromSlash(w.exe), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := w.run()
+
+	assertChecks(t, named(got, "binary"), []doctor.Check{{
+		Name:   "binary",
+		Status: doctor.Fail,
+		Detail: filepath.FromSlash(w.exe) + " is not executable; run loadline install",
+	}})
+}

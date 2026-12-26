@@ -532,6 +532,8 @@ func checkBinary(exe string) Check {
 		return Check{Name: name, Status: Fail, Detail: err.Error()}
 	case !info.Mode().IsRegular():
 		return Check{Name: name, Status: Fail, Detail: path + " is not a file; " + installHint}
+	case !install.Executable(info.Mode()):
+		return Check{Name: name, Status: Fail, Detail: path + " is not executable; " + installHint}
 	}
 	return Check{Name: name, Status: OK, Detail: path}
 }

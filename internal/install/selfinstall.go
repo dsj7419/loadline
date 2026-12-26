@@ -116,7 +116,7 @@ func sameContent(src, target string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("read %s: %w", target, err)
 	}
-	if srcInfo.Size() != targetInfo.Size() {
+	if srcInfo.Size() != targetInfo.Size() || !Executable(targetInfo.Mode()) {
 		return false, nil
 	}
 
@@ -129,6 +129,14 @@ func sameContent(src, target string) (bool, error) {
 		return false, err
 	}
 	return bytes.Equal(srcSum, targetSum), nil
+}
+
+// Executable reports whether a file of this mode can be run by the user that
+// owns it. Windows has no execute bit, so every file qualifies; on macOS and
+// Linux the hooks and launchers run the binary as the user, so the owner
+// execute bit must be set.
+func Executable(mode fs.FileMode) bool {
+	return runtime.GOOS == "windows" || mode.Perm()&0o100 != 0
 }
 
 func fileDigest(path string) ([]byte, error) {

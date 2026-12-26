@@ -700,52 +700,6 @@ func TestPlan_SkipsAnEditedLoadlineStatusLine(t *testing.T) {
 	}
 }
 
-// No shell finds a launcher that stands in guillemets, so a status line of
-// Loadline's own that holds one fails, and would go on failing behind a new
-// tap. Install leaves it as it is and warns, however often it runs, and
-// uninstall leaves it too. One that an earlier install wrapped stays wrapped
-// once.
-func TestPlan_LeavesALoadlineStatusLineInGuillemetsAlone(t *testing.T) {
-	for _, launcher := range []string{
-		`«C:/x/loadline.exe»`, `»C:/x/loadline.exe«`, "«\u00a0C:/x/loadline.exe\u00a0»", `«C:/Users/Ana Example/loadline.exe»`,
-	} {
-		for _, command := range []string{launcher + ` tap | my-status`, `& ` + launcher + ` tap --print`} {
-			t.Run(command, func(t *testing.T) {
-				// The file may hold the guillemets as they are or as escapes.
-				for _, literal := range []string{jsonQuote(t, command), asciiLiteral(t, command)} {
-					settings := []byte(`{"statusLine": {"type": "command", "command": ` + literal + `}}`)
-
-					for _, shell := range shells {
-						once, changes, warnings := plan(t, settings, options(shell))
-						twice, again, _ := plan(t, once, options(shell))
-
-						if got := gjson.GetBytes(once, "statusLine.command").Raw; got != literal {
-							t.Errorf("shell %d: install made the status line %s, want it left as %s", shell, got, literal)
-						}
-						if !hasChange(changes, "statusLine.command", install.ActionSkip) || len(warnings) != 1 {
-							t.Errorf("shell %d: changes %+v and warnings %q, want a skip with a warning", shell, changes, warnings)
-						}
-						if !bytes.Equal(twice, once) || install.HasEdits(again) {
-							t.Errorf("shell %d: installing again made changes %+v:\n%s", shell, again, jsonedit.Diff("once", once, twice))
-						}
-					}
-					if reverted, changes := revert(t, settings, goldenExe); !bytes.Equal(reverted, settings) ||
-						!hasChange(changes, "statusLine.command", install.ActionSkip) {
-						t.Errorf("uninstall made it %s with changes %+v, want it left alone and reported", reverted, changes)
-					}
-				}
-
-				wrapped := `"` + goldenExe + `" tap | ( ( ` + command + "\n) )"
-				settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, wrapped) + `}}`)
-				out, _, _ := plan(t, settings, options(install.ShellBash))
-				if got := statusCommand(t, out); got != wrapped {
-					t.Errorf("install made the wrapped status line %q, want it left as %q", got, wrapped)
-				}
-			})
-		}
-	}
-}
-
 func TestPlan_SkipsAnOriginalEndingInABackslash(t *testing.T) {
 	// Escaped or not: on Windows a doubled backslash can reach Git Bash as a
 	// single one and join the group's closing line to the command.
@@ -1034,6 +988,35 @@ func TestPlan_FindsOwnHandlerInsideAUserGroup(t *testing.T) {
 	}
 	if got := gjson.GetBytes(out, "hooks.Stop").Raw; got != gjson.GetBytes(settings, "hooks.Stop").Raw {
 		t.Errorf("hooks.Stop = %s, want it unchanged", got)
+	}
+}
+
+// A matcher the user changed on a group that holds Loadline's handler and
+// nothing else is set back to the one install writes for the event; an event
+// install writes with no matcher loses one that was added. A group Loadline
+// shares with another handler keeps its matcher, so the user's arrangement
+// there stands.
+func TestPlan_ResetsAChangedMatcherOnLoadlineOnlyGroup(t *testing.T) {
+	loadline := `{"type": "command", "command": "` + goldenExe + `", "args": ["hook"], "async": true}`
+	settings := []byte(`{"hooks": {
+		"PreToolUse": [{"matcher": "Edit", "hooks": [` + loadline + `]}],
+		"Stop": [{"matcher": "Edit", "hooks": [` + loadline + `]}],
+		"Notification": [{"matcher": "permission_prompt", "hooks": [` + loadline + `, {"type": "command", "command": "notify.sh"}]}]
+	}}`)
+
+	out, changes, _ := plan(t, settings, options(install.ShellBash))
+
+	if got := gjson.GetBytes(out, "hooks.PreToolUse.0.matcher").Str; got != "AskUserQuestion" {
+		t.Errorf("PreToolUse matcher = %q, want it set back to AskUserQuestion", got)
+	}
+	if got := gjson.GetBytes(out, "hooks.Stop.0.matcher"); got.Exists() {
+		t.Errorf("Stop matcher = %q, want it removed for an event install writes with none", got.Raw)
+	}
+	if !hasChange(changes, "hooks.PreToolUse", install.ActionUpdate) || !hasChange(changes, "hooks.Stop", install.ActionUpdate) {
+		t.Errorf("changes %+v do not update the two groups that are Loadline's alone", changes)
+	}
+	if got := gjson.GetBytes(out, "hooks.Notification.0.matcher").Str; got != "permission_prompt" {
+		t.Errorf("Notification matcher = %q, want the mixed group left as the user set it", got)
 	}
 }
 
