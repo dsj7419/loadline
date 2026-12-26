@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/pathkey"
@@ -139,11 +140,6 @@ func settingsFiles(dirs []string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("resolve config dir %s: %w", dir, err)
 		}
-		key := pathkey.Key(abs)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
 		info, err := os.Stat(abs)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
@@ -153,9 +149,26 @@ func settingsFiles(dirs []string) ([]string, error) {
 		case !info.IsDir():
 			return nil, fmt.Errorf("config dir %s is not a directory", abs)
 		}
-		files = append(files, filepath.Join(abs, "settings.json"))
+		settings := filepath.Join(abs, "settings.json")
+		key := settingsKey(settings)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		files = append(files, settings)
 	}
 	return files, nil
+}
+
+// settingsKey compares where a dir's settings.json resolves to, not the dir
+// itself, so two dirs that reach one file through a link edit it once. A hard
+// link is no link to follow, so its two names resolve apart and each is edited.
+func settingsKey(settings string) string {
+	resolved, err := fsperm.Resolved(settings)
+	if err != nil {
+		resolved = settings
+	}
+	return pathkey.Key(resolved)
 }
 
 // planner plans the edit of one settings file's contents.
