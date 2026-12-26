@@ -618,9 +618,7 @@ func defaultClaudeDir(t *testing.T, settings string) {
 	if err := os.Mkdir(claudeDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if settings != "" {
-		writeSettings(t, claudeDir, settings)
-	}
+	writeSettings(t, claudeDir, settings)
 }
 
 // Run with no --config-dir, uninstall touches only the default config dir, so
@@ -690,6 +688,27 @@ func TestUninstall_WithoutConfigDirPointsToOtherFolders(t *testing.T) {
 			t.Errorf("a declined uninstall still points to the other folders:\n%s", got.stdout)
 		}
 	})
+}
+
+// When uninstall cannot write its output, it reports that once, not twice:
+// review ends the run on the write error, and the command does not also fall
+// through to a second report of it.
+func TestUninstall_OutputWriteErrorIsReportedOnce(t *testing.T) {
+	_, dir := sandbox(t, ownerSettings)
+	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
+		t.Fatalf("install: %s", got.stderr)
+	}
+
+	var stderr bytes.Buffer
+	code := cli.Run(context.Background(), []string{"uninstall", "--config-dir", dir, "--yes"},
+		cli.IO{In: strings.NewReader(""), Out: failingWriter{}, Err: &stderr}, cli.SealedPlatform)
+
+	if code != 1 {
+		t.Errorf("exit code = %d, want 1 when the output cannot be written", code)
+	}
+	if n := strings.Count(stderr.String(), "write output"); n != 1 {
+		t.Errorf("the write-output error appears %d times, want once:\n%s", n, stderr.String())
+	}
 }
 
 func TestRun_HelpListsInstallAndUninstall(t *testing.T) {

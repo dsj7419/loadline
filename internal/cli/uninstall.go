@@ -44,16 +44,16 @@ func runUninstall(ctx context.Context, args []string, stdio IO, platform config.
 	code, proceed := review(out, stdio, edits, reviewOptions{
 		dryRun: edit.dryRun, yes: edit.yes, nothingToDo: "Nothing to remove.",
 	})
+	if code != exitOK {
+		return code
+	}
 	if proceed {
 		if err := writeEdits(ctx, out, edits, ifInterrupted{next: runAgain}); err != nil {
 			return fail(stdio, err)
 		}
 	}
-	// Every run that ends well without --config-dir reached only the default
-	// config dir, so it closes by naming the others it could not. A decline or
-	// an error, which do not end exitOK, say nothing.
-	if code == exitOK && len(edit.dirs) == 0 {
+	if len(edit.dirs) == 0 {
 		out.printf("%s\n", otherConfigDirsNotice)
 	}
-	return out.exit(stdio, code)
+	return out.exit(stdio, exitOK)
 }
