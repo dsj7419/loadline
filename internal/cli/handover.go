@@ -272,7 +272,7 @@ func stopToHandOver(ctx context.Context, out *printer, o handoverOptions, target
 		if !client.Healthy(ctx) {
 			return false, silentTargetError(ctx, o, target)
 		}
-		if serverctl.RefusesToken(ctx, client) {
+		if serverctl.AskToken(ctx, client) == serverctl.TokenRefused {
 			noteNotOurs(out, target)
 			return false, nil
 		}

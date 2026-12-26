@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 )
 
@@ -19,7 +20,7 @@ const otherPortHint = "set another port in the config, then run loadline install
 // binary, and the check says whether install hands it over (installAdvice).
 // While the data directory fails its check, the record there is not read, and
 // what install will do cannot be told.
-func serverCheck(d Deps, url string, running forward.Info, dataDir Check, took tokenAnswer) Check {
+func serverCheck(d Deps, url string, running forward.Info, dataDir Check, took serverctl.TokenAnswer) Check {
 	const name = "server"
 	if !running.Demo && running.Version == d.Version {
 		return Check{Name: name, Status: OK, Detail: "running at " + url}
@@ -31,7 +32,7 @@ func serverCheck(d Deps, url string, running forward.Info, dataDir Check, took t
 	holder := recordedHolder(d, dataDir)
 	var advice string
 	switch {
-	case took == tokenRefused:
+	case took == serverctl.TokenRefused:
 		advice = "loadline install and loadline stop leave it running, as it holds a different token than this installation's: " +
 			"end its process if it is yours, " + afterRefusal(holder, d.Port)
 	case running.Demo:
@@ -74,11 +75,11 @@ func endServePort(holder *serverlock.Holder, port int) string {
 // could have. The last can be asked to stop, as every server that records
 // itself can, so with the token taken it is handed over. Of the others that
 // is not certain: a server of 0.1.0 cannot be asked.
-func installAdvice(d Deps, running forward.Info, holder *serverlock.Holder, took tokenAnswer) string {
+func installAdvice(d Deps, running forward.Info, holder *serverlock.Holder, took serverctl.TokenAnswer) string {
 	elsewhere := holder != nil && holder.Port != d.Port
 	recorded := holder != nil && !elsewhere && forward.VersionForm(running.Version)
 	switch {
-	case recorded && took == tokenTaken:
+	case recorded && took == serverctl.TokenTaken:
 		return "run loadline install to hand the server over"
 	case recorded, !elsewhere && d.ReplacesBinary():
 		return "run loadline install, which hands the server over or says what to do instead"
