@@ -41,7 +41,8 @@ All notable changes to Loadline are recorded here. The format follows
   `settings.json` it was installed into, and starts the server again, so a page must sign in again.
   Give it the same `--config-dir` flags you gave `loadline install`, so that every installation
   takes the new token. A session already running keeps sending the old token, so its token counts
-  and cost are not recorded, until it restarts. (#63)
+  and cost are not recorded, until it restarts. If it cannot be sure that no server still takes the
+  old token, it says why and how to finish, and exits 1. (#63)
 
 ### Changed
 
@@ -97,6 +98,9 @@ All notable changes to Loadline are recorded here. The format follows
 - The dashboard colours the weekly limit and a session's context bar by `alerts.weeklyPct` and
   `alerts.contextPct`, so each turns red where its alert fires, and amber from five sixths of that.
   The percentages were fixed, whatever `config.json` said. (#137)
+- Turning the dashboard's desktop notifications on or off now applies to all its open tabs. The others
+  used to keep their own setting until they were reloaded, so one could go on notifying.
+- The dashboard no longer says `No alerts` before it has heard from the server.
 - A background session that failed hours ago no longer looks as if it had just done something. **Last
   activity** in a session's details is when the session itself last did something, and no longer when
   Claude Code last listed it. Once a session's process has gone, **Process** says `exited` in place

@@ -6,11 +6,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
@@ -74,14 +73,12 @@ func runTokenRotate(ctx context.Context, args []string, stdio IO, platform confi
 	}
 
 	out := &printer{w: stdio.Out}
-	// Secure ends in Make, which would create the data directory; there is
-	// nothing to rotate without one, so only secure one that already exists.
-	if _, statErr := os.Stat(paths.DataDir); statErr == nil {
-		dropped, err := secureDataDir(paths.DataDir)
-		noteDroppedSpoolEvents(out, dropped)
-		if err != nil {
-			return out.exit(stdio, fail(stdio, err))
-		}
+	note, err := datadir.SecureIfPresent(paths.DataDir, trustFrom)
+	if note != "" {
+		out.printf("%s\n", note)
+	}
+	if err != nil {
+		return out.exit(stdio, fail(stdio, err))
 	}
 
 	// Read for the stop that follows; the swap reads the token again under the
@@ -127,7 +124,9 @@ type rotation struct {
 }
 
 // finish takes the history's lock, swaps the token and the settings headers
-// behind it, starts the stopped server again, and reports what changed.
+// behind it, makes certain the port serves the new token, and reports what
+// changed. When the lock cannot be taken or the swap fails, the token has not
+// changed, so it only starts the server it stopped again and reports the error.
 func (r rotation) finish(ctx context.Context, stopped bool) int {
 	restart := func() {
 		if stopped {
@@ -141,7 +140,7 @@ func (r rotation) finish(ctx context.Context, stopped bool) int {
 		return r.out.exit(r.stdio, fail(r.stdio, lockErr))
 	}
 
-	results, swapErr := r.swap(ctx)
+	results, oldTok, newTok, swapErr := r.swap(ctx)
 	if lock != nil {
 		_ = lock.Release()
 	}
@@ -150,8 +149,8 @@ func (r rotation) finish(ctx context.Context, stopped bool) int {
 		return r.out.exit(r.stdio, fail(r.stdio, swapErr))
 	}
 
-	restart()
-	return r.report(results)
+	left := r.settle(ctx, stopped, oldTok, newTok)
+	return r.report(results, left)
 }
 
 // acquireLock takes the history's lock, returning a nil lock and no error on a
@@ -197,21 +196,21 @@ type fileResult struct {
 // whatever happens to one, returning a result each: a file that cannot be read,
 // is not valid JSON, cannot be written, or holds no header of this
 // installation's is left unchanged and the rest are still done.
-func (r rotation) swap(ctx context.Context) ([]fileResult, error) {
-	oldTok, err := token.Read(r.paths.TokenFile)
+func (r rotation) swap(ctx context.Context) (results []fileResult, oldTok, newTok []byte, err error) {
+	oldTok, err = token.Read(r.paths.TokenFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
-	newTok, err := token.Rotate(r.paths.TokenFile)
+	newTok, err = token.Rotate(r.paths.TokenFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 
-	results := make([]fileResult, 0, len(r.files))
+	results = make([]fileResult, 0, len(r.files))
 	for _, file := range r.files {
 		results = append(results, swapOneFile(ctx, file, oldTok, newTok))
 	}
-	return results, nil
+	return results, oldTok, newTok, nil
 }
 
 // swapOneFile puts newTok into one settings file in place of oldTok, with a
@@ -232,9 +231,22 @@ func swapOneFile(ctx context.Context, file string, oldTok, newTok []byte) fileRe
 		return fileResult{file: file, reason: "it holds no header with this installation's token"}
 	}
 	if _, applyErr := install.Apply(ctx, file, original, out, time.Now()); applyErr != nil {
-		return fileResult{file: file, reason: "it could not be written: " + leafCause(applyErr)}
+		return fileResult{file: file, reason: "it could not be written: " + writeFailureReason(applyErr)}
 	}
 	return fileResult{file: file, changed: true}
+}
+
+// writeFailureReason says why a settings write failed, in the leaf cause, and
+// names any file the failed write left behind so the token in it can be
+// deleted: install.Apply leaves a backup, or the new text, when another program
+// keeps it from removing them. Left names those files by path, never their
+// contents, so the token value is not printed.
+func writeFailureReason(err error) string {
+	reason := leafCause(err)
+	if leftover, ok := errors.AsType[*jsonedit.LeftoverError](err); ok {
+		reason += " (" + leftover.Left + ")"
+	}
+	return reason
 }
 
 // leafCause is the message at the end of err's chain: the cause itself, such as
@@ -250,12 +262,16 @@ func leafCause(err error) string {
 	}
 }
 
-// report prints what rotate changed and, for any file it could not, the reason
-// and how to finish. It exits non-zero when a file was left behind: the token
-// has changed, so the rest must be put right by hand. Those lines go to stderr
-// before the exit, so they show even when stdout cannot be written.
-func (r rotation) report(results []fileResult) int {
-	r.out.printf("Changed the ingest token. Every dashboard sign-in made with the old one has ended: run loadline open to sign in again.\n")
+// report prints what rotate changed, and for any file it could not the reason
+// and how to finish. It claims every sign-in has ended only when left is nil;
+// otherwise it prints left, the reason it is not certain, on stderr and exits
+// non-zero, as it also does when a settings file was left behind.
+func (r rotation) report(results []fileResult, left error) int {
+	if left == nil {
+		r.out.printf("Changed the ingest token. Every dashboard sign-in made with the old one has ended: run loadline open to sign in again.\n")
+	} else {
+		r.out.printf("Changed the ingest token.\n")
+	}
 	var stuck []fileResult
 	for _, res := range results {
 		if res.changed {
@@ -269,11 +285,15 @@ func (r rotation) report(results []fileResult) int {
 		"their hooks and status lines are not affected.\n")
 
 	code := exitOK
+	for _, res := range stuck {
+		_, _ = fmt.Fprintf(r.stdio.Err, "loadline: %s: %s\n", res.file, res.reason)
+	}
 	if len(stuck) > 0 {
-		for _, res := range stuck {
-			_, _ = fmt.Fprintf(r.stdio.Err, "loadline: %s: %s\n", res.file, res.reason)
-		}
 		_, _ = io.WriteString(r.stdio.Err, "loadline: run loadline install with the same --config-dir flags to finish\n")
+		code = exitFailure
+	}
+	if left != nil {
+		_, _ = fmt.Fprintf(r.stdio.Err, "loadline: %v\n", left)
 		code = exitFailure
 	}
 	return r.out.exit(r.stdio, code)
@@ -288,27 +308,4 @@ func anotherPortHolds(lockPath string, port int) error {
 			holder.Port, holder.Port)
 	}
 	return nil
-}
-
-// restartStopped starts the server again after rotate stopped one, unless the
-// shell is elevated or a session already started one. It detects the server by
-// its public health endpoint, so it needs no token. What it cannot start it
-// reports, leaving it to loadline open.
-func (r rotation) restartStopped(ctx context.Context) {
-	if isElevated() {
-		r.out.printf("This shell is elevated, so the server was not started again; run loadline open from a normal shell.\n")
-		return
-	}
-	client := forward.Client{BaseURL: wire.BaseURL(r.port), HealthTimeout: serverHealthTimeout}
-	if _, answers := client.ServerInfo(ctx); answers {
-		return
-	}
-	exe := filepath.FromSlash(install.InstalledPath(r.paths.DataDir))
-	// handoverStartWait, not the shorter start wait: the server it starts may
-	// first wait out the history's lock a meanwhile-started session holds until
-	// it reads the new token.
-	start := serverctl.StartOptions{Exe: exe, Spawn: spawnServer, Wait: handoverStartWait}
-	if _, err := startServer(ctx, client, r.port, start); err != nil {
-		r.out.printf("The server did not start again: %v; run loadline open.\n", err)
-	}
 }

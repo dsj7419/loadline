@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { unrecognised } from '../src/api/types';
-import { createNotifier } from '../src/components/Notifier';
+import { createNotifier, type OptInStore } from '../src/components/Notifier';
 import { alertOf } from './fixtures';
 import { fakeNotifications, memoryOptIn } from './render';
 
@@ -119,6 +119,42 @@ describe('createNotifier', () => {
     const notifications = fakeNotifications('default');
     expect(createNotifier(notifications.api, memoryOptIn(true).store).state.value).toBe('off');
     expect(notifications.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('follows the choice another tab made, without asking permission or re-alerting', () => {
+    const notifications = fakeNotifications('granted');
+    let on = false;
+    const store: OptInStore = {
+      load: () => on,
+      save: (value) => {
+        on = value;
+      },
+    };
+    const notifier = createNotifier(notifications.api, store);
+    expect(notifier.state.value).toBe('off');
+
+    // The baseline: an alert already showing when the other tab turns them on.
+    notifier.update([needsYou]);
+    on = true;
+    notifier.sync();
+    expect(notifier.state.value).toBe('on');
+    expect(notifications.requestPermission).not.toHaveBeenCalled();
+
+    notifier.update([needsYou]);
+    expect(notifications.shown).toEqual([]);
+    notifier.update([needsYou, runsOut]);
+    expect(notifications.shown).toEqual([runsOut.message]);
+
+    on = false;
+    notifier.sync();
+    expect(notifier.state.value).toBe('off');
+  });
+
+  it('stays blocked when syncing a choice the browser no longer allows', () => {
+    const notifier = createNotifier(fakeNotifications('denied').api, memoryOptIn(true).store);
+    expect(notifier.state.value).toBe('blocked');
+    notifier.sync();
+    expect(notifier.state.value).toBe('blocked');
   });
 
   it('remembers each choice', async () => {

@@ -1,25 +1,16 @@
-import { isTimestamp } from '../api/guard';
-import type { SessionView } from '../api/types';
-
 /**
- * The page title, led by the number of current alerts when there are any:
- * (2) Loadline. Null is for a page that cannot tell how many there are.
+ * How many alerts there are, or why the page cannot tell: 'pending' before the
+ * first view, and 'behind' while it is behind the server.
  */
-export function alertTitle(count: number | null): string {
-  if (count === null) {
+export type AlertCount = number | 'pending' | 'behind';
+
+/** The page title, led by the number of alerts when there are any: (2) Loadline. */
+export function alertTitle(count: AlertCount): string {
+  if (count === 'behind') {
     return 'Not updating · Loadline';
   }
-  return Number.isInteger(count) && count > 0 ? `(${count}) Loadline` : 'Loadline';
-}
-
-/**
- * How many milliseconds the session has waited on the user, or null when it
- * is not waiting. A browser clock that is behind the server's gives 0.
- */
-export function needsYouSince(session: SessionView, now: Date): number | null {
-  if (session.state !== 'needs_you' || !isTimestamp(session.stateAt)) {
-    return null;
+  if (count === 'pending') {
+    return 'Loadline';
   }
-  const waited = now.getTime() - Date.parse(session.stateAt);
-  return Number.isNaN(waited) ? null : Math.max(0, waited);
+  return Number.isInteger(count) && count > 0 ? `(${count}) Loadline` : 'Loadline';
 }

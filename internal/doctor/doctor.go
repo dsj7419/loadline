@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +26,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
@@ -193,7 +193,7 @@ func Run(ctx context.Context, d Deps) []Check {
 	}
 	// Read before the server check is worded: what install does with a server
 	// depends on whether that takes the token.
-	feeds, took := []Check{{Name: "feeds", Status: Fail, Detail: "cannot be checked without the token file"}}, tokenUnknown
+	feeds, took := []Check{{Name: "feeds", Status: Fail, Detail: "cannot be checked without the token file"}}, serverctl.TokenUnknown
 	if token != nil {
 		feeds, took = checkFeeds(ctx, client, now(), d.TokenFile)
 	}
@@ -571,33 +571,18 @@ func (s session) active() bool {
 	}
 }
 
-// tokenAnswer is what a server made of the installation's token.
-type tokenAnswer int
-
-const (
-	// tokenUnknown: the server was not sent it, or gave no clear answer.
-	tokenUnknown tokenAnswer = iota
-	tokenTaken
-	// tokenRefused: the server holds another, and refuses a request to stop
-	// as well.
-	tokenRefused
-)
-
 // checkFeeds reads the server's state and judges its feeds. It also returns
 // what the server made of the token.
-func checkFeeds(ctx context.Context, client forward.Client, now time.Time, tokenFile string) ([]Check, tokenAnswer) {
+func checkFeeds(ctx context.Context, client forward.Client, now time.Time, tokenFile string) ([]Check, serverctl.TokenAnswer) {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
 	d, err := getJSON[diag](ctx, client, wire.DiagPath, maxDiag)
-	switch {
-	case refusedToken(err):
-		return []Check{unreadable("diagnostics", err, tokenFile)}, tokenRefused
-	case err != nil:
-		return []Check{unreadable("diagnostics", err, tokenFile)}, tokenUnknown
+	if err != nil {
+		return []Check{unreadable("diagnostics", err, tokenFile)}, serverctl.TokenAnswerOf(err)
 	}
 	s, err := getJSON[snapshot](ctx, client, wire.SnapshotPath, maxSnapshot)
 	if err != nil {
-		return []Check{unreadable("sessions", err, tokenFile)}, tokenTaken
+		return []Check{unreadable("sessions", err, tokenFile)}, serverctl.TokenTaken
 	}
 
 	active := slices.ContainsFunc(s.Sessions, session.active)
@@ -606,20 +591,14 @@ func checkFeeds(ctx context.Context, client forward.Client, now time.Time, token
 		feedCheck("status line feed", time.Time(d.Feeds.Status), now, active),
 		feedCheck("OpenTelemetry feed", time.Time(d.Feeds.OTLP), now, active),
 		feedCheck("poll feed", time.Time(d.Feeds.Poll), now, active),
-	}, tokenTaken
-}
-
-// refusedToken reports whether err is a server's refusal of the token.
-func refusedToken(err error) bool {
-	refused, ok := errors.AsType[*forward.StatusError](err)
-	return ok && refused.Code == http.StatusUnauthorized
+	}, serverctl.TokenTaken
 }
 
 // unreadable is the feed check when the server would not give the doctor
 // the state it reads. A server that refuses the token in tokenFile holds
 // another one, most likely because it started before the file was replaced.
 func unreadable(what string, err error, tokenFile string) Check {
-	if refusedToken(err) {
+	if serverctl.TokenAnswerOf(err) == serverctl.TokenRefused {
 		return Check{
 			Name:   "feeds",
 			Status: Fail,

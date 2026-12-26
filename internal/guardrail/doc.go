@@ -43,6 +43,8 @@
 //   - doctor checks the setup, the server and the feeds that reach it.
 //   - stop asks the running server to stop.
 //   - install hands a running server over to the binary it has just installed.
+//   - token changes the ingest token, stopping the server and starting it again
+//     so it serves the new one.
 //
 // # When a test fails
 //
