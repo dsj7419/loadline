@@ -17,12 +17,12 @@ import (
 )
 
 const (
-	dirMain domain.ConfigDir = "C:/Users/example/.claude"
-	dirB    domain.ConfigDir = "C:/Users/example/.claude-b"
-	dirAPI  domain.ConfigDir = "C:/Users/example/.claude-work"
+	dirMain domain.ConfigDir = home + "/.claude"
+	dirB    domain.ConfigDir = home + "/.claude-b"
+	dirAPI  domain.ConfigDir = home + "/.claude-work"
 
 	contextSize = 200_000
-	projects    = "C:/Users/example/projects/"
+	projects    = home + "/projects/"
 )
 
 // model is a Claude model as Claude Code names it: by ID in a model call, and

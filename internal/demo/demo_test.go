@@ -3,7 +3,9 @@ package demo_test
 import (
 	"maps"
 	"math"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -411,8 +413,11 @@ func TestScenario_SessionsShowWhatThePageDraws(t *testing.T) {
 		if len(s.Timeline) < 2 {
 			t.Errorf("session %s has %d state changes, want a few", s.Name, len(s.Timeline))
 		}
-		if !strings.HasPrefix(s.Project, "C:/Users/example/projects/") {
+		if !strings.Contains(s.Project, "/example/projects/") {
 			t.Errorf("session %s is in %q, want a made-up project", s.Name, s.Project)
+		}
+		if !filepath.IsAbs(s.Project) {
+			t.Errorf("session %s is in %q, which is no full path on %s, so no assignment can match it", s.Name, s.Project, runtime.GOOS)
 		}
 	}
 	for _, a := range v.Accounts {
