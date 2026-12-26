@@ -24,13 +24,8 @@ import (
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
-const (
-	// maxTimeline is how many state changes Load returns for each session,
-	// the number the tracker keeps.
-	maxTimeline = 50
-	// maxCount is the largest token count an INTEGER column holds.
-	maxCount int64 = math.MaxInt64
-)
+// maxCount is the largest token count an INTEGER column holds.
+const maxCount int64 = math.MaxInt64
 
 // connOptions configure every connection: up to busyTimeout of waiting for
 // another connection's lock; the syncs that write-ahead logging needs to
@@ -583,7 +578,7 @@ func (l *loader) timelines(ctx context.Context, ended string, cut int64) (map[do
 		tr.At = fromMillis(at)
 		timelines[session] = append(timelines[session], tr)
 		return nil
-	}, ended, cut, maxTimeline)
+	}, ended, cut, tracker.MaxTimeline)
 	return timelines, err
 }
 
