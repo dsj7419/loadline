@@ -21,6 +21,11 @@ All notable changes to Loadline are recorded here. The format follows
 - `loadline doctor` warns when an account that shares the main account's transcripts can delete them
   earlier than the main account does, and when an API key or another credential in the shared
   `settings.json` signs every account in. (#30)
+- A session in **Needs you** shows what it is waiting on, beside how long it has waited: the tool it
+  asks to use, such as `Edit`, a question, or the reason when Claude Code names no tool. The time
+  counts from the latest prompt, so an answer that leaves the session waiting starts the clock again
+  and the row flashes briefly. If Loadline's server has restarted since that prompt, the time counts
+  from when the session entered the state. The detail panel has a new **Waiting on** field. (#74)
 
 ### Changed
 

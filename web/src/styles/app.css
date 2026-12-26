@@ -956,6 +956,19 @@ button.notify:hover {
   color: var(--bad);
 }
 
+/* A row flashes briefly when a new prompt arrives, so a change that leaves the
+   session in Needs you still draws the eye. The reduced-motion rule below
+   turns it off along with every other animation. */
+.waiting-changed {
+  animation: waiting-flash 600ms ease-out;
+}
+
+@keyframes waiting-flash {
+  from {
+    background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  }
+}
+
 .row.has-action {
   grid-template-areas:
     "name name cost"
