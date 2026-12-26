@@ -431,6 +431,14 @@ button.notify:hover {
   white-space: nowrap;
 }
 
+/* Wraps rather than truncating: the purpose is worth reading in full. */
+.account-purpose {
+  grid-column: 1 / -1;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
 .account > .empty {
   margin-top: 14px;
   font-size: 13px;
@@ -963,6 +971,16 @@ button.notify:hover {
 
 .meta-lost {
   color: var(--bad);
+}
+
+/* min-width lets the marker's text wrap on a narrow row instead of truncating. */
+.meta-assignment {
+  min-width: 0;
+}
+
+.meta-assignment .icon {
+  margin-right: 3px;
+  vertical-align: -1px;
 }
 
 /* A row flashes briefly when a new prompt arrives, so a change that leaves the

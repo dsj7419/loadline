@@ -1,9 +1,10 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { unrecognised, type SessionView } from '../api/types';
-import { modelText, sessionTitle, shareOfAccount, timeInState } from '../model/describe';
+import { assignmentNote, modelText, sessionTitle, shareOfAccount, timeInState } from '../model/describe';
 import { formatUSD } from '../model/format';
 import { ContextBar } from './ContextBar';
+import { InfoIcon } from './Icons';
 import { StateTag } from './StateTag';
 
 type SessionRowProps = {
@@ -65,6 +66,7 @@ export function SessionRow({ session, now, contextAlertPct, onOpen, action, onAc
   const accountId = useId();
   const modelId = useId();
   const share = shareOfAccount(session);
+  const assignment = assignmentNote(session);
   const { model, effort } = modelText(session);
   const newPrompt = useNewPrompt(session.waitSince);
   // Only a needs_you row's time carries the tool and its target, which the
@@ -119,6 +121,12 @@ export function SessionRow({ session, now, contextAlertPct, onOpen, action, onAc
         {session.kind === 'background' && <span class="meta-item">background</span>}
         {session.kind === unrecognised && <span class="meta-item">unknown kind</span>}
         {session.lost && <span class="meta-item meta-lost">lost</span>}
+        {assignment !== null && (
+          <span class="meta-item meta-assignment">
+            <InfoIcon />
+            {assignment}
+          </span>
+        )}
       </span>
       {session.exited && (
         <button

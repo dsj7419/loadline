@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sessionStates, unrecognised, type SessionState } from '../src/api/types';
 import {
+  assignmentNote,
   contextLeftText,
   isCurrent,
   modelText,
@@ -135,6 +136,19 @@ describe('waitingOn', () => {
 
   it('leaves a question its name even were a target sent', () => {
     expect(waitingOn(sessionOf({ state: 'needs_you', waitTool: 'AskUserQuestion', waitTarget: 'ignored' }))).toBe('a question');
+  });
+});
+
+describe('assignmentNote', () => {
+  it('states a session that runs on another account than its project is assigned to', () => {
+    expect(assignmentNote(sessionOf({ account: 'Main', assignedAccount: 'B', mismatch: true }))).toBe(
+      'runs on Main; project assigned to B',
+    );
+  });
+
+  it('is null when the session runs on its project account, or none is assigned', () => {
+    expect(assignmentNote(sessionOf({ account: 'Main', assignedAccount: 'Main', mismatch: false }))).toBeNull();
+    expect(assignmentNote(sessionOf({ account: 'Main', assignedAccount: '', mismatch: false }))).toBeNull();
   });
 });
 

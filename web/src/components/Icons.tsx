@@ -12,6 +12,17 @@ export function WarningIcon() {
   );
 }
 
+/** A neutral info circle. */
+export function InfoIcon() {
+  return (
+    <svg class="icon" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true">
+      <circle cx="6" cy="6" r="5.1" fill="none" stroke="currentColor" stroke-width="1.1" />
+      <rect x="5.3" y="2.7" width="1.4" height="1.4" rx=".5" fill="currentColor" />
+      <rect x="5.3" y="5" width="1.4" height="3.6" rx=".5" fill="currentColor" />
+    </svg>
+  );
+}
+
 /** A bell, struck through when off. */
 export function BellIcon({ off }: { readonly off: boolean }) {
   return (
