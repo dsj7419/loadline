@@ -28,6 +28,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
@@ -204,7 +205,7 @@ func Run(ctx context.Context, d Deps) []Check {
 	}
 	// Read before the server check is worded: what install does with a server
 	// depends on whether that takes the token.
-	feeds, took := []Check{{Name: "feeds", Status: Fail, Detail: "cannot be checked without the token file"}}, tokenUnknown
+	feeds, took := []Check{{Name: "feeds", Status: Fail, Detail: "cannot be checked without the token file"}}, serverctl.TokenUnknown
 	if token != nil {
 		feeds, took = checkFeeds(ctx, client, now(), d.TokenFile)
 	}
@@ -554,7 +555,7 @@ func checkBinary(exe string) Check {
 // binary, and the check says whether install hands it over (installAdvice).
 // While the data directory fails its check, the record there is not read, and
 // what install will do cannot be told.
-func serverCheck(d Deps, url string, running forward.Info, dataDir Check, took tokenAnswer) Check {
+func serverCheck(d Deps, url string, running forward.Info, dataDir Check, took serverctl.TokenAnswer) Check {
 	const name = "server"
 	if !running.Demo && running.Version == d.Version {
 		return Check{Name: name, Status: OK, Detail: "running at " + url}
@@ -566,7 +567,7 @@ func serverCheck(d Deps, url string, running forward.Info, dataDir Check, took t
 	holder := recordedHolder(d, dataDir)
 	var advice string
 	switch {
-	case took == tokenRefused:
+	case took == serverctl.TokenRefused:
 		advice = "loadline install and loadline stop leave it running, as it holds a different token than this installation's: " +
 			"end its process if it is yours, " + afterRefusal(holder, d.Port)
 	case running.Demo:
@@ -613,11 +614,11 @@ func endServePort(holder *serverlock.Holder, port int) string {
 // could have. The last can be asked to stop, as every server that records
 // itself can, so with the token taken it is handed over. Of the others that
 // is not certain: a server of 0.1.0 cannot be asked.
-func installAdvice(d Deps, running forward.Info, holder *serverlock.Holder, took tokenAnswer) string {
+func installAdvice(d Deps, running forward.Info, holder *serverlock.Holder, took serverctl.TokenAnswer) string {
 	elsewhere := holder != nil && holder.Port != d.Port
 	recorded := holder != nil && !elsewhere && forward.VersionForm(running.Version)
 	switch {
-	case recorded && took == tokenTaken:
+	case recorded && took == serverctl.TokenTaken:
 		return "run loadline install to hand the server over"
 	case recorded, !elsewhere && d.ReplacesBinary():
 		return "run loadline install, which hands the server over or says what to do instead"
@@ -733,33 +734,18 @@ func (s session) active() bool {
 	}
 }
 
-// tokenAnswer is what a server made of the installation's token.
-type tokenAnswer int
-
-const (
-	// tokenUnknown: the server was not sent it, or gave no clear answer.
-	tokenUnknown tokenAnswer = iota
-	tokenTaken
-	// tokenRefused: the server holds another, and refuses a request to stop
-	// as well.
-	tokenRefused
-)
-
 // checkFeeds reads the server's state and judges its feeds. It also returns
 // what the server made of the token.
-func checkFeeds(ctx context.Context, client forward.Client, now time.Time, tokenFile string) ([]Check, tokenAnswer) {
+func checkFeeds(ctx context.Context, client forward.Client, now time.Time, tokenFile string) ([]Check, serverctl.TokenAnswer) {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
 	d, err := getJSON[diag](ctx, client, wire.DiagPath, maxDiag)
-	switch {
-	case refusedToken(err):
-		return []Check{unreadable("diagnostics", err, tokenFile)}, tokenRefused
-	case err != nil:
-		return []Check{unreadable("diagnostics", err, tokenFile)}, tokenUnknown
+	if err != nil {
+		return []Check{unreadable("diagnostics", err, tokenFile)}, serverctl.TokenAnswerOf(err)
 	}
 	s, err := getJSON[snapshot](ctx, client, wire.SnapshotPath, maxSnapshot)
 	if err != nil {
-		return []Check{unreadable("sessions", err, tokenFile)}, tokenTaken
+		return []Check{unreadable("sessions", err, tokenFile)}, serverctl.TokenTaken
 	}
 
 	active := slices.ContainsFunc(s.Sessions, session.active)
@@ -768,7 +754,7 @@ func checkFeeds(ctx context.Context, client forward.Client, now time.Time, token
 		feedCheck("status line feed", time.Time(d.Feeds.Status), now, active),
 		feedCheck("OpenTelemetry feed", time.Time(d.Feeds.OTLP), now, active),
 		feedCheck("poll feed", time.Time(d.Feeds.Poll), now, active),
-	}, tokenTaken
+	}, serverctl.TokenTaken
 }
 
 // refusedToken reports whether err is a server's refusal of the token.

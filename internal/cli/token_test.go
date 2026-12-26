@@ -1209,3 +1209,176 @@ func TestTokenRotate_GivesUpWhenAServerKeepsTakingTheOldToken(t *testing.T) {
 		t.Errorf("rotate started %d servers, want 1 plus one for each of maxRotateStops rounds", n)
 	}
 }
+
+// An elevated shell cannot start a server, but it still stops one left on the
+// old token, so that no dashboard signed in with the old one keeps working; it
+// says the server was not started and to run loadline open from a normal shell.
+func TestTokenRotate_ElevatedStopsAServerLeftOnTheOldToken(t *testing.T) {
+	_, dir, fake := rotateHome(t)
+	port := fake.port
+	cli.SetElevated(t, true)
+	noStarts(t)
+	var stale *fakeLoadline
+	var acquires atomic.Int32
+	cli.AfterHistoryLock(t, func(err error) {
+		if err == nil && acquires.Add(1) == 2 {
+			stale = &fakeLoadline{t: t, version: "0.1.1", port: port, token: []byte(oldHeaderToken), process: exetest.Start(t)}
+			stale.serve(bindWhenFree(t, port))
+		}
+	})
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+	t.Logf("exit %d\n--- stdout\n%s--- stderr\n%s", got.code, got.stdout, got.stderr)
+
+	if stale == nil {
+		t.Fatal("the stale server did not come up")
+	}
+	if stale.answers() {
+		t.Error("the elevated shell left the server on the old token answering")
+	}
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+	}
+	if !strings.Contains(got.stdout, "run loadline open from a normal shell") {
+		t.Errorf("stdout %q does not give the elevated note", got.stdout)
+	}
+	if !strings.Contains(got.stdout, "Every dashboard sign-in made with the old one has ended") {
+		t.Errorf("stdout %q does not claim success once the old-token server is stopped", got.stdout)
+	}
+}
+
+// A server that answers but gives no clear word on the token — a 500 from its
+// diagnostics — is not taken for one that serves the new token. Rotate does not
+// claim success: it says so with the unclear opening, and exits non-zero.
+func TestTokenRotate_DoesNotClaimSuccessWhenTheAnswerIsUnclear(t *testing.T) {
+	home, dir, fake := rotateHome(t)
+	port := fake.port
+	var acquires atomic.Int32
+	cli.AfterHistoryLock(t, func(err error) {
+		if err == nil && acquires.Add(1) == 2 {
+			f := &fakeLoadline{t: t, version: "0.1.1", port: port, token: []byte(oldHeaderToken), diagnostics: http.StatusInternalServerError, process: exetest.Start(t)}
+			f.serve(bindWhenFree(t, port))
+		}
+	})
+	noStarts(t)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+	t.Logf("exit %d\n--- stdout\n%s--- stderr\n%s", got.code, got.stdout, got.stderr)
+
+	if got.code != 1 {
+		t.Fatalf("token rotate = %d; want 1", got.code)
+	}
+	if readTokenFile(t, home) == oldHeaderToken {
+		t.Error("the token did not change")
+	}
+	if strings.Contains(got.stdout, "Every dashboard sign-in made with the old one has ended") {
+		t.Errorf("stdout %q claims success though the server never said which token it takes", got.stdout)
+	}
+	want := fmt.Sprintf("the server on port %d did not say which token it takes, so a dashboard signed in with the old one may still work", port)
+	if !strings.Contains(got.stderr, want) {
+		t.Errorf("stderr %q does not give the unclear opening", got.stderr)
+	}
+	if strings.Contains(got.stderr, "loadline stop") {
+		t.Errorf("stderr %q advises loadline stop, which sends the new token", got.stderr)
+	}
+}
+
+// Something that takes the connection and says nothing holds the port, as a
+// server waiting for the lock with the old token already read does. After the
+// wait it is not counted as nothing: rotate gives the unclear opening, exit 1.
+func TestTokenRotate_DoesNotClaimSuccessWhenSomethingSilentHasThePort(t *testing.T) {
+	cli.SetHandoverStartWait(t, 300*time.Millisecond)
+	cli.SetServerHealthTimeout(t, 150*time.Millisecond)
+	_, dir, fake := rotateHome(t)
+	port := fake.port
+	var acquires atomic.Int32
+	cli.AfterHistoryLock(t, func(err error) {
+		if err == nil && acquires.Add(1) == 2 {
+			f := &fakeLoadline{t: t, version: "0.1.1", port: port, token: []byte(oldHeaderToken), silently: func() {}, process: exetest.Start(t)}
+			f.serve(bindWhenFree(t, port))
+		}
+	})
+	noStarts(t)
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+	t.Logf("exit %d\n--- stdout\n%s--- stderr\n%s", got.code, got.stdout, got.stderr)
+
+	if got.code != 1 {
+		t.Fatalf("token rotate = %d; want 1", got.code)
+	}
+	if strings.Contains(got.stdout, "Every dashboard sign-in made with the old one has ended") {
+		t.Errorf("stdout %q claims success while something silent holds the port", got.stdout)
+	}
+	want := fmt.Sprintf("the server on port %d did not say which token it takes", port)
+	if !strings.Contains(got.stderr, want) {
+		t.Errorf("stderr %q does not give the unclear opening", got.stderr)
+	}
+}
+
+// A start that fails does not settle the matter: rotate looks again, and when a
+// server a session keeps on the old token holds the port, it says so and exits
+// non-zero rather than claim success.
+func TestTokenRotate_DoesNotClaimSuccessWhenAStartFailsAndAnOldServerRemains(t *testing.T) {
+	_, dir, fake := rotateHome(t)
+	port := fake.port
+	cli.SetServerSpawn(t, func(string, ...string) error {
+		serveTokenWhenFree(t, port, []byte(oldHeaderToken))
+		return fmt.Errorf("the server binary is missing")
+	})
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+	t.Logf("exit %d\n--- stdout\n%s--- stderr\n%s", got.code, got.stdout, got.stderr)
+
+	if got.code != 1 {
+		t.Fatalf("token rotate = %d; want 1", got.code)
+	}
+	if !strings.Contains(got.stdout, "The server did not start again:") {
+		t.Errorf("stdout %q does not say the start failed", got.stdout)
+	}
+	if strings.Contains(got.stdout, "Every dashboard sign-in made with the old one has ended") {
+		t.Errorf("stdout %q claims success after a failed start left an old-token server", got.stdout)
+	}
+	if want := fmt.Sprintf("the server on port %d still answers the old token", port); !strings.Contains(got.stderr, want) {
+		t.Errorf("stderr %q does not report the old-token server", got.stderr)
+	}
+}
+
+// A stop that cannot watch the process to confirm it exited is not the old
+// token still answering: rotate looks again, finds the port free, starts the
+// installed server on the new token, and reports success. No server runs at the
+// start here, so the stop that cannot be watched is the one in settle.
+func TestTokenRotate_LooksAgainWhenTheOldServerCannotBeWatched(t *testing.T) {
+	cli.SetElevated(t, false)
+	home := stopHome(t)
+	writeTokenFile(t, home)
+	dir := t.TempDir()
+	writeSettings(t, dir, headerSettings())
+	port := freePort(t)
+	writeConfigPort(t, home, port)
+	cli.CannotWatchProcesses(t)
+	var acquires atomic.Int32
+	cli.AfterHistoryLock(t, func(err error) {
+		if err == nil && acquires.Add(1) == 2 {
+			stale := &fakeLoadline{t: t, version: "0.1.1", port: port, token: []byte(oldHeaderToken), keepsProcess: true, process: exetest.Start(t)}
+			stale.serve(bindWhenFree(t, port))
+		}
+	})
+	cli.SetServerSpawn(t, func(string, ...string) error {
+		serveTokenWhenFree(t, port, []byte(readTokenFile(t, home)))
+		return nil
+	})
+
+	got := run(t, "token", "rotate", "--config-dir", dir)
+	t.Logf("exit %d\n--- stdout\n%s--- stderr\n%s", got.code, got.stdout, got.stderr)
+
+	if got.code != 0 || got.stderr != "" {
+		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+	}
+	newTok := readTokenFile(t, home)
+	if code := diagStatusOn(t, port, oldHeaderToken); code != http.StatusUnauthorized {
+		t.Errorf("the old token answers with %d, want 401", code)
+	}
+	if code := diagStatusOn(t, port, newTok); code != http.StatusOK {
+		t.Errorf("the new token answers with %d, want 200", code)
+	}
+}
