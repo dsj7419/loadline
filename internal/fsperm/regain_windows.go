@@ -305,7 +305,10 @@ func storeList(handle windows.Handle, dacl *windows.ACL, control windows.SECURIT
 	if err := sd.SetControl(windows.SE_DACL_PROTECTED|windows.SE_DACL_AUTO_INHERITED|windows.SE_DACL_AUTO_INHERIT_REQ, bits); err != nil {
 		return err
 	}
-	return setSecurity(handle, windows.DACL_SECURITY_INFORMATION, sd)
+	err = setSecurity(handle, windows.DACL_SECURITY_INFORMATION, sd)
+	// Windows wrote the pointer to dacl into sd, which the collector can miss.
+	runtime.KeepAlive(dacl)
+	return err
 }
 
 // procAccessCheck is AccessCheck, which judges a security descriptor for a
@@ -371,6 +374,9 @@ func grants(sd *windows.SECURITY_DESCRIPTOR, dacl *windows.ACL, rights windows.A
 	ok, _, err := procAccessCheck.Call(uintptr(unsafe.Pointer(judged)), uintptr(token), uintptr(rights),
 		uintptr(unsafe.Pointer(&mapping)), uintptr(unsafe.Pointer(&privileges)), uintptr(unsafe.Pointer(&size)),
 		uintptr(unsafe.Pointer(&granted)), uintptr(unsafe.Pointer(&status)))
+	// Windows wrote the pointer to dacl into judged, which the collector can
+	// miss. The owner and the group are in sd, which the caller keeps.
+	runtime.KeepAlive(dacl)
 	if ok == 0 {
 		return false, fmt.Errorf("AccessCheck: %w", err)
 	}
@@ -414,4 +420,12 @@ func ResetAdvice(dir string) string {
 		return "reset the permissions of " + dir + " with icacls"
 	}
 	return `reset it with icacls "` + dir + `" /reset`
+}
+
+// ResetWouldWiden reports whether the reset ResetAdvice gives could let others
+// into dir: it takes what the folder above passes down, and that folder lets
+// in someone besides the user, SYSTEM and Administrators.
+func ResetWouldWiden(dir string) (bool, error) {
+	exposure, err := Exposure(filepath.Dir(dir))
+	return exposure != "", err
 }

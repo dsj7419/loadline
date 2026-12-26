@@ -364,7 +364,9 @@ or is narrow.
     - One that denies you the right to list it, on a folder you may change: "\<folder> keeps you out,
       and Loadline cannot let you back in without widening who else may use it; it belongs to
       \<owner>: you or an administrator can reset it with icacls "\<folder>" /reset, then run loadline
-      install". You need no administrator for that.
+      install". You need no administrator for that. Where the folder above lets other users in, so that
+      the reset would let them into the directory too, the message goes on: "then loadline token rotate
+      with the same --config-dir flags as install, since whoever it let in may have read the token".
     - One that keeps you from listing it, or that you may list but not change, as on a folder that
       Administrators own or whose OWNER RIGHTS entry withholds the right to change it: "\<folder>
       keeps you out, and Loadline cannot let you back in without widening who else may use it", or

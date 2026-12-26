@@ -159,6 +159,39 @@ func TestSecure_RefusesADataDirectoryADenyEntryKeepsLocked(t *testing.T) {
 	}
 }
 
+const rotateTokenAdvice = ", then loadline token rotate with the same --config-dir flags as install, " +
+	"since whoever it let in may have read the token"
+
+// A reset gives a folder what the one above passes down. The root of a second
+// drive passes the right to modify to every signed-in user, who could then
+// read the token.
+func TestSecure_AdvisesRotatingTheTokenWhenAResetWouldWidenAccess(t *testing.T) {
+	for name, tt := range map[string]struct {
+		top    func(*testing.T) string
+		rotate string
+	}{
+		"below a folder that lets others in": {driveRoot, rotateTokenAdvice},
+		"below a private folder":             {privateTop, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			top := tt.top(t)
+			dir := filepath.Join(top, "loadline")
+			if err := secured(dir, top); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(dir, "token"))
+			fspermtest.SetAccessList(t, dir, denyListing(t))
+			t.Cleanup(func() { _ = fsperm.PassDown(dir) })
+
+			err := secured(dir, top)
+
+			if want := keptOut(t, dir) + tt.rotate; err == nil || err.Error() != want {
+				t.Errorf("Secure = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
 // An OWNER RIGHTS entry says what a folder's owner may do instead of reading
 // and changing its list, as the owner otherwise always may: this one lets
 // them read and list it, and no more. The data directory does not keep them

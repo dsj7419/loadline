@@ -128,7 +128,12 @@ func lockedOutProblem(dir string, changeable bool) string {
 	prefix := dir + " keeps you out, and Loadline cannot let you back in without widening who else may use it; " +
 		ownerClause(dir) + ": "
 	if changeable {
-		return prefix + "you or an administrator can " + fsperm.ResetAdvice(dir) + ", then run loadline install"
+		advice := prefix + "you or an administrator can " + fsperm.ResetAdvice(dir) + ", then run loadline install"
+		// A folder above that cannot be judged may let others in as well.
+		if widen, err := fsperm.ResetWouldWiden(dir); err != nil || widen {
+			advice += rotateTokenHint
+		}
+		return advice
 	}
 	return prefix + takeOverTail(dir)
 }

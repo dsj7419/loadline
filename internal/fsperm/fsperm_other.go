@@ -293,6 +293,10 @@ func ResetAdvice(dir string) string {
 // so to give it to the user is all it takes.
 func TakeOverAdvice(dir string) string { return ResetAdvice(dir) }
 
+// ResetWouldWiden is never so here: ResetAdvice gives a change of owner, which
+// takes nothing from the folder above.
+func ResetWouldWiden(string) (bool, error) { return false, nil }
+
 // InProfile never says a path is in the user's profile here. It tells only
 // where Loadline may offer to take back a folder that an account this
 // computer no longer has owns, and only Windows tells that an account is
