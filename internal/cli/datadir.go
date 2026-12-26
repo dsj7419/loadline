@@ -9,11 +9,18 @@ import (
 // the temporary folder they work in.
 var trustFrom string
 
-// secureDataDir prepares the data directory as datadir.Secure does: it
-// holds the ingest token, the binary every hook runs, the spool and the
-// history, and LOADLINE_HOME can put it anywhere. It returns how many waiting
-// hook events it dropped when it made a spool that others could write to anew,
-// which install reports to the user.
+// secureDataDir secures the data directory, making and reporting it where
+// needed. It is for callers that secure the directory whether or not it is
+// there yet, such as install once it is about to create it; a caller that must
+// leave a missing directory alone uses datadir.SecureIfPresent.
 func secureDataDir(dir string) (droppedSpoolEvents int, err error) {
 	return datadir.SecureAndReport(dir, trustFrom)
+}
+
+// noteDroppedSpoolEvents prints the sentence datadir gives for the events a
+// remade spool dropped, and nothing when none were.
+func noteDroppedSpoolEvents(out *printer, dropped int) {
+	if note := datadir.DroppedSpoolNote(dropped); note != "" {
+		out.printf("%s\n", note)
+	}
 }

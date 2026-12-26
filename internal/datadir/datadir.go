@@ -48,6 +48,39 @@ func Secure(dir, top string) error {
 	return err
 }
 
+// SecureIfPresent secures dir as Secure does when it is there, and returns
+// DroppedSpoolNote for what the repair dropped. A dir os.Stat reports as
+// plainly missing is left for whoever creates it; access denied — a locked
+// folder whose parent the user cannot list — is not "missing", so the repair,
+// and its message, run when they are needed.
+func SecureIfPresent(dir, top string) (note string, err error) {
+	if _, statErr := os.Stat(dir); !present(statErr) {
+		return "", nil
+	}
+	dropped, err := SecureAndReport(dir, top)
+	return DroppedSpoolNote(dropped), err
+}
+
+// present reports, from the error os.Stat gives, whether the data directory
+// may be there and so needs securing: anything but a plain "not found".
+func present(statErr error) bool {
+	return !errors.Is(statErr, fs.ErrNotExist)
+}
+
+// DroppedSpoolNote is the sentence a command shows when securing the data
+// directory made a spool that others could write to anew and dropped the
+// events waiting in it, since a file name there does not show who wrote one. It
+// is empty when none were dropped, as for the common data directory.
+func DroppedSpoolNote(dropped int) string {
+	switch {
+	case dropped == 1:
+		return "Note: other users of the computer could write to the spool, so it was made anew and 1 waiting hook event was dropped."
+	case dropped > 1:
+		return fmt.Sprintf("Note: other users of the computer could write to the spool, so it was made anew and %d waiting hook events were dropped.", dropped)
+	}
+	return ""
+}
+
 // SecureAndReport is Secure, and returns how many waiting hook events it
 // dropped when it made a spool that others could write to anew, which install
 // reports to the user. It is zero for the common data directory, which nobody
