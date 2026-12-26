@@ -16,6 +16,17 @@ func SetBeforeRecheck(t *testing.T, f func()) {
 	t.Cleanup(func() { testHookBeforeRecheck = previous })
 }
 
+// SetAfterBrokenLink runs f, for the rest of the test, after ReadWhenFree
+// finds a file to be a link to a missing target and before it reads once
+// more, so a test can make the target appear in that window.
+func SetAfterBrokenLink(t *testing.T, f func()) {
+	t.Helper()
+
+	previous := testHookAfterBrokenLink
+	testHookAfterBrokenLink = f
+	t.Cleanup(func() { testHookAfterBrokenLink = previous })
+}
+
 // SetFinalPath replaces, for the rest of the test, how Apply asks the system
 // where a file is, so a test can make it fail to say.
 func SetFinalPath(t *testing.T, f func(path string) (string, error)) {
