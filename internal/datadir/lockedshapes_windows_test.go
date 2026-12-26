@@ -794,30 +794,21 @@ func TestSecure_GoesOnOnceAnAdministratorRanTheCommandsOfItsRefusal(t *testing.T
 			dir, top := lockedWhereUnlisted(t, denyListing(t))
 			return fixture{dir, top, filepath.Join(dir, "token"), false}
 		},
-		"the spool, that gives its owner nothing": func(t *testing.T) fixture {
-			t.Helper()
-			home, top := loadlineHome(t)
-			spool := filepath.Join(home, "spool")
-			fspermtest.SetAccessListAsIs(t, spool, ownerGetsNothing)
-			removedAtTheEnd(t, spool, "1-0000000a.json")
-			return fixture{home, top, filepath.Join(spool, "1-0000000a.json"), true}
-		},
 	}
+	// Only a file whose owner may read its list, but not change it, still has an
+	// administrator reset the permissions. Where the owner cannot be read, the
+	// refusal has the user remove the file or rename the whole data directory
+	// aside instead of giving commands, which the tests that follow those steps
+	// cover.
 	for name, file := range map[string]string{
 		"the token": "token", "the history": "loadline.db", "config.json": "config.json",
 		"a spooled event": ownFiles["a spooled event"], "the installed binary": ownFiles["the installed binary"],
 		"a copy of config.json": ownFiles["a copy of config.json"],
 	} {
-		for kind, list := range map[string]string{
-			"whose list its owner may read but not change": ownerReadsList,
-			"whose list its owner may change but not read": ownerChangesList,
-			"that gives its owner nothing":                 ownerGetsNothing,
-		} {
-			fixtures[name+", "+kind] = func(t *testing.T) fixture {
-				t.Helper()
-				home, top, path := ownFile(t, file, list)
-				return fixture{home, top, path, true}
-			}
+		fixtures[name+", whose list its owner may read but not change"] = func(t *testing.T) fixture {
+			t.Helper()
+			home, top, path := ownFile(t, file, ownerReadsList)
+			return fixture{home, top, path, true}
 		}
 	}
 	elevated := windows.GetCurrentProcessToken().IsElevated()

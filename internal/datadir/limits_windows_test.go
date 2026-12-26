@@ -208,8 +208,11 @@ func TestSecure_RefusesAModifyOnlyDataDirectoryAtTheDirectory(t *testing.T) {
 	fspermtest.SetAccessListAsIs(t, filepath.Join(dir, "token"), "D:P(A;;0x1200a9;;;OW)")
 	// An OWNER RIGHTS entry leaves the user, who owns the directory, no right
 	// to change its list; what it gives them (0x1301ff) is all but that and
-	// taking ownership, so they may still list it and remove what it holds.
-	fspermtest.SetAccessListAsIs(t, dir, "D:P(A;;0x1200a9;;;OW)(A;OICI;0x1301ff;;;"+user+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	// taking ownership, so they may still list it and remove what it holds. The
+	// list leaves out the full control Administrators would get, since the test
+	// may run as one of them and that would let it change the list the test says
+	// the user cannot.
+	fspermtest.SetAccessListAsIs(t, dir, "D:P(A;;0x1200a9;;;OW)(A;OICI;0x1301ff;;;"+user+")(A;OICI;FA;;;SY)")
 	removedAtTheEnd(t, dir, "token")
 
 	refusedBecause(t, dir, top, cannotMakePrivate(t, dir))
