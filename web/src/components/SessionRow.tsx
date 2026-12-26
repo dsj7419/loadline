@@ -1,5 +1,5 @@
 import type { ReadonlySignal } from '@preact/signals';
-import { useId } from 'preact/hooks';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { unrecognised, type SessionView } from '../api/types';
 import { modelText, sessionTitle, shareOfAccount, timeInState } from '../model/describe';
 import { formatUSD } from '../model/format';
@@ -17,6 +17,27 @@ type SessionRowProps = {
   readonly action: 'Dismiss' | 'Restore';
   readonly onAction: (session: SessionView) => void;
 };
+
+// How long, in milliseconds, a row stays marked after a new prompt arrives.
+const newPromptMs = 600;
+
+// Whether a new prompt has just arrived, so the row can mark itself for a
+// moment. The first render is never marked, only a later change to the time of
+// the prompt the user is asked about; a row with no prompt never marks.
+function useNewPrompt(waitSince: SessionView['waitSince']): boolean {
+  const [fresh, setFresh] = useState(false);
+  const previous = useRef(waitSince);
+  useEffect(() => {
+    if (waitSince === previous.current) {
+      return;
+    }
+    previous.current = waitSince;
+    setFresh(true);
+    const timer = setTimeout(() => setFresh(false), newPromptMs);
+    return () => clearTimeout(timer);
+  }, [waitSince]);
+  return fresh;
+}
 
 /**
  * One session as a row that opens its details, by click, Enter or Space. The
@@ -39,8 +60,11 @@ export function SessionRow({ session, now, contextAlertPct, onOpen, action, onAc
   const modelId = useId();
   const share = shareOfAccount(session);
   const { model, effort } = modelText(session);
+  const newPrompt = useNewPrompt(session.waitSince);
   return (
-    <li class={`session row is-${session.state}${session.exited ? ' has-action' : ''}`}>
+    <li
+      class={`session row is-${session.state}${session.exited ? ' has-action' : ''}${newPrompt ? ' waiting-changed' : ''}`}
+    >
       <span class="row-state">
         <StateTag state={session.state} labelId={stateId} />
       </span>

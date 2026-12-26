@@ -76,6 +76,42 @@ describe('SessionRow', () => {
     expect(row.textContent).toContain('lost');
   });
 
+  it('shows the tool on a row that needs you', () => {
+    const { row } = renderRow({ ...waiting, waitTool: 'Edit', waitReason: 'permission prompt' });
+    expect(row.textContent).toContain('Edit');
+  });
+
+  it('renders a tool name as text, never markup', () => {
+    const markup = '<img src=x onerror="alert(1)"> "it\u2019s" \u4e2d\u6587';
+    const veryLong = `tool_${'x'.repeat(220)}_name`;
+    const { row } = renderRow({ ...waiting, waitTool: `${markup} ${veryLong}` });
+    expect(row.querySelector('img')).toBeNull();
+    expect(row.textContent).toContain(markup);
+    expect(row.textContent).toContain(veryLong);
+  });
+
+  it('marks a new prompt as new', () => {
+    const base = { ...waiting, waitTool: 'Edit', waitSince: '2026-11-21T17:58:48Z' };
+    const row = (fields: Parameters<typeof sessionOf>[0]) => (
+      <ul>
+        <SessionRow
+          session={sessionOf(fields)}
+          now={signal(now)}
+          contextAlertPct={85}
+          onOpen={vi.fn()}
+          action="Dismiss"
+          onAction={vi.fn()}
+        />
+      </ul>
+    );
+    const { rerender } = render(row(base));
+    const item = screen.getByRole('listitem');
+    expect(item.className).not.toContain('waiting-changed');
+
+    rerender(row({ ...base, waitSince: '2026-11-21T17:59:30Z' }));
+    expect(screen.getByRole('listitem').className).toContain('waiting-changed');
+  });
+
   it('opens on Space as well as on click', async () => {
     const user = userEvent.setup();
     const { button, onOpen } = renderRow({});

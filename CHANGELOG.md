@@ -6,6 +6,14 @@ All notable changes to Loadline are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A session in **Needs you** shows what it is waiting on — the tool it asks to use, such as `Edit`,
+  a question, or the reason the poll gave when it names no tool — beside how long it has waited. The
+  time counts from the session's latest prompt, so an answer that leaves it waiting restarts the
+  clock and briefly marks the row; after a restart it counts from when the session entered the
+  state. The detail panel adds a **Waiting on** field. (#74)
+
 ### Changed
 
 - When no server answers on the configured port, but one on another port holds the data directory,

@@ -8,6 +8,7 @@ import {
   shareOfAccount,
   stateLabels,
   timeInState,
+  waitingOn,
   windowNote,
 } from '../src/model/describe';
 import { accountOf, sessionOf } from './fixtures';
@@ -88,6 +89,29 @@ describe('timeInState', () => {
 
   it('shows a dash for the time when now is not a time', () => {
     expect(timeInState(sessionOf({ state: 'idle' }), new Date(Number.NaN))).toBe('idle —');
+  });
+
+  it('shows how long since the latest prompt, not since the session began waiting', () => {
+    const session = sessionOf({ state: 'needs_you', stateAt: '2026-11-21T17:50:00Z', waitSince: '2026-11-21T17:58:48Z' });
+    expect(timeInState(session, now)).toBe('waiting 1m 12s');
+  });
+
+  it('falls back to the state\'s time when waitSince is null', () => {
+    const session = sessionOf({ state: 'needs_you', stateAt: '2026-11-21T17:58:48Z', waitSince: null });
+    expect(timeInState(session, now)).toBe('waiting 1m 12s');
+  });
+});
+
+describe('waitingOn', () => {
+  it('names a question without its text', () => {
+    expect(waitingOn(sessionOf({ state: 'needs_you', waitTool: 'AskUserQuestion' }))).toBe('a question');
+  });
+
+  it('shows only the reason when there is no tool', () => {
+    expect(waitingOn(sessionOf({ state: 'needs_you', waitTool: '', waitReason: 'permission prompt' }))).toBe('permission prompt');
+    const nothing = waitingOn(sessionOf({ state: 'needs_you', waitTool: '', waitReason: '' }));
+    expect(nothing).toBe('');
+    expect(nothing).not.toMatch(/unknown/i);
   });
 });
 
