@@ -1,12 +1,12 @@
-package config_test
+package token_test
 
 import (
 	"bytes"
 	"path/filepath"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/token"
 )
 
 // Two callers, step by step, as the concurrent test only meets them now and
@@ -21,7 +21,7 @@ func TestEnsureToken_LeavesTheFileAnotherCallerIsWritingAlone(t *testing.T) {
 	var second []byte
 	var before, after fspermtest.List
 	calls := 0
-	config.SetBeforePublish(t, func(temp string) {
+	token.SetBeforePublish(t, func(temp string) {
 		calls++
 		if calls > 1 {
 			return

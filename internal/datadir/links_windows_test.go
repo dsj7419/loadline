@@ -15,10 +15,10 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/token"
 )
 
 // elsewhere returns a folder that has nothing to do with Loadline, a
@@ -289,8 +289,8 @@ func TestSecure_RefusesALinkedDataDirectoryHoweverItIsWritten(t *testing.T) {
 		refusedAsALink(t, written, top, true)
 	}
 	refusedAsALink(t, `\\?\`+home, top, false)
-	if _, err := config.EnsureToken(filepath.Join(home, "token")); err == nil || !strings.Contains(err.Error(), "is a link") {
-		t.Errorf("EnsureToken through the link = %v, want the token's creation refused", err)
+	if _, err := token.Ensure(filepath.Join(home, "token")); err == nil || !strings.Contains(err.Error(), "is a link") {
+		t.Errorf("Ensure through the link = %v, want the token's creation refused", err)
 	}
 
 	if entries, err := os.ReadDir(target); err != nil || len(entries) != 0 {
@@ -326,8 +326,8 @@ func TestSecure_RefusesALinkedDataDirectoryThatLeadsNowhere(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, tokenErr := config.EnsureToken(filepath.Join(home, "token"))
-	for step, err := range map[string]error{"Verify": datadir.Verify(home, top), "Make": datadir.Make(home), "EnsureToken": tokenErr} {
+	_, tokenErr := token.Ensure(filepath.Join(home, "token"))
+	for step, err := range map[string]error{"Verify": datadir.Verify(home, top), "Make": datadir.Make(home), "Ensure": tokenErr} {
 		if err == nil {
 			t.Errorf("%s took %s, a link that leads nowhere", step, home)
 		}

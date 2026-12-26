@@ -21,11 +21,11 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -283,7 +283,7 @@ func writeConfigPort(t *testing.T, home string, port int) {
 // installToken creates the token of the installation in home.
 func installToken(t *testing.T, home string) []byte {
 	t.Helper()
-	token, err := config.EnsureToken(filepath.Join(home, "token"))
+	token, err := token.Ensure(filepath.Join(home, "token"))
 	if err != nil {
 		t.Fatal(err)
 	}

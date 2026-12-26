@@ -1,4 +1,7 @@
-package config
+// Package token keeps the ingest token, the secret that Loadline's hooks and
+// commands show its server, in a file. It creates the token once, reads it
+// back, and keeps the file private to the user.
+package token
 
 import (
 	"bytes"
@@ -21,7 +24,7 @@ const tokenBytes = 32
 // place.
 var testHookBeforePublish func(temp string)
 
-// EnsureToken returns the ingest token stored at path, creating it first when
+// Ensure returns the ingest token stored at path, creating it first when
 // the file does not exist. The token is tokenBytes random bytes, hex-encoded.
 // Creating it first makes the directory that holds it private to the user.
 // A file that holds anything else is an error, never silently replaced,
@@ -32,7 +35,7 @@ var testHookBeforePublish func(temp string)
 // a private temporary file and then linked into place, which fails if the
 // file already exists, so a reader never sees a partly written token and
 // every caller ends up with the same value.
-func EnsureToken(path string) ([]byte, error) {
+func Ensure(path string) ([]byte, error) {
 	token, err := readToken(path)
 	if err == nil {
 		return token, nil
@@ -50,10 +53,10 @@ func EnsureToken(path string) ([]byte, error) {
 	return createToken(path)
 }
 
-// ReadToken returns the ingest token stored at path, holding it to the same
-// rule as EnsureToken, but never creates one: a missing file is an error
+// Read returns the ingest token stored at path, holding it to the same
+// rule as Ensure, but never creates one: a missing file is an error
 // that matches fs.ErrNotExist.
-func ReadToken(path string) ([]byte, error) {
+func Read(path string) ([]byte, error) {
 	return readToken(path)
 }
 

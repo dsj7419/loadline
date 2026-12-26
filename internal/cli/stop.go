@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/serverctl"
+	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -60,12 +61,12 @@ func runStopCommand(ctx context.Context, args []string, stdio IO) int {
 	// Read, never created: a server started later would take a token that
 	// no hook holds. Without one, a server that answers is another
 	// installation's.
-	token, err := config.ReadToken(paths.TokenFile)
+	tok, err := token.Read(paths.TokenFile)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fail(stdio, err)
 	}
 
-	client := forward.Client{BaseURL: wire.BaseURL(*port), Token: token, HealthTimeout: serverHealthTimeout}
+	client := forward.Client{BaseURL: wire.BaseURL(*port), Token: tok, HealthTimeout: serverHealthTimeout}
 	outcome := stopServer(ctx, client, nil)
 	switch outcome.Kind {
 	case serverctl.Stopped:

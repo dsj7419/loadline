@@ -451,14 +451,14 @@ func TestCLIProblems_CatchesACommandThatControlsTheServer(t *testing.T) {
 // The running server answers whoever has its token, and package config, which
 // reads it, has the accounts too.
 func TestCLIProblems_CatchesACommandThatReadsTheToken(t *testing.T) {
-	for _, reader := range []string{"ReadToken", "EnsureToken"} {
+	for _, reader := range []string{"Read", "Ensure"} {
 		got := cliProblemsOf(cliWithHole(t, map[string]string{
 			"start.go": `package cli
 
 			func runStart([]string) int { return greet() }`,
 			"greet.go": `package cli
 
-			import settings "github.com/dsj7419/loadline/internal/config"
+			import settings "github.com/dsj7419/loadline/internal/token"
 
 			func greet() int {
 				token, _ := settings.` + reader + `("token")
@@ -466,7 +466,7 @@ func TestCLIProblems_CatchesACommandThatReadsTheToken(t *testing.T) {
 			}`,
 		}), nil, nil)
 
-		wantProblem(t, got, "start", "runStart > greet", "greet.go", "config."+reader)
+		wantProblem(t, got, "start", "runStart > greet", "greet.go", "token."+reader)
 		if len(got) != 1 {
 			t.Errorf("problems %q, want the one for start", got)
 		}

@@ -30,6 +30,7 @@ import (
 	"github.com/dsj7419/loadline/internal/server"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/timer"
+	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/web"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -173,7 +174,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 	if err != nil {
 		return failToStart(err)
 	}
-	token, err := config.EnsureToken(o.Paths.TokenFile)
+	tok, err := token.Ensure(o.Paths.TokenFile)
 	if err != nil {
 		return failToStart(err)
 	}
@@ -238,7 +239,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 		// alone.
 		removeAsideAndLog(log, o.Paths.DataDir)
 	}
-	s := newInstance(ctx, o, cfg, projects, port, token, log)
+	s := newInstance(ctx, o, cfg, projects, port, tok, log)
 	return s.run(ctx, listener)
 }
 

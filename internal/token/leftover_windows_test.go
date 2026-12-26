@@ -1,4 +1,4 @@
-package config_test
+package token_test
 
 import (
 	"bytes"
@@ -10,9 +10,9 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/token"
 )
 
 // localAppData is a folder that stands for %LOCALAPPDATA% on a standard
@@ -49,14 +49,14 @@ func holdOpen(t *testing.T, path string) (letGo func()) {
 // stillWorks checks that a token left with its own temporary name beside it
 // is the token still: it is read, install's check and Secure take the data
 // directory, Secure removes the temporary name, and doctor finds nothing.
-func stillWorks(t *testing.T, local, dir string, token []byte) {
+func stillWorks(t *testing.T, local, dir string, tok []byte) {
 	t.Helper()
 	path := filepath.Join(dir, "token")
 	if temps, err := filepath.Glob(filepath.Join(dir, ".token-*")); err != nil || len(temps) != 1 {
 		t.Fatalf("the fixture left %v (%v), want the token's one temporary name", temps, err)
 	}
-	if again, err := config.EnsureToken(path); err != nil || !bytes.Equal(again, token) {
-		t.Errorf("EnsureToken again = %q, %v; want the token %q", again, err, token)
+	if again, err := token.Ensure(path); err != nil || !bytes.Equal(again, tok) {
+		t.Errorf("Ensure again = %q, %v; want the token %q", again, err, tok)
 	}
 	if err := datadir.Verify(dir, local); err != nil {
 		t.Errorf("Verify, install's first check: %v", err)
@@ -76,22 +76,22 @@ func stillWorks(t *testing.T, local, dir string, token []byte) {
 }
 
 // The removal fails: something holds the temporary file without sharing it
-// for deletion at the moment EnsureToken is done with it.
+// for deletion at the moment Ensure is done with it.
 func TestEnsureToken_LeavesAUsableTokenWhenItCannotRemoveTheTemporaryName(t *testing.T) {
 	local := localAppData(t)
 	dir := filepath.Join(local, "loadline")
 	var letGo func()
-	config.SetBeforePublish(t, func(temp string) { letGo = holdOpen(t, temp) })
+	token.SetBeforePublish(t, func(temp string) { letGo = holdOpen(t, temp) })
 
-	token, err := config.EnsureToken(filepath.Join(dir, "token"))
+	tok, err := token.Ensure(filepath.Join(dir, "token"))
 	if letGo != nil {
 		letGo()
 	}
 	if err != nil {
-		t.Fatalf("EnsureToken: %v", err)
+		t.Fatalf("Ensure: %v", err)
 	}
 
-	stillWorks(t, local, dir, token)
+	stillWorks(t, local, dir, tok)
 }
 
 // The process is ended between linking the token into place and removing
@@ -101,15 +101,15 @@ func TestEnsureToken_LeavesAUsableTokenWhenItsCreatorEndsBeforeItTidiesUp(t *tes
 	local := localAppData(t)
 	dir := filepath.Join(local, "loadline")
 	path := filepath.Join(dir, "token")
-	token, err := config.EnsureToken(path)
+	tok, err := token.Ensure(path)
 	if err != nil {
-		t.Fatalf("EnsureToken: %v", err)
+		t.Fatalf("Ensure: %v", err)
 	}
 	if err := os.Link(path, filepath.Join(dir, ".token-1234567890")); err != nil {
 		t.Fatal(err)
 	}
 
-	stillWorks(t, local, dir, token)
+	stillWorks(t, local, dir, tok)
 }
 
 // A temporary name that cannot be removed right now, since something still
@@ -118,8 +118,8 @@ func TestSecure_GoesOnWhenItCannotRemoveTheTokensTemporaryName(t *testing.T) {
 	local := localAppData(t)
 	dir := filepath.Join(local, "loadline")
 	path := filepath.Join(dir, "token")
-	if _, err := config.EnsureToken(path); err != nil {
-		t.Fatalf("EnsureToken: %v", err)
+	if _, err := token.Ensure(path); err != nil {
+		t.Fatalf("Ensure: %v", err)
 	}
 	leftover := filepath.Join(dir, ".token-1234567890")
 	if err := os.Link(path, leftover); err != nil {
@@ -184,7 +184,7 @@ func TestEnsureToken_FirstCallersWhileAReaderHoldsNewFiles(t *testing.T) {
 	for i := range callers {
 		wg.Go(func() {
 			<-start
-			tokens[i], errs[i] = config.EnsureToken(path)
+			tokens[i], errs[i] = token.Ensure(path)
 		})
 	}
 	for _, hold := range []time.Duration{3 * time.Millisecond, 5 * time.Millisecond} {

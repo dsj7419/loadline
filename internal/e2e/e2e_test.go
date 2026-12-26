@@ -29,6 +29,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -212,9 +213,9 @@ func serve(t *testing.T, o cli.ServeOptions) *machine {
 		t.Fatalf("Serve did not listen within %v", hangBound)
 	}
 
-	token, err := config.EnsureToken(o.Paths.TokenFile)
+	token, err := token.Ensure(o.Paths.TokenFile)
 	if err != nil {
-		t.Fatalf("EnsureToken: %v", err)
+		t.Fatalf("Ensure: %v", err)
 	}
 	httpClient := &http.Client{Transport: &http.Transport{Proxy: nil}}
 	t.Cleanup(httpClient.CloseIdleConnections)

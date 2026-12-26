@@ -14,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/launch"
+	"github.com/dsj7419/loadline/internal/token"
 )
 
 const (
@@ -338,23 +339,23 @@ func prepareInstall(src string, paths config.Paths, opts install.Options) (insta
 	if err != nil {
 		return opts, err
 	}
-	token, err := config.EnsureToken(paths.TokenFile)
+	tok, err := token.Ensure(paths.TokenFile)
 	if err != nil {
 		return opts, err
 	}
-	opts.Exe, opts.Token = exe, string(token)
+	opts.Exe, opts.Token = exe, string(tok)
 	return opts, nil
 }
 
 // existingToken returns the ingest token, held to the rule the server holds
 // it to, or the placeholder when there is none yet.
 func existingToken(path string) (string, error) {
-	token, err := config.ReadToken(path)
+	tok, err := token.Read(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return tokenPlaceholder, nil
 	}
 	if err != nil {
 		return "", err
 	}
-	return string(token), nil
+	return string(tok), nil
 }
