@@ -92,6 +92,11 @@ All notable changes to Loadline are recorded here. The format follows
 - The dashboard colours the weekly limit and a session's context bar by `alerts.weeklyPct` and
   `alerts.contextPct`, so each turns red where its alert fires, and amber from five sixths of that.
   The percentages were fixed, whatever `config.json` said. (#137)
+- Turning the dashboard's desktop notifications on or off now takes effect in its other open tabs,
+  as dismissing a session already does. A tab that follows another switching them on is not asked
+  for permission again, and alerts already showing are not announced a second time.
+- Before the first update arrives, the dashboard shows no alert count and the browser tab reads
+  `Loadline`. It used to read `No alerts` on the header before it had heard from the server.
 - A background session that failed hours ago no longer looks as if it had just done something. **Last
   activity** in a session's details is when the session itself last did something, and no longer when
   Claude Code last listed it. Once a session's process has gone, **Process** says `exited` in place

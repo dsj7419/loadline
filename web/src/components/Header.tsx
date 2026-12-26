@@ -1,3 +1,4 @@
+import type { AlertCount } from '../model/alerts';
 import type { StreamStatus } from '../model/stream';
 import { BellIcon, LoadLineMark, WarningIcon } from './Icons';
 import type { Notifier } from './Notifier';
@@ -17,8 +18,8 @@ const linkText: Readonly<Record<LinkStatus, string>> = {
 
 type HeaderProps = {
   readonly status: LinkStatus;
-  /** Null when the page cannot tell, which then shows no count. */
-  readonly alertCount: number | null;
+  /** A number to show; 'pending' or 'behind' show no count. */
+  readonly alertCount: AlertCount;
   /** Null in a browser without notifications, which then shows no toggle. */
   readonly notifier: Notifier | null;
 };
@@ -36,7 +37,7 @@ export function Header({ status, alertCount, notifier }: HeaderProps) {
           <span class="link-dot" aria-hidden="true" />
           {linkText[status]}
         </p>
-        {alertCount !== null && (
+        {typeof alertCount === 'number' && (
           <p class={alertCount > 0 ? 'alert-count has-alerts' : 'alert-count'} aria-live="polite">
             {alertCount > 0 && <WarningIcon />}
             {alertCountText(alertCount)}

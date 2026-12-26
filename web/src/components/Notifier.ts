@@ -37,7 +37,8 @@ export type OptInStore = {
   readonly save: (on: boolean) => void;
 };
 
-const optInKey = 'loadline.notifications';
+/** Where local storage keeps the opt-in, shared by every tab of the page. */
+export const optInKey = 'loadline.notifications';
 
 /**
  * Keeps the opt-in in local storage. Storage can be disabled, full or
@@ -72,6 +73,13 @@ export type Notifier = {
    * permission when it has none yet, so it must only run on the user's click.
    */
   readonly toggle: () => Promise<void>;
+  /**
+   * Takes on the stored choice another tab made. It never asks the browser for
+   * permission, so a tab turning notifications on does not prompt the others,
+   * and it leaves the baseline of known alerts alone, so a synced choice never
+   * re-alerts about alerts already showing.
+   */
+  readonly sync: () => void;
   /** Hears each view's alerts, and notifies of those that are new while on. */
   readonly update: (alerts: readonly AlertView[]) => void;
 };
@@ -109,6 +117,9 @@ export function createNotifier(api: NotificationApi, optIn: OptInStore): Notifie
       const permission = api.permission() === 'granted' ? 'granted' : await askPermission(api);
       state.value = stateFor(permission);
       optIn.save(state.value === 'on');
+    },
+    sync: () => {
+      state.value = initialState(api.permission(), optIn.load());
     },
     update: (alerts) => {
       const current = new Set<string>();

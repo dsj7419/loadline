@@ -2,7 +2,7 @@ import { useSignal, type ReadonlySignal } from '@preact/signals';
 import type { Ref } from 'preact';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
 import type { AccountView, SessionView, Timestamp, View } from '../api/types';
-import { alertTitle } from '../model/alerts';
+import { alertTitle, type AlertCount } from '../model/alerts';
 import { hidden, visible, type Dismissed } from '../model/dismissed';
 import { groupSessions, neighbourOf } from '../model/group';
 import { createStream, type StreamStatus } from '../model/stream';
@@ -15,7 +15,7 @@ import { drawFavicon as drawTabIcon } from './Favicon';
 import { Header, type LinkStatus } from './Header';
 import { ModelsBar, type Range } from './ModelsBar';
 import { Notice, UpdateNotice } from './Notice';
-import { browserNotifications, browserOptIn, createNotifier, type NotificationApi } from './Notifier';
+import { browserNotifications, browserOptIn, createNotifier, optInKey, type NotificationApi } from './Notifier';
 import { useKeepRowFocus, useReturnFocus } from './rowFocus';
 import { SessionGroup } from './SessionGroup';
 import { useDismissed } from './useDismissed';
@@ -92,6 +92,21 @@ export function App({
     return api === null ? null : createNotifier(api, browserOptIn());
   }, [notifications]);
 
+  useEffect(() => {
+    if (notifier === null) {
+      return;
+    }
+    // Another tab changed the notification choice; a key of null stands for
+    // storage that was cleared as a whole.
+    const follow = ({ key }: StorageEvent): void => {
+      if (key === null || key === optInKey) {
+        notifier.sync();
+      }
+    };
+    window.addEventListener('storage', follow);
+    return () => window.removeEventListener('storage', follow);
+  }, [notifier]);
+
   useEffect(
     () =>
       connect(setView, (next) => {
@@ -108,9 +123,10 @@ export function App({
     return () => clearInterval(timer);
   }, [now]);
 
-  // Null while the page is behind: alerts may have come and gone since.
-  const alertCount = behind ? null : (view?.alerts.length ?? 0);
-  const alerting = alertCount !== null && alertCount > 0;
+  // No number while the page is behind, as alerts may have come and gone
+  // since, nor before the first view, which has yet to say how many there are.
+  const alertCount: AlertCount = behind ? 'behind' : view === null ? 'pending' : view.alerts.length;
+  const alerting = typeof alertCount === 'number' && alertCount > 0;
   useEffect(() => {
     document.title = alertTitle(alertCount);
   }, [alertCount]);
