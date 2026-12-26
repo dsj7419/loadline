@@ -3,7 +3,9 @@ package demo_test
 import (
 	"maps"
 	"math"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/demo"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/projectmap"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
@@ -25,10 +28,16 @@ var alertConfig = domain.AlertConfig{WeeklyPct: 90, ContextPct: 85, NeedsYouAfte
 func seeded(t *testing.T, at time.Time) tracker.View {
 	t.Helper()
 	accounts, events, api := demo.Scenario(at)
+	projects, err := projectmap.New(demo.Projects())
+	if err != nil {
+		t.Fatalf("build the demo project map: %v", err)
+	}
 	tr := tracker.New(func() time.Time { return at }, tracker.Config{
 		Plans:    demo.Plans(),
 		Budgets:  demo.Budgets(),
 		Credits:  demo.Credits(at),
+		Purposes: demo.Purposes(),
+		Projects: projects,
 		Alerts:   alertConfig,
 		Location: at.Location(),
 	}, nil)
@@ -94,6 +103,110 @@ func TestScenario_Deterministic(t *testing.T) {
 	}
 	if !reflect.DeepEqual(seeded(t, now), seeded(t, now)) {
 		t.Errorf("the seeded views differ")
+	}
+}
+
+// The demo fills in every field the account work added to the view.
+func TestScenario_ShowsEveryNewField(t *testing.T) {
+	v := seeded(t, now)
+
+	purposes := demo.Purposes()
+	if len(purposes) != len(v.Accounts) {
+		t.Fatalf("the demo names %d purposes for %d accounts", len(purposes), len(v.Accounts))
+	}
+	for _, a := range v.Accounts {
+		if want := purposes[a.Dir]; a.Purpose != want || want == "" {
+			t.Errorf("account %s shows the purpose %q, want %q", a.Label, a.Purpose, want)
+		}
+	}
+
+	var mismatched, ownAccount, unassigned int
+	for _, s := range v.Sessions {
+		switch {
+		case s.Mismatch:
+			mismatched++
+			if s.AssignedAccount == "" || s.AssignedAccount == s.Account || s.AssignedBy == "" {
+				t.Errorf("session %s is a mismatch but assigned to %q by %q while it runs on %q", s.Name, s.AssignedAccount, s.AssignedBy, s.Account)
+			}
+		case s.AssignedAccount == s.Account && s.AssignedAccount != "":
+			ownAccount++
+			if s.AssignedBy == "" {
+				t.Errorf("session %s is assigned to its own account %q by no pattern", s.Name, s.AssignedAccount)
+			}
+		case s.AssignedAccount == "":
+			unassigned++
+		}
+	}
+	if mismatched != 1 {
+		t.Errorf("the demo has %d mismatched sessions, want exactly one", mismatched)
+	}
+	if ownAccount == 0 {
+		t.Error("no session is assigned to its own account")
+	}
+	if unassigned == 0 {
+		t.Error("no session is left unassigned")
+	}
+
+	// The session that needs you carries the short form of what it waits on
+	// and since when, which the view now reports.
+	waiting := sessionInState(t, v, domain.StateNeedsYou)
+	if waiting.WaitTool == "" || time.Time(waiting.WaitSince).IsZero() {
+		t.Errorf("the waiting session shows tool %q since %v, want both set", waiting.WaitTool, time.Time(waiting.WaitSince))
+	}
+
+	b := accountByLabel(t, v, "B")
+	if b.ValuePerPct == nil || b.ValuePerPct.USD <= 0 || time.Time(b.ValuePerPct.Since).IsZero() {
+		t.Errorf("B shows the value per percent %+v, want a positive estimate with a start time", b.ValuePerPct)
+	}
+
+	// Calls made on credits don't count towards the estimate, so Main's needs
+	// a reading from before it went on them.
+	main := accountByLabel(t, v, "Main")
+	if main.ValuePerPct == nil || main.ValuePerPct.USD <= 0 {
+		t.Fatalf("Main shows the value per percent %+v, want a positive estimate", main.ValuePerPct)
+	}
+	if main.Credits == nil {
+		t.Fatal("Main has no credits, so there is no credits span to count from before")
+	}
+	if since, onCredits := time.Time(main.ValuePerPct.Since), time.Time(main.Credits.OnCreditsSince); !since.Before(onCredits) {
+		t.Errorf("Main's estimate counts from %v, want a time before it went on credits at %v", since, onCredits)
+	}
+}
+
+// The mismatched session runs on the account with the fuller week, never on
+// the emptier one: the screenshot must not show a session sitting on the
+// account that has the room for it.
+func TestScenario_TheMismatchNeverSitsOnTheEmptierAccount(t *testing.T) {
+	v := seeded(t, now)
+
+	weeklyPct := make(map[string]float64)
+	var fullest string
+	for _, a := range v.Accounts {
+		if a.SevenDay == nil {
+			continue
+		}
+		weeklyPct[a.Label] = a.SevenDay.UsedPct
+		if a.SevenDay.UsedPct > weeklyPct[fullest] {
+			fullest = a.Label
+		}
+	}
+	if len(weeklyPct) < 2 {
+		t.Fatalf("want at least two accounts with a weekly window to compare, have %v", weeklyPct)
+	}
+
+	mismatches := 0
+	for _, s := range v.Sessions {
+		if !s.Mismatch {
+			continue
+		}
+		mismatches++
+		if s.Account != fullest {
+			t.Errorf("the mismatched session %s runs on %s (%.0f%%), want the fullest account %s (%.0f%%)",
+				s.Name, s.Account, weeklyPct[s.Account], fullest, weeklyPct[fullest])
+		}
+	}
+	if mismatches == 0 {
+		t.Error("no session is mismatched, so nothing proves the mismatch sits on the fuller account")
 	}
 }
 
@@ -193,8 +306,8 @@ func TestScenario_BShowsBothWindowsOnPace(t *testing.T) {
 	if b.Auth != domain.AuthSubscription {
 		t.Errorf("B is %s, want a subscription", b.Auth)
 	}
-	if b.SevenDay == nil || b.SevenDay.UsedPct != 4 {
-		t.Errorf("B's weekly window is %+v, want 4%% used", b.SevenDay)
+	if b.SevenDay == nil || b.SevenDay.UsedPct != 9 {
+		t.Errorf("B's weekly window is %+v, want 9%% used", b.SevenDay)
 	}
 	if b.FiveHour == nil {
 		t.Fatal("B has no 5-hour window")
@@ -300,8 +413,11 @@ func TestScenario_SessionsShowWhatThePageDraws(t *testing.T) {
 		if len(s.Timeline) < 2 {
 			t.Errorf("session %s has %d state changes, want a few", s.Name, len(s.Timeline))
 		}
-		if !strings.HasPrefix(s.Project, "C:/Users/example/projects/") {
+		if !strings.Contains(s.Project, "/example/projects/") {
 			t.Errorf("session %s is in %q, want a made-up project", s.Name, s.Project)
+		}
+		if !filepath.IsAbs(s.Project) {
+			t.Errorf("session %s is in %q, which is no full path on %s, so no assignment can match it", s.Name, s.Project, runtime.GOOS)
 		}
 	}
 	for _, a := range v.Accounts {

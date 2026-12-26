@@ -13,15 +13,16 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/projectmap"
 )
 
 const (
-	dirMain domain.ConfigDir = "C:/Users/example/.claude"
-	dirB    domain.ConfigDir = "C:/Users/example/.claude-b"
-	dirAPI  domain.ConfigDir = "C:/Users/example/.claude-work"
+	dirMain domain.ConfigDir = home + "/.claude"
+	dirB    domain.ConfigDir = home + "/.claude-b"
+	dirAPI  domain.ConfigDir = home + "/.claude-work"
 
 	contextSize = 200_000
-	projects    = "C:/Users/example/projects/"
+	projects    = home + "/projects/"
 )
 
 // model is a Claude model as Claude Code names it: by ID in a model call, and
@@ -55,6 +56,30 @@ func Budgets() map[domain.ConfigDir]float64 {
 // has some, as of now: Main's $20, added two days before.
 func Credits(now time.Time) map[domain.ConfigDir][]domain.CreditGrant {
 	return map[domain.ConfigDir][]domain.CreditGrant{dirMain: {{USD: 20, AddedAt: now.AddDate(0, 0, -2)}}}
+}
+
+// Purposes returns what each scenario account is for, in the owner's words.
+func Purposes() map[domain.ConfigDir]string {
+	return map[domain.ConfigDir]string{
+		dirMain: "Personal projects",
+		dirB:    "Client work",
+		dirAPI:  "Batch jobs",
+	}
+}
+
+// Projects returns the folder-to-account assignments the scenario's config
+// makes. B does the client work, so two client folders belong to it; one of
+// them, copper-lantern, runs on Main instead, and the page says so.
+func Projects() []projectmap.Entry {
+	return []projectmap.Entry{
+		projectEntry("copper-lantern", dirB),
+		projectEntry("tidewater", dirB),
+	}
+}
+
+func projectEntry(folder string, dir domain.ConfigDir) projectmap.Entry {
+	path := projects + folder
+	return projectmap.Entry{Path: path, Pattern: path, Account: dir}
 }
 
 // Scenario returns the scenario's accounts, session events and model calls as
@@ -158,10 +183,19 @@ func (s *script) stop(x session, d time.Duration) {
 	s.hook(x, d, domain.Hook{Name: "Stop"})
 }
 
-// status adds a status line for x at d before now, reporting its account's
-// rate limits when limits is not nil. Every line carries the session's final
-// figures: only the newest line counts.
-func (s *script) status(x session, d time.Duration, costUSD float64, limits *domain.Limits) {
+// status adds a status line for x at d before now that reports no rate
+// limits. Every line carries the session's final figures: only the newest
+// line counts.
+func (s *script) status(x session, d time.Duration, costUSD float64) {
+	s.statusLine(x, d, costUSD, 0, nil)
+}
+
+// statusLine adds the status line status describes, reporting the account's
+// rate limits when limits is not nil, and the session's API time as apiMS. A
+// line whose API time has grown gives its reading a known age, and only a
+// reading of known age begins a value-per-percent estimate (see
+// tracker.ValueBase).
+func (s *script) statusLine(x session, d time.Duration, costUSD float64, apiMS int64, limits *domain.Limits) {
 	st := domain.Status{
 		At:         s.ago(d),
 		Dir:        x.dir,
@@ -180,6 +214,7 @@ func (s *script) status(x session, d time.Duration, costUSD float64, limits *dom
 			LinesRemoved:  x.linesRemoved,
 			CacheHitRatio: x.cacheHitRatio,
 		},
+		APIDurationMS: apiMS,
 	}
 	if limits != nil {
 		st.Limits = *limits
@@ -254,16 +289,18 @@ func (s *script) copperLantern() {
 	cost := s.callsToday(x, opus, 0.62, 44*time.Minute, 2*time.Minute, 3*time.Minute)
 
 	s.start(x, 46*time.Minute)
-	s.status(x, 46*time.Minute-5*time.Second, cost, nil)
+	s.status(x, 46*time.Minute-5*time.Second, cost)
 	s.prompt(x, 45*time.Minute)
 	s.hook(x, 21*time.Minute, domain.Hook{Name: "PermissionRequest", ToolName: "Bash"})
 	s.hook(x, 20*time.Minute, domain.Hook{Name: "PostToolUse", ToolName: "Bash"})
-	s.status(x, 80*time.Second, cost, nil)
+	s.status(x, 80*time.Second, cost)
 	s.hook(x, 72*time.Second, domain.Hook{Name: "PermissionRequest", ToolName: "Edit", ToolTarget: "…/copper-lantern/README.md"})
 }
 
 // harborAPI is working with two subagents, and its status lines carry Main's
-// weekly usage, which climbed about 2% an hour to its limit.
+// weekly usage as it climbed to its limit over the last hour and a half. The
+// account's value per percent is estimated from that climb, which its plan
+// covered.
 func (s *script) harborAPI() {
 	x := session{
 		id: "a3e94b70-0c5d-4f18-b6a2-8d0e7f3c5b12", dir: dirMain, pid: 20412, name: "harbor-api", email: "dev@example.com",
@@ -273,23 +310,24 @@ func (s *script) harborAPI() {
 		s.callsToday(x, haiku, 0.04, 7*time.Minute, time.Minute, time.Minute)
 
 	s.start(x, 112*time.Minute)
-	s.status(x, 112*time.Minute-5*time.Second, cost, nil)
+	s.status(x, 112*time.Minute-5*time.Second, cost)
 	s.prompt(x, 110*time.Minute)
 	resetsAt := s.now.Add(50 * time.Hour).Truncate(time.Hour)
-	for _, sample := range []struct {
+	for i, sample := range []struct {
 		at   time.Time
 		used float64
 	}{
-		{s.ago(100 * time.Minute), 97.2},
-		{s.ago(80 * time.Minute), 97.9},
-		{s.ago(60 * time.Minute), 98.6},
-		{s.ago(40 * time.Minute), 99.3},
+		{s.ago(100 * time.Minute), 92},
+		{s.ago(80 * time.Minute), 94.5},
+		{s.ago(60 * time.Minute), 97},
+		{s.ago(40 * time.Minute), 99},
 		// Every call since the window filled was paid for with credits,
 		// and none of those dated at the start of the day were.
 		{s.afterMidnight(18 * time.Minute), 100},
 		{s.afterMidnight(2 * time.Minute), 100},
 	} {
-		s.status(x, s.now.Sub(sample.at), cost, &domain.Limits{SevenDay: &domain.Window{UsedPct: sample.used, ResetsAt: resetsAt}})
+		apiMS := int64(i+1) * time.Second.Milliseconds()
+		s.statusLine(x, s.now.Sub(sample.at), cost, apiMS, &domain.Limits{SevenDay: &domain.Window{UsedPct: sample.used, ResetsAt: resetsAt}})
 	}
 	s.stop(x, 41*time.Minute)
 	s.prompt(x, 39*time.Minute)
@@ -300,7 +338,9 @@ func (s *script) harborAPI() {
 // tidewater is compacting a nearly full context, and its status lines carry
 // both of B's windows. The 5-hour window has burned at about the pace that
 // would use it up by its reset, which the page shows as about ×1.0, though
-// its last hour heads for some 77%.
+// its last hour heads for some 77%. B's weekly window resets within hours, so
+// the few points it rose this session are a climb steep enough to estimate a
+// value per percent from without the projection reaching the limit.
 func (s *script) tidewater() {
 	x := session{
 		id: "c7b2d915-6e3a-4a0f-8c47-1b9e5d2f6a83", dir: dirB, pid: 9120, name: "tidewater", email: "dev.b@example.com",
@@ -309,21 +349,22 @@ func (s *script) tidewater() {
 	cost := s.callsToday(x, sonnet, 0.16, 69*time.Minute, time.Minute, 5*time.Minute)
 
 	s.start(x, 71*time.Minute)
-	s.status(x, 71*time.Minute-5*time.Second, cost, nil)
+	s.status(x, 71*time.Minute-5*time.Second, cost)
 	s.prompt(x, 70*time.Minute)
-	weekResets := s.now.Add(4 * 24 * time.Hour).Truncate(time.Hour)
+	weekResets := s.now.Add(8 * time.Hour).Truncate(time.Hour)
 	fiveHourResets := s.now.Add(130 * time.Minute).Truncate(10 * time.Minute)
-	for _, sample := range []struct {
+	for i, sample := range []struct {
 		ago            time.Duration
 		week, fiveHour float64
 	}{
-		{65 * time.Minute, 3.6, 52},
-		{50 * time.Minute, 3.7, 54},
-		{35 * time.Minute, 3.8, 56},
-		{20 * time.Minute, 3.9, 58},
-		{5 * time.Minute, 4, 60},
+		{65 * time.Minute, 3, 52},
+		{50 * time.Minute, 4.5, 54},
+		{35 * time.Minute, 6, 56},
+		{20 * time.Minute, 7.5, 58},
+		{5 * time.Minute, 9, 60},
 	} {
-		s.status(x, sample.ago, cost, &domain.Limits{
+		apiMS := int64(i+1) * time.Second.Milliseconds()
+		s.statusLine(x, sample.ago, cost, apiMS, &domain.Limits{
 			SevenDay: &domain.Window{UsedPct: sample.week, ResetsAt: weekResets},
 			FiveHour: &domain.Window{UsedPct: sample.fiveHour, ResetsAt: fiveHourResets},
 		})
@@ -343,9 +384,9 @@ func (s *script) quietLedger() {
 		s.callsToday(x, haiku, 0.02, 28*time.Minute, 20*time.Minute, 4*time.Minute)
 
 	s.start(x, 31*time.Minute)
-	s.status(x, 31*time.Minute-5*time.Second, cost, nil)
+	s.status(x, 31*time.Minute-5*time.Second, cost)
 	s.prompt(x, 30*time.Minute)
-	s.status(x, 4*time.Minute+10*time.Second, cost, nil)
+	s.status(x, 4*time.Minute+10*time.Second, cost)
 	s.stop(x, 4*time.Minute)
 }
 
@@ -372,7 +413,7 @@ func (s *script) dependencyAudit() {
 	working.At, working.PID, working.Status, working.BgState = s.ago(52*time.Minute), x.pid, "busy", "working"
 	parked.At, parked.BgState = s.ago(21*time.Minute), "done"
 	s.add(working.At, working)
-	s.status(x, 50*time.Minute, cost, nil)
+	s.status(x, 50*time.Minute, cost)
 	s.add(parked.At, parked)
 }
 
@@ -392,7 +433,7 @@ func (s *script) releaseNotes() {
 	working.At, working.PID, working.Status, working.BgState = s.ago(119*time.Minute), x.pid, "busy", "working"
 	failed.At, failed.BgState = s.ago(90*time.Minute), "failed"
 	s.add(working.At, working)
-	s.status(x, 91*time.Minute, cost, nil)
+	s.status(x, 91*time.Minute, cost)
 	s.add(failed.At, failed)
 }
 
