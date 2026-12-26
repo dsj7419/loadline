@@ -305,7 +305,12 @@ func storeList(handle windows.Handle, dacl *windows.ACL, control windows.SECURIT
 	if err := sd.SetControl(windows.SE_DACL_PROTECTED|windows.SE_DACL_AUTO_INHERITED|windows.SE_DACL_AUTO_INHERIT_REQ, bits); err != nil {
 		return err
 	}
-	return setSecurity(handle, windows.DACL_SECURITY_INFORMATION, sd)
+	err = setSecurity(handle, windows.DACL_SECURITY_INFORMATION, sd)
+	// sd holds dacl as a raw pointer the collector does not follow, so dacl's
+	// backing memory stays reachable only through this local until the store,
+	// which reads it, returns.
+	runtime.KeepAlive(dacl)
+	return err
 }
 
 // procAccessCheck is AccessCheck, which judges a security descriptor for a
@@ -371,6 +376,10 @@ func grants(sd *windows.SECURITY_DESCRIPTOR, dacl *windows.ACL, rights windows.A
 	ok, _, err := procAccessCheck.Call(uintptr(unsafe.Pointer(judged)), uintptr(token), uintptr(rights),
 		uintptr(unsafe.Pointer(&mapping)), uintptr(unsafe.Pointer(&privileges)), uintptr(unsafe.Pointer(&size)),
 		uintptr(unsafe.Pointer(&granted)), uintptr(unsafe.Pointer(&status)))
+	// judged holds dacl as a raw pointer the collector does not follow, and the
+	// caller keeps sd, where owner and group live, alive for us; dacl is the one
+	// the collector could reclaim before AccessCheck reads it.
+	runtime.KeepAlive(dacl)
 	if ok == 0 {
 		return false, fmt.Errorf("AccessCheck: %w", err)
 	}
