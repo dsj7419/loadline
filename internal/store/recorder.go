@@ -95,16 +95,8 @@ func (r *AsyncRecorder) LimitSampled(dir domain.ConfigDir, l domain.Limits) {
 // ownLimits copies the windows of l, so that the queue shares none with the
 // caller: they are written later, on another goroutine.
 func ownLimits(l domain.Limits) domain.Limits {
-	l.FiveHour, l.SevenDay = ownWindow(l.FiveHour), ownWindow(l.SevenDay)
+	l.FiveHour, l.SevenDay = l.FiveHour.Clone(), l.SevenDay.Clone()
 	return l
-}
-
-func ownWindow(w *domain.Window) *domain.Window {
-	if w == nil {
-		return nil
-	}
-	c := *w
-	return &c
 }
 
 // UsageRecorded implements tracker.Recorder.

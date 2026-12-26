@@ -131,6 +131,16 @@ type Window struct {
 	ResetsAt time.Time
 }
 
+// Clone returns a copy of w, so that changing either leaves the other as it
+// was, or nil when w is nil.
+func (w *Window) Clone() *Window {
+	if w == nil {
+		return nil
+	}
+	c := *w
+	return &c
+}
+
 // Limits are an account's rate-limit windows as one status line reported
 // them. A nil window was not reported.
 type Limits struct {

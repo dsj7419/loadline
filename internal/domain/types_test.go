@@ -3,6 +3,7 @@ package domain_test
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
 )
@@ -122,5 +123,23 @@ func TestStateAndKind_RoundTripThroughJSON(t *testing.T) {
 	}
 	if out != in {
 		t.Errorf("round trip gave %+v, want %+v", out, in)
+	}
+}
+
+func TestWindowClone(t *testing.T) {
+	var none *domain.Window
+	if got := none.Clone(); got != nil {
+		t.Errorf("Clone() of a nil window = %+v, want nil", got)
+	}
+
+	want := domain.Window{UsedPct: 42.5, ResetsAt: time.Date(2026, 3, 4, 5, 0, 0, 0, time.UTC)}
+	original := want
+	clone := original.Clone()
+	if *clone != want {
+		t.Fatalf("Clone() = %+v, want %+v", *clone, want)
+	}
+	clone.UsedPct, clone.ResetsAt = 99, want.ResetsAt.Add(time.Hour)
+	if original != want {
+		t.Errorf("changing the clone changed the original to %+v, want %+v", original, want)
 	}
 }

@@ -47,7 +47,8 @@ type heldReading struct {
 // from when it was last observed, the latest they can have been taken. How
 // fresh they are is not kept, so it is unknown.
 func restoredAccount(a domain.Account) *accountEntry {
-	a.Limits.FiveHour, a.Limits.SevenDay = cloneWindow(a.Limits.FiveHour), cloneWindow(a.Limits.SevenDay)
+	// The tracker shares no window its caller can change.
+	a.Limits.FiveHour, a.Limits.SevenDay = a.Limits.FiveHour.Clone(), a.Limits.SevenDay.Clone()
 	taken := heldReading{takenAt: a.Limits.ObservedAt}
 	return &accountEntry{account: a, readings: windowReadings{FiveHour: taken, SevenDay: taken}}
 }
@@ -130,7 +131,7 @@ func (w windowState) observe(reading *domain.Window, at, freshAs time.Time) (nex
 // fresh as freshAs, held in place of the window's last.
 func (w windowState) take(reading *domain.Window, at, freshAs time.Time) (next windowState, news bool, sampled *domain.Window) {
 	next = w
-	next.held = cloneWindow(reading)
+	next.held = reading.Clone() // the caller can still change reading
 	next.reading.freshAs = freshAs
 	if !sameWindow(w.held, reading) {
 		next.reading.takenAt = at
@@ -190,7 +191,7 @@ func sampleWindow(samples []domain.Sample, w *domain.Window, at time.Time) ([]do
 	if !ok {
 		return samples, nil
 	}
-	return samples, cloneWindow(w)
+	return samples, w.Clone() // w may be the caller's reading
 }
 
 // droppedAtLimit returns the window a line dropped while its last sample was
@@ -296,14 +297,4 @@ func project(samples []domain.Sample, w *domain.Window, now time.Time) domain.Pr
 		return domain.Projection{}
 	}
 	return domain.Project(samples, w.ResetsAt, now)
-}
-
-// cloneWindow copies w, so the tracker never shares a window its caller can
-// change.
-func cloneWindow(w *domain.Window) *domain.Window {
-	if w == nil {
-		return nil
-	}
-	c := *w
-	return &c
 }
