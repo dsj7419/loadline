@@ -222,8 +222,12 @@ func TestOwnerProblem_OffersTheFolderWhereItReallyIs(t *testing.T) {
 // and takes the data directory, which is not private yet: what its folder,
 // and the data directory, pass down passes over it too.
 func TestSecure_LeavesATemporaryFileThatStartsBeingDeletedAfterItWasJudged(t *testing.T) {
+	// The spool is left out: an exposed spool is made anew, dropping the files
+	// a put is writing before the walk judges them, so a being-deleted one in
+	// it never reaches this path. The exposed-spool states are tested in
+	// remake_windows_test.go.
 	for _, name := range []string{
-		".token-1234", filepath.Join("spool", ".put-1234.tmp"), filepath.Join("bin", ".loadline-1234.tmp"), ".config.json.loadline-1234.tmp",
+		".token-1234", filepath.Join("bin", ".loadline-1234.tmp"), ".config.json.loadline-1234.tmp",
 	} {
 		t.Run(filepath.Base(name), func(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), "loadline")
@@ -450,5 +454,44 @@ func TestEveryStep_PassesOverATemporaryFileThatStartsBeingDeletedAfterItWasJudge
 				t.Errorf("%s = %v, want it to pass over %s", tt.name, err, path)
 			}
 		})
+	}
+}
+
+// The walk makes the exposed spool anew, dropping its three waiting events,
+// then finds another program created the new spool first, so it is not
+// private. The dropped count comes back with the refusal, so install can
+// report how many events were lost before it fails.
+func TestSecureAndReport_ReturnsTheDroppedCountWhenTheNewSpoolIsNotPrivate(t *testing.T) {
+	dir := home(t)
+	spool := filepath.Join(dir, "spool")
+	for _, name := range []string{"2-0000000b.json", "30-000000cd.json"} {
+		writeAt(t, filepath.Join(spool, name))
+	}
+	fspermtest.Permissive(t, spool)
+
+	planted := false
+	previous := beforeRemadeMkdir
+	beforeRemadeMkdir = func(path string) {
+		if path != spool || planted {
+			return
+		}
+		planted = true
+		if err := fsperm.MkdirAll(path); err != nil {
+			t.Fatal(err)
+		}
+		fspermtest.Permissive(t, path)
+	}
+	t.Cleanup(func() { beforeRemadeMkdir = previous })
+
+	dropped, err := SecureAndReport(dir, filepath.Dir(dir))
+
+	if err == nil || !strings.Contains(err.Error(), "not private after Loadline made it anew") {
+		t.Fatalf("SecureAndReport = %v, want it refused: the new spool is not private", err)
+	}
+	if !planted {
+		t.Fatal("nothing planted a folder before the spool was made anew, so the test proves nothing")
+	}
+	if dropped != 3 {
+		t.Errorf("dropped %d with the refusal, want 3 (the spool was made anew first)", dropped)
 	}
 }

@@ -43,7 +43,7 @@ const (
 // directory. Anyone can give a file such a name, so the checks go on to judge
 // what the entry is (ours, tree.walk) and whose (ownerProblem).
 func Owns(name string) bool {
-	if slices.Contains(ownNames, name) || strings.HasPrefix(name, tokenTempPrefix) || configCopy(name) {
+	if slices.Contains(ownNames, name) || strings.HasPrefix(name, tokenTempPrefix) || configCopy(name) || remakingAside(name) {
 		return true
 	}
 	n, ok := strings.CutPrefix(name, rotatedLogPrefix)

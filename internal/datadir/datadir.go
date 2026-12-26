@@ -44,14 +44,23 @@ const movableAdvice = ", and with it replace the binary every hook runs; " +
 // The check of the folders above dir goes up to the volume root, or when top
 // is set, stops below top, which it trusts with every folder above it.
 func Secure(dir, top string) error {
+	_, err := SecureAndReport(dir, top)
+	return err
+}
+
+// SecureAndReport is Secure, and returns how many waiting hook events it
+// dropped when it made a spool that others could write to anew, which install
+// reports to the user. It is zero for the common data directory, which nobody
+// else can write to, and for a first install, where there is no spool yet.
+func SecureAndReport(dir, top string) (droppedSpoolEvents int, err error) {
 	dir = filepath.Clean(dir)
 	if err := letBackIn(dir); err != nil {
-		return err
+		return 0, err
 	}
 	if err := Verify(dir, top); err != nil {
-		return err
+		return 0, err
 	}
-	return Make(dir)
+	return makeReporting(dir)
 }
 
 // Make prepares dir as Secure does, but without judging the folders above
@@ -93,19 +102,26 @@ func Secure(dir, top string) error {
 // Windows passes a new access list on a folder down to everything in it,
 // those files among them.
 func Make(dir string) error {
+	_, err := makeReporting(dir)
+	return err
+}
+
+// makeReporting is Make, and returns how many waiting hook events it dropped
+// when it made a spool that others could write to anew (remakeFolderIfExposed).
+func makeReporting(dir string) (droppedSpoolEvents int, err error) {
 	dir = filepath.Clean(dir)
 	if err := letBackIn(dir); err != nil {
-		return err
+		return 0, err
 	}
 	problem, err := contentProblem(dir)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if problem != "" {
-		return errors.New(problem)
+		return 0, errors.New(problem)
 	}
 	if err := fsperm.MkdirAll(dir); err != nil {
-		return fmt.Errorf("create the data directory: %w", err)
+		return 0, fmt.Errorf("create the data directory: %w", err)
 	}
 	// Nothing is passed down to what the walk has not judged: a list passed
 	// down would go through a folder that keeps the user out until then to a
@@ -117,13 +133,24 @@ func Make(dir string) error {
 	// it holds, which its list reaches.
 	private, err := fsperm.DirPrivate(dir)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !private {
-		if err := fsperm.PrivateHere(dir); err != nil {
-			return err
+		// An empty data directory that others could write to, as a first
+		// install may find, is made anew rather than private in place, so that
+		// a handle opened before leads to a folder that is gone. One that is
+		// already Loadline's has files in it and is repaired in place.
+		remade, err := remakeDirIfExposed(dir)
+		if err != nil {
+			return 0, err
+		}
+		if remade {
+			private = true
+		} else if err := fsperm.PrivateHere(dir); err != nil {
+			return 0, err
 		}
 	}
+	dropped := 0
 	unlocked := map[string]bool{}
 	found, err := ownPaths(dir, &repair{
 		before: func(path string, folder bool) error {
@@ -137,7 +164,9 @@ func Make(dir string) error {
 			if !folder {
 				return ownRefusal(dir, path, clearOwnEntries(path))
 			}
-			unlocked[path], err = makePrivateHere(path)
+			n, cleared, err := makeFolderPrivate(dir, path)
+			dropped += n
+			unlocked[path] = cleared
 			return ownRefusal(dir, path, err)
 		},
 		temporary: func(path string) error { return repairTemporary(dir, path) },
@@ -149,21 +178,23 @@ func Make(dir string) error {
 		},
 	})
 	if err != nil {
-		return err
+		// The walk may have remade a spool and dropped its events before a later
+		// folder was refused; return the count so the caller can report it.
+		return dropped, err
 	}
 	if problem := found.linkProblem(); problem != "" {
-		return errors.New(problem)
+		return dropped, errors.New(problem)
 	}
 	// A temporary name the walk could not judge may be a file elsewhere too,
 	// which the list passed down would reach: it is left for the next run.
 	if private || found.unjudged {
-		return nil
+		return dropped, nil
 	}
 	// Last, as well as everything above, what other Loadline processes
 	// began writing before the dir was private and the walk did not put
 	// right itself: a file with a second name beside it, or one it found
 	// going, should it stay.
-	return fsperm.PassDown(dir)
+	return dropped, fsperm.PassDown(dir)
 }
 
 // repairTemporary puts right path, a file another Loadline process is

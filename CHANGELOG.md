@@ -153,6 +153,9 @@ All notable changes to Loadline are recorded here. The format follows
 - On Windows, a data directory that Loadline cannot let you back into keeps its permissions exactly
   as they were. Some that an older program wrote came back with entries marked as inherited, or cut
   off from the folder above. (#90)
+- On Windows, an empty data directory or a spool that other users of the computer could write to is now
+  made anew when Loadline secures it, and hook events waiting in such a spool are dropped. The default
+  location is not affected.
 - Install recognises its own status line when its path is quoted with guillemets (`«…»` or `»…«`),
   as a word processor can leave it, and no longer wraps it a second time. (#92)
 - On Windows, a browser given as a batch file is refused when its path holds a character that

@@ -355,3 +355,9 @@ func EntryPrivate(string) (bool, error) { return true, nil }
 // EntryExposure says nothing here of a file or folder inside a private
 // folder: the folder's mode 0700 keeps everyone else from reaching it.
 func EntryExposure(string) (string, error) { return "", nil }
+
+// OthersCouldWrite always reports false here. Private gives a directory mode
+// 0700, which admits nobody else and takes effect at once, so Loadline makes
+// an existing directory private in place rather than anew, as it has always
+// done on these systems.
+func OthersCouldWrite(string) (bool, error) { return false, nil }

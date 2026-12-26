@@ -350,7 +350,11 @@ func EntryExposure(path string) (string, error) {
 // anything to, on path or on what it holds. It returns "" when the list
 // admits nobody else.
 func Exposure(path string) (string, error) {
-	others, noList, err := othersAllowed(path, func(windows.ACCESS_MASK, uint8) bool { return true })
+	trusted, err := trustedSIDs()
+	if err != nil {
+		return "", err
+	}
+	others, noList, err := othersAllowed(path, trusted, func(windows.ACCESS_MASK, uint8) bool { return true })
 	switch {
 	case err != nil:
 		return "", err
@@ -360,6 +364,50 @@ func Exposure(path string) (string, error) {
 		return "", nil
 	}
 	return "its access list also admits " + andList(others), nil
+}
+
+// readAndList is every right a trustee may hold on a file or folder of
+// Loadline's without being able to write to it: the rights in
+// FILE_GENERIC_READ and FILE_GENERIC_EXECUTE, which read its data or list it,
+// read its attributes and extended attributes, traverse it, read its
+// permissions and synchronize on it. Any right beyond these is write access.
+const readAndList = windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE
+
+// OthersCouldWrite reports whether the access list of path lets anyone besides
+// the user, SYSTEM, Administrators or TrustedInstaller hold any right beyond
+// reading and listing it (readAndList): writing or appending to it, writing
+// its attributes or extended attributes, deleting it or what it holds,
+// changing its permissions or taking its ownership. It is defined by
+// exclusion, so no write right can be left off a list it checks against. A
+// path with no access list lets everyone do anything, which counts as write
+// access. An entry that only what path holds inherits gives path nothing, and
+// generic rights count as what they stand for on a file.
+//
+// Loadline makes a folder that others could write to anew rather than private
+// in place, so that a handle opened before keeps its rights to a folder that
+// is gone. A folder whose list only looks different but lets nobody else in,
+// as an old 0.1.0-style list does, grants others nothing here and is repaired
+// in place.
+func OthersCouldWrite(path string) (bool, error) {
+	trusted, err := trustedWithInstaller()
+	if err != nil {
+		return false, err
+	}
+	// OWNER RIGHTS grants its rights to whoever owns the file, which for one of
+	// Loadline's is the user or Administrators, so a right it holds is not
+	// someone else writing. A file another account owns is refused for its owner
+	// (ForeignOwner), not here.
+	ownerRights, err := windows.CreateWellKnownSid(windows.WinCreatorOwnerRightsSid)
+	if err != nil {
+		return false, fmt.Errorf("identify OWNER RIGHTS: %w", err)
+	}
+	others, noList, err := othersAllowed(path, append(trusted, ownerRights), func(rights windows.ACCESS_MASK, flags uint8) bool {
+		return flags&windows.INHERIT_ONLY_ACE == 0 && fileRights(rights)&^readAndList != 0
+	})
+	if err != nil {
+		return false, err
+	}
+	return noList || len(others) > 0, nil
 }
 
 // fileDeleteChild is FILE_DELETE_CHILD: the right to delete, and so to
@@ -400,7 +448,11 @@ func emptiable(folder string) (string, error) {
 // itself. An entry that only what path holds inherits gives path nothing,
 // and generic rights count as what they stand for on a file.
 func othersGranted(path string, mask windows.ACCESS_MASK) ([]string, error) {
-	others, noList, err := othersAllowed(path, func(rights windows.ACCESS_MASK, flags uint8) bool {
+	trusted, err := trustedSIDs()
+	if err != nil {
+		return nil, err
+	}
+	others, noList, err := othersAllowed(path, trusted, func(rights windows.ACCESS_MASK, flags uint8) bool {
 		return flags&windows.INHERIT_ONLY_ACE == 0 && fileRights(rights)&mask != 0
 	})
 	if noList {
@@ -409,11 +461,11 @@ func othersGranted(path string, mask windows.ACCESS_MASK) ([]string, error) {
 	return others, err
 }
 
-// othersAllowed names, once each, the trustees besides the user, SYSTEM and
-// Administrators that an allow entry of the access list of path admits, when
-// counts says the entry's rights and flags count. noList reports that path
-// has no access list at all, which lets everyone do anything.
-func othersAllowed(path string, counts func(rights windows.ACCESS_MASK, flags uint8) bool) (others []string, noList bool, err error) {
+// othersAllowed names, once each, the trustees not in trusted that an allow
+// entry of the access list of path admits, when counts says the entry's
+// rights and flags count. noList reports that path has no access list at all,
+// which lets everyone do anything.
+func othersAllowed(path string, trusted []*windows.SID, counts func(rights windows.ACCESS_MASK, flags uint8) bool) (others []string, noList bool, err error) {
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return nil, false, fmt.Errorf("read the access list of %s: %w", path, err)
@@ -424,10 +476,6 @@ func othersAllowed(path string, counts func(rights windows.ACCESS_MASK, flags ui
 		return nil, true, nil
 	case err != nil:
 		return nil, false, fmt.Errorf("read the access list of %s: %w", path, err)
-	}
-	trusted, err := trustedSIDs()
-	if err != nil {
-		return nil, false, err
 	}
 
 	for i := range uint32(dacl.AceCount) {
