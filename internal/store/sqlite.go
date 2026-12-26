@@ -88,7 +88,16 @@ func isBusy(err error) bool {
 // one connection, which its calls take turns on.
 type SQLite struct {
 	db *sql.DB
+	// rewriteFailed is the reason the file could not be rebuilt to clear a
+	// session name an earlier version left, when the schema is otherwise
+	// current; nil when the rebuild finished or a reader only held it off.
+	rewriteFailed error
 }
+
+// RewriteFailed is the reason the history could not be rebuilt to clear a
+// session name an earlier version wrote to disk, or nil. The database is open
+// and correct regardless; the next start tries the rebuild again.
+func (s *SQLite) RewriteFailed() error { return s.rewriteFailed }
 
 // Open opens the database at path, creating it and its directory as
 // needed, both private to the user, and migrates its schema. A database
@@ -117,11 +126,12 @@ func open(ctx context.Context, path string) (*SQLite, error) {
 	// One connection serializes the writes of this process, which then
 	// never contend with each other for SQLite's single write lock.
 	db.SetMaxOpenConns(1)
-	if err := migrate(ctx, db); err != nil {
+	rewriteFailed, err := migrate(ctx, db)
+	if err != nil {
 		_ = closeDB(ctx, db)
 		return nil, err
 	}
-	return &SQLite{db: db}, nil
+	return &SQLite{db: db, rewriteFailed: rewriteFailed}, nil
 }
 
 // createPrivate creates the file at path, and its directory, readable by
@@ -201,13 +211,16 @@ func whyDone(ctx context.Context, err error) error {
 }
 
 const (
+	// The session name is never stored: it may be a title summarized from the
+	// user's first prompt, which the history keeps no trace of. It is shown
+	// from memory while the session is live and is gone after a restart.
 	upsertSessionSQL = `INSERT INTO sessions (
-		id, dir, kind, pid, name, project_dir, state, wait_reason, end_reason,
+		id, dir, kind, pid, project_dir, state, wait_reason, end_reason,
 		state_at, started_at, last_seen_at, last_status_at, ended_at,
 		lost, subagents, subagent_ids, metrics_json
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (id) DO UPDATE SET
-		dir = excluded.dir, kind = excluded.kind, pid = excluded.pid, name = excluded.name,
+		dir = excluded.dir, kind = excluded.kind, pid = excluded.pid,
 		project_dir = excluded.project_dir, state = excluded.state, wait_reason = excluded.wait_reason,
 		end_reason = excluded.end_reason, state_at = excluded.state_at, started_at = excluded.started_at,
 		last_seen_at = excluded.last_seen_at, last_status_at = excluded.last_status_at,
@@ -282,7 +295,7 @@ func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx, upsertSessionSQL,
-		s.ID, s.Dir, kind, s.PID, s.Name, s.ProjectDir, state, s.WaitReason, s.EndReason,
+		s.ID, s.Dir, kind, s.PID, s.ProjectDir, state, s.WaitReason, s.EndReason,
 		millis(s.StateAt), millis(s.StartedAt), millis(s.LastSeenAt), millis(s.LastStatusAt), millis(s.EndedAt),
 		s.Lost, s.Subagents, subagentIDs, metrics,
 	); err != nil {
@@ -383,7 +396,7 @@ const (
 	loadAccountsSQL = selectAccountsSQL + `ORDER BY dir`
 
 	selectSessionsSQL = `SELECT
-		id, dir, kind, pid, name, project_dir, state, wait_reason, end_reason,
+		id, dir, kind, pid, project_dir, state, wait_reason, end_reason,
 		state_at, started_at, last_seen_at, last_status_at, ended_at,
 		lost, subagents, subagent_ids, metrics_json
 	FROM sessions `
@@ -533,7 +546,7 @@ func (l *loader) sessions(ctx context.Context, query string, args ...any) ([]dom
 		var s domain.Session
 		var kind, state, subagentIDs, metrics string
 		var stateAt, startedAt, lastSeenAt, lastStatusAt, endedAt sql.NullInt64
-		if err := rows.Scan(&s.ID, &s.Dir, &kind, &s.PID, &s.Name, &s.ProjectDir, &state, &s.WaitReason, &s.EndReason,
+		if err := rows.Scan(&s.ID, &s.Dir, &kind, &s.PID, &s.ProjectDir, &state, &s.WaitReason, &s.EndReason,
 			&stateAt, &startedAt, &lastSeenAt, &lastStatusAt, &endedAt,
 			&s.Lost, &s.Subagents, &subagentIDs, &metrics); err != nil {
 			return err

@@ -127,7 +127,7 @@ func TestOpen_SetsThePragmas(t *testing.T) {
 		"PRAGMA busy_timeout": "5000",
 		"PRAGMA foreign_keys": "1",
 		"PRAGMA synchronous":  "1",
-		"PRAGMA user_version": fmt.Sprint(len(migrations)),
+		"PRAGMA user_version": fmt.Sprint(rewritten),
 	} {
 		var got string
 		if err := s.db.QueryRowContext(t.Context(), pragma).Scan(&got); err != nil {

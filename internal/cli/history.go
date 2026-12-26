@@ -57,6 +57,9 @@ func (s *instance) openHistory(ctx context.Context, retentionDays int) *history 
 		warnHistoryOff(s.log, err)
 		return nil
 	}
+	if reason := db.RewriteFailed(); reason != nil {
+		s.log.Warn("history kept; a session name an earlier version wrote could not be cleared from disk yet, and a later start will try again", "err", reason)
+	}
 	return &history{
 		path:      path,
 		db:        db,

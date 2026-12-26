@@ -131,7 +131,7 @@ func TestClose_DoesNotConnectAgainAfterAFailedOpen(t *testing.T) {
 	connector := &refusingConnector{}
 	db := sql.OpenDB(connector)
 	db.SetMaxOpenConns(1)
-	if err := migrate(t.Context(), db); err == nil {
+	if _, err := migrate(t.Context(), db); err == nil {
 		t.Fatal("migrate succeeded without a connection")
 	}
 
