@@ -138,12 +138,20 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 		return domain.APIRequest{At: when, Session: id, Model: model, Input: input, Output: output, CacheRead: cacheRead, CacheWrite: cacheWrite, CostUSD: costUSD}
 	}
 
-	// Waiting on a permission prompt for 72 seconds.
+	// Waiting on its user for 72 seconds, and on its latest permission prompt
+	// for 40 of them.
 	copper := opus("xhigh", 31, 62000, 1.75, 120, 14, 0.87)
 	tr.Apply(hookAt(minutes(-25), dirA, needsYouID, 4101, "SessionStart"))
 	tr.Apply(statusAt(minutes(-24), dirA, needsYouID, "copper-lantern", "/home/dev/src/loadline", copper))
 	tr.Apply(hookAt(minutes(-23), dirA, needsYouID, 4101, "UserPromptSubmit"))
-	tr.Apply(hookAt(now.Add(-72*time.Second), dirA, needsYouID, 4101, "PermissionRequest"))
+	for _, prompt := range []struct {
+		ago  time.Duration
+		tool string
+	}{{72 * time.Second, "Read"}, {40 * time.Second, "Bash"}} {
+		request := hookAt(now.Add(-prompt.ago), dirA, needsYouID, 4101, "PermissionRequest")
+		request.ToolName = prompt.tool
+		tr.Apply(request)
+	}
 	tr.Apply(statusAt(now.Add(-5*time.Second), dirA, needsYouID, "copper-lantern", "/home/dev/src/loadline", copper))
 	tr.RecordAPI(requestAt(minutes(-22), needsYouID, "Opus 5.5", 1200, 800, 50000, 2000, 1))
 
@@ -315,7 +323,7 @@ func assertGoldenCoverage(t *testing.T, v tracker.View) {
 		t.Errorf("windows: with a pace %v, without %v; want both", withPace, withoutPace)
 	}
 
-	var lost, exited, activeBeforeSeen, subagents, share, waitReason, backgroundWithoutProcess bool
+	var lost, exited, activeBeforeSeen, subagents, share, waitReason, waitsOnATool, waitsOnNothing, backgroundWithoutProcess bool
 	for _, s := range v.Sessions {
 		lost = lost || s.Lost
 		exited = exited || s.Exited
@@ -323,11 +331,14 @@ func assertGoldenCoverage(t *testing.T, v tracker.View) {
 		subagents = subagents || s.Subagents > 0
 		share = share || s.Share > 0
 		waitReason = waitReason || s.WaitReason != ""
+		// Told apart from stateAt only by a value that differs.
+		waitsOnATool = waitsOnATool || s.State == domain.StateNeedsYou && s.WaitTool != "" && time.Time(s.WaitSince).After(s.StateAt)
+		waitsOnNothing = waitsOnNothing || s.WaitTool == "" && time.Time(s.WaitSince).IsZero()
 		backgroundWithoutProcess = backgroundWithoutProcess || (s.Kind == domain.KindBackground && s.PID == 0)
 	}
-	if !lost || !exited || !activeBeforeSeen || !subagents || !share || !waitReason || !backgroundWithoutProcess {
-		t.Errorf("sessions: lost %v, exited %v, active before last seen %v, with subagents %v, with a share %v, with a wait reason %v, background without a process %v; want all",
-			lost, exited, activeBeforeSeen, subagents, share, waitReason, backgroundWithoutProcess)
+	if !lost || !exited || !activeBeforeSeen || !subagents || !share || !waitReason || !waitsOnATool || !waitsOnNothing || !backgroundWithoutProcess {
+		t.Errorf("sessions: lost %v, exited %v, active before last seen %v, with subagents %v, with a share %v, with a wait reason %v, needing you for a tool since after stateAt %v, waiting on nothing %v, background without a process %v; want all",
+			lost, exited, activeBeforeSeen, subagents, share, waitReason, waitsOnATool, waitsOnNothing, backgroundWithoutProcess)
 	}
 	// The names of these fields are told apart only by values that differ.
 	assigned := assignment{account: "Main", by: "//files/shared/**", mismatch: true}
@@ -494,6 +505,117 @@ func TestView_EmptyListsInsideAccountsAndSessions(t *testing.T) {
 		if raw := string(shape.Sessions[0][key]); raw != "[]" {
 			t.Errorf("session %s = %s, want []", key, raw)
 		}
+	}
+}
+
+// What the tool is called comes from outside, so it is shown as it came, as
+// data. It is in neither the alert nor the timeline, which are kept or spoken.
+func TestView_NeedsYouShowsWhatItWaitsOn(t *testing.T) {
+	const tool = "mcp__notes__<b>add\x1b[31m\u202e"
+	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+	ask := func(sec int, id domain.SessionID) domain.Hook {
+		request := hook(sec, id, "PermissionRequest")
+		request.ToolName = tool
+		return request
+	}
+	h.tr.Apply(ask(1, s1))
+	h.tr.Apply(ask(4, s1))
+	h.tr.Apply(ask(1, s2))
+	h.tr.Apply(hook(4, s2, "UserPromptSubmit"))
+	h.tr.Apply(domain.Hook{
+		At: at(1), Dir: dirA, Session: s3, PID: pidA, Name: "Notification", NotificationType: domain.NotificationPermissionPrompt,
+	})
+	unnamed := ask(4, "s4")
+	unnamed.ToolName = ""
+	h.tr.Apply(unnamed)
+	h.clock.Set(at(30))
+
+	data, err := json.Marshal(h.tr.Snapshot())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v struct {
+		Sessions []struct {
+			ID        domain.SessionID `json:"id"`
+			State     string           `json:"state"`
+			WaitTool  *string          `json:"waitTool"`
+			WaitSince *time.Time       `json:"waitSince"`
+			Timeline  json.RawMessage  `json:"timeline"`
+		} `json:"sessions"`
+		Alerts []struct {
+			Session domain.SessionID `json:"session"`
+			Message string           `json:"message"`
+		} `json:"alerts"`
+	}
+	if err := json.Unmarshal(data, &v); err != nil {
+		t.Fatal(err)
+	}
+
+	asked := at(4)
+	want := map[domain.SessionID]struct {
+		state, tool string
+		since       *time.Time
+	}{
+		s1: {"needs_you", tool, &asked},
+		s2: {"working", "", nil},
+		s3: {"needs_you", "", nil},
+
+		"s4": {"needs_you", "", &asked},
+	}
+	if len(v.Sessions) != len(want) {
+		t.Fatalf("%d sessions, want %d", len(v.Sessions), len(want))
+	}
+	for _, s := range v.Sessions {
+		w := want[s.ID]
+		if s.State != w.state || s.WaitTool == nil || *s.WaitTool != w.tool {
+			t.Errorf("session %s is %s, waitTool %v; want %s, %q", s.ID, s.State, s.WaitTool, w.state, w.tool)
+		}
+		if (s.WaitSince == nil) != (w.since == nil) || w.since != nil && !s.WaitSince.Equal(*w.since) {
+			t.Errorf("session %s waits since %v, want %v", s.ID, s.WaitSince, w.since)
+		}
+		if bytes.Contains(s.Timeline, []byte("mcp__notes__")) {
+			t.Errorf("session %s names the tool in its timeline %s", s.ID, s.Timeline)
+		}
+	}
+	for _, a := range v.Alerts {
+		if want := string(a.Session) + " needs you: permission prompt"; a.Message != want {
+			t.Errorf("alert %q, want %q", a.Message, want)
+		}
+	}
+	if len(v.Alerts) != 3 {
+		t.Errorf("%d alerts, want one for each session that waits", len(v.Alerts))
+	}
+}
+
+// The history does not keep what a session waits on, so a change of that alone
+// is not worth a write.
+func TestTracker_AChangeOfWhatASessionWaitsOnAloneIsNotRecorded(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	ask := hook(10, s1, "PermissionRequest")
+	ask.ToolName = "Bash"
+	h.tr.Apply(ask)
+	still := busyPoll(40, s1)
+	still.Status, still.WaitingFor = "waiting", "permission prompt"
+	h.clock.Set(at(40))
+	h.tr.ApplyPoll(dirA, at(40), []domain.Poll{still})
+	h.tr.Apply(statusLine(40, s1)) // so that no hook below is its last activity
+	before, _, _, _ := h.rec.recorded()
+
+	late := hook(20, s1, "PermissionRequest")
+	late.ToolName = "Edit"
+	h.tr.Apply(late)
+	if got := h.session(s1).WaitTool; got != "Edit" {
+		t.Fatalf("waiting on %q, want Edit", got)
+	}
+	beside := hook(30, s1, "PermissionRequest")
+	beside.AgentID = "agent-7"
+	h.tr.Apply(beside)
+	if got := h.session(s1).WaitTool; got != "" {
+		t.Fatalf("waiting on %q, want nothing", got)
+	}
+
+	if after, _, _, _ := h.rec.recorded(); len(after) != len(before) {
+		t.Errorf("recorded %+v, want nothing", after[len(before):])
 	}
 }
 

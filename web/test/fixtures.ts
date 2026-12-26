@@ -23,6 +23,8 @@ const sessionDefaults = {
   kind: 'interactive',
   state: 'working',
   waitReason: '',
+  waitTool: '',
+  waitSince: null,
   name: 'harbor-api',
   project: 'C:/Users/example/projects/harbor-api',
   assignedAccount: '',

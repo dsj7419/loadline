@@ -128,8 +128,15 @@ type SessionView struct {
 	Kind       domain.Kind      `json:"kind"`
 	State      domain.State     `json:"state"`
 	WaitReason string           `json:"waitReason"`
-	Name       string           `json:"name"`
-	Project    string           `json:"project"`
+	// WaitTool is the tool that a session in needs_you asks its user about, and
+	// WaitSince when it asked. They are empty and null in any other state, and
+	// in needs_you whenever it isn't certain which prompt the user is asked.
+	// WaitTool can be empty while WaitSince is set: the prompt named no tool,
+	// or one too long to send.
+	WaitTool  string    `json:"waitTool"`
+	WaitSince Timestamp `json:"waitSince"`
+	Name      string    `json:"name"`
+	Project   string    `json:"project"`
 	// AssignedAccount is the label of the account that the config assigns
 	// Project to, and AssignedBy the pattern that does so, as the user wrote
 	// it. Both are empty when Project belongs to none.
@@ -443,6 +450,8 @@ func sessionView(e *sessionEntry, account string, share float64, models []ModelT
 		Kind:           s.Kind,
 		State:          s.State,
 		WaitReason:     s.WaitReason,
+		WaitTool:       s.WaitTool,
+		WaitSince:      Timestamp(s.WaitSince),
 		Name:           s.Name,
 		Project:        s.ProjectDir,
 		PID:            pid,

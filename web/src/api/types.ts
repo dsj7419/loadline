@@ -178,6 +178,14 @@ export type SessionView = {
   readonly kind: SessionKind;
   readonly state: SessionState;
   readonly waitReason: string;
+  /**
+   * The tool that a session in needs_you asks its user about, and when it
+   * asked. Empty and null in any other state, and in needs_you whenever it
+   * isn't certain which prompt the user is asked. waitTool can be empty while
+   * waitSince is set: the prompt named no tool, or one too long to send.
+   */
+  readonly waitTool: string;
+  readonly waitSince: Timestamp | null;
   readonly name: string;
   readonly project: string;
   /**
