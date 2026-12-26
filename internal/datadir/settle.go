@@ -42,11 +42,11 @@ var errMoreNames = errors.New("the file has more than one name")
 // history's write-ahead log while the server closes it. Once such a file is
 // gone, op fails with fs.ErrNotExist, and the caller leaves the file out. A
 // refusal that outlasts the budget is returned as it is, for the caller to
-// judge: one of Loadline's own files that it may not open is an error,
-// naming the file, and a temporary name is looked at again
-// (temporaryRefusal), which only a deletion still pending refuses, so that
-// a file being deleted is passed over and one that keeps the user out is
-// refused.
+// judge. The file is looked at again, which only a deletion still pending
+// refuses. One of Loadline's own files that is being deleted is then an
+// error, naming the file (ownRefusal), and a temporary name passed over
+// (temporaryRefusal). Either one that keeps the user out is refused in a
+// sentence that says what to do.
 //
 // A second name (errMoreNames) is returned only from an attempt that began
 // after an earlier one found it too, however long either took, so op runs

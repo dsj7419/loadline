@@ -48,9 +48,28 @@ func denyListing(t *testing.T) string {
 	return "D:P(D;;CC;;;WD)(A;OICI;FA;;;" + user + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 }
 
-// keptOut is the sentence install, the server and doctor refuse dir with
-// when they cannot let the user back in without widening who else may use
-// it.
+// wordsTakeOver and pasteTakeOver are the two forms fsperm.TakeOverAdvice
+// gives a data directory the user may not change: words where the folder
+// above it is not private, the two commands to paste where it is.
+const wordsTakeOver = "take it over for Administrators with takeown /a, take off whatever denies you access, " +
+	"and give you full control of it and all it holds with icacls"
+
+func pasteTakeOver(dir string) string {
+	return `run takeown /f "` + dir + `" /a and then icacls "` + dir + `" /reset`
+}
+
+// takeOverOffer is the tail every refusal of a data directory the user may
+// not change ends with, given the take-over advice for it: set LOADLINE_HOME,
+// rename it, both of which need no administrator, or have one take it over.
+func takeOverOffer(advice string) string {
+	return "set LOADLINE_HOME to a folder of your own; or rename this one and run loadline install, which makes a new, " +
+		"private one and leaves this one as it is; or, if this one is yours, have an administrator " + advice +
+		", then run loadline install"
+}
+
+// keptOut is the sentence install, the server and doctor refuse a locked dir
+// with when a denial the user may take off keeps them out: they, as much as
+// an administrator, may reset it.
 func keptOut(t *testing.T, dir string) string {
 	t.Helper()
 	owner, err := fsperm.OwnerName(dir)
@@ -58,7 +77,20 @@ func keptOut(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	return dir + " keeps you out, and Loadline cannot let you back in without widening who else may use it; it belongs to " +
-		owner + `: an administrator can reset it with icacls "` + dir + `" /reset, then run loadline install`
+		owner + `: you or an administrator can reset it with icacls "` + dir + `" /reset, then run loadline install`
+}
+
+// cannotLetBackIn is the sentence they refuse a locked dir with when the user
+// may not change its list, so only an administrator, or LOADLINE_HOME or a
+// rename, can put it right.
+func cannotLetBackIn(t *testing.T, dir string) string {
+	t.Helper()
+	owner, err := fsperm.OwnerName(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir + " keeps you out, and Loadline cannot let you back in without widening who else may use it; it belongs to " +
+		owner + ": " + takeOverOffer(pasteTakeOver(dir))
 }
 
 // takenBack is what doctor reports dir with when install can let the user
@@ -144,6 +176,45 @@ func TestSecure_SaysWhatToDoWhenOwnerRightsAreWithheld(t *testing.T) {
 	}
 }
 
+// A denial keeps the user out of the data directory, and an OWNER RIGHTS
+// entry leaves them no way to change the list and take it off. In their
+// profile the advice is the two commands that take it over and reset it,
+// which clears the denial; renaming it or LOADLINE_HOME need no administrator.
+// The list is left as it was.
+func TestSecure_RefusesADataDirectoryADenialLocksAndItsOwnerCannotChange(t *testing.T) {
+	dir, top := lockedDataDir(t, "D:P(D;;CC;;;WD)(A;;0x1200a9;;;OW)")
+	removedAtTheEnd(t, dir, "token")
+	before := fspermtest.Descriptor(t, dir)
+
+	refusedBecause(t, dir, top, cannotLetBackIn(t, dir))
+
+	if after := fspermtest.Descriptor(t, dir); !bytes.Equal(after, before) {
+		t.Errorf("the refused %s has the list %s now, want it as it was", dir, fspermtest.AccessList(t, dir))
+	}
+}
+
+// A data directory the user may only modify, with a file in it they may not
+// change either, is refused at the directory, with the directory's advice and
+// the LOADLINE_HOME offer, not one file at a time: what keeps the whole
+// directory from being made private is said of the directory.
+func TestSecure_RefusesAModifyOnlyDataDirectoryAtTheDirectory(t *testing.T) {
+	user := fspermtest.UserSID(t)
+	top := privateTop(t)
+	dir := filepath.Join(top, "loadline")
+	if err := datadir.Secure(dir, top); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "token"))
+	fspermtest.SetAccessListAsIs(t, filepath.Join(dir, "token"), "D:P(A;;0x1200a9;;;OW)")
+	// An OWNER RIGHTS entry leaves the user, who owns the directory, no right
+	// to change its list; what it gives them (0x1301ff) is all but that and
+	// taking ownership, so they may still list it and remove what it holds.
+	fspermtest.SetAccessListAsIs(t, dir, "D:P(A;;0x1200a9;;;OW)(A;OICI;0x1301ff;;;"+user+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	removedAtTheEnd(t, dir, "token")
+
+	refusedBecause(t, dir, top, cannotMakePrivate(t, dir))
+}
+
 // cannotMakePrivate is the sentence install, the server and doctor refuse dir
 // with when the user may list it but not change who may use it.
 func cannotMakePrivate(t *testing.T, dir string) string {
@@ -152,9 +223,8 @@ func cannotMakePrivate(t *testing.T, dir string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return dir + " cannot be made private, since you may not change who may use it; it belongs to " + owner +
-		`: set LOADLINE_HOME to a folder of your own, or have an administrator reset it with icacls "` + dir +
-		`" /reset, then run loadline install`
+	return dir + " cannot be made private, since you may not change who may use it; it belongs to " + owner + ": " +
+		takeOverOffer(pasteTakeOver(dir))
 }
 
 // Doctor says, changing nothing, whether install can let the user back into

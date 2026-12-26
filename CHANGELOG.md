@@ -123,6 +123,15 @@ All notable changes to Loadline are recorded here. The format follows
 - On Windows, `loadline install` no longer refuses a data directory in a folder you can list when
   the only right its permissions deny you is reading its attributes. It lets you back in and makes
   the directory private, as the server already did, and `loadline doctor` says that it will. (#90)
+- On Windows, `loadline install` and the server let you back into a data directory whose permissions
+  keep you out even when you cannot list the folder that holds it. (#90)
+- On Windows, when `loadline install`, the server or `loadline doctor` refuses a data directory, or
+  a file of Loadline's in it, because its permissions keep you out, it names the folder or file and
+  its owner, and says what to do without losing anything of yours. In some cases all it said was
+  "Access is denied". SECURITY.md describes each case. (#90)
+- On Windows, a data directory that Loadline cannot let you back into keeps its permissions exactly
+  as they were. Some that an older program wrote came back with entries marked as inherited, or cut
+  off from the folder above. (#90)
 - Install recognises its own status line when its path is quoted with guillemets (`«…»` or `»…«`),
   as a word processor can leave it, and no longer wraps it a second time. (#92)
 - On Windows, a browser given as a batch file is refused when its path holds a character that

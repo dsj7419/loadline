@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"unsafe"
@@ -79,7 +80,7 @@ func RegainList(dir string) (bool, error) {
 	// The handle keeps the right to change the list whatever the new list
 	// says, so the old one can always be put back through it.
 	defer func() { _ = windows.CloseHandle(handle) }()
-	original, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	original, err := storedSecurity(handle, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return false, fmt.Errorf("read the access list of %s: %w", dir, err)
 	}
@@ -140,7 +141,7 @@ func ListableOnceRegained(dir string) (bool, error) {
 		return false, fmt.Errorf("read the access list of %s: %w", dir, err)
 	}
 	defer func() { _ = windows.CloseHandle(handle) }()
-	sd, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT,
+	sd, err := storedSecurity(handle,
 		windows.OWNER_SECURITY_INFORMATION|windows.GROUP_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return false, fmt.Errorf("read the access list of %s: %w", dir, err)
@@ -187,6 +188,33 @@ func attributesReadable(dir string) (bool, error) {
 		return false, nil
 	}
 	return false, fmt.Errorf("read the attributes of %s: %w", dir, err)
+}
+
+// procGetKernelObjectSecurity is GetKernelObjectSecurity, which reads a
+// security descriptor as the file system stores it.
+var procGetKernelObjectSecurity = windows.NewLazySystemDLL("advapi32.dll").NewProc("GetKernelObjectSecurity")
+
+// storedSecurity reads the parts of the security descriptor that info names
+// of the object handle is open on, as they are stored, so that RegainList can
+// put back the very list it found. GetSecurityInfo does not give that for a
+// list Windows has not worked out inheritance for: it reports the list as
+// protected, or marks as inherited the entries that match what the folder
+// above passes down.
+func storedSecurity(handle windows.Handle, info windows.SECURITY_INFORMATION) (*windows.SECURITY_DESCRIPTOR, error) {
+	size := uint32(1 << 10)
+	for {
+		// Of whole 64-bit words, so that the descriptor is aligned.
+		stored := make([]uint64, (size+7)/8)
+		//nolint:gosec // G103: the call writes at most size bytes to stored, and then the size it needs
+		ok, _, err := procGetKernelObjectSecurity.Call(uintptr(handle), uintptr(info),
+			uintptr(unsafe.Pointer(&stored[0])), uintptr(size), uintptr(unsafe.Pointer(&size)))
+		switch {
+		case ok != 0:
+			return (*windows.SECURITY_DESCRIPTOR)(unsafe.Pointer(&stored[0])), nil //nolint:gosec // G103: a self-relative security descriptor
+		case !errors.Is(err, windows.ERROR_INSUFFICIENT_BUFFER):
+			return nil, err
+		}
+	}
 }
 
 // presentList returns the access list sd holds. A folder without one, which
@@ -347,6 +375,31 @@ func grants(sd *windows.SECURITY_DESCRIPTOR, dacl *windows.ACL, rights windows.A
 		return false, fmt.Errorf("AccessCheck: %w", err)
 	}
 	return status != 0, nil
+}
+
+// TakeOverAdvice says what an administrator can do to dir, a folder whose
+// permissions the user may not change. A list that keeps even the folder's
+// owner from changing it need not let an administrator do that either, so a
+// reset alone (ResetAdvice) can be refused. They always may take the folder
+// over, for Administrators, whom Loadline trusts with it, and then reset its
+// permissions to what the folder above passes down, which reaches all it
+// holds in one go.
+//
+// In the user's profile, where the folder above passes full control down,
+// that reset is enough, and is the two commands a file gets: the advice gives
+// them to paste, unless the path holds what a shell reads otherwise
+// (PasteUnsafe). On another drive the folder above may pass down only the
+// right to modify, with which the user still may not change the list, so a
+// reset to paste would send them round in circles. The advice gives none
+// there; it says in words to take off whatever denies access and give full
+// control of the folder and all it holds, which an administrator does with
+// the account's name.
+func TakeOverAdvice(dir string) string {
+	if private, err := EntryPrivate(filepath.Dir(dir)); err == nil && private && !PasteUnsafe(dir) {
+		return `run takeown /f "` + dir + `" /a and then icacls "` + dir + `" /reset`
+	}
+	return "take it over for Administrators with takeown /a, take off whatever denies you access, " +
+		"and give you full control of it and all it holds with icacls"
 }
 
 // ResetAdvice says what an administrator can do to dir, a folder whose

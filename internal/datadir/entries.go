@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -470,6 +471,10 @@ func keptOut(path string) (string, error) {
 	return keptOutProblem(path), nil
 }
 
+// notPrivate opens every sentence that refuses a file or folder whose
+// permissions the user may not both read and change.
+const notPrivate = " does not let you both read and change who may use it, so Loadline cannot make sure it is private; "
+
 // keptOutProblem refuses path, a file still being written (Temporary) whose
 // permissions the user may not both read and change, as when an OWNER
 // RIGHTS entry takes away its owner's right to read them or to change
@@ -479,9 +484,166 @@ func keptOut(path string) (string, error) {
 // unless it is read-only and its list takes from them the right to change
 // its attributes, which only an administrator may then do. A file being
 // written that goes is written again under a name of its own.
+//
+// A temporary copy of the config file (configCopy) may hold the user's own
+// settings, which must not be lost: it is never offered for plain
+// removal, but put through the keep-and-look path, as its own name is.
 func keptOutProblem(path string) string {
-	return path + " does not let you both read and change who may use it, so Loadline cannot make sure it is private; " +
-		ownerClause(path) + ": remove it, or have an administrator remove it if you cannot, then run loadline install"
+	if configCopy(filepath.Base(path)) {
+		return path + notPrivate + ownerClause(path) + ": have an administrator " + takeOverAdvice(path) +
+			", which lets you see it; then remove it unless you know that what it holds is yours, then run loadline install"
+	}
+	return path + notPrivate + ownerClause(path) +
+		": remove it, or have an administrator remove it if you cannot, then run loadline install"
+}
+
+// ownRefusal tells what err, from a step on path, one of Loadline's own files
+// or folders in dir, the data directory, makes of it (ownKeptOutProblem).
+func ownRefusal(dir, path string, err error) error {
+	return refusalSentence(path, err, func() string { return ownKeptOutProblem(dir, path) })
+}
+
+// profileRefusal is ownRefusal for the dashboard's browser profile, which
+// Loadline never repairs and so always has removed and made again
+// (profileKeptOutProblem), rather than taken over and kept.
+func profileRefusal(path string, err error) error {
+	return refusalSentence(path, err, func() string { return profileKeptOutProblem(path) })
+}
+
+// refusalSentence tells what err, from a step on path, one of Loadline's own
+// files or folders, makes of it. When Windows refused the step for as long as
+// it waited (settle), the path is looked at again: one the look finds there
+// keeps the user out by its permissions, and is refused with sentence; one
+// that has gone is nothing to refuse. When the look is refused too, a deletion
+// is still pending, so err stays as it is, as an error that is no refusal
+// does. The look is waited out, as the step was: a file whose deletion becomes
+// pending between the step and the look is not mistaken for one that keeps the
+// user out.
+//
+// As in keptOut, the look is fsperm.Inspect itself.
+func refusalSentence(path string, err error, sentence func() string) error {
+	if !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	lookErr := settle(func() error {
+		_, e := fsperm.Inspect(path)
+		return e
+	})
+	switch {
+	case errors.Is(lookErr, fs.ErrNotExist):
+		return nil
+	case lookErr != nil:
+		return err
+	}
+	return errors.New(sentence())
+}
+
+// ownKeptOutProblem refuses path, one of Loadline's own files or folders in
+// dir, the data directory, whose permissions the user may not both read and
+// change, as when an OWNER RIGHTS entry takes either right from its owner.
+// Loadline can then not tell who else it lets in, or not take them off, and
+// forces neither: a file whose owner cannot be read may be anyone's, and a
+// list that cannot be read could not be put back.
+//
+// Following the sentence to the letter must cost the user nothing of their
+// own, and must not have them trust what they have not checked. When its owner
+// can be read, it is theirs (anyone else's is refused earlier, by
+// ownerProblem): an administrator puts the permissions right (takeOverAdvice),
+// which keeps what it holds, and a file Loadline makes again may instead go
+// (removal).
+//
+// When the owner cannot be read, someone else may have put it there under a
+// name of Loadline's, so the user is never asked to keep it (unreadTail). The
+// token, the installed binary and a spooled event hold nothing of the user's
+// own, so the user removes them and install makes each again: removing works
+// whatever the file's list, since its folder is theirs. Everything else may
+// hold the user's own data, which removing would lose and a move cannot reach,
+// so the whole data directory is renamed aside, which keeps all it holds,
+// once the server and the dashboard have let its files go.
+func ownKeptOutProblem(dir, path string) string {
+	if name, err := ownerName(path); err == nil {
+		advice := "have an administrator " + takeOverAdvice(path) + ", which keeps what it holds"
+		if remove := removal(dir, path); remove != "" {
+			advice += ", or " + remove
+		}
+		return path + notPrivate + "it belongs to " + name + ": " + advice + "; then run loadline install"
+	}
+	return path + notPrivate + "its owner cannot be read, so someone else may have put it there: " + unreadTail(dir, path)
+}
+
+// unreadTail ends the refusal of path, one of Loadline's own files or folders
+// in dir whose owner cannot be read. The token, the installed binary and a
+// spooled event hold nothing of the user's own and install makes each again,
+// so they are removed; everything else may hold the user's own data, so the
+// data directory is renamed aside instead, which keeps all it holds and loses
+// nothing, once the server and the dashboard have let its files go.
+func unreadTail(dir, path string) string {
+	switch {
+	case path == filepath.Join(dir, "token"):
+		return "remove it, then run loadline install, which makes a new one"
+	case path == filepath.Join(dir, "bin", "loadline.exe"):
+		return "remove it once nothing runs it, if you have another copy of Loadline to run loadline install from, which puts it back"
+	case filepath.Dir(path) == filepath.Join(dir, "spool") && eventName.MatchString(filepath.Base(path)):
+		return "remove it, which loses one hook event that the history does not have yet, then run loadline install"
+	}
+	return "run loadline stop and close the dashboard, rename the data directory " + dir +
+		", which keeps all it holds, then run loadline install, which makes a new one with an empty history, " +
+		"and with default settings if your config file was in it"
+}
+
+// profileKeptOutProblem refuses path, the dashboard's browser profile, whose
+// permissions the user may not both read and change. Loadline never repairs
+// the profile, whatever its owner: it has it removed and makes a new one. So
+// it does here too, rather than have it taken over and kept, which a second
+// refusal would then undo.
+func profileKeptOutProblem(path string) string {
+	return path + " does not let you both read and change who may use it, so Loadline cannot make sure the dashboard's " +
+		"browser profile there can be trusted: remove it, or have an administrator remove it if you cannot, " +
+		"and Loadline makes it again; then run loadline install"
+}
+
+// takeOverAdvice says what an administrator can do to path, whose permissions
+// its owner may not change: take it over for Administrators, whom Loadline
+// trusts with its files (fsperm.ForeignOwner), and then reset its permissions
+// to what the folder above passes down. A list that keeps its owner from it
+// need not let an administrator change it either, so that a reset alone can
+// be refused. They may always take a file over, and Windows then turns off
+// the OWNER RIGHTS entries that kept its owner out.
+//
+// The reset gives the user full control only where the folder above, being
+// private, passes that down. In one that is not private yet they are to be
+// given it, which the advice says without a command, as fsperm.TakeOverAdvice
+// does for the data directory itself, and so it does where a shell could read
+// path as another (fsperm.PasteUnsafe). A bare grant would leave in force a
+// denial the list may hold, so the words say to take that off first.
+func takeOverAdvice(path string) string {
+	if private, err := fsperm.EntryPrivate(filepath.Dir(path)); err != nil || !private || fsperm.PasteUnsafe(path) {
+		return "take it over for Administrators with takeown /a, take off whatever denies you access, " +
+			"and give you full control of it with icacls"
+	}
+	return `run takeown /f "` + path + `" /a and then icacls "` + path + `" /reset`
+}
+
+// eventName is the name a spooled event has: when it happened, in
+// nanoseconds, and 8 random hexadecimal digits (forward).
+var eventName = regexp.MustCompile(`^[0-9]+-[0-9a-f]{8}\.json$`)
+
+// removal says how path, one of Loadline's own files in dir, the data
+// directory, can be removed, and what that costs, or returns "" for one that
+// should stay. Without an event that waits in the spool, the history lacks
+// that one event, and install puts the binary back. Everything else stays:
+// the history, the config file and its copies, the logs and the token, which
+// running hooks hold, and whatever has another name than Loadline gives an
+// event. Only Windows keeps an owner from a file's permissions, so the binary
+// has its name there.
+func removal(dir, path string) string {
+	switch {
+	case path == filepath.Join(dir, "bin", "loadline.exe"):
+		return "remove it once nothing runs it, if you have another copy of Loadline to run loadline install from"
+	case filepath.Dir(path) == filepath.Join(dir, "spool") && eventName.MatchString(filepath.Base(path)):
+		return "remove it, which loses one hook event that the history does not have yet"
+	}
+	return ""
 }
 
 // judgeTemporary tells what is under path, a temporary name that its
