@@ -1,4 +1,9 @@
-package fspermtest
+// Package pathtest resolves a directory to its real path for tests that build
+// an expected path or message from it. It wraps filepath.EvalSymlinks and
+// fsperm.FinalPath, so it imports fsperm; it is kept apart from fspermtest for
+// that reason, as fsperm's own tests import fspermtest and importing fsperm
+// from there would form a cycle.
+package pathtest
 
 import (
 	"path/filepath"

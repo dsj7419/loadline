@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // The commands read each settings file to show the changes, and one that
@@ -65,7 +66,7 @@ func TestEditingSettings_AnInterruptEndsTheWait(t *testing.T) {
 		for command, says := range tc.says {
 			t.Run(command+" "+tc.name, func(t *testing.T) {
 				first, second, port := twoConfigDirs(t, command)
-				first, second = fspermtest.RealDir(t, first), fspermtest.RealDir(t, second)
+				first, second = pathtest.RealDir(t, first), pathtest.RealDir(t, second)
 				held := first
 				if tc.second {
 					held = second

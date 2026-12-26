@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // Settings that change while Apply waits for whoever has them open leave a
@@ -44,7 +44,7 @@ func TestApply_NamesTheBackupOfSettingsThatChangedMeanwhile(t *testing.T) {
 // What jsonedit.Apply says that it leaves is said of settings as well: the new
 // file with the token in it, which a virus scanner may keep open.
 func TestApply_NamesEverythingThatStaysBesideSettingsThatChanged(t *testing.T) {
-	dir := fspermtest.RealTempDir(t)
+	dir := pathtest.RealTempDir(t)
 	path := filepath.Join(dir, "settings.json")
 	original := []byte(`{"model": "opus"}`)
 	writeFile(t, path, original)

@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
-	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 var applyTime = time.Date(2026, 11, 21, 9, 30, 5, 0, time.UTC)
@@ -489,7 +489,7 @@ var errNoRename = errors.New("the disk is full")
 func TestApply_AFailedEditTakesItsBackupWithIt(t *testing.T) {
 	for name, mode := range map[string]fs.FileMode{"writable": 0o600, "read-only": 0o400} {
 		t.Run(name, func(t *testing.T) {
-			dir := fspermtest.RealTempDir(t)
+			dir := pathtest.RealTempDir(t)
 			path := filepath.Join(dir, "settings.json")
 			original := []byte(`{"model": "opus"}`)
 			writeFile(t, path, original)
@@ -565,7 +565,7 @@ func TestApply_AFailedEditOfAFileThatChangedKeepsItsBackup(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := fspermtest.RealTempDir(t)
+			dir := pathtest.RealTempDir(t)
 			path := filepath.Join(dir, "settings.json")
 			writeFile(t, path, original)
 			jsonedit.SetRename(t, func(from, to string) error {
@@ -615,7 +615,7 @@ func TestApply_AFailedEditRemovesNoFileThatHasItsBackupsName(t *testing.T) {
 		{name: "a link of theirs there", theirs: original, settings: original, link: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir := fspermtest.RealTempDir(t)
+			dir := pathtest.RealTempDir(t)
 			path := filepath.Join(dir, "settings.json")
 			writeFile(t, path, original)
 			jsonedit.SetRename(t, func(string, string) error {
