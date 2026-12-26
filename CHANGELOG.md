@@ -114,7 +114,7 @@ All notable changes to Loadline are recorded here. The format follows
   The server now does not start until that is put right, and `loadline doctor` names the link or the
   drive. The hooks and the status line go on with the defaults, as with any config they cannot read.
   (#27)
-- When a `settings.json` that `loadline install`, `loadline token rotate` or `loadline accounts`
+- When a `settings.json` that `loadline install`, `loadline accounts` or `loadline token rotate`
   would edit is a link whose target is gone, Loadline refuses and names the link and where it
   pointed, so you can bring that file back or remove the link. It used to follow the broken link,
   find nothing, and leave a new plain file in the link's place, which dropped the link and cut off
