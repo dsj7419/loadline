@@ -22,6 +22,7 @@ var forbidden = []string{
 	module + "internal/protocol",
 	module + "internal/server",
 	module + "internal/store",
+	module + "internal/token",
 	module + "internal/tracker",
 	"database/sql",
 	"modernc.org/sqlite",
