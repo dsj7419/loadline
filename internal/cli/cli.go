@@ -5,6 +5,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+
+	"github.com/dsj7419/loadline/internal/config"
 )
 
 // Version is the release version. The build stamps it with
@@ -46,8 +48,10 @@ Commands:
 
 // Run executes the command named by args[0] and returns the process exit
 // code: 0 on success, 1 on failure and 2 for a usage error. That of start is
-// claude's, or one that says why claude did not run.
-func Run(ctx context.Context, args []string, stdio IO) int {
+// claude's, or one that says why claude did not run. Every command takes its
+// default port and the paths of Loadline's files from platform, which main
+// fixes.
+func Run(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	if len(args) == 0 {
 		_, _ = io.WriteString(stdio.Err, usage)
 		return exitUsage
@@ -55,29 +59,29 @@ func Run(ctx context.Context, args []string, stdio IO) int {
 
 	switch args[0] {
 	case "start":
-		return runStart(ctx, args[1:], stdio)
+		return runStart(ctx, args[1:], stdio, platform)
 	case "serve":
-		return RunServe(ctx, args[1:], stdio)
+		return RunServe(ctx, args[1:], stdio, platform)
 	case "status":
-		return runStatusCommand(ctx, args[1:], stdio)
+		return runStatusCommand(ctx, args[1:], stdio, platform)
 	case "open":
-		return runOpenCommand(ctx, args[1:], stdio)
+		return runOpenCommand(ctx, args[1:], stdio, platform)
 	case "stop":
-		return runStopCommand(ctx, args[1:], stdio)
+		return runStopCommand(ctx, args[1:], stdio, platform)
 	case "hook":
-		return runHookCommand(ctx, stdio)
+		return runHookCommand(ctx, stdio, platform)
 	case "tap":
-		return runTapCommand(ctx, args[1:], stdio)
+		return runTapCommand(ctx, args[1:], stdio, platform)
 	case "install":
-		return runInstall(ctx, args[1:], stdio)
+		return runInstall(ctx, args[1:], stdio, platform)
 	case "uninstall":
-		return runUninstall(ctx, args[1:], stdio)
+		return runUninstall(ctx, args[1:], stdio, platform)
 	case "token":
-		return runToken(ctx, args[1:], stdio)
+		return runToken(ctx, args[1:], stdio, platform)
 	case "doctor":
-		return runDoctor(ctx, args[1:], stdio)
+		return runDoctor(ctx, args[1:], stdio, platform)
 	case "accounts":
-		return runAccounts(ctx, args[1:], stdio)
+		return runAccounts(ctx, args[1:], stdio, platform)
 	case "shell-init":
 		return runShellInit(args[1:], stdio)
 	case "version":

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
@@ -29,7 +30,11 @@ func TestMain(m *testing.M) {
 		// Anything but the tap, such as the server a tap may start, exits at
 		// once.
 		if len(os.Args) > 1 && os.Args[1] == "tap" {
-			os.Exit(cli.Run(context.Background(), os.Args[1:], cli.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}))
+			// The parent's seal wrote the config this tap reads, under the home
+			// it set, naming the port nothing listens on; the platform only
+			// supplies a fallback, never the default one.
+			platform := config.Platform{Paths: config.DefaultPaths}
+			os.Exit(cli.Run(context.Background(), os.Args[1:], cli.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}, platform))
 		}
 		os.Exit(0)
 	}

@@ -44,18 +44,18 @@ var takeAccountSteps = accountsetup.Apply
 // runAccounts adds, lists or removes the accounts that share the main one's
 // files. People choose between accounts by what each is for. How much of an
 // account is used has no part in any of this, and nothing here reads it.
-func runAccounts(ctx context.Context, args []string, stdio IO) int {
+func runAccounts(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(stdio.Err, accountsUsage)
 		return exitUsage
 	}
 	switch args[0] {
 	case "add":
-		return runAccountsAdd(ctx, args[1:], stdio)
+		return runAccountsAdd(ctx, args[1:], stdio, platform)
 	case "list":
-		return runAccountsList(ctx, args[1:], stdio)
+		return runAccountsList(ctx, args[1:], stdio, platform)
 	case "remove":
-		return runAccountsRemove(ctx, args[1:], stdio)
+		return runAccountsRemove(ctx, args[1:], stdio, platform)
 	case "help", "-h", "--help":
 		return printStdout(stdio, accountsUsage)
 	default:
@@ -127,12 +127,12 @@ type accountMap struct {
 
 // loadAccountMap reads the config. Nothing is changed yet when ctx ends while it
 // waits for a program that keeps others from reading the file.
-func loadAccountMap(ctx context.Context) (accountMap, error) {
+func loadAccountMap(ctx context.Context, platform config.Platform) (accountMap, error) {
 	home, err := absoluteHome()
 	if err != nil {
 		return accountMap{}, err
 	}
-	paths, err := config.DefaultPaths()
+	paths, err := platform.Paths()
 	if err != nil {
 		return accountMap{}, err
 	}
@@ -144,7 +144,7 @@ func loadAccountMap(ctx context.Context) (accountMap, error) {
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return accountMap{}, err
 	}
-	m.cfg, err = loadConfigFile(m.file, home)
+	m.cfg, err = loadConfig(platform.Port, m.file, home)
 	if err != nil {
 		return accountMap{}, fmt.Errorf("fix config.json first: %w", err)
 	}

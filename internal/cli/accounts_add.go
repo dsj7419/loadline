@@ -34,7 +34,7 @@ type addFlags struct {
 //
 // The folder is ready before the config names it, and claude is run last: it
 // would make a folder that is not there.
-func runAccountsAdd(ctx context.Context, args []string, stdio IO) int {
+func runAccountsAdd(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	flags := addFlags{changeFlags: newChangeFlags("add", stdio)}
 	flags.purpose = flags.String("purpose", "", "what the account is for, a `text` of up to 40 characters; a new account needs one")
 	flags.label = flags.String("label", "", "the `name` that config.json and the dashboard give the account (default NAME with a capital)")
@@ -44,7 +44,7 @@ func runAccountsAdd(ctx context.Context, args []string, stdio IO) int {
 		return code
 	}
 	report := newAccountReport(stdio)
-	m, err := loadAccountMap(ctx)
+	m, err := loadAccountMap(ctx, platform)
 	if err != nil {
 		return report.endsWith(err)
 	}

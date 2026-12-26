@@ -197,7 +197,7 @@ func TestAccountsAdd_TakesNoAnswerThatIsNone(t *testing.T) {
 	for _, flags := range [][]string{nil, {"--yes"}} {
 		var stderr strings.Builder
 		args := append([]string{"accounts", "add", "b", "--purpose", "x"}, flags...)
-		code := cli.Run(t.Context(), args, cli.IO{In: strings.NewReader("y\n"), Out: failingWriter{}, Err: &stderr})
+		code := cli.Run(t.Context(), args, cli.IO{In: strings.NewReader("y\n"), Out: failingWriter{}, Err: &stderr}, cli.SealedPlatform)
 		if code != 1 || !strings.Contains(stderr.String(), "write output: ") {
 			t.Errorf("without an output, add %q = %d, stderr %q; want 1 and why", flags, code, stderr.String())
 		}
@@ -360,7 +360,7 @@ func TestAccountsAdd_ThenServeStarts(t *testing.T) {
 	done := make(chan int, 1)
 	var stderr syncBuffer
 	go func() {
-		done <- cli.RunServe(ctx, []string{"--no-open"}, cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
+		done <- cli.RunServe(ctx, []string{"--no-open"}, cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr}, cli.SealedPlatform)
 	}()
 
 	waitServing(t, "the server to answer", forward.Client{BaseURL: wire.BaseURL(f.port)})
@@ -899,7 +899,7 @@ func TestAccountsAdd_SaysWhatACtrlCLeavesOut(t *testing.T) {
 	defer interrupt()
 	stdout, stderr := &interruptedAt{line: "Adding 2 MCP servers with claude", interrupt: interrupt}, &bytes.Buffer{}
 
-	code := cli.Run(ctx, []string{"accounts", "add", "b", "--purpose", "x", "--yes"}, cli.IO{In: strings.NewReader(""), Out: stdout, Err: stderr})
+	code := cli.Run(ctx, []string{"accounts", "add", "b", "--purpose", "x", "--yes"}, cli.IO{In: strings.NewReader(""), Out: stdout, Err: stderr}, cli.SealedPlatform)
 
 	if code != 1 {
 		t.Errorf("add = %d; want 1", code)

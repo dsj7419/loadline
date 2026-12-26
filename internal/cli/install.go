@@ -37,21 +37,18 @@ const (
 // hooks start loads the config as it starts, so install changes nothing while
 // the config is one Load refuses: the old server would be gone, and none
 // would run in its place.
-func runInstall(ctx context.Context, args []string, stdio IO) int {
+func runInstall(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	flags := newFlagSet("install", stdio)
 	edit := addEditFlags(flags)
 	port := flags.Int("port", 0, "send telemetry to the dashboard on `port` (default from the Loadline config)")
 	if code, ok := parseFlags(flags, args); !ok {
 		return code
 	}
-	if isSet(flags, "port") {
-		if err := config.ValidatePort(*port); err != nil {
-			_, _ = fmt.Fprintf(stdio.Err, "loadline install: --port: %v\n", err)
-			return exitUsage
-		}
+	if code, ok := checkPortFlag(flags, *port, stdio); !ok {
+		return code
 	}
 
-	paths, err := config.DefaultPaths()
+	paths, err := platform.Paths()
 	if err != nil {
 		return fail(stdio, err)
 	}
@@ -62,7 +59,7 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 	}
 	// Before the data directory is put right, which is a change too. Only a
 	// config that this lets the user read is left until then.
-	if _, err := serverConfig(paths); err != nil {
+	if _, err := loadServerConfig(platform, paths); err != nil {
 		switch {
 		case !errors.Is(err, fs.ErrPermission) || !repairReaches(paths):
 			return fail(stdio, err)
@@ -90,7 +87,7 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 	if err != nil {
 		return fail(stdio, err)
 	}
-	cfg, err := serverConfig(paths)
+	cfg, err := loadServerConfig(platform, paths)
 	if err != nil {
 		return fail(stdio, err)
 	}
@@ -138,7 +135,7 @@ func runInstall(ctx context.Context, args []string, stdio IO) int {
 	}
 	// The prompt can wait for minutes, and the config change meanwhile. On
 	// another port, the server would not be where the settings shown send to.
-	latest, err := serverConfig(paths)
+	latest, err := loadServerConfig(platform, paths)
 	if err != nil {
 		return fail(stdio, err)
 	}
@@ -290,14 +287,6 @@ func dataDirName(dataDir, path string) string {
 		return name
 	}
 	return path
-}
-
-// serverConfig loads the config that the server the hooks start will load.
-func serverConfig(paths config.Paths) (config.Config, error) {
-	// Without a home directory, Load refuses only a config that names a
-	// folder from home, and says so.
-	home, _ := os.UserHomeDir()
-	return loadConfigFile(paths.ConfigFile, home)
 }
 
 // repairReaches reports whether making the data directory private, as install

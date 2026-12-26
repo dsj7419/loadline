@@ -65,6 +65,8 @@ type ServeOptions struct {
 	// Home is the user's home directory, which holds Claude Code's default
 	// config dir.
 	Home string
+	// DefaultPort is the platform's port, used when the config names none.
+	DefaultPort int
 	// Port is the port to listen on. Zero means the configured one.
 	Port int
 	// NoOpen is the --no-open flag: the server does not open the dashboard
@@ -112,7 +114,7 @@ type ServeOptions struct {
 // RunServe runs the server for this machine until ctx ends or no session
 // has been live for the configured idle time. Its flags are --port,
 // --no-open and --demo.
-func RunServe(ctx context.Context, args []string, stdio IO) int {
+func RunServe(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	flags := newFlagSet("serve", stdio)
 	port := flags.Int("port", 0, "listen on `port` (default from the Loadline config)")
 	noOpen := flags.Bool("no-open", false, "do not open the dashboard as the server starts")
@@ -120,14 +122,11 @@ func RunServe(ctx context.Context, args []string, stdio IO) int {
 	if code, ok := parseFlags(flags, args); !ok {
 		return code
 	}
-	if isSet(flags, "port") {
-		if err := config.ValidatePort(*port); err != nil {
-			_, _ = fmt.Fprintf(stdio.Err, "loadline serve: --port: %v\n", err)
-			return exitUsage
-		}
+	if code, ok := checkPortFlag(flags, *port, stdio); !ok {
+		return code
 	}
 
-	paths, err := config.DefaultPaths()
+	paths, err := platform.Paths()
 	if err != nil {
 		return fail(stdio, err)
 	}
@@ -135,7 +134,7 @@ func RunServe(ctx context.Context, args []string, stdio IO) int {
 	if err != nil {
 		return fail(stdio, fmt.Errorf("find the home directory: %w", err))
 	}
-	return Serve(ctx, ServeOptions{Paths: paths, Home: home, Port: *port, NoOpen: *noOpen, Demo: *demoMode}, stdio)
+	return Serve(ctx, ServeOptions{Paths: paths, Home: home, DefaultPort: platform.Port, Port: *port, NoOpen: *noOpen, Demo: *demoMode}, stdio)
 }
 
 // Serve runs the server until ctx ends, it is asked to stop or no session
@@ -152,7 +151,7 @@ func RunServe(ctx context.Context, args []string, stdio IO) int {
 func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 	trust := cmp.Or(o.TrustFrom, trustFrom)
 	failToStart := func(err error) int { return startFailed(stdio, o.Paths.DataDir, trust, err) }
-	cfg, err := loadConfigFile(o.Paths.ConfigFile, o.Home)
+	cfg, err := loadConfig(o.DefaultPort, o.Paths.ConfigFile, o.Home)
 	if err != nil {
 		return failToStart(err)
 	}

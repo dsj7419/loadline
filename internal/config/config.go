@@ -134,10 +134,10 @@ type CreditGrant struct {
 	AddedAt time.Time `json:"addedAt"`
 }
 
-// Defaults returns the configuration used when no file overrides it.
+// Defaults returns the configuration used when no file overrides it, apart
+// from the port: main fixes the default port and passes it down in a Platform.
 func Defaults() Config {
 	return Config{
-		Port:            8289,
 		OpenOnStart:     OpenOncePerLogin,
 		Browser:         "auto",
 		AppWindow:       true,
@@ -219,7 +219,9 @@ func invalidConfig(path string, err error) error {
 }
 
 // parse decodes and validates data, the contents of a config file. home is as
-// Load takes it.
+// Load takes it. A file that names no port leaves cfg.Port zero, for the
+// platform to supply; an explicit port is validated here, so port 0 is still
+// refused.
 func parse(data []byte, home string) (Config, error) {
 	file := configFile{Config: Defaults()}
 	if err := decodeStrict(trimBOM(data), &file); err != nil {
@@ -227,6 +229,12 @@ func parse(data []byte, home string) (Config, error) {
 	}
 	cfg := file.Config
 	cfg.Accounts, cfg.Projects = file.Accounts, file.Projects
+	if file.Port.set {
+		cfg.Port = file.Port.value
+		if err := ValidatePort(cfg.Port); err != nil {
+			return Config{}, err
+		}
+	}
 	cfg.trimNames()
 	if err := cfg.validate(home); err != nil {
 		return Config{}, err
@@ -258,11 +266,9 @@ func ValidatePort(port int) error {
 	return nil
 }
 
-// validate reports the first setting that is out of range, naming its key.
+// validate reports the first setting that is out of range, naming its key. The
+// port is validated by parse, which alone knows whether the file named one.
 func (c Config) validate(home string) error {
-	if err := ValidatePort(c.Port); err != nil {
-		return err
-	}
 	if !slices.Contains(openModes, c.OpenOnStart) {
 		return fmt.Errorf("openOnStart %q is not one of %q, %q or %q",
 			c.OpenOnStart, OpenOncePerLogin, OpenAlways, OpenNever)

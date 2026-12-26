@@ -38,14 +38,14 @@ Flags:
 `
 
 // runToken runs a token subcommand. Only "rotate" exists.
-func runToken(ctx context.Context, args []string, stdio IO) int {
+func runToken(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	if len(args) == 0 {
 		_, _ = io.WriteString(stdio.Err, tokenUsage)
 		return exitUsage
 	}
 	switch args[0] {
 	case "rotate":
-		return runTokenRotate(ctx, args[1:], stdio)
+		return runTokenRotate(ctx, args[1:], stdio, platform)
 	default:
 		_, _ = fmt.Fprintf(stdio.Err, "loadline token: unknown subcommand %q\n\n%s", args[0], tokenUsage)
 		return exitUsage
@@ -56,15 +56,15 @@ func runToken(ctx context.Context, args []string, stdio IO) int {
 // stops the server so the server itself reads the new token behind the
 // history's lock, then starts one again. Sessions already running keep sending
 // the old token until they restart.
-func runTokenRotate(ctx context.Context, args []string, stdio IO) int {
+func runTokenRotate(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	flags := newFlagSet("token rotate", stdio)
 	var dirs configDirs
-	flags.Var(&dirs, "config-dir", "rotate the token in `dir`/settings.json; repeat for several Claude Code config dirs (default ~/.claude)")
+	addConfigDirFlag(flags, &dirs, "rotate the token in")
 	if code, ok := parseFlags(flags, args); !ok {
 		return code
 	}
 
-	paths, err := config.DefaultPaths()
+	paths, err := platform.Paths()
 	if err != nil {
 		return fail(stdio, err)
 	}
@@ -94,7 +94,7 @@ func runTokenRotate(ctx context.Context, args []string, stdio IO) int {
 		return fail(stdio, err)
 	}
 
-	cfg, err := serverConfig(paths)
+	cfg, err := loadServerConfig(platform, paths)
 	if err != nil {
 		return fail(stdio, err)
 	}

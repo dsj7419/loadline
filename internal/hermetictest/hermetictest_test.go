@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -163,34 +162,40 @@ func TestSeal_PointsTheHomeAndLoadlineAtTheSealedFolder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load the sealed config: %v", err)
 	}
-	if defaultPort := config.Defaults().Port; cfg.Port == defaultPort || cfg.ClaudePath != hermetictest.Claude(t) {
+	const defaultPort = 8289
+	if cfg.Port == defaultPort || cfg.ClaudePath != hermetictest.Claude(t) {
 		t.Errorf("the sealed config names port %d and claude %q; want a port other than the default %d, and the stand-in %s",
 			cfg.Port, cfg.ClaudePath, defaultPort, hermetictest.Claude(t))
 	}
 }
 
-// Code that falls back on the defaults when it has no config it can use, as
-// the doctor does, falls back in a sealed run on the sealed config's port
-// and the stand-in instead of the defaults' own.
-func TestSealed_DefaultsAreLoadlinesWithTheSealedPortAndClaude(t *testing.T) {
+// TestSeal_GivesAPlatformOnTheClosedPort checks that the platform a sealed
+// run hands to the commands names the sealed config's port, which nothing
+// listens on, and locates every file under the sealed folder. A command given
+// this platform reaches neither the user's server nor the user's files.
+func TestSeal_GivesAPlatformOnTheClosedPort(t *testing.T) {
 	s := seal(t)
-	paths, err := config.DefaultPaths()
-	if err != nil {
-		t.Fatalf("DefaultPaths: %v", err)
-	}
+	dir := hermetictest.Dir(s)
+
+	platform := s.Platform()
+
 	home, err := os.UserHomeDir()
 	if err != nil {
 		t.Fatal(err)
+	}
+	paths, err := platform.Paths()
+	if err != nil {
+		t.Fatalf("platform paths: %v", err)
+	}
+	if !inside(paths.DataDir, dir) || !inside(paths.ConfigFile, dir) {
+		t.Fatalf("platform paths = %+v, want every path in %s", paths, dir)
 	}
 	sealedConfig, err := config.Load(paths.ConfigFile, home)
 	if err != nil {
 		t.Fatalf("load the sealed config: %v", err)
 	}
-	want := config.Defaults()
-	want.Port, want.ClaudePath = sealedConfig.Port, hermetictest.Claude(t)
-
-	if got := s.Defaults(); !reflect.DeepEqual(got, want) {
-		t.Errorf("Defaults = %+v, want %+v", got, want)
+	if platform.Port == 0 || platform.Port != sealedConfig.Port {
+		t.Errorf("platform port = %d, want the sealed config's port %d", platform.Port, sealedConfig.Port)
 	}
 }
 

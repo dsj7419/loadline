@@ -67,10 +67,12 @@ func foreignDir(t *testing.T) (dir, owner string) {
 	return filepath.Clean(named), owner
 }
 
-// assertOffTheDefaultPort fails the test unless path is a config that names a
-// port other than the default. Doctor asks the port it finds there whether a
-// server runs on it, and without such a config it would ask the default one,
-// where a real Loadline may listen, which no test may contact.
+// assertOffTheDefaultPort fails the test unless path is a config that loads and
+// names a valid port of its own. Doctor asks the port it finds there whether a
+// server runs on it, so a config that named a port a real Loadline listens on
+// would have it contact that server, which no test may do. The config must
+// name its own port: a config that names none leaves the port to the platform,
+// which here is a sealed one nothing listens on, never a developer's own default.
 func assertOffTheDefaultPort(t *testing.T, path string) {
 	t.Helper()
 	// Load takes a missing config for the defaults, so it is looked for first.
@@ -82,7 +84,7 @@ func assertOffTheDefaultPort(t *testing.T, path string) {
 	if err != nil {
 		t.Fatalf("%s names a folder whose config cannot be read: %v", foreignDirVariable, err)
 	}
-	if defaultPort := config.Defaults().Port; cfg.Port == defaultPort {
-		t.Fatalf("%s names port %d, the default, where a real Loadline may listen; name a free port there", path, defaultPort)
+	if err := config.ValidatePort(cfg.Port); err != nil {
+		t.Fatalf("%s names no free port of its own (%v); name one there, as CONTRIBUTING.md shows", foreignDirVariable, err)
 	}
 }

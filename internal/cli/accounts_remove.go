@@ -16,14 +16,14 @@ import (
 //
 // The entry goes last. While it is there, the account is one that the next run
 // can find, and that people see.
-func runAccountsRemove(ctx context.Context, args []string, stdio IO) int {
+func runAccountsRemove(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	flags := newChangeFlags("remove", stdio)
 	name, code, ok := flags.parse(args)
 	if !ok {
 		return code
 	}
 	report := newAccountReport(stdio)
-	m, err := loadAccountMap(ctx)
+	m, err := loadAccountMap(ctx, platform)
 	if err != nil {
 		return report.endsWith(err)
 	}

@@ -20,15 +20,15 @@ import (
 // runDoctor checks the setup against the settings.json in each config dir
 // and prints a line per check. It exits 1 when any check fails, and changes
 // nothing.
-func runDoctor(ctx context.Context, args []string, stdio IO) int {
+func runDoctor(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	flags := newFlagSet("doctor", stdio)
 	var dirs configDirs
-	flags.Var(&dirs, "config-dir", "check `dir`/settings.json; repeat for several Claude Code config dirs (default ~/.claude)")
+	addConfigDirFlag(flags, &dirs, "check")
 	if code, ok := parseFlags(flags, args); !ok {
 		return code
 	}
 
-	paths, err := config.DefaultPaths()
+	paths, err := platform.Paths()
 	if err != nil {
 		return fail(stdio, err)
 	}
@@ -36,10 +36,8 @@ func runDoctor(ctx context.Context, args []string, stdio IO) int {
 	if err != nil {
 		return fail(stdio, err)
 	}
-	// Without a home directory, Load refuses only a config that names a
-	// folder from home, and says so.
-	home, _ := os.UserHomeDir()
-	cfg, checks := doctorConfig(paths.ConfigFile, home)
+	home := configHome()
+	cfg, checks := doctorConfig(platform, paths.ConfigFile, home)
 	configLoaded := len(checks) == 0
 	// Without a working directory, no relative PATH entry can be resolved,
 	// and the doctor only leaves out its warning about them.
@@ -113,10 +111,10 @@ func replacesBinary(dataDir string) bool {
 // doctorConfig loads the config file at path. A broken file must not hide
 // the other findings, so it becomes a failed check and the rest are checked
 // against the defaults, which Loadline uses once the file is gone.
-func doctorConfig(path, home string) (config.Config, []doctor.Check) {
-	cfg, err := loadConfigFile(path, home)
+func doctorConfig(platform config.Platform, path, home string) (config.Config, []doctor.Check) {
+	cfg, err := loadConfig(platform.Port, path, home)
 	if err != nil {
-		return defaultConfig(), []doctor.Check{{
+		return platform.Defaults(), []doctor.Check{{
 			Name:   "config",
 			Status: doctor.Fail,
 			Detail: err.Error() + "; the checks below use the defaults",

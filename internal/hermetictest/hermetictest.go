@@ -51,6 +51,10 @@ const (
 	// standInExit is the stand-in's exit code: a failure, as claude's would
 	// be if it could not run.
 	standInExit = 1
+	// defaultPort is Loadline's default port, which main alone names in
+	// product code. A sealed config must never name it: the user's own server
+	// may be listening there.
+	defaultPort = 8289
 )
 
 // claudePath is the stand-in Seal made, for tests to name in a config.
@@ -135,9 +139,8 @@ type Sealed struct {
 	// Loadline's home.
 	dir string
 	// port is the port the sealed config names, which nothing listened on
-	// as Seal chose it, and claude the stand-in.
-	port   int
-	claude string
+	// as Seal chose it.
+	port int
 }
 
 // Seal points the test binary, and every process it starts from then on, at
@@ -217,7 +220,7 @@ func (s *Sealed) seal() error {
 	if !sameFile(found, standIn) {
 		return fmt.Errorf("claude on the sealed PATH is %s, not the stand-in %s", found, standIn)
 	}
-	s.port, s.claude = port, standIn
+	s.port = port
 	claudePath = standIn
 	return nil
 }
@@ -229,13 +232,11 @@ func sameFile(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(infoA, infoB)
 }
 
-// Defaults returns Loadline's defaults with the sealed config's port and the
-// stand-in in place of their own, for code that falls back on the defaults
-// when it has no config it can use.
-func (s *Sealed) Defaults() config.Config {
-	defaults := config.Defaults()
-	defaults.Port, defaults.ClaudePath = s.port, s.claude
-	return defaults
+// Platform is the platform a sealed run hands to the commands: the sealed
+// config's port, which nothing listens on, and the paths under the seal. A
+// command given it reaches neither the user's server nor the user's files.
+func (s *Sealed) Platform() config.Platform {
+	return config.Platform{Port: s.port, Paths: config.DefaultPaths}
 }
 
 // CopyAsClaude copies the running test binary into the folder dir under
@@ -393,8 +394,8 @@ func writeConfig(path, contents string, port int, claude string) error {
 	if err != nil {
 		return fmt.Errorf("the config %q does not load: %w", contents, err)
 	}
-	if defaultPort := config.Defaults().Port; cfg.Port == defaultPort {
-		return fmt.Errorf("the config %q names the default port %d, where the user's own server may be listening", contents, defaultPort)
+	if cfg.Port == 0 || cfg.Port == defaultPort {
+		return fmt.Errorf("the config %q pins no port of its own: a command reading it falls back on the default %d, where the user's own server may be listening", contents, defaultPort)
 	}
 	return nil
 }

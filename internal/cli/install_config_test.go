@@ -18,7 +18,6 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/config"
 )
 
 // refusedLabel ends the error of a refusedConfig.
@@ -102,7 +101,7 @@ func TestInstall_LeavesTheDataDirAsItIsWithARefusedConfig(t *testing.T) {
 		t.Fatalf("install = %d, stderr %q; want 1 and the label refused", got.code, got.stderr)
 	}
 
-	doctorFallsBackHere(t, home)
+	noClaudeOnPath(t)
 	got := run(t, "doctor", "--config-dir", t.TempDir())
 	if want := "✖ data directory: " + home + " is not private"; !strings.Contains(got.stdout, want) {
 		t.Errorf("the doctor says:\n%s\nwant the data directory as it was: %q", got.stdout, want)
@@ -123,7 +122,7 @@ func TestInstall_RefusesAConfigThatBreaksDuringThePrompt(t *testing.T) {
 		In:  &editingAnswer{path: path, settings: want[path]},
 		Out: &stdout,
 		Err: &stderr,
-	})
+	}, cli.SealedPlatform)
 
 	if says := "loadline: invalid config " + path + ": " + refusedLabel + "\n"; code != 1 || stderr.String() != says {
 		t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", code, stderr.String(), says)
@@ -157,7 +156,7 @@ func TestInstall_RefusesAPortThatChangesDuringThePrompt(t *testing.T) {
 				In:  &editingAnswer{path: path, settings: want[path]},
 				Out: &stdout,
 				Err: &stderr,
-			})
+			}, cli.SealedPlatform)
 
 			says := fmt.Sprintf("loadline: %s: the port changed from %d to %d after it was read; nothing was installed, so run the command again\n",
 				path, old.port, next)
@@ -324,15 +323,6 @@ func TestInstall_PortFlagWinsOverTheConfigInTheSettingsOnly(t *testing.T) {
 	if n := old.stopsAsked(); n != 1 {
 		t.Errorf("the server on the config's port was asked to stop %d times, want once", n)
 	}
-}
-
-// doctorFallsBackHere gives the doctor, for a config it cannot load, a free
-// port and a claude that is not there.
-func doctorFallsBackHere(t *testing.T, home string) {
-	t.Helper()
-	fallback := config.Defaults()
-	fallback.Port, fallback.ClaudePath = freePort(t), filepath.Join(home, "no-claude")
-	t.Cleanup(cli.DoctorFallsBackOn(fallback))
 }
 
 func writeAllFiles(t *testing.T, files map[string]string) {

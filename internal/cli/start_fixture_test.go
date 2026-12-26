@@ -132,7 +132,7 @@ func interruptedAtTheDrive(answer <-chan struct{}) int {
 }
 
 func loadline(ctx context.Context, stderr io.Writer) int {
-	return cli.Run(ctx, os.Args[1:], cli.IO{In: os.Stdin, Out: os.Stdout, Err: stderr})
+	return cli.Run(ctx, os.Args[1:], cli.IO{In: os.Stdin, Out: os.Stdout, Err: stderr}, cli.SealedPlatform)
 }
 
 // afterWrite calls then after each write.
@@ -158,9 +158,7 @@ func playStartPart() {
 		fmt.Fprintf(os.Stderr, "read %s: %v\n", startPortVar, err)
 		os.Exit(1)
 	}
-	sealed := config.Defaults()
-	sealed.Port = port
-	cli.SealConfig(sealed)
+	cli.SealedPlatform = config.Platform{Port: port, Paths: config.DefaultPaths}
 	os.Exit(play())
 }
 

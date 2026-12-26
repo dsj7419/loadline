@@ -545,7 +545,7 @@ func tapThroughCLI(t *testing.T, input string, args ...string) (code int, stdout
 	var out, errOut bytes.Buffer
 	code = cli.Run(context.Background(), append([]string{"tap"}, args...), cli.IO{
 		In: strings.NewReader(input), Out: &out, Err: &errOut,
-	})
+	}, cli.SealedPlatform)
 	return code, out.String(), errOut.String(), srv
 }
 
@@ -653,7 +653,7 @@ func TestTap_Help(t *testing.T) {
 
 	code := cli.Run(context.Background(), []string{"tap", "--help"}, cli.IO{
 		In: failingReader{t}, Out: &stdout, Err: &stderr,
-	})
+	}, cli.SealedPlatform)
 
 	if code != 0 || !strings.Contains(stdout.String(), "--run-b64") || stderr.Len() != 0 {
 		t.Errorf("tap --help = %d, %q, %q; want 0 and the usage on stdout", code, stdout.String(), stderr.String())

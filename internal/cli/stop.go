@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"os"
 	"runtime"
 	"strings"
 	"time"
@@ -31,28 +30,22 @@ var serverHTTP *http.Client
 // runStopCommand asks the server on the configured port, or on --port, to
 // stop, and waits until it has. It exits 0 once the server has stopped or
 // when none runs, and 1, saying what to do, otherwise.
-func runStopCommand(ctx context.Context, args []string, stdio IO) int {
+func runStopCommand(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	flags := newFlagSet("stop", stdio)
 	port := flags.Int("port", 0, "stop the server on `port` (default from the Loadline config)")
 	if code, ok := parseFlags(flags, args); !ok {
 		return code
 	}
-	if isSet(flags, "port") {
-		if err := config.ValidatePort(*port); err != nil {
-			_, _ = fmt.Fprintf(stdio.Err, "loadline stop: --port: %v\n", err)
-			return exitUsage
-		}
+	if code, ok := checkPortFlag(flags, *port, stdio); !ok {
+		return code
 	}
 
-	paths, err := config.DefaultPaths()
+	paths, err := platform.Paths()
 	if err != nil {
 		return fail(stdio, err)
 	}
 	if *port == 0 {
-		// Without a home directory, Load refuses only a config that names a
-		// folder from home, and says so.
-		home, _ := os.UserHomeDir()
-		cfg, err := loadConfigFile(paths.ConfigFile, home)
+		cfg, err := loadServerConfig(platform, paths)
 		if err != nil {
 			return fail(stdio, err)
 		}

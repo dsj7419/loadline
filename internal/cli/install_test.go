@@ -57,7 +57,7 @@ func runWithInput(t *testing.T, stdin string, args ...string) result {
 		In:  strings.NewReader(stdin),
 		Out: &stdout,
 		Err: &stderr,
-	})
+	}, cli.SealedPlatform)
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 
@@ -406,7 +406,7 @@ func TestInstall_RefusesWhenSettingsChangeDuringThePrompt(t *testing.T) {
 		In:  &editingAnswer{path: filepath.Join(dir, "settings.json"), settings: edited},
 		Out: &stdout,
 		Err: &stderr,
-	})
+	}, cli.SealedPlatform)
 
 	if code != 1 {
 		t.Errorf("exit code = %d, want 1", code)

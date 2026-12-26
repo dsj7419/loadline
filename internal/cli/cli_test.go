@@ -29,13 +29,27 @@ func run(t *testing.T, args ...string) result {
 
 // runIn is run in ctx.
 func runIn(ctx context.Context, args ...string) result {
+	return runWith(ctx, cli.SealedPlatform, args...)
+}
+
+// runWith is runIn with a platform of the test's own, for a command whose port
+// the test must choose.
+func runWith(ctx context.Context, platform config.Platform, args ...string) result {
 	var stdout, stderr bytes.Buffer
 	code := cli.Run(ctx, args, cli.IO{
 		In:  strings.NewReader(""),
 		Out: &stdout,
 		Err: &stderr,
-	})
+	}, platform)
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
+}
+
+// noClaude points PATH at a folder with no claude, so a command that falls back
+// on the defaults, whose claudePath is empty, finds none and runs no stand-in,
+// as a run with the real claude gone would.
+func noClaudeOnPath(t *testing.T) {
+	t.Helper()
+	t.Setenv("PATH", t.TempDir())
 }
 
 // loadlineHome points LOADLINE_HOME at a new folder, with a config there that
@@ -240,7 +254,7 @@ func TestRun_StdoutWriteFailure(t *testing.T) {
 		In:  strings.NewReader(""),
 		Out: failingWriter{},
 		Err: &stderr,
-	})
+	}, cli.SealedPlatform)
 
 	if code != 1 {
 		t.Errorf("exit code = %d, want 1", code)

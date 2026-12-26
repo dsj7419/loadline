@@ -25,8 +25,8 @@ func TestLoadConfig_BadFileFallsBackToDefaults(t *testing.T) {
 				t.Fatalf("write config: %v", err)
 			}
 
-			if got := loadConfig(paths, t.TempDir()); !reflect.DeepEqual(got, defaultConfig()) {
-				t.Errorf("loadConfig = %+v, want the defaults", got)
+			if got := configOrDefaults(SealedPlatform, paths.ConfigFile, t.TempDir()); !reflect.DeepEqual(got, sealedDefaults()) {
+				t.Errorf("configOrDefaults = %+v, want the defaults", got)
 			}
 		})
 	}
@@ -38,15 +38,15 @@ func TestLoadConfig_ReadsAGoodFile(t *testing.T) {
 		t.Fatalf("write config: %v", err)
 	}
 
-	if got := loadConfig(paths, t.TempDir()); got.Port != 18299 {
-		t.Errorf("loadConfig port = %d, want the file's 18299", got.Port)
+	if got := configOrDefaults(SealedPlatform, paths.ConfigFile, t.TempDir()); got.Port != 18299 {
+		t.Errorf("configOrDefaults port = %d, want the file's 18299", got.Port)
 	}
 }
 
 func TestLoadConfig_MissingFileGivesDefaults(t *testing.T) {
 	paths := config.Paths{ConfigFile: filepath.Join(t.TempDir(), "absent", "config.json")}
 
-	if got := loadConfig(paths, t.TempDir()); !reflect.DeepEqual(got, sealedDefaults()) {
-		t.Errorf("loadConfig = %+v, want the defaults", got)
+	if got := configOrDefaults(SealedPlatform, paths.ConfigFile, t.TempDir()); !reflect.DeepEqual(got, sealedDefaults()) {
+		t.Errorf("configOrDefaults = %+v, want the defaults", got)
 	}
 }

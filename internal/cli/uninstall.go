@@ -10,14 +10,14 @@ import (
 // runUninstall takes Loadline's entries out of each settings file and
 // restores the user's own status line. Like install it shows the changes and
 // asks unless --yes, and --dry-run writes nothing.
-func runUninstall(ctx context.Context, args []string, stdio IO) int {
+func runUninstall(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	flags := newFlagSet("uninstall", stdio)
 	edit := addEditFlags(flags)
 	if code, ok := parseFlags(flags, args); !ok {
 		return code
 	}
 
-	paths, err := config.DefaultPaths()
+	paths, err := platform.Paths()
 	if err != nil {
 		return fail(stdio, err)
 	}

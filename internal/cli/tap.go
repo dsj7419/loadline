@@ -86,12 +86,12 @@ var errTapHelp = errors.New("help requested")
 // read, as an install by a newer version might write, must never blank the
 // status line: the tap then does what it does with none, and says on stderr
 // what was wrong once the status line has its output.
-func runTapCommand(ctx context.Context, args []string, stdio IO) int {
+func runTapCommand(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	mode, argsErr := parseTapArgs(args)
 	if errors.Is(argsErr, errTapHelp) {
 		return printStdout(stdio, tapUsage)
 	}
-	code := runTap(ctx, mode, stdio)
+	code := runTap(ctx, mode, stdio, platform)
 	if argsErr != nil {
 		_, _ = fmt.Fprintf(stdio.Err, "loadline tap: %v; passed the input through unchanged\n", argsErr)
 	}
@@ -99,7 +99,7 @@ func runTapCommand(ctx context.Context, args []string, stdio IO) int {
 }
 
 // runTap runs the tap in mode for this process.
-func runTap(ctx context.Context, mode TapMode, stdio IO) int {
+func runTap(ctx context.Context, mode TapMode, stdio IO, platform config.Platform) int {
 	mode.Stderr = stdio.Err
 	// A status line whose reader has gone would otherwise end the tap at the
 	// echo, by SIGPIPE, before it forwards anything. With the signal
@@ -107,14 +107,14 @@ func runTap(ctx context.Context, mode TapMode, stdio IO) int {
 	// --run command then starts with the default disposition, as it would
 	// without the tap, while an ignored signal stays ignored across exec.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
-	paths, err := config.DefaultPaths()
+	paths, err := platform.Paths()
 	if err != nil {
 		// With no Loadline directories there is no token to send with, so
 		// the tap only passes its input through.
 		paths = config.Paths{}
 	}
 	env := processEnv()
-	return RunTap(ctx, stdio.In, stdio.Out, env, paths, loadConfig(paths, env.Home), mode)
+	return RunTap(ctx, stdio.In, stdio.Out, env, paths, configOrDefaults(platform, paths.ConfigFile, env.Home), mode)
 }
 
 // parseTapArgs reads the tap command's arguments: none, --print, --run
