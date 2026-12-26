@@ -8,12 +8,12 @@ import (
 )
 
 // commandTarget is the shape every command tool's target takes: a program
-// name of the safe characters, at most 32 of them, and an optional ellipsis
-// for whatever followed. Nothing of a command's arguments ever reaches it.
-var commandTarget = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,32}( …)?$`)
+// name of at most 32 safe characters that begins with a letter, and an
+// ellipsis if anything followed.
+var commandTarget = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.+-]{0,31}( …)?$`)
 
-// hostSet is the whole of a WebFetch host: ASCII letters, digits, a dot,
-// hyphen or underscore, or a colon for IPv6. Nothing else may reach a target.
+// hostSet is what a WebFetch target may hold: ASCII letters, digits, dots,
+// hyphens and underscores.
 var hostSet = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
 func FuzzToolTarget(f *testing.F) {

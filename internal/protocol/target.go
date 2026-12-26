@@ -163,8 +163,8 @@ const (
 )
 
 var (
-	bashProgram       = regexp.MustCompile(`^` + space + `*` + assignments + `(?:\.` + space + `+)?(?:` + bare + `|` + quoted + `)` + wordEnd)
-	powershellProgram = regexp.MustCompile(`^` + space + `*(?:` + bare + `|[&.]` + space + `+(?:` + bare + `|` + quoted + `))` + wordEnd)
+	bashProgram       = regexp.MustCompile(`^` + space + `*` + assignments + `(?:\.[ \t]+)?(?:` + bare + `|` + quoted + `)` + wordEnd)
+	powershellProgram = regexp.MustCompile(`^` + space + `*(?:` + bare + `|[&.][ \t]+(?:` + bare + `|` + quoted + `))` + wordEnd)
 )
 
 // commandTarget is the name of the program that command runs, as pattern finds

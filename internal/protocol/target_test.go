@@ -83,6 +83,18 @@ func TestToolTarget(t *testing.T) {
 		"a PowerShell numeric leading value": {
 			tool: "PowerShell", in: protocol.ToolInput{Command: "123456 | Out-File pin.txt"}, want: "", forbid: "123456",
 		},
+		"a Bash number before a separator": {
+			tool: "Bash", in: protocol.ToolInput{Command: "5/hunter2"}, want: "", forbid: "hunter2",
+		},
+		"a Bash fraction before a separator": {
+			tool: "Bash", in: protocol.ToolInput{Command: ".5/hunter2"}, want: "", forbid: "hunter2",
+		},
+		"a Bash operator before a separator": {
+			tool: "Bash", in: protocol.ToolInput{Command: "-split/hunter2 x"}, want: "", forbid: "hunter2",
+		},
+		"a PowerShell call with its word on the next line": {
+			tool: "PowerShell", in: protocol.ToolInput{Command: "&\n\"./a b/hunter2\""}, want: "", forbid: "hunter2",
+		},
 		"a PowerShell number before a separator": {
 			tool: "PowerShell", in: protocol.ToolInput{Command: "5/hunter2"}, want: "", forbid: "hunter2",
 		},
