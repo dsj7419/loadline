@@ -312,8 +312,8 @@ func TestStop_GivesUpOnARequestAfterFiveSeconds(t *testing.T) {
 		"asking it to stop": func(ctx context.Context, client forward.Client) bool {
 			return serverctl.Stop(ctx, client, serverctl.StopOptions{Wait: time.Minute}).Kind == serverctl.Failed
 		},
-		"asking whether it takes the token": func(ctx context.Context, client forward.Client) bool {
-			return !serverctl.RefusesToken(ctx, client)
+		"asking what it makes of the token": func(ctx context.Context, client forward.Client) bool {
+			return serverctl.AskToken(ctx, client) != serverctl.TokenRefused
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -337,22 +337,22 @@ func TestStop_GivesUpOnARequestAfterFiveSeconds(t *testing.T) {
 	}
 }
 
-func TestRefusesToken_AsksWithoutStoppingTheServer(t *testing.T) {
+func TestAskToken_AsksWithoutStoppingTheServer(t *testing.T) {
 	token := tokenFor(1)
 	for name, tt := range map[string]struct {
 		edit func(*fakeLoadline)
-		want bool
+		want serverctl.TokenAnswer
 	}{
-		"this installation's server":        {edit: ours(token)},
-		"another installation's server":     {edit: ours(tokenFor(2)), want: true},
+		"this installation's server":        {edit: ours(token), want: serverctl.TokenTaken},
+		"another installation's server":     {edit: ours(tokenFor(2)), want: serverctl.TokenRefused},
 		"a server that fails the request":   {edit: func(f *fakeLoadline) { f.diagnostics = http.StatusInternalServerError }},
 		"a server that forbids the request": {edit: func(f *fakeLoadline) { f.diagnostics = http.StatusForbidden }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fake := newFakeLoadline(t, tt.edit)
 
-			if got := serverctl.RefusesToken(t.Context(), fake.client(token)); got != tt.want {
-				t.Errorf("RefusesToken = %v, want %v", got, tt.want)
+			if got := serverctl.AskToken(t.Context(), fake.client(token)); got != tt.want {
+				t.Errorf("AskToken = %v, want %v", got, tt.want)
 			}
 			if n := fake.stopsAsked(); n != 0 || !fake.answers() {
 				t.Errorf("the server was asked to stop %d times, or no longer answers; want it left alone", n)

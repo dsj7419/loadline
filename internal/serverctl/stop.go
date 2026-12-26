@@ -94,16 +94,43 @@ func Stop(ctx context.Context, client forward.Client, o StopOptions) Outcome {
 	return awaitStop(ctx, client, pid, o)
 }
 
-// RefusesToken reports whether the server at client's address refuses
-// client's token, as one of another installation does, and stops nothing to
-// find out: it asks for the server's diagnostics, which every version gives
-// for its own token alone.
-func RefusesToken(ctx context.Context, client forward.Client) bool {
+// TokenAnswer is what a server made of a token it was sent.
+type TokenAnswer int
+
+const (
+	// TokenUnknown means the server gave no clear answer: it did not respond,
+	// timed out, or failed, so what token it holds is not known.
+	TokenUnknown TokenAnswer = iota
+	// TokenTaken means the server answered, so it holds this token.
+	TokenTaken
+	// TokenRefused means the server refused this token with 401, so it holds
+	// another, as a server of another installation does.
+	TokenRefused
+)
+
+// AskToken asks the server at client's address what it makes of client's
+// token, and stops nothing to find out: it asks for the server's diagnostics,
+// which every version gives for its own token alone.
+func AskToken(ctx context.Context, client forward.Client) TokenAnswer {
 	ctx, cancel := context.WithTimeout(ctx, stopAskTimeout)
 	defer cancel()
 	_, err := client.Get(ctx, wire.DiagPath, maxDiagAnswer)
+	return TokenAnswerOf(err)
+}
+
+// TokenAnswerOf reads what a diagnostics request's error says the server made
+// of the token: no error means it took it, a 401 that it refused it, and
+// anything else — a timeout, a hang-up, a 500 — that the answer is unknown.
+func TokenAnswerOf(err error) TokenAnswer {
 	var refused *forward.StatusError
-	return errors.As(err, &refused) && refused.Code == http.StatusUnauthorized
+	switch {
+	case err == nil:
+		return TokenTaken
+	case errors.As(err, &refused) && refused.Code == http.StatusUnauthorized:
+		return TokenRefused
+	default:
+		return TokenUnknown
+	}
 }
 
 // askToStop asks the server to stop, and returns the process its answer

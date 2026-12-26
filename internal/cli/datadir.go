@@ -16,11 +16,3 @@ var trustFrom string
 func secureDataDir(dir string) (droppedSpoolEvents int, err error) {
 	return datadir.Secure(dir, trustFrom)
 }
-
-// noteDroppedSpoolEvents prints the sentence datadir gives for the events a
-// remade spool dropped, and nothing when none were.
-func noteDroppedSpoolEvents(out *printer, dropped int) {
-	if note := datadir.DroppedSpoolNote(dropped); note != "" {
-		out.printf("%s\n", note)
-	}
-}
