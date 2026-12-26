@@ -17,7 +17,6 @@ const kindLabels: Readonly<Record<AlertKind, string>> = {
 
 type AlertBannerProps = {
   readonly alerts: readonly AlertView[];
-  /** The sessions the view holds, so a waiting alert can name what it waits on. */
   readonly sessions: readonly SessionView[];
 };
 
@@ -32,7 +31,6 @@ export function AlertBanner({ alerts, sessions }: AlertBannerProps) {
   if (told.length === 0) {
     return null;
   }
-  const byId = new Map(sessions.map((session) => [session.id, session]));
   return (
     <section class="alerts" aria-labelledby={headingId}>
       <h2 id={headingId} class="visually-hidden">
@@ -45,7 +43,7 @@ export function AlertBanner({ alerts, sessions }: AlertBannerProps) {
               {alert.kind === 'needs_you' ? <StateIcon state="needs_you" /> : <WarningIcon />}
               {kindLabels[alert.kind]}
             </span>
-            <span class="alert-message">{messageOf(alert, byId)}</span>
+            <span class="alert-message">{messageOf(alert, sessions)}</span>
           </li>
         ))}
       </ul>
@@ -53,16 +51,11 @@ export function AlertBanner({ alerts, sessions }: AlertBannerProps) {
   );
 }
 
-// A waiting session's alert names what it waits on, taken from the session the
-// alert is about; every other alert is shown in the server's own words.
-function messageOf(alert: AlertView, byId: ReadonlyMap<string, SessionView>): string {
-  if (alert.kind === 'needs_you') {
-    const session = byId.get(alert.session);
-    if (session !== undefined && session.state === 'needs_you') {
-      return waitingAlert(session);
-    }
-  }
-  return alert.message;
+// The server's words, which go to desktop notifications and the terminal too,
+// leave out what a permission prompt is for. The page adds it.
+function messageOf({ kind, session: id, message }: AlertView, sessions: readonly SessionView[]): string {
+  const session = kind === 'needs_you' ? sessions.find((candidate) => candidate.id === id) : undefined;
+  return session === undefined ? message : waitingAlert(session);
 }
 
 // An account or session has one alert of each kind. Alerts of kinds the page

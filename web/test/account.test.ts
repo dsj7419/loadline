@@ -4,7 +4,7 @@ import {
   billedPerToken,
   mayHaveCredits,
   paceTone,
-  paceTooltip,
+  paceInWords,
   planOf,
   usageTone,
   type Tone,
@@ -105,17 +105,15 @@ describe('paceTone', () => {
   });
 });
 
-describe('paceTooltip', () => {
-  // One sentence shape for every figure, so a reader learns it once; above the
-  // cap it says "more than 99x" in place of a figure.
+describe('paceInWords', () => {
   it.each<[number, string, string]>([
-    [0, '0.0', 'Using 0.0x the rate that would reach 100% at reset.'],
-    [0.9, '0.9', 'Using 0.9x the rate that would reach 100% at reset.'],
-    [1, '1.0', 'Using 1.0x the rate that would reach 100% at reset.'],
-    [1.1, '1.1', 'Using 1.1x the rate that would reach 100% at reset.'],
-    [99, '99', 'Using 99x the rate that would reach 100% at reset.'],
-    [100, '99+', 'Using more than 99x the rate that would reach 100% at reset.'],
+    [0, '0.0', 'Using 0.0 times the rate that would reach 100% at reset.'],
+    [0.9, '0.9', 'Using 0.9 times the rate that would reach 100% at reset.'],
+    [1, '1.0', 'Using 1.0 times the rate that would reach 100% at reset.'],
+    [1.1, '1.1', 'Using 1.1 times the rate that would reach 100% at reset.'],
+    [99, '99', 'Using 99 times the rate that would reach 100% at reset.'],
+    [100, '99+', 'Using more than 99 times the rate that would reach 100% at reset.'],
   ])('words a pace of %s, shown as ×%s', (rounded, shown, want) => {
-    expect(paceTooltip(rounded, shown)).toBe(want);
+    expect(paceInWords(rounded, shown)).toBe(want);
   });
 });

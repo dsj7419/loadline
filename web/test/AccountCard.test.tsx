@@ -73,16 +73,14 @@ describe('AccountCard', () => {
     expect(seenText(card)).toMatch(/5-hour\s*38%\s*resets Sat 20:10\s*×0\.4\s*Weekly\s*93%\s*resets Mon 09:00\s*×1\.4/);
   });
 
-  // The visible figure carries a × sign; the tooltip and the screen-reader text
-  // say the one sentence, word for word the same, so the two never diverge.
   it.each<[number, string, string]>([
-    [0.41, '0.4', 'Using 0.4x the rate that would reach 100% at reset.'],
-    [0.96, '1.0', 'Using 1.0x the rate that would reach 100% at reset.'],
-    [1.04, '1.0', 'Using 1.0x the rate that would reach 100% at reset.'],
-    [1.05, '1.1', 'Using 1.1x the rate that would reach 100% at reset.'],
-    [1.44, '1.4', 'Using 1.4x the rate that would reach 100% at reset.'],
-    [12.4, '12', 'Using 12x the rate that would reach 100% at reset.'],
-    [1680, '99+', 'Using more than 99x the rate that would reach 100% at reset.'],
+    [0.41, '0.4', 'Using 0.4 times the rate that would reach 100% at reset.'],
+    [0.96, '1.0', 'Using 1.0 times the rate that would reach 100% at reset.'],
+    [1.04, '1.0', 'Using 1.0 times the rate that would reach 100% at reset.'],
+    [1.05, '1.1', 'Using 1.1 times the rate that would reach 100% at reset.'],
+    [1.44, '1.4', 'Using 1.4 times the rate that would reach 100% at reset.'],
+    [12.4, '12', 'Using 12 times the rate that would reach 100% at reset.'],
+    [1680, '99+', 'Using more than 99 times the rate that would reach 100% at reset.'],
   ])('explains a pace of %s, shown as ×%s, the same way in the tooltip and to a screen reader', (pace, shown, sentence) => {
     render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: { ...week, pace } })} now={signal(now)} />);
 
@@ -239,9 +237,7 @@ describe('AccountCard', () => {
     const badge = within(card).getByText('On credits');
     // An icon and words, never colour alone.
     expect(badge.querySelector('svg')).not.toBeNull();
-    // The warning colour, as the matching banner, not the red of a hard limit.
     expect(badge.classList.contains('badge-warn')).toBe(true);
-    expect(badge.classList.contains('badge-bad')).toBe(false);
     expect(badge.closest('p')?.textContent).toBe('On credits since 17:42');
   });
 

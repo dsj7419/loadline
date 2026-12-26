@@ -10,8 +10,6 @@ import { StateTag } from './StateTag';
 type DetailPanelProps = {
   readonly session: SessionView;
   readonly now: ReadonlySignal<Date>;
-  /** Whether the session is shown as it was, not as it is. */
-  readonly stale: boolean;
   /** What the page has to say of its link to the server, if anything. */
   readonly notice: ComponentChildren;
   readonly onClose: () => void;
@@ -33,7 +31,7 @@ const focusable = 'button:not([disabled]), [tabindex]:not([tabindex="-1"])';
  * page behind it is inert, so what that would say of its link to the server
  * is said here.
  */
-export function DetailPanel({ session, now, stale, notice, onClose }: DetailPanelProps) {
+export function DetailPanel({ session, now, notice, onClose }: DetailPanelProps) {
   const titleId = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -75,7 +73,7 @@ export function DetailPanel({ session, now, stale, notice, onClose }: DetailPane
       {/* tabindex -1: a click on the panel's text keeps focus in the panel. */}
       <div
         ref={dialog}
-        class={stale ? 'sheet is-stale' : 'sheet'}
+        class="sheet"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

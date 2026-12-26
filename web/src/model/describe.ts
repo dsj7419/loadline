@@ -57,15 +57,10 @@ export function waitingOn(session: SessionView): string {
   return session.waitTarget !== '' ? `${session.waitTool} ${session.waitTarget}` : session.waitTool;
 }
 
-/**
- * What a waiting session's alert says: that the session needs the user, and
- * what it is waiting on, so the alert names the same thing the row and the
- * detail panel show through waitingOn.
- */
+/** What a waiting session's alert says, such as "api-server needs you: Edit …/src/main.go". */
 export function waitingAlert(session: SessionView): string {
   const on = waitingOn(session);
-  const needsYou = `${sessionTitle(session)} needs you`;
-  return on === '' ? needsYou : `${needsYou}: ${on}`;
+  return `${sessionTitle(session)} needs you${on === '' ? '' : `: ${on}`}`;
 }
 
 /**

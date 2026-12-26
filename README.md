@@ -534,8 +534,8 @@ It exits 1 when any check fails. Common fixes:
 - **"This sign-in link has expired or was already used".** Run `loadline open` for a new one.
 - **"This page is from another version than the Loadline server".** The server was replaced while
   the dashboard was open, as an upgrade does, and the page cannot read what the new one sends.
-  Press **Reload**. Until then the page shows the last data it could read, dimmed, and leaves out
-  the number of alerts. A page from 0.1.1 or earlier stands still without saying so; reload it too.
+  Press **Reload**. Until then the page shows the last data it could read and leaves out the number
+  of alerts. A page from 0.1.1 or earlier stands still without saying so; reload it too.
 - **"The Loadline server sent something this page cannot read".** The page is not known to be from
   another version, so this is likely a fault in Loadline. Press **Reload**; if the line comes back,
   [open an issue](https://github.com/dsj7419/loadline/issues) with what `loadline version` prints.

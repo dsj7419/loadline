@@ -36,10 +36,6 @@ const followServer: Connect = (onView, onStatus) =>
 
 const reloadPage = (): void => location.reload();
 
-// The statuses under which the page shows what the server holds now, or shows
-// nothing yet.
-const upToDate: ReadonlySet<LinkStatus> = new Set<LinkStatus>(['connecting', 'live', 'updated']);
-
 // The statuses under which a view may still come without the user's doing
 // anything.
 const awaitingView: ReadonlySet<LinkStatus> = new Set<LinkStatus>(['connecting', 'reconnecting']);
@@ -140,13 +136,12 @@ export function App({
     }
   }, [openId, view, open]);
 
-  const stale = !upToDate.has(status);
   const notice = <Notice status={status} onReload={reload} hasView={view !== null} />;
   return (
     <>
       <div class="page" inert={open !== null}>
         <Header status={status} alertCount={alertCount} notifier={notifier} />
-        <main class={stale ? 'main is-stale' : 'main'}>
+        <main class="main">
           {/* The page behind open details is inert, so they show the notice then. */}
           {open === null && notice}
           <UpdateNotice status={status} onReload={reload} />
@@ -173,7 +168,7 @@ export function App({
           )}
         </main>
       </div>
-      {open !== null && <DetailPanel session={open} now={now} stale={stale} notice={notice} onClose={closeDetail} />}
+      {open !== null && <DetailPanel session={open} now={now} notice={notice} onClose={closeDetail} />}
     </>
   );
 }

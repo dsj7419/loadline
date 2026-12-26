@@ -1,7 +1,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { useId } from 'preact/hooks';
 import type { AccountView, CreditSource, CreditsView, ValuePerPctView, WindowView } from '../api/types';
-import { billedPerToken, fixedAlertPct, mayHaveCredits, paceTone, paceTooltip, planOf, usageTone } from '../model/account';
+import { billedPerToken, fixedAlertPct, mayHaveCredits, paceInWords, paceTone, planOf, usageTone } from '../model/account';
 import { isCurrent, windowNote } from '../model/describe';
 import { formatPace, formatPct, formatUSD, formatUSDBrief, formatWhen, roundPace } from '../model/format';
 import { Gauge } from './Gauge';
@@ -118,20 +118,19 @@ function WindowGauge({ label, window, ownerId, now, alertPct }: WindowGaugeProps
   );
 }
 
-// How fast a window is burning, as a multiplier of the rate that would reach
-// 100% exactly at reset. The figure is shown with a × sign; a screen reader
-// hears the same sentence the tooltip gives, so the two never diverge. The
-// colour goes by the figure shown.
+// How fast a window is burning, as a multiple of the rate that would reach
+// 100% at reset. A screen reader hears the tooltip's words in place of the
+// figure and its × sign. The colour goes by the figure shown.
 function Pace({ pace }: { readonly pace: number }) {
   const rounded = roundPace(pace);
   const shown = formatPace(pace);
-  const explanation = paceTooltip(rounded, shown);
+  const words = paceInWords(rounded, shown);
   return (
     <>
-      <span class={`pace num tone-${paceTone(rounded)}`} aria-hidden="true" title={explanation}>
+      <span class={`pace num tone-${paceTone(rounded)}`} aria-hidden="true" title={words}>
         ×{shown}
       </span>
-      <span class="visually-hidden">{explanation}</span>
+      <span class="visually-hidden">{words}</span>
     </>
   );
 }

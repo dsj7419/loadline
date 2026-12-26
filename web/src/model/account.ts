@@ -35,15 +35,9 @@ export function planOf(account: AccountView): string {
   }
 }
 
-/**
- * What a pace means, in one sentence whatever the figure: it is a multiple of
- * the rate that would use the whole window exactly at reset. Above the cap it
- * says "more than Nx" rather than a figure. It takes the pace as rounded and as
- * shown, and both the tooltip and the screen-reader text use this one wording.
- */
-export function paceTooltip(rounded: number, shown: string): string {
-  const rate = rounded > paceCap ? `more than ${paceCap}x` : `${shown}x`;
-  return `Using ${rate} the rate that would reach 100% at reset.`;
+/** A pace in words, given as rounded and as shown. */
+export function paceInWords(rounded: number, shown: string): string {
+  return `Using ${rounded > paceCap ? `more than ${paceCap}` : shown} times the rate that would reach 100% at reset.`;
 }
 
 /**
