@@ -115,6 +115,9 @@ func storedSession(t *testing.T, path string, dir domain.ConfigDir) {
 		t.Fatalf("open the history: %v", err)
 	}
 	defer func() { _ = db.Close() }()
+	if err := db.Rebuild(t.Context()); err != nil {
+		t.Fatalf("rebuild the history, as a run does: %v", err)
+	}
 	account := domain.Account{Dir: dir, Email: "dev@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription, ProbedAt: restartT0.Add(-time.Hour)}
 	record(t, db, func(r tracker.Recorder) { r.AccountChanged(account, nil) })
 	s := domain.NewSession("s1", dir, restartT0.Add(-time.Hour))
