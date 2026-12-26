@@ -65,3 +65,16 @@ func TestKey_WindowsVolumes(t *testing.T) {
 		}
 	}
 }
+
+func TestIsSeparator(t *testing.T) {
+	// Windows takes '/' too, though there it is not filepath.Separator.
+	if !IsSeparator('/') {
+		t.Error("IsSeparator('/') = false, want true")
+	}
+	if !IsSeparator(filepath.Separator) {
+		t.Errorf("IsSeparator(%q) = false, want true", filepath.Separator)
+	}
+	if IsSeparator('a') {
+		t.Error("IsSeparator('a') = true, want false")
+	}
+}

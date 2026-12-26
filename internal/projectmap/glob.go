@@ -51,7 +51,7 @@ func parsePattern(pattern string) (segments, error) {
 		return segments{}, ErrControlCharacter
 	}
 	// The key is clean, so . and .. have to be looked for before it is made.
-	for name := range strings.FieldsFuncSeq(pattern, isSeparator) {
+	for name := range strings.FieldsFuncSeq(pattern, pathkey.IsSeparator) {
 		switch {
 		case name == "." || name == "..":
 			return segments{}, ErrDotSegment
@@ -67,10 +67,6 @@ func parsePattern(pattern string) (segments, error) {
 	}
 	return parsed, nil
 }
-
-// isSeparator reports whether r separates the segments of a path as the user
-// may write it, which on Windows either slash does.
-func isSeparator(r rune) bool { return r == '/' || r == filepath.Separator }
 
 // String returns the one spelling of s.
 func (s segments) String() string { return s.root + strings.Join(s.names, separator) }
