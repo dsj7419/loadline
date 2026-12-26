@@ -242,9 +242,7 @@ func TestDoctor_ReadsNoLockInADataDirectoryThatAdmitsOthers(t *testing.T) {
 // nothing.
 func TestDoctor_NamesNoServerOnAnotherPortWithoutTheConfigsOwn(t *testing.T) {
 	home := stopHome(t)
-	fallback := config.Defaults()
-	fallback.Port, fallback.ClaudePath = freePort(t), filepath.Join(home, "no-claude")
-	t.Cleanup(cli.DoctorFallsBackOn(fallback))
+	noClaudeOnPath(t)
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"theme": "dark"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -255,8 +253,9 @@ func TestDoctor_NamesNoServerOnAnotherPortWithoutTheConfigsOwn(t *testing.T) {
 
 	got := run(t, "doctor", "--config-dir", t.TempDir())
 
-	if line := serverLine(t, got.stdout); got.code != 1 || line != noServer(fallback.Port) {
-		t.Errorf("doctor = %d, its line on the server:\n%s\nwant 1 and:\n%s", got.code, line, noServer(fallback.Port))
+	fallbackPort := cli.SealedPlatform.Port
+	if line := serverLine(t, got.stdout); got.code != 1 || line != noServer(fallbackPort) {
+		t.Errorf("doctor = %d, its line on the server:\n%s\nwant 1 and:\n%s", got.code, line, noServer(fallbackPort))
 	}
 }
 
@@ -265,9 +264,7 @@ func TestDoctor_NamesNoServerOnAnotherPortWithoutTheConfigsOwn(t *testing.T) {
 // run.
 func TestDoctor_ReportsAProjectNamingNoAccount(t *testing.T) {
 	home := stopHome(t)
-	fallback := config.Defaults()
-	fallback.Port, fallback.ClaudePath = freePort(t), filepath.Join(home, "no-claude")
-	t.Cleanup(cli.DoctorFallsBackOn(fallback))
+	noClaudeOnPath(t)
 	contents := fmt.Sprintf(`{"port":%d,"accounts":[{"configDir":%q,"label":"Main"}],"projects":[{"path":%q,"account":"Nope"}]}`,
 		freePort(t), filepath.Join(home, ".claude"), filepath.Join(home, "work"))
 	path := filepath.Join(home, "config.json")
@@ -287,7 +284,7 @@ func TestDoctor_ReportsAProjectNamingNoAccount(t *testing.T) {
 	if got.code != 1 || line != want {
 		t.Errorf("doctor = %d, its first line:\n%s\nwant 1 and:\n%s", got.code, line, want)
 	}
-	for _, check := range []string{"✖ claude: not found", "✔ data directory: " + home, "✖ server: " + noServer(fallback.Port)} {
+	for _, check := range []string{"✖ claude: not found", "✔ data directory: " + home, "✖ server: " + noServer(cli.SealedPlatform.Port)} {
 		if !strings.Contains(others, check) {
 			t.Errorf("doctor printed:\n%s\nwant a line with %q", others, check)
 		}
@@ -298,9 +295,7 @@ func TestDoctor_ReportsAProjectNamingNoAccount(t *testing.T) {
 // zero-width non-joiner, is printed as it stands in the config.
 func TestDoctor_PrintsALabelWithJoinersAsItIs(t *testing.T) {
 	home := stopHome(t)
-	fallback := config.Defaults()
-	fallback.Port, fallback.ClaudePath = freePort(t), filepath.Join(home, "no-claude")
-	t.Cleanup(cli.DoctorFallsBackOn(fallback))
+	noClaudeOnPath(t)
 	labels := []string{"\U0001f468\u200d\U0001f469\u200d\U0001f467", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645"}
 	contents := fmt.Sprintf(`{"accounts":[{"configDir":"~/.claude","label":"%s"},{"configDir":"~/.claude-b","label":"%s"}],`+
 		`"projects":[{"path":"~/work","account":"Nope"}]}`, labels[0], labels[1])
@@ -351,7 +346,7 @@ func TestDoctor_PrintsLineSeparatorsInAFolderAsSpaces(t *testing.T) {
 // character in it, which the user cannot see.
 func TestDoctor_NamesTheInvisibleCharacterInALabel(t *testing.T) {
 	home := stopHome(t)
-	doctorFallsBackHere(t, home)
+	noClaudeOnPath(t)
 	path := filepath.Join(home, "config.json")
 	if err := os.WriteFile(path, []byte(refusedConfig(freePort(t))), 0o600); err != nil {
 		t.Fatal(err)
@@ -527,18 +522,18 @@ func TestDoctor_SaysWhatEndsAServePortServerWhileThePortIsTaken(t *testing.T) {
 // not the configured one: the config may name another.
 func TestDoctor_CallsAPortItGuessedTheDefault(t *testing.T) {
 	home, dir := sandbox(t, ownerSettings)
-	fallback := config.Defaults()
-	fallback.Port, fallback.ClaudePath = freePort(t), filepath.Join(home, "no-claude")
-	t.Cleanup(cli.DoctorFallsBackOn(fallback))
-	serveOnPort(t, fallback.Port, http.NotFound)
+	noClaudeOnPath(t)
+	port := freePort(t)
+	platform := config.Platform{Port: port, Paths: config.DefaultPaths}
+	serveOnPort(t, port, http.NotFound)
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"port": 4242,}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	got := run(t, "doctor", "--config-dir", dir)
+	got := runWith(t.Context(), platform, "doctor", "--config-dir", dir)
 
 	want := fmt.Sprintf("no Loadline server answers at %s; another program has the default port %d, and the config, which cannot be read, may name another: "+
-		"fix the config first, then run loadline doctor again", wire.BaseURL(fallback.Port), fallback.Port)
+		"fix the config first, then run loadline doctor again", wire.BaseURL(port), port)
 	if line := serverLine(t, got.stdout); got.code != 1 || line != want {
 		t.Errorf("doctor = %d, its line on the server:\n%s\nwant 1 and:\n%s", got.code, line, want)
 	}

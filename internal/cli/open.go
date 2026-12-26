@@ -33,6 +33,8 @@ const (
 // OpenOptions is what OpenDashboard needs.
 type OpenOptions struct {
 	Paths config.Paths
+	// DefaultPort is the platform's port, used when the config names none.
+	DefaultPort int
 	// Home is the user's home directory, which an account's configDir in
 	// the config may start from.
 	Home string
@@ -50,11 +52,11 @@ type OpenOptions struct {
 
 // runOpenCommand runs the open command for this process. It takes no
 // arguments.
-func runOpenCommand(ctx context.Context, args []string, stdio IO) int {
+func runOpenCommand(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	if code, ok := parseFlags(newFlagSet("open", stdio), args); !ok {
 		return code
 	}
-	paths, err := config.DefaultPaths()
+	paths, err := platform.Paths()
 	if err != nil {
 		return fail(stdio, err)
 	}
@@ -62,10 +64,7 @@ func runOpenCommand(ctx context.Context, args []string, stdio IO) int {
 	if err != nil {
 		return fail(stdio, fmt.Errorf("find this program's executable: %w", err))
 	}
-	// Without a home directory, Load refuses only a config that names a
-	// folder from home, and says so.
-	home, _ := os.UserHomeDir()
-	return OpenDashboard(ctx, OpenOptions{Paths: paths, Home: home, Exe: exe}, stdio)
+	return OpenDashboard(ctx, OpenOptions{Paths: paths, DefaultPort: platform.Port, Home: configHome(), Exe: exe}, stdio)
 }
 
 // OpenDashboard opens the dashboard in the configured browser, signed in by
@@ -76,7 +75,7 @@ func runOpenCommand(ctx context.Context, args []string, stdio IO) int {
 // port but does not answer yet, and when it cannot tell whether anything has
 // it, and then starts nothing.
 func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
-	cfg, err := loadConfigFile(o.Paths.ConfigFile, o.Home)
+	cfg, err := loadConfig(o.DefaultPort, o.Paths.ConfigFile, o.Home)
 	if err != nil {
 		return fail(stdio, err)
 	}

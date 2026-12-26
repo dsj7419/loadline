@@ -64,7 +64,7 @@ func TestInstall_InterruptedAtThePromptChangesNothing(t *testing.T) {
 		In:  interruptedAnswer{interrupt: interrupt, answer: strings.NewReader("y\n")},
 		Out: &stdout,
 		Err: &stderr,
-	})
+	}, cli.SealedPlatform)
 
 	want := "loadline: interrupted; nothing was installed, so run the command again\n"
 	if code != 1 || stderr.String() != want {
@@ -122,7 +122,7 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhatToRun(t *testing.T) {
 			}
 			var stderr bytes.Buffer
 
-			code := cli.Run(ctx, []string{"install", "--config-dir", dir, "--yes"}, cli.IO{In: strings.NewReader(""), Out: stdout, Err: &stderr})
+			code := cli.Run(ctx, []string{"install", "--config-dir", dir, "--yes"}, cli.IO{In: strings.NewReader(""), Out: stdout, Err: &stderr}, cli.SealedPlatform)
 
 			if want := interruptedBeforeHandOver(port); code != 1 || stderr.String() != want {
 				t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", code, stderr.String(), want)
@@ -172,7 +172,7 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhenAndWhereToOpen(t *testing.T
 			stdout := &interruptedAt{line: "Updated ", interrupt: interrupt}
 			var stderr bytes.Buffer
 
-			code := cli.Run(ctx, []string{"install", "--config-dir", dir, "--yes"}, cli.IO{In: strings.NewReader(""), Out: stdout, Err: &stderr})
+			code := cli.Run(ctx, []string{"install", "--config-dir", dir, "--yes"}, cli.IO{In: strings.NewReader(""), Out: stdout, Err: &stderr}, cli.SealedPlatform)
 
 			if code != 1 || stderr.String() != want {
 				t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", code, stderr.String(), want)
@@ -214,7 +214,7 @@ func TestInstall_InterruptedBeforeTheSettingsSaysWhenAndWhereToOpen(t *testing.T
 			stdout := &interruptedAt{line: "Installed ", interrupt: interrupt}
 			var stderr bytes.Buffer
 
-			code := cli.Run(ctx, []string{"install", "--config-dir", dir, "--yes"}, cli.IO{In: strings.NewReader(""), Out: stdout, Err: &stderr})
+			code := cli.Run(ctx, []string{"install", "--config-dir", dir, "--yes"}, cli.IO{In: strings.NewReader(""), Out: stdout, Err: &stderr}, cli.SealedPlatform)
 
 			if code != 1 || stderr.String() != want {
 				t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", code, stderr.String(), want)
@@ -243,7 +243,7 @@ func TestInstall_InterruptedWithNothingToInstallSaysWhatToRun(t *testing.T) {
 	interrupt()
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Run(ctx, []string{"install", "--config-dir", dir, "--yes"}, cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	code := cli.Run(ctx, []string{"install", "--config-dir", dir, "--yes"}, cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
 
 	if want := interruptedBeforeHandOver(port); code != 1 || stderr.String() != want {
 		t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", code, stderr.String(), want)
@@ -273,7 +273,7 @@ func TestInstall_RunAgainAfterAnInterruptFinishesTheUpgrade(t *testing.T) {
 			var stderr bytes.Buffer
 			code := cli.Run(ctx, []string{"install", "--config-dir", dir, "--yes"}, cli.IO{
 				In: strings.NewReader(""), Out: &interruptedAt{line: "Installed ", interrupt: interrupt}, Err: &stderr,
-			})
+			}, cli.SealedPlatform)
 			want := fmt.Sprintf("loadline: interrupted; the binary is in place; not changed: %s; run the command again; "+
 				"if that says nothing of a server and one runs on port %d, run loadline stop --port %d and then loadline open\n",
 				filepath.Join(dir, "settings.json"), old.port, old.port)

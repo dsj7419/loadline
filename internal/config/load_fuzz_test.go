@@ -124,7 +124,9 @@ func FuzzLoadAccountMap(f *testing.F) {
 // homeDir, breaks.
 func checkBounds(t *testing.T, cfg config.Config, homeDir string) {
 	t.Helper()
-	if config.ValidatePort(cfg.Port) != nil {
+	// Zero means the file named no port, which is left to the platform; any
+	// port the file did name is in range.
+	if cfg.Port != 0 && config.ValidatePort(cfg.Port) != nil {
 		t.Errorf("port %d is outside 1024-65535", cfg.Port)
 	}
 	if !slices.Contains([]config.OpenMode{config.OpenOncePerLogin, config.OpenAlways, config.OpenNever}, cfg.OpenOnStart) {

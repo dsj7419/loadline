@@ -55,7 +55,7 @@ func mustLoad(t *testing.T, contents string) config.Config {
 
 func TestDefaults(t *testing.T) {
 	want := config.Config{
-		Port:            8289,
+		// Port is left unset: main supplies the default through a Platform.
 		OpenOnStart:     config.OpenOncePerLogin,
 		Browser:         "auto",
 		AppWindow:       true,

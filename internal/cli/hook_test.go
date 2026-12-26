@@ -698,7 +698,7 @@ func TestRunHook_NeverWritesStdout(t *testing.T) {
 
 			code := cli.Run(context.Background(), []string{"hook", "--unexpected"}, cli.IO{
 				In: strings.NewReader(input), Out: &stdout, Err: &stderr,
-			})
+			}, cli.SealedPlatform)
 
 			if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 				t.Errorf("hook = %d with stdout %q and stderr %q, want 0 and nothing written", code, stdout.String(), stderr.String())
@@ -721,7 +721,7 @@ func TestRunHook_ExitsZeroWithoutItsDirectories(t *testing.T) {
 
 	code := cli.Run(context.Background(), []string{"hook"}, cli.IO{
 		In: strings.NewReader(hookInput(t, "Stop", 0)), Out: &stdout, Err: &stderr,
-	})
+	}, cli.SealedPlatform)
 
 	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("hook = %d with stdout %q and stderr %q, want 0 and nothing written", code, stdout.String(), stderr.String())

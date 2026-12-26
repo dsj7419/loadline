@@ -36,10 +36,16 @@ type editFlags struct {
 
 func addEditFlags(flags *flag.FlagSet) *editFlags {
 	f := &editFlags{}
-	flags.Var(&f.dirs, "config-dir", "edit `dir`/settings.json; repeat for several Claude Code config dirs (default ~/.claude)")
+	addConfigDirFlag(flags, &f.dirs, "edit")
 	flags.BoolVar(&f.dryRun, "dry-run", false, "show the changes and write nothing")
 	flags.BoolVar(&f.yes, "yes", false, "apply the changes without asking")
 	return f
+}
+
+// addConfigDirFlag declares --config-dir on flags, gathering each one into
+// dirs. verb begins its help, as in "check" or "edit".
+func addConfigDirFlag(flags *flag.FlagSet, dirs *configDirs, verb string) {
+	flags.Var(dirs, "config-dir", verb+" `dir`/settings.json; repeat for several Claude Code config dirs (default ~/.claude)")
 }
 
 // configDirs collects every --config-dir.
@@ -94,6 +100,19 @@ func isSet(flags *flag.FlagSet, name string) bool {
 	set := false
 	flags.Visit(func(f *flag.Flag) { set = set || f.Name == name })
 	return set
+}
+
+// checkPortFlag reports a usage error naming the command, and false, when an
+// explicit --port is not a valid port. Without --port, or with a valid one, it
+// returns true.
+func checkPortFlag(flags *flag.FlagSet, port int, stdio IO) (int, bool) {
+	if isSet(flags, "port") {
+		if err := config.ValidatePort(port); err != nil {
+			_, _ = fmt.Fprintf(stdio.Err, "loadline %s: --port: %v\n", flags.Name(), err)
+			return exitUsage, false
+		}
+	}
+	return exitOK, true
 }
 
 func isFile(path string) bool {

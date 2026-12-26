@@ -105,7 +105,7 @@ func TestEditingSettings_StopsAtAnInterruptBeforeTheNextFile(t *testing.T) {
 			var stderr bytes.Buffer
 			args := []string{tc.command, "--config-dir", first, "--config-dir", second}
 
-			code := cli.Run(ctx, args, cli.IO{In: stdin, Out: stdout, Err: &stderr})
+			code := cli.Run(ctx, args, cli.IO{In: stdin, Out: stdout, Err: &stderr}, cli.SealedPlatform)
 
 			if want := inWords(tc.says, first, second, port); code != 1 || stderr.String() != want {
 				t.Errorf("%s = %d, stderr:\n%s\nwant 1 and:\n%s", tc.command, code, stderr.String(), want)

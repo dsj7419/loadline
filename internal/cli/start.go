@@ -62,9 +62,9 @@ var (
 //
 // Every argument is claude's, -h too, and so are the standard streams. What
 // start itself has to say goes to stderr.
-func runStart(ctx context.Context, args []string, stdio IO) int {
+func runStart(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	say := func(text string) { _, _ = fmt.Fprintf(stdio.Err, "loadline: %s\n", termtext.Cell(text)) }
-	code, err := startClaude(ctx, args, say)
+	code, err := startClaude(ctx, platform, args, say)
 	if err != nil {
 		say(err.Error())
 	}
@@ -78,9 +78,9 @@ func runStart(ctx context.Context, args []string, stdio IO) int {
 // folders and claude can each be on a drive whose server is gone. So it goes on
 // by itself while startClaude also waits for a Ctrl+C. What such an interrupt
 // leaves behind needs no clean-up, because the process ends.
-func startClaude(ctx context.Context, args []string, say func(text string)) (int, error) {
+func startClaude(ctx context.Context, platform config.Platform, args []string, say func(text string)) (int, error) {
 	prepared := make(chan preparation, 1)
-	go func() { prepared <- prepareStart(args) }()
+	go func() { prepared <- prepareStart(platform, args) }()
 	var p preparation
 	select {
 	case <-ctx.Done():
@@ -128,13 +128,13 @@ func (p preparation) withConfigFile(err error) error {
 
 // prepareStart finds out how to run claude with args in the working folder. It
 // leaves what there is to say to startClaude, which may have stopped waiting.
-func prepareStart(args []string) preparation {
+func prepareStart(platform config.Platform, args []string) preparation {
 	var p preparation
 	home, err := absoluteHome()
 	if err != nil {
 		return p.refuse(exitRefused, err)
 	}
-	paths, err := config.DefaultPaths()
+	paths, err := platform.Paths()
 	if err != nil {
 		return p.refuse(exitRefused, err)
 	}

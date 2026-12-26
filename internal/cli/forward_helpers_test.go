@@ -78,10 +78,9 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	restore := cli.TrustFoldersFrom(root)
-	unsealConfig := cli.SealConfig(sealed.Defaults())
+	cli.SealedPlatform = sealed.Platform()
 	goleak.VerifyTestMain(m, goleak.Cleanup(func(code int) {
 		code = sealed.Finish(code)
-		unsealConfig()
 		restore()
 		_ = os.RemoveAll(root)
 		os.Exit(code)

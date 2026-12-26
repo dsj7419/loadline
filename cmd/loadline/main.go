@@ -9,7 +9,13 @@ import (
 	"syscall"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/config"
 )
+
+// defaultPort is the loopback port the dashboard and ingest endpoint listen
+// on. This is the one place in the product code that names it: main passes it,
+// with where Loadline keeps its files, to every command as a config.Platform.
+const defaultPort = 8289
 
 func main() {
 	os.Exit(run())
@@ -21,5 +27,6 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	return cli.Run(ctx, os.Args[1:], cli.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
+	platform := config.Platform{Port: defaultPort, Paths: config.DefaultPaths}
+	return cli.Run(ctx, os.Args[1:], cli.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}, platform)
 }

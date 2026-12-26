@@ -93,34 +93,12 @@ func TrustFoldersFrom(dir string) (restore func()) {
 	return func() { trustFrom = previous }
 }
 
-// SealConfig gives every command sealed's port wherever it would take the
-// default one: with no config file, with one that names no port or the default
-// one, and with one that cannot be loaded, for which it gives sealed whole. It
-// returns what undoes it.
-func SealConfig(sealed config.Config) (restore func()) {
-	load := loadConfigFile
-	loadConfigFile = func(path, home string) (config.Config, error) {
-		cfg, err := load(path, home)
-		if err == nil && cfg.Port == config.Defaults().Port {
-			cfg.Port = sealed.Port
-		}
-		return cfg, err
-	}
-	restoreDefault := DoctorFallsBackOn(sealed)
-	return func() {
-		loadConfigFile = load
-		restoreDefault()
-	}
-}
-
-// DoctorFallsBackOn makes cfg the config that the doctor, the hooks and the
-// status line use when they cannot load the config file, and returns what
-// undoes it.
-func DoctorFallsBackOn(cfg config.Config) (restore func()) {
-	previous := defaultConfig
-	defaultConfig = func() config.Config { return cfg }
-	return func() { defaultConfig = previous }
-}
+// SealedPlatform is the platform the suite's TestMain installs: the sealed
+// config's port, which nothing listens on, and the paths under the seal. Tests
+// pass it to a command so that one forgetting its config reaches the sealed
+// port, never a developer's own. Tests that run a command with their own home leave
+// Paths at config.DefaultPaths, which follows their LOADLINE_HOME.
+var SealedPlatform config.Platform
 
 // FailAsideHousekeeping makes finding and removing the binaries earlier
 // upgrades moved aside fail with err, besides doing their work, for the rest

@@ -119,7 +119,7 @@ func runRealServeInBackground(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = cli.RunServe(ctx, []string{"--no-open"}, cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard})
+		_ = cli.RunServe(ctx, []string{"--no-open"}, cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -708,6 +708,7 @@ func TestTokenRotate_ChangesWhatItCanAndReportsTheRest(t *testing.T) {
 		breakFirst func(t *testing.T, dir string)
 		reason     string
 		cause      bool // the reason ends in ": <OS cause>"
+		noFile     bool // the dir holds no settings file, and none is made
 	}{
 		"not valid JSON": {
 			breakFirst: func(t *testing.T, dir string) {
@@ -732,6 +733,11 @@ func TestTokenRotate_ChangesWhatItCanAndReportsTheRest(t *testing.T) {
 				writeSettings(t, dir, `{"model":"opus"}`)
 			},
 			reason: "it holds no header with this installation's token",
+		},
+		"no settings file in the dir": {
+			breakFirst: func(t *testing.T, _ string) { t.Helper() },
+			reason:     "it holds no header with this installation's token",
+			noFile:     true,
 		},
 		"cannot be written": {
 			breakFirst: func(t *testing.T, dir string) {
@@ -786,6 +792,11 @@ func TestTokenRotate_ChangesWhatItCanAndReportsTheRest(t *testing.T) {
 			if n := strings.Count(line, firstFile); n != 1 {
 				t.Errorf("stderr line %q names the file %d times, want once", line, n)
 			}
+			if tc.noFile {
+				if _, err := os.Stat(firstFile); !os.IsNotExist(err) {
+					t.Errorf("rotate left a settings file at %s (err %v), want none where the dir held none", firstFile, err)
+				}
+			}
 			if !strings.Contains(got.stderr, "run loadline install with the same --config-dir flags to finish") {
 				t.Errorf("stderr %q lacks the install hint", got.stderr)
 			}
@@ -816,7 +827,7 @@ func TestTokenRotate_PrintsLeftBehindFilesWhenStdoutFails(t *testing.T) {
 		In:  strings.NewReader(""),
 		Out: failingWriter{},
 		Err: &stderr,
-	})
+	}, cli.SealedPlatform)
 
 	if code != 1 {
 		t.Fatalf("token rotate = %d, stderr %q; want 1", code, stderr.String())

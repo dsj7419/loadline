@@ -23,13 +23,13 @@ var hookSendTimeout = 300 * time.Millisecond
 const sessionStart = "SessionStart"
 
 // runHookCommand runs the hook command for this process.
-func runHookCommand(ctx context.Context, stdio IO) int {
-	paths, err := config.DefaultPaths()
+func runHookCommand(ctx context.Context, stdio IO, platform config.Platform) int {
+	paths, err := platform.Paths()
 	if err != nil {
 		return exitOK
 	}
 	env := processEnv()
-	return RunHook(ctx, stdio.In, env, paths, loadConfig(paths, env.Home))
+	return RunHook(ctx, stdio.In, env, paths, configOrDefaults(platform, paths.ConfigFile, env.Home))
 }
 
 // RunHook forwards the Claude Code hook event on in to the server and

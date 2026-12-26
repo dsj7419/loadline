@@ -449,7 +449,7 @@ func TestInstall_HandsTheServerOverWhenRunAgainAfterTheSettingsChanged(t *testin
 		In:  &editingAnswer{path: filepath.Join(dir, "settings.json"), settings: `{"model": "sonnet"}`},
 		Out: &stdout,
 		Err: &stderr,
-	})
+	}, cli.SealedPlatform)
 	if code != 1 || !strings.Contains(stderr.String(), "run the command again") || old.stopsAsked() != 0 || len(starts.started()) != 0 {
 		t.Fatalf("the first install = %d, stderr %q, and asked the old server to stop %d times; want 1, to be run again, and never",
 			code, stderr.String(), old.stopsAsked())

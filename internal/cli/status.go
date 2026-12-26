@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -33,11 +32,11 @@ const (
 
 // runStatusCommand runs the status command for this process. It takes no
 // arguments.
-func runStatusCommand(ctx context.Context, args []string, stdio IO) int {
+func runStatusCommand(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
 	if code, ok := parseFlags(newFlagSet("status", stdio), args); !ok {
 		return code
 	}
-	return RunStatus(ctx, stdio)
+	return RunStatus(ctx, stdio, platform)
 }
 
 // RunStatus prints the accounts and sessions the running server sees, as a
@@ -45,15 +44,12 @@ func runStatusCommand(ctx context.Context, args []string, stdio IO) int {
 // configured port. When something has it but is no Loadline server, or does
 // not answer in time, or when it cannot tell, it exits 1 and says that
 // instead.
-func RunStatus(ctx context.Context, stdio IO) int {
-	paths, err := config.DefaultPaths()
+func RunStatus(ctx context.Context, stdio IO, platform config.Platform) int {
+	paths, err := platform.Paths()
 	if err != nil {
 		return fail(stdio, err)
 	}
-	// Without a home directory, Load refuses only a config that names a
-	// folder from home, and says so.
-	home, _ := os.UserHomeDir()
-	cfg, err := loadConfigFile(paths.ConfigFile, home)
+	cfg, err := loadServerConfig(platform, paths)
 	if err != nil {
 		return fail(stdio, err)
 	}

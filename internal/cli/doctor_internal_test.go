@@ -33,9 +33,9 @@ func TestDoctorConfig_FallsBackOnABadFile(t *testing.T) {
 		t.Fatal("the config loads; want it refused")
 	}
 
-	cfg, checks := doctorConfig(path, "")
+	cfg, checks := doctorConfig(SealedPlatform, path, "")
 
-	if want := defaultConfig(); !reflect.DeepEqual(cfg, want) {
+	if want := SealedPlatform.Defaults(); !reflect.DeepEqual(cfg, want) {
 		t.Errorf("config = %+v, want the fallback %+v", cfg, want)
 	}
 	want := []doctor.Check{{
@@ -61,7 +61,7 @@ func TestDoctorConfig_UsesAGoodFileOrTheDefaultsWithoutOne(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg, checks := doctorConfig(tt.path, "")
+			cfg, checks := doctorConfig(SealedPlatform, tt.path, "")
 
 			if !reflect.DeepEqual(cfg, tt.want) || len(checks) != 0 {
 				t.Errorf("doctorConfig = %+v, %+v; want %+v and no check", cfg, checks, tt.want)
@@ -87,18 +87,12 @@ func closedPort(t *testing.T) int {
 	return addr.Port
 }
 
-// setDoctorFallback replaces the config the doctor falls back to for the
-// rest of the test.
-func setDoctorFallback(t *testing.T, cfg config.Config) {
-	t.Helper()
-	previous := defaultConfig
-	defaultConfig = func() config.Config { return cfg }
-	t.Cleanup(func() { defaultConfig = previous })
-}
-
 func TestDoctor_ABadConfigFailsAndTheOtherChecksUseTheFallback(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("LOADLINE_HOME", home)
+	// No claude on PATH: the fallback names none, so the claude check finds
+	// none and runs no stand-in, as a run with the real claude gone would.
+	t.Setenv("PATH", t.TempDir())
 	configFile := filepath.Join(home, "config.json")
 	if err := os.WriteFile(configFile, []byte(`{"theme": "dark"}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -112,18 +106,15 @@ func TestDoctor_ABadConfigFailsAndTheOtherChecksUseTheFallback(t *testing.T) {
 	if loadErr == nil {
 		t.Fatal("the config loads; want it refused")
 	}
-	// The defaults with a port nothing listens on and a claude that is not
-	// there, so the run touches no real server and no real claude.
-	fallback := config.Defaults()
-	fallback.Port = closedPort(t)
-	fallback.ClaudePath = filepath.Join(home, "no-claude")
-	setDoctorFallback(t, fallback)
+	// A platform on a port nothing listens on, so the run touches no real
+	// server; its files follow LOADLINE_HOME to the private home above.
+	platform := config.Platform{Port: closedPort(t), Paths: config.DefaultPaths}
 	dir := t.TempDir()
 	var stdout, stderr bytes.Buffer
 
-	code := Run(t.Context(), []string{"doctor", "--config-dir", dir}, IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	code := Run(t.Context(), []string{"doctor", "--config-dir", dir}, IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, platform)
 
-	url := wire.BaseURL(fallback.Port)
+	url := wire.BaseURL(platform.Port)
 	want := "" +
 		"✖ config: " + loadErr.Error() + "; the checks below use the defaults\n" +
 		"✖ claude: not found; install Claude Code, or set claudePath in the Loadline config\n" +

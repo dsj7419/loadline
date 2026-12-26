@@ -11,11 +11,40 @@ import (
 )
 
 // configFile is what a config file may hold. Its lists are read apart from
-// the rest of Config, each as a whole.
+// the rest of Config, each as a whole. port shadows Config.Port so that parse
+// can tell a file that names no port from one that names port 0.
 type configFile struct {
 	Config
-	Accounts accountList `json:"accounts"`
-	Projects projectList `json:"projects"`
+	Port     optionalPort `json:"port"`
+	Accounts accountList  `json:"accounts"`
+	Projects projectList  `json:"projects"`
+}
+
+// optionalPort is a port that remembers whether the file set it, so that a
+// file naming no port can leave it to the platform while a file naming port 0
+// is still refused. Like the decoder's handling of a scalar, null is a no-op
+// that keeps the last value, so of a key written more than once the last one
+// that is not null counts.
+type optionalPort struct {
+	value int
+	set   bool
+}
+
+func (p *optionalPort) UnmarshalJSON(data []byte) error {
+	if string(data) == "null" {
+		return nil
+	}
+	if err := json.Unmarshal(data, &p.value); err != nil {
+		// Name the key, as the decoder does for a field it reads itself, so a
+		// wrong type reads "port: ..." like every other key's error.
+		var wrong *json.UnmarshalTypeError
+		if errors.As(err, &wrong) {
+			wrong.Field = "port"
+		}
+		return err
+	}
+	p.set = true
+	return nil
 }
 
 // accountMapFile is the part of a config file that LoadAccountMap reads.
