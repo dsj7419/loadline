@@ -33,6 +33,24 @@ const timeVerbs: Readonly<Record<SessionState, { readonly verb: string; readonly
   unrecognised: { verb: 'in this state', finished: false },
 };
 
+// The wire name of the tool Claude asks a question with. The page names it a
+// question rather than showing the raw tool, which carries none of the text.
+const questionTool = 'AskUserQuestion';
+
+/**
+ * What a session that needs the user is waiting on: the tool it asks about
+ * (Edit), a question when it asks one, or the wait reason when it names no
+ * tool. Empty when it can name nothing — the row then shows only how long it
+ * has waited, with no invented placeholder. The tool is the server's or an MCP
+ * server's own text, so whoever shows it must render it as plain text.
+ */
+export function waitingOn(session: SessionView): string {
+  if (session.waitTool === questionTool) {
+    return 'a question';
+  }
+  return session.waitTool !== '' ? session.waitTool : session.waitReason;
+}
+
 const idLength = 8;
 
 /** What the page calls a session: its name, or the start of its ID. */
@@ -67,9 +85,10 @@ export function contextLeftText(left: number): string | null {
 }
 
 /**
- * How long the session has been in its state: waiting 1m 12s (permission
- * prompt), working 4m 2s, or parked 20m ago. A browser clock behind the
- * server's counts no time.
+ * How long the session has been in its state: waiting 1m 12s (Edit), working
+ * 4m 2s, or parked 20m ago. A waiting session names what it waits on and
+ * counts from its latest prompt; a browser clock behind the server's counts no
+ * time.
  */
 export function timeInState(session: SessionView, now: Date): string {
   const { verb, finished } = timeVerbs[session.state];
@@ -77,11 +96,18 @@ export function timeInState(session: SessionView, now: Date): string {
     return `${verb} ${formatRelative(session.stateAt, now)}`;
   }
   const elapsed = formatDuration(elapsedSince(session, now));
-  const reason = session.state === 'needs_you' && session.waitReason !== '' ? ` (${session.waitReason})` : '';
-  return `${verb} ${elapsed}${reason}`;
+  const on = session.state === 'needs_you' ? waitingOn(session) : '';
+  const note = on !== '' ? ` (${on})` : '';
+  return `${verb} ${elapsed}${note}`;
 }
 
+// How long the session has been where the time counts from: since its latest
+// prompt for one that needs the user, or since it entered its state. After a
+// restart a waiting session has no prompt time, so it falls back to the state.
 function elapsedSince(session: SessionView, now: Date): number {
+  if (session.state === 'needs_you' && session.waitSince !== null) {
+    return Math.max(0, now.getTime() - Date.parse(session.waitSince));
+  }
   const waited = needsYouSince(session, now);
   if (waited !== null) {
     return waited;

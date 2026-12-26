@@ -2,7 +2,7 @@ import type { ReadonlySignal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
 import { useId, useLayoutEffect, useRef } from 'preact/hooks';
 import type { SessionKind, SessionView } from '../api/types';
-import { contextLeftText, modelText, sessionTitle, timeInState } from '../model/describe';
+import { contextLeftText, modelText, sessionTitle, timeInState, waitingOn } from '../model/describe';
 import { formatPct, formatRelative, formatTokens, formatUSD, formatWhen } from '../model/format';
 import { modelLabel } from '../model/models';
 import { StateTag } from './StateTag';
@@ -66,6 +66,9 @@ export function DetailPanel({ session, now, stale, notice, onClose }: DetailPane
   const at = now.value;
   const { model, effort } = modelText(session);
   const contextLeft = contextLeftText(session.contextLeft);
+  // The tool's name is the server's or an MCP server's own text, so it goes in
+  // as a plain text child that Preact escapes, never as markup.
+  const waitsOn = session.state === 'needs_you' ? waitingOn(session) : '';
   return (
     <div class="overlay">
       <div class="backdrop" onClick={onClose} />
@@ -94,6 +97,7 @@ export function DetailPanel({ session, now, stale, notice, onClose }: DetailPane
         </header>
 
         <dl class="facts">
+          {waitsOn !== '' && <Fact term="Waiting on">{waitsOn}</Fact>}
           <Fact term="Account">{session.account}</Fact>
           <Fact term="Model">
             {model}
