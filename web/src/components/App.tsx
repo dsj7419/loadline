@@ -16,6 +16,7 @@ import { Header, type LinkStatus } from './Header';
 import { ModelsBar, type Range } from './ModelsBar';
 import { Notice, UpdateNotice } from './Notice';
 import { browserNotifications, browserOptIn, createNotifier, optInKey, type NotificationApi } from './Notifier';
+import { followOtherTabs } from './otherTabs';
 import { useKeepRowFocus, useReturnFocus } from './rowFocus';
 import { SessionGroup } from './SessionGroup';
 import { useDismissed } from './useDismissed';
@@ -92,20 +93,7 @@ export function App({
     return api === null ? null : createNotifier(api, browserOptIn());
   }, [notifications]);
 
-  useEffect(() => {
-    if (notifier === null) {
-      return;
-    }
-    // Another tab changed the notification choice; a key of null stands for
-    // storage that was cleared as a whole.
-    const follow = ({ key }: StorageEvent): void => {
-      if (key === null || key === optInKey) {
-        notifier.sync();
-      }
-    };
-    window.addEventListener('storage', follow);
-    return () => window.removeEventListener('storage', follow);
-  }, [notifier]);
+  useEffect(() => (notifier === null ? undefined : followOtherTabs(optInKey, notifier.sync)), [notifier]);
 
   useEffect(
     () =>

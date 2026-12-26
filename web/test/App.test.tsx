@@ -779,6 +779,23 @@ describe('App', () => {
     expect(toggle().getAttribute('aria-pressed')).toBe('false');
   });
 
+  it('turns notifications off when another tab clears storage, and not for a key of something else', async () => {
+    const user = userEvent.setup();
+    renderApp({ notifications: fakeNotifications('granted').api });
+    const toggle = () => screen.getByRole('button', { name: /notifications/i });
+    await user.click(toggle());
+
+    localStorage.clear();
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: 'another-key' }));
+    });
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    });
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+  });
+
   it('does not notify of alerts already showing when another tab turns notifications on', () => {
     const notifications = fakeNotifications('granted');
     const { send } = renderApp({ notifications: notifications.api });

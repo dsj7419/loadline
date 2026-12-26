@@ -18,7 +18,7 @@ const linkText: Readonly<Record<LinkStatus, string>> = {
 
 type HeaderProps = {
   readonly status: LinkStatus;
-  /** A number to show; 'pending' or 'behind' show no count. */
+  /** Shown when it is a number. */
   readonly alertCount: AlertCount;
   /** Null in a browser without notifications, which then shows no toggle. */
   readonly notifier: Notifier | null;

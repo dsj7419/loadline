@@ -74,10 +74,8 @@ export type Notifier = {
    */
   readonly toggle: () => Promise<void>;
   /**
-   * Takes on the stored choice another tab made. It never asks the browser for
-   * permission, so a tab turning notifications on does not prompt the others,
-   * and it leaves the baseline of known alerts alone, so a synced choice never
-   * re-alerts about alerts already showing.
+   * Takes on the choice another tab stored. It never asks for permission, which
+   * takes a click, nor notifies of alerts that are already showing.
    */
   readonly sync: () => void;
   /** Hears each view's alerts, and notifies of those that are new while on. */

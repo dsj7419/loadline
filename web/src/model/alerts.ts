@@ -1,15 +1,10 @@
 /**
- * The alert count the page shows, or why it shows none: 'pending' before the
- * first view has arrived, and 'behind' once the page has fallen behind the
- * server and can no longer say how many alerts there are.
+ * How many alerts there are, or why the page cannot tell: 'pending' before the
+ * first view, and 'behind' while it is behind the server.
  */
 export type AlertCount = number | 'pending' | 'behind';
 
-/**
- * The page title, led by the number of current alerts when there are any:
- * (2) Loadline. It is the plain name before the first view, and says the page
- * is not updating once it has fallen behind the server.
- */
+/** The page title, led by the number of alerts when there are any: (2) Loadline. */
 export function alertTitle(count: AlertCount): string {
   if (count === 'behind') {
     return 'Not updating · Loadline';
