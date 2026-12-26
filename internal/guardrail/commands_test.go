@@ -181,9 +181,9 @@ type cliFile struct {
 	name string
 	// imports are the names the file's imports go by.
 	imports map[string]bool
-	// usage says how the file can reach usage: with a package that it imports,
-	// or with the token that has the running server answer. It is empty when the
-	// file does neither.
+	// usage says how the file can reach usage: a package it imports that leads to
+	// it, internal/token now among them because holding the token can ask the
+	// running server. It is empty when no import of the file does.
 	usage string
 }
 
@@ -215,9 +215,6 @@ func indexDecls(files map[string]*ast.File, taint map[string]bool) declIndex {
 			if pkg := unquoted(spec.Path); taint[pkg] {
 				file.usage = "imports " + short(pkg)
 			}
-		}
-		if reader := tokenReader(files[name]); reader != "" && file.usage == "" {
-			file.usage = "reads the server's token with " + reader
 		}
 		runsFirst := func(d *decl) {
 			if file.usage == "" {
@@ -254,28 +251,6 @@ func indexDecls(files map[string]*ast.File, taint map[string]bool) declIndex {
 		}
 	}
 	return index
-}
-
-// tokenReader returns the function of package token that file takes to read the
-// running server's token, or nothing.
-func tokenReader(file *ast.File) string {
-	pkg, reader := "", ""
-	for _, spec := range file.Imports {
-		if unquoted(spec.Path) == module+"internal/token" {
-			pkg = importName(spec)
-		}
-	}
-	ast.Inspect(file, func(n ast.Node) bool {
-		use, ok := n.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		if of, ok := use.X.(*ast.Ident); ok && of.Name == pkg && (use.Sel.Name == "Read" || use.Sel.Name == "Ensure") {
-			reader = "token." + use.Sel.Name
-		}
-		return true
-	})
-	return reader
 }
 
 // importName is the name an import goes by: its own, or the last part of the

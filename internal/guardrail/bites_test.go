@@ -168,6 +168,18 @@ func TestImportProblems_CatchesAPathThroughServerctl(t *testing.T) {
 	wantProblem(t, got, "internal/x > internal/serverctl > internal/forward")
 }
 
+// Reading the stored token lets a package ask the running server for usage.
+// Whoever imports internal/token may not for that reason alone.
+func TestImportProblems_CatchesAReaderOfTheToken(t *testing.T) {
+	const token = module + "internal/token"
+	deps := maps.Clone(packageGraphs(t)[builds[0]])
+	deps[packageX] = append([]string{token}, deps[token]...)
+
+	got := importProblems(deps, mayReachUsage)
+
+	wantProblem(t, got, "internal/x > internal/token")
+}
+
 func TestImportProblems_CatchesNetHTTP(t *testing.T) {
 	deps := map[string][]string{
 		packageX:            {"net/http/httputil", "net/http", "net"},
@@ -448,28 +460,27 @@ func TestCLIProblems_CatchesACommandThatControlsTheServer(t *testing.T) {
 	wantProblem(t, got, "start", "runStart > restart", "restart.go", "imports internal/serverctl")
 }
 
-// The running server answers whoever has its token, and package config, which
-// reads it, has the accounts too.
+// The running server answers whoever has its token. A command that reaches the
+// package which holds it can ask the server, here through Rotate, which returns
+// a fresh token; reaching the package at all is the violation.
 func TestCLIProblems_CatchesACommandThatReadsTheToken(t *testing.T) {
-	for _, reader := range []string{"Read", "Ensure"} {
-		got := cliProblemsOf(cliWithHole(t, map[string]string{
-			"start.go": `package cli
+	got := cliProblemsOf(cliWithHole(t, map[string]string{
+		"start.go": `package cli
 
-			func runStart([]string) int { return greet() }`,
-			"greet.go": `package cli
+		func runStart([]string) int { return greet() }`,
+		"greet.go": `package cli
 
-			import settings "github.com/dsj7419/loadline/internal/token"
+		import settings "github.com/dsj7419/loadline/internal/token"
 
-			func greet() int {
-				token, _ := settings.` + reader + `("token")
-				return len(token)
-			}`,
-		}), nil, nil)
+		func greet() int {
+			token, _ := settings.Rotate("token")
+			return len(token)
+		}`,
+	}), nil, nil)
 
-		wantProblem(t, got, "start", "runStart > greet", "greet.go", "token."+reader)
-		if len(got) != 1 {
-			t.Errorf("problems %q, want the one for start", got)
-		}
+	wantProblem(t, got, "start", "runStart > greet", "greet.go", "imports internal/token")
+	if len(got) != 1 {
+		t.Errorf("problems %q, want the one for start", got)
 	}
 }
 
