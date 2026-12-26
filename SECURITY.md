@@ -17,6 +17,15 @@ costs and states), the ingest token, and the edits it made to Claude Code's sett
 prompts, responses, tool input or output, file contents or credentials, so none of that can leak
 through it.
 
+There is one exception. `loadline accounts add` takes the MCP servers, which can hold keys and
+tokens, out of the main account's `.claude.json`. Before and after it copies them, it also reads the
+new account's own `.claude.json`, to see which of them are there. It keeps nothing else of the two
+files and writes neither. It gives each server to `claude` on its standard input, and not as an
+argument or a variable, which other programs could see. It writes none of them to a file or a log,
+and shows only their names. `claude` keeps them in the new account's own `.claude.json`, and they
+stay there after `loadline accounts remove`: when you replace a key, replace it there too. With
+`--no-mcp`, Loadline reads neither file.
+
 What it defends against:
 
 - **Web pages in your browser.** Any page can send requests to `127.0.0.1`. The server refuses a
@@ -207,11 +216,23 @@ What it defends against:
   change saved in the instant between their last check and the replacement is still overwritten, and
   an edit that had to wait for a program to let go of the file can overwrite, or be overwritten by,
   what that program saves.
+- **Losing files through an account's links.** `loadline accounts add` puts a link only where
+  nothing is, or an empty folder, and writes no file over another. It edits only the account's
+  `settings.json` and `config.json`, in the way that install edits settings and with the same
+  limits. It sets how long the account keeps transcripts before it links any. `loadline accounts
+  remove` removes a link itself and never what it leads to, removes a launcher only if it runs the
+  lines that Loadline writes, and deletes no folder.
 
 ## Out of scope, and known limits
 
 - **Processes running as you, or as an administrator.** They can read the token, the settings and
   the history, and can do anything Loadline can. Loadline does not try to defend against them.
+- **Arguments of the `claude-NAME.cmd` launchers.** On Windows, cmd.exe reads the arguments of a
+  batch file a second time. So `claude-work a^&rest` runs `rest`, and where another program starts
+  the launcher, the name of a variable between percent signs in an argument is replaced by its
+  value. npm's `claude.cmd` has the same limit. Give such a text to `claude` on its standard input,
+  or type it in a session. The `claude-NAME` script for Git Bash, and the one on macOS and Linux,
+  pass every argument on as it is.
 - **A process that takes Loadline's port first.** A local process that binds `127.0.0.1:<port>`
   before Loadline starts, such as one run by another user on a shared computer, receives what the
   hooks, status lines and OpenTelemetry exporter send: the ingest token and session metadata, never

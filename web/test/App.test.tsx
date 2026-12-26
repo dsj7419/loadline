@@ -233,6 +233,17 @@ describe('App', () => {
     expect(dialog.textContent).toContain('46m ago');
   });
 
+  it('names what a waiting session is waiting on in the detail panel', async () => {
+    const user = userEvent.setup();
+    const { send } = renderApp();
+    send(viewOf({ sessions: [sessionOf({ ...waiting, waitTool: 'Edit' })] }));
+    await user.click(screen.getByRole('button', { name: /copper-lantern/ }));
+
+    const dialog = screen.getByRole('dialog');
+    const term = within(dialog).getByText('Waiting on');
+    expect(term.nextElementSibling?.textContent).toBe('Edit');
+  });
+
   it('puts the alert count in the title and the favicon', () => {
     const { send, drawFavicon } = renderApp();
     send(

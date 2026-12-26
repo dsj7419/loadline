@@ -963,7 +963,7 @@ func TestPlanMCP_NamesOnly(t *testing.T) {
 }
 
 func TestApply_LeavesMCPServersToClaude(t *testing.T) {
-	applied, err := Apply(PlanMCP(servers("harbor"), nil))
+	applied, err := Apply(t.Context(), PlanMCP(servers("harbor"), nil))
 
 	if want := "MCP server harbor is copied by CopyMCPServers, not by Apply"; err == nil || err.Error() != want || len(applied.Steps) != 0 {
 		t.Errorf("Apply = %+v, %v; want no step and %s", applied, err, want)

@@ -57,6 +57,11 @@ func TestStep_String(t *testing.T) {
 		{Step{Op: MoveAside, Path: at(historyFile), Target: at(firstBackup + "-*")}, "moved    history.jsonl to " + firstBackup + "-*"},
 		{Step{Op: WriteNew, Path: at(historyFile)}, "created  " + at(historyFile)},
 		{Step{Op: WriteNew, Path: at(memoryFile)}, "created  CLAUDE.md (imports ~/.claude/CLAUDE.md)"},
+		{Step{Op: KeepDays, Path: at(settingsName), Content: []byte("365")}, "set      cleanupPeriodDays to 365 in settings.json"},
+		{Step{Op: KeepDays, Path: at(settingsName), Content: []byte("365"), Was: "20"}, "set      cleanupPeriodDays to 365 in settings.json (was 20)"},
+		{Step{Op: RemoveLink, Path: at("skills"), Target: at("main")}, "unlinked skills"},
+		{Step{Op: RemoveName, Path: at(historyFile), Shared: at("main")}, "unlinked history.jsonl"},
+		{Step{Op: RemoveFile, Path: at("claude-b")}, "removed  " + at("claude-b")},
 		{Step{}, "unknown step 0"},
 	} {
 		if got := tt.step.String(); got != tt.want {
@@ -991,9 +996,8 @@ func TestPlan_ChangesNothing(t *testing.T) {
 	}
 }
 
-// Nothing is asked about the sign-in or the settings, and no step names them.
-// Only whether the shared settings are there is asked, because the launchers
-// name that file. Nobody reads it.
+// Nothing is asked about the sign-in, and no step names it. The settings are
+// read, for how long they keep transcripts.
 func TestPlan_HasNothingToDoWithTheSignIn(t *testing.T) {
 	for _, unshared := range []bool{true, false} {
 		f, l := fakeHome(t)
@@ -1017,7 +1021,7 @@ func TestPlan_HasNothingToDoWithTheSignIn(t *testing.T) {
 			t.Fatalf("Plan = %+v, and asked about %d paths; want steps", setup, len(f.asked))
 		}
 		for path := range f.asked {
-			if slices.Contains(signInFiles, filepath.Base(path)) && path != filepath.Join(l.Main, settingsName) {
+			if slices.Contains(signInFiles, filepath.Base(path)) {
 				t.Errorf("something was asked about %s", path)
 			}
 		}

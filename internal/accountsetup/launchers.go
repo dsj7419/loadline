@@ -75,7 +75,7 @@ func Launchers(l Layout) []Launcher {
 	}
 	launcher := func(kind LauncherKind, extension, text string) Launcher {
 		content := strings.NewReplacer("NAME", l.Name, "UPPER", strings.ToUpper(l.Name)).Replace(text)
-		return Launcher{Kind: kind, Path: filepath.Join(l.Bin, l.launcherName()+extension), Content: []byte(content), Mode: launcherMode}
+		return Launcher{Kind: kind, Path: filepath.Join(l.Bin, l.LauncherName()+extension), Content: []byte(content), Mode: launcherMode}
 	}
 	if !l.Windows {
 		return []Launcher{launcher(ShLauncher, "", unixText)}
@@ -83,8 +83,8 @@ func Launchers(l Layout) []Launcher {
 	return []Launcher{launcher(CmdLauncher, ".cmd", cmdText), launcher(ShLauncher, "", gitBashText)}
 }
 
-// launcherName is the command that people type for the account.
-func (l Layout) launcherName() string { return "claude-" + l.Name }
+// LauncherName is the command that people type for the account.
+func (l Layout) LauncherName() string { return "claude-" + l.Name }
 
 // SameLauncher reports whether the launchers existing and want, both of kind,
 // run the same lines. Only comments may differ, and only those that certainly do
@@ -98,7 +98,27 @@ func (l Layout) launcherName() string { return "claude-" + l.Name }
 // launchers that people made before Loadline did. Any other path is another
 // line.
 func SameLauncher(kind LauncherKind, existing, want []byte) bool {
-	return slices.Equal(linesThatRun(kind, existing), linesThatRun(kind, want))
+	runs, _ := launcherLines(kind, existing)
+	wanted, _ := launcherLines(kind, want)
+	return slices.Equal(runs, wanted)
+}
+
+// olderComments are those of the launchers that people made before Loadline did.
+var olderComments = []string{
+	"rem Starts Claude Code with the second account.",
+	"rem Skills, plugins and history are the first account's, through links.",
+	"# Starts Claude Code with the second account, in Git Bash.",
+}
+
+// hasNoOtherComment reports whether existing is the SameLauncher as want and has
+// no comment but those of want and the olderComments. Another one can be a note
+// that somebody wants to keep.
+func hasNoOtherComment(kind LauncherKind, existing, want []byte) bool {
+	_, comments := launcherLines(kind, existing)
+	_, known := launcherLines(kind, want)
+	known = append(known, olderComments...)
+	return SameLauncher(kind, existing, want) &&
+		!slices.ContainsFunc(comments, func(comment string) bool { return !slices.Contains(known, comment) })
 }
 
 // byFullPath puts the full path of claude in the place of the older form.
@@ -110,23 +130,25 @@ var byFullPath = map[LauncherKind]*strings.Replacer{
 	),
 }
 
-// linesThatRun returns the lines of a launcher without the comments that do
-// nothing, and with claude by its full path. The first line always counts: that
-// of a script names the shell, and before the first of a batch file cmd.exe
-// shows every line that it reads.
-func linesThatRun(kind LauncherKind, content []byte) []string {
+// launcherLines returns the lines of a launcher that run, with claude by its full
+// path, and the comments, which do nothing. The first line always runs: that of a
+// script names the shell, and before the first of a batch file cmd.exe shows every
+// line that it reads.
+func launcherLines(kind LauncherKind, content []byte) (run, comments []string) {
 	isComment := isShComment
 	if kind == CmdLauncher {
 		isComment = isCmdComment
 	}
 	lines := strings.Split(string(content), "\n")
-	run := []string{lines[0]}
+	run = []string{lines[0]}
 	for _, line := range lines[1:] {
-		if !isComment(line) {
+		if isComment(line) {
+			comments = append(comments, strings.TrimSuffix(line, "\r"))
+		} else {
 			run = append(run, byFullPath[kind].Replace(line))
 		}
 	}
-	return run
+	return run, comments
 }
 
 // isShComment reports whether line is a comment that sh does nothing with. With
@@ -162,8 +184,8 @@ func isCmdComment(line string) bool {
 // set up: people can start claude on the account without them.
 func (p *planner) launchers() {
 	if p.Bin == "" {
-		p.setup.Notes = append(p.setup.Notes, "No "+p.launcherName()+" launchers: Claude Code's native install is not in ~/.local/bin. "+
-			"Run this account with loadline start in a folder assigned to it, or set LOADLINE_ACCOUNT to its label and run loadline start.")
+		p.note("No %s launchers: Claude Code's native install is not in ~/.local/bin. "+
+			"Run this account with loadline start in a folder assigned to it, or set LOADLINE_ACCOUNT to its label and run loadline start.", p.LauncherName())
 		return
 	}
 	used := false
@@ -173,7 +195,7 @@ func (p *planner) launchers() {
 	settings := filepath.Join(p.Main, settingsFile)
 	if _, err := p.fsys.Follow(settings); used && errors.Is(err, fs.ErrNotExist) {
 		p.warn("%s cannot be found, and the %s launchers need it: they give it to claude with --settings. "+
-			"Bring it back, or make one that holds {}.", settings, p.launcherName())
+			"Bring it back, or make one that holds {}.", settings, p.LauncherName())
 	}
 }
 

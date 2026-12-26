@@ -90,6 +90,17 @@ func parseFlags(flags *flag.FlagSet, args []string) (int, bool) {
 	return exitOK, true
 }
 
+func isSet(flags *flag.FlagSet, name string) bool {
+	set := false
+	flags.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
+func isFile(path string) bool {
+	info, err := os.Stat(filepath.Clean(path))
+	return err == nil && !info.IsDir()
+}
+
 // settingsFiles returns the settings.json in each config dir, or in ~/.claude
 // when none is given, once each however the dir is spelled. Each dir must
 // exist: a missing one is more likely a typo than an account.
@@ -215,7 +226,7 @@ func review(out *printer, stdio IO, edits []settingsEdit, o reviewOptions) (int,
 		return exitOK, true
 	}
 
-	yes, err := confirm(out, stdio.In)
+	yes, err := confirm(out, stdio.In, "Apply these changes?")
 	if err != nil {
 		return fail(stdio, err), false
 	}
@@ -255,10 +266,9 @@ func showChanges(out *printer, header string, changes []install.Change) {
 	_ = list.Flush()
 }
 
-// confirm asks whether to apply the changes and reports whether the answer
-// was y or yes.
-func confirm(out *printer, in io.Reader) (bool, error) {
-	out.printf("Apply these changes? [y/N] ")
+// confirm asks question and reports whether the answer was y or yes.
+func confirm(out *printer, in io.Reader, question string) (bool, error) {
+	out.printf("%s [y/N] ", question)
 	if out.err != nil {
 		return false, fmt.Errorf("write output: %w", out.err)
 	}

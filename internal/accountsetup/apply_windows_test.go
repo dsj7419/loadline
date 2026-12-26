@@ -79,7 +79,7 @@ func TestApply_LeavesAReadOnlyFolderThatIsNotEmptyReadOnly(t *testing.T) {
 	setReadOnly(t, path)
 	before := tree(t, l.Home)
 
-	_, err := Apply([]Step{{Op: RemoveEmptyDir, Path: path}})
+	_, err := Apply(t.Context(), []Step{{Op: RemoveEmptyDir, Path: path}})
 
 	if err == nil || !strings.Contains(err.Error(), path) {
 		t.Errorf("Apply = %v; want an error that names %s", err, path)
@@ -103,7 +103,7 @@ func TestApply_SharesAHistoryThatAProgramHolds(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = Apply(mustPlanSteps(t, l))
+	_, err = Apply(t.Context(), mustPlanSteps(t, l))
 	_ = windows.CloseHandle(held)
 
 	if err != nil {

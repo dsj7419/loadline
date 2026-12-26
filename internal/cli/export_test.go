@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
@@ -278,6 +279,16 @@ func AfterHistoryLock(t *testing.T, f func(err error)) {
 		return lock, err
 	}
 	t.Cleanup(func() { acquireLock = previous })
+}
+
+// SetAccountSteps has accounts add and remove take their steps with take, for
+// the rest of the test.
+func SetAccountSteps(t *testing.T, take func(ctx context.Context, steps []accountsetup.Step) (accountsetup.Applied, error)) {
+	t.Helper()
+
+	previous := takeAccountSteps
+	takeAccountSteps = take
+	t.Cleanup(func() { takeAccountSteps = previous })
 }
 
 // LosePhysicalWorkDir makes loadline start fail with err to find the path of
