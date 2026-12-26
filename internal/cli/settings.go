@@ -160,13 +160,9 @@ func settingsFiles(dirs []string) ([]string, error) {
 	return files, nil
 }
 
-// settingsKey tells whether two config dirs name one settings file. It follows
-// every link to where the file resolves, so a folder reached under a second
-// name, through a junction or a symlink, and a settings.json that is itself a
-// link to another account's file, share a key and are edited once. A hard link
-// is no link to follow, so two names for one file's data keep keys of their
-// own and are each edited. A path the system cannot resolve keys itself, as
-// before, and the folding only ever adds to what the folder's own name shows.
+// settingsKey compares where a dir's settings.json resolves to, not the dir
+// itself, so two dirs that reach one file through a link edit it once. A hard
+// link is no link to follow, so its two names resolve apart and each is edited.
 func settingsKey(settings string) string {
 	resolved, err := fsperm.Resolved(settings)
 	if err != nil {

@@ -60,7 +60,11 @@ func TestSettingsFiles_KeepsHardLinkedFilesApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	bSettings := filepath.Join(b, "settings.json")
-	if err := os.Link(aSettings, bSettings); err != nil {
+	switch err := os.Link(aSettings, bSettings); {
+	case err == nil:
+	case os.Getenv("CI") == "true":
+		t.Fatalf("cannot create hard links in CI: %v", err)
+	default:
 		t.Skipf("cannot create hard links here: %v", err)
 	}
 

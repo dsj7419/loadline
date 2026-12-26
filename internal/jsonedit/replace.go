@@ -68,23 +68,12 @@ var errNewTextHeld = errors.New("another program, such as a virus scanner, has t
 // errUnknownFile is why madeFile.find cannot tell whether a file is Apply's.
 var errUnknownFile = errors.New("it cannot be told from another file")
 
-// ErrBrokenLink is why ReadWhenFree refuses a file whose name is a link to a
-// file that is not there. Taking it for an absent file would let the write put
-// a plain file where the link was, dropping the link, so the caller stops
-// instead and the file the link reaches is left as it is.
-var ErrBrokenLink = errors.New("it is a link to a file that is not there")
-
 // rename is os.Rename. Tests replace it to make a rename fail.
 var rename = os.Rename
 
 // testHookBeforeRecheck, when set by a test, runs before each of Apply's tries
 // to replace the file, just before it reads the file again.
 var testHookBeforeRecheck func()
-
-// testHookAfterBrokenLink, when set by a test, runs after ReadWhenFree finds a
-// file to be a link to a missing target and before it reads once more, so a
-// test can make the target appear in that window.
-var testHookAfterBrokenLink func()
 
 // ReadWhenFree reads the file at path. On Windows, where a program can keep
 // others from reading a file that it has open, it waits up to two seconds for
@@ -111,37 +100,18 @@ func ReadWhenFree(ctx context.Context, path string) ([]byte, error) {
 	case errors.Is(err, ErrInterrupted):
 		return nil, fmt.Errorf("%s: %w", path, err)
 	case errors.Is(err, fs.ErrNotExist):
-		return readThroughLink(path, err)
+		// Taken for an absent file, the link would be replaced by a plain one.
+		if target, linkErr := os.Readlink(path); linkErr == nil {
+			return nil, fmt.Errorf("%s is a link that leads nowhere (it points to %s), so nothing was written to it; "+
+				"bring that file back or remove the link, and try again", path, target)
+		}
+		return nil, fmt.Errorf("read %s: %w", path, err)
 	case fsperm.Transient(err):
 		return nil, fmt.Errorf("read %s: another program may have it open, or you may not have the right to read it; "+
 			"nothing was written to it, so close that program or correct the file's permissions, and try again: %w", path, err)
 	default:
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-}
-
-// readThroughLink decides, after a read found nothing at path, whether path is
-// simply absent or is a link whose target is gone. A link left in place must
-// not be taken for an absent file: the write would then put a plain file where
-// the link was and drop it. The target may be brought back in the moment
-// between the two looks, so it reads once more before it refuses.
-func readThroughLink(path string, notExist error) ([]byte, error) {
-	if _, err := os.Lstat(path); err != nil {
-		// The name is not there either, so path is simply absent.
-		return nil, fmt.Errorf("read %s: %w", path, notExist)
-	}
-	if testHookAfterBrokenLink != nil {
-		testHookAfterBrokenLink()
-	}
-	if data, err := os.ReadFile(filepath.Clean(path)); err == nil {
-		return data, nil
-	}
-	where := "the file it points to"
-	if target, err := os.Readlink(path); err == nil && target != "" {
-		where = target
-	}
-	return nil, fmt.Errorf("%s points to %s, which is not there, so nothing was written to it; "+
-		"bring that file back or remove the link, and try again: %w", path, where, ErrBrokenLink)
 }
 
 // replace renames the file temp over the one at path once recheck, which
