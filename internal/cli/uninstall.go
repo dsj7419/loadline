@@ -8,8 +8,7 @@ import (
 )
 
 // otherConfigDirsNotice closes an uninstall that was given no --config-dir, so
-// it reached only the default config dir: Loadline may also be installed in
-// other Claude Code config dirs, which the user must name to remove.
+// it reached only the default config dir.
 const otherConfigDirsNotice = "If you installed Loadline into other Claude Code config directories, " +
 	"run loadline uninstall with the same --config-dir flags you gave loadline install, " +
 	"or sessions there keep using Loadline."
@@ -42,16 +41,19 @@ func runUninstall(ctx context.Context, args []string, stdio IO, platform config.
 	}
 
 	out := &printer{w: stdio.Out}
-	if code, proceed := review(out, stdio, edits, reviewOptions{
+	code, proceed := review(out, stdio, edits, reviewOptions{
 		dryRun: edit.dryRun, yes: edit.yes, nothingToDo: "Nothing to remove.",
-	}); !proceed {
-		return code
+	})
+	if proceed {
+		if err := writeEdits(ctx, out, edits, ifInterrupted{next: runAgain}); err != nil {
+			return fail(stdio, err)
+		}
 	}
-	if err := writeEdits(ctx, out, edits, ifInterrupted{next: runAgain}); err != nil {
-		return fail(stdio, err)
-	}
-	if len(edit.dirs) == 0 {
+	// Every run that ends well without --config-dir reached only the default
+	// config dir, so it closes by naming the others it could not. A decline or
+	// an error, which do not end exitOK, say nothing.
+	if code == exitOK && len(edit.dirs) == 0 {
 		out.printf("%s\n", otherConfigDirsNotice)
 	}
-	return out.exit(stdio, exitOK)
+	return out.exit(stdio, code)
 }

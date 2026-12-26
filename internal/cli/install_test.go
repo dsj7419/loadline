@@ -604,10 +604,12 @@ func TestUninstall_MissingSettingsHasNothingToRemove(t *testing.T) {
 	}
 }
 
-// Run with no --config-dir, uninstall touches only the default config dir, so
-// it closes by naming the other folders a user may have installed into, which
-// it cannot reach for them.
-func TestUninstall_WithoutConfigDirPointsToOtherFolders(t *testing.T) {
+// defaultClaudeDir points Loadline's own files at a sandbox and gives the
+// environment a default `~/.claude` config dir holding settings, so a command
+// run with no --config-dir finds it there.
+func defaultClaudeDir(t *testing.T, settings string) {
+	t.Helper()
+
 	sandbox(t, "")
 	userHome := t.TempDir()
 	t.Setenv("HOME", userHome)
@@ -616,19 +618,78 @@ func TestUninstall_WithoutConfigDirPointsToOtherFolders(t *testing.T) {
 	if err := os.Mkdir(claudeDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeSettings(t, claudeDir, ownerSettings)
-	if got := run(t, "install", "--yes"); got.code != 0 {
-		t.Fatalf("install: %s", got.stderr)
+	if settings != "" {
+		writeSettings(t, claudeDir, settings)
 	}
+}
 
-	got := run(t, "uninstall", "--yes")
+// Run with no --config-dir, uninstall touches only the default config dir, so
+// it closes by naming the other folders a user may have installed into, which
+// it cannot reach for them. It does so on every run that ends well: a removal,
+// a dry run, and one that finds nothing to remove.
+func TestUninstall_WithoutConfigDirPointsToOtherFolders(t *testing.T) {
+	const notice = "other Claude Code config directories"
 
-	if got.code != 0 {
-		t.Fatalf("uninstall exit code = %d, want 0; stderr: %s", got.code, got.stderr)
-	}
-	if !strings.Contains(got.stdout, "other Claude Code config directories") {
-		t.Errorf("uninstall without --config-dir does not point to the other folders:\n%s", got.stdout)
-	}
+	t.Run("removal", func(t *testing.T) {
+		defaultClaudeDir(t, ownerSettings)
+		if got := run(t, "install", "--yes"); got.code != 0 {
+			t.Fatalf("install: %s", got.stderr)
+		}
+
+		got := run(t, "uninstall", "--yes")
+
+		if got.code != 0 {
+			t.Fatalf("uninstall exit code = %d, want 0; stderr: %s", got.code, got.stderr)
+		}
+		if !strings.Contains(got.stdout, notice) {
+			t.Errorf("a removal does not point to the other folders:\n%s", got.stdout)
+		}
+	})
+
+	t.Run("nothing to remove", func(t *testing.T) {
+		defaultClaudeDir(t, `{}`)
+
+		got := run(t, "uninstall", "--yes")
+
+		if got.code != 0 || !strings.Contains(got.stdout, "Nothing to remove.") {
+			t.Fatalf("code %d, stdout:\n%s", got.code, got.stdout)
+		}
+		if !strings.Contains(got.stdout, notice) {
+			t.Errorf("a run with nothing to remove does not point to the other folders:\n%s", got.stdout)
+		}
+	})
+
+	t.Run("dry run", func(t *testing.T) {
+		defaultClaudeDir(t, ownerSettings)
+		if got := run(t, "install", "--yes"); got.code != 0 {
+			t.Fatalf("install: %s", got.stderr)
+		}
+
+		got := run(t, "uninstall", "--dry-run")
+
+		if got.code != 0 || !strings.Contains(got.stdout, "Dry run") {
+			t.Fatalf("code %d, stdout:\n%s", got.code, got.stdout)
+		}
+		if !strings.Contains(got.stdout, notice) {
+			t.Errorf("a dry run does not point to the other folders:\n%s", got.stdout)
+		}
+	})
+
+	t.Run("declined says nothing", func(t *testing.T) {
+		defaultClaudeDir(t, ownerSettings)
+		if got := run(t, "install", "--yes"); got.code != 0 {
+			t.Fatalf("install: %s", got.stderr)
+		}
+
+		got := runWithInput(t, "n\n", "uninstall")
+
+		if got.code != 1 || !strings.Contains(got.stdout, "Nothing was changed.") {
+			t.Fatalf("code %d, stdout:\n%s", got.code, got.stdout)
+		}
+		if strings.Contains(got.stdout, notice) {
+			t.Errorf("a declined uninstall still points to the other folders:\n%s", got.stdout)
+		}
+	})
 }
 
 func TestRun_HelpListsInstallAndUninstall(t *testing.T) {

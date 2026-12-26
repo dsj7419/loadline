@@ -158,6 +158,9 @@ All notable changes to Loadline are recorded here. The format follows
   bit and can no longer be run, as it does when the binary's bytes differ, and `loadline doctor`
   fails its binary check for such a binary instead of passing it. Windows has no execute bit, so it
   is unaffected.
+- `loadline install` sets a Loadline hook's `matcher` back to the value it installs when the hook
+  has been changed by hand and sits in a group of its own. A group you have given another hook of
+  your own keeps the matcher you set on it.
 - A subscription account that goes on working on usage credits at a plan limit shows ON CREDITS on
   its card, and since when, even when no credits are recorded for it in `config.json`. Its spend is
   estimated only from recorded credits, as before, and the card says that none are recorded. (#95)
