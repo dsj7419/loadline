@@ -45,16 +45,6 @@ const (
 	Fail
 )
 
-var levelNames = [...]string{OK: "ok", Warn: "warn", Fail: "fail"}
-
-// String returns ok, warn or fail, or Level(n) for a value outside them.
-func (l Level) String() string {
-	if int(l) < len(levelNames) {
-		return levelNames[l]
-	}
-	return fmt.Sprintf("Level(%d)", l)
-}
-
 // Check is the outcome of one check.
 type Check struct {
 	Name   string

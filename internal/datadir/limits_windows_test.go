@@ -28,7 +28,7 @@ func lockedDataDir(t *testing.T, sddl string, more ...string) (dir, top string) 
 	t.Helper()
 	top = privateTop(t)
 	dir = filepath.Join(top, "loadline")
-	if err := datadir.Secure(dir, top); err != nil {
+	if err := secured(dir, top); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range append([]string{"token"}, more...) {
@@ -109,7 +109,7 @@ func TestSecure_TakesBackADataDirectoryThatKeepsItsOwnerOut(t *testing.T) {
 		"open but not list":         "D:P(A;;" + openOnly + ";;;" + fspermtest.UserSID(t) + ")",
 	} {
 		for step, prepare := range map[string]func(dir, top string) error{
-			"Secure": datadir.Secure,
+			"Secure": secured,
 			"Make":   func(dir, _ string) error { return datadir.Make(dir) },
 		} {
 			t.Run(step+", "+name, func(t *testing.T) {
@@ -149,7 +149,7 @@ func TestSecure_RefusesADataDirectoryADenyEntryKeepsLocked(t *testing.T) {
 	dir, top := lockedDataDir(t, denyListing(t))
 	before := fspermtest.Descriptor(t, dir)
 
-	err := datadir.Secure(dir, top)
+	err := secured(dir, top)
 
 	if want := keptOut(t, dir); err == nil || err.Error() != want {
 		t.Errorf("Secure = %v, want %q", err, want)
@@ -168,7 +168,7 @@ func TestSecure_SaysWhatToDoWhenOwnerRightsAreWithheld(t *testing.T) {
 	dir, top := lockedDataDir(t, "D:P(A;;0x1200a9;;;OW)")
 	before := fspermtest.Descriptor(t, dir)
 
-	if err := datadir.Secure(dir, top); err == nil || err.Error() != cannotMakePrivate(t, dir) {
+	if err := secured(dir, top); err == nil || err.Error() != cannotMakePrivate(t, dir) {
 		t.Errorf("Secure = %v, want %q", err, cannotMakePrivate(t, dir))
 	}
 	if after := fspermtest.Descriptor(t, dir); !bytes.Equal(after, before) {
@@ -201,7 +201,7 @@ func TestSecure_RefusesAModifyOnlyDataDirectoryAtTheDirectory(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	top := privateTop(t)
 	dir := filepath.Join(top, "loadline")
-	if err := datadir.Secure(dir, top); err != nil {
+	if err := secured(dir, top); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(dir, "token"))
@@ -291,7 +291,7 @@ func TestVerifyAndSecure_AgreeOnADenialOfReadAttributesAlone(t *testing.T) {
 		t.Errorf("Check or Verify changed the list of %s to %s", dir, fspermtest.AccessList(t, dir))
 	}
 
-	if err := datadir.Secure(dir, top); err != nil {
+	if err := secured(dir, top); err != nil {
 		t.Fatalf("Secure = %v, want nil", err)
 	}
 	if private, err := fsperm.DirPrivate(dir); err != nil || !private {
@@ -316,7 +316,7 @@ func TestSecure_KeepsOnlyTheUsersEntryWhenItRefusesADataDirectoryItLetThemInto(t
 		SID: userSID,
 	}
 
-	err = datadir.Secure(dir, top)
+	err = secured(dir, top)
 
 	if want := dir + " holds notes.txt, which is not Loadline's"; err == nil || !strings.HasPrefix(err.Error(), want) {
 		t.Fatalf("Secure = %v, want it refused, starting %q", err, want)

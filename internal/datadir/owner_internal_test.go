@@ -68,7 +68,7 @@ func TestMake_RefusesAFileOfLoadlinesThatBelongsToSomeoneElse(t *testing.T) {
 			want := path + " belongs to a stranger"
 
 			for step, err := range map[string]error{
-				"Verify": Verify(dir, filepath.Dir(dir)), "Make": Make(dir), "Secure": Secure(dir, filepath.Dir(dir)),
+				"Verify": Verify(dir, filepath.Dir(dir)), "Make": Make(dir), "Secure": secured(dir, filepath.Dir(dir)),
 			} {
 				if err == nil || !strings.HasPrefix(err.Error(), want) || !strings.HasSuffix(err.Error(), "run loadline install") {
 					t.Errorf("%s = %v; want it refused, starting %q", step, err, want)
@@ -93,7 +93,7 @@ func TestMake_RefusesAConfigFilesBackupOfSomeoneElses(t *testing.T) {
 			want := path + " belongs to a stranger"
 
 			for step, err := range map[string]error{
-				"Verify": Verify(dir, filepath.Dir(dir)), "Make": Make(dir), "Secure": Secure(dir, filepath.Dir(dir)),
+				"Verify": Verify(dir, filepath.Dir(dir)), "Make": Make(dir), "Secure": secured(dir, filepath.Dir(dir)),
 			} {
 				if err == nil || !strings.HasPrefix(err.Error(), want) {
 					t.Errorf("%s = %v; want it refused, starting %q", step, err, want)
@@ -118,7 +118,7 @@ func TestMake_RefusesATemporaryFileOfSomeoneElsesAfterOneOfTheUsers(t *testing.T
 	want := path + " belongs to a stranger"
 
 	for step, err := range map[string]error{
-		"Verify": Verify(dir, filepath.Dir(dir)), "Make": Make(dir), "Secure": Secure(dir, filepath.Dir(dir)),
+		"Verify": Verify(dir, filepath.Dir(dir)), "Make": Make(dir), "Secure": secured(dir, filepath.Dir(dir)),
 	} {
 		if err == nil || !strings.HasPrefix(err.Error(), want) {
 			t.Errorf("%s = %v; want it refused, starting %q", step, err, want)
@@ -281,7 +281,7 @@ func TestOwnerProblem_OffersToTakeBackAFolderOfAGoneAccountInTheProfile(t *testi
 			profileHolds(t, onDisk(t, dir))
 			want := ownFileReport(path, gone) + offered(onDisk(t, dir), true)
 
-			for step, err := range map[string]error{"Make": Make(dir), "Secure": Secure(dir, filepath.Dir(dir))} {
+			for step, err := range map[string]error{"Make": Make(dir), "Secure": secured(dir, filepath.Dir(dir))} {
 				if err == nil || err.Error() != want {
 					t.Errorf("%s = %v;\nwant %s", step, err, want)
 				}
@@ -351,7 +351,7 @@ func TestOwnerProblem_AgreesWithTheJudgementOfTemporaryNames(t *testing.T) {
 			profileHolds(t, onDisk(t, dir))
 			want := tt.plant(t, dir)
 
-			for step, err := range map[string]error{"Make": Make(dir), "Secure": Secure(dir, filepath.Dir(dir))} {
+			for step, err := range map[string]error{"Make": Make(dir), "Secure": secured(dir, filepath.Dir(dir))} {
 				if err == nil || err.Error() != want {
 					t.Errorf("%s = %v;\nwant %s", step, err, want)
 				}
@@ -376,7 +376,7 @@ func TestOwnerProblem_OffersWhatItReportsAloneWhenTheDataDirectoryHoldsMore(t *t
 		profileHolds(t, onDisk(t, token))
 		want := ownFileReport(token, gone) + offeredFile(onDisk(t, token))
 
-		for step, err := range map[string]error{"Make": Make(dir), "Secure": Secure(dir, filepath.Dir(dir))} {
+		for step, err := range map[string]error{"Make": Make(dir), "Secure": secured(dir, filepath.Dir(dir))} {
 			if err == nil || err.Error() != want {
 				t.Errorf("%s = %v;\nwant %s", step, err, want)
 			}
@@ -545,7 +545,7 @@ func assertNeverOffered(t *testing.T, owner fsperm.Owner, inProfileAnswer func(s
 		inProfileAnswers(t, inProfileAnswer)
 		want := ownFileReport(token, owner)
 
-		for step, err := range map[string]error{"Make": Make(dir), "Secure": Secure(dir, filepath.Dir(dir))} {
+		for step, err := range map[string]error{"Make": Make(dir), "Secure": secured(dir, filepath.Dir(dir))} {
 			if err == nil || err.Error() != want {
 				t.Errorf("%s = %v;\nwant %s", step, err, want)
 			}

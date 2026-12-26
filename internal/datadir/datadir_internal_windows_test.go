@@ -249,7 +249,7 @@ func TestSecure_LeavesATemporaryFileThatStartsBeingDeletedAfterItWasJudged(t *te
 			}
 			t.Cleanup(func() { afterTemporaryJudged = previous })
 
-			if err := Secure(dir, filepath.Dir(dir)); err != nil {
+			if err := secured(dir, filepath.Dir(dir)); err != nil {
 				t.Errorf("Secure = %v, want it to pass over %s", err, path)
 			}
 			if !started {
@@ -374,7 +374,7 @@ func TestSecure_RefusesATemporaryFileOfSomeoneElsesThatKeepsTheUserOut(t *testin
 		"its owner cannot be read: remove it, or have an administrator remove it if you cannot, then run loadline install"
 
 	for step, err := range map[string]error{
-		"Verify": Verify(dir, filepath.Dir(dir)), "Make": Make(dir), "Secure": Secure(dir, filepath.Dir(dir)),
+		"Verify": Verify(dir, filepath.Dir(dir)), "Make": Make(dir), "Secure": secured(dir, filepath.Dir(dir)),
 	} {
 		if err == nil || err.Error() != want {
 			t.Errorf("%s = %v;\nwant %s", step, err, want)
@@ -461,7 +461,7 @@ func TestEveryStep_PassesOverATemporaryFileThatStartsBeingDeletedAfterItWasJudge
 // then finds another program created the new spool first, so it is not
 // private. The dropped count comes back with the refusal, so install can
 // report how many events were lost before it fails.
-func TestSecureAndReport_ReturnsTheDroppedCountWhenTheNewSpoolIsNotPrivate(t *testing.T) {
+func TestSecure_ReturnsTheDroppedCountWhenTheNewSpoolIsNotPrivate(t *testing.T) {
 	dir := home(t)
 	spool := filepath.Join(dir, "spool")
 	for _, name := range []string{"2-0000000b.json", "30-000000cd.json"} {
@@ -483,10 +483,10 @@ func TestSecureAndReport_ReturnsTheDroppedCountWhenTheNewSpoolIsNotPrivate(t *te
 	}
 	t.Cleanup(func() { beforeRemadeMkdir = previous })
 
-	dropped, err := SecureAndReport(dir, filepath.Dir(dir))
+	dropped, err := Secure(dir, filepath.Dir(dir))
 
 	if err == nil || !strings.Contains(err.Error(), "not private after Loadline made it anew") {
-		t.Fatalf("SecureAndReport = %v, want it refused: the new spool is not private", err)
+		t.Fatalf("Secure = %v, want it refused: the new spool is not private", err)
 	}
 	if !planted {
 		t.Fatal("nothing planted a folder before the spool was made anew, so the test proves nothing")

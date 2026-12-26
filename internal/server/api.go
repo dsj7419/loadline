@@ -22,13 +22,6 @@ const (
 	feedCount
 )
 
-var feedNames = [feedCount]string{
-	feedHook:   "hook",
-	feedStatus: "status",
-	feedOTLP:   "otlp",
-	feedPoll:   "poll",
-}
-
 // feedLog is when each feed last delivered something the server accepted.
 type feedLog struct {
 	mu   sync.Mutex

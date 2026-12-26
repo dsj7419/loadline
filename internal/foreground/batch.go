@@ -7,9 +7,6 @@ import (
 	"github.com/dsj7419/loadline/internal/termtext"
 )
 
-// ErrUnsafeBatch is what errors.Is finds in every BatchError.
-var ErrUnsafeBatch = batchfile.ErrUnsafe
-
 // BatchError is the refusal to run a batch file whose path or argument holds a
 // character that cmd.exe would act on.
 type BatchError = batchfile.UnsafeError

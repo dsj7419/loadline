@@ -202,16 +202,16 @@ func exposedSpoolOfEvents(t *testing.T) (top, dir, spool string) {
 	return top, dir, spool
 }
 
-func TestSecureAndReport_RemakesASpoolOfOnlyEventsOthersCouldWriteTo(t *testing.T) {
+func TestSecure_RemakesASpoolOfOnlyEventsOthersCouldWriteTo(t *testing.T) {
 	top, dir, spool := exposedSpoolOfEvents(t)
 	was := folderID(t, spool)
 
-	dropped, err := datadir.SecureAndReport(dir, top)
+	dropped, err := datadir.Secure(dir, top)
 	if err != nil {
-		t.Fatalf("SecureAndReport(%s): %v", dir, err)
+		t.Fatalf("Secure(%s): %v", dir, err)
 	}
 	if dropped != len(eventFiles) {
-		t.Errorf("SecureAndReport dropped %d events, want %d", dropped, len(eventFiles))
+		t.Errorf("Secure dropped %d events, want %d", dropped, len(eventFiles))
 	}
 	if now := folderID(t, spool); now == was {
 		t.Errorf("%s was secured in place, want it made anew so waiting events are dropped", spool)
@@ -225,7 +225,7 @@ func TestSecureAndReport_RemakesASpoolOfOnlyEventsOthersCouldWriteTo(t *testing.
 	}
 }
 
-func TestSecureAndReport_RefusesASpoolThatHoldsAFileWithAnotherName(t *testing.T) {
+func TestSecure_RefusesASpoolThatHoldsAFileWithAnotherName(t *testing.T) {
 	// A file in the spool that also has a name elsewhere — a hard link — can be
 	// the user's own, so the spool is refused and nothing is deleted, rather
 	// than made anew.
@@ -238,10 +238,10 @@ func TestSecureAndReport_RefusesASpoolThatHoldsAFileWithAnotherName(t *testing.T
 	}
 	was := folderID(t, spool)
 
-	_, err := datadir.SecureAndReport(dir, top)
+	_, err := datadir.Secure(dir, top)
 
 	if err == nil {
-		t.Fatalf("SecureAndReport(%s) succeeded, want it refused: the spool holds a hard link", dir)
+		t.Fatalf("Secure(%s) succeeded, want it refused: the spool holds a hard link", dir)
 	}
 	if !strings.Contains(err.Error(), "another name") {
 		t.Errorf("refusal = %q, want it to name the hard link", err)
@@ -258,7 +258,7 @@ func TestSecureAndReport_RefusesASpoolThatHoldsAFileWithAnotherName(t *testing.T
 // Loadline's own, so a spool that holds nothing but its event files and its
 // bad folder is still made anew, dropping the waiting events, and the bad
 // folder goes with it.
-func TestSecureAndReport_RemakesASpoolThatAlsoHoldsItsBadFolder(t *testing.T) {
+func TestSecure_RemakesASpoolThatAlsoHoldsItsBadFolder(t *testing.T) {
 	top, dir, spool := exposedSpoolOfEvents(t)
 	bad := filepath.Join(spool, "bad")
 	if err := fsperm.MkdirAll(bad); err != nil {
@@ -267,12 +267,12 @@ func TestSecureAndReport_RemakesASpoolThatAlsoHoldsItsBadFolder(t *testing.T) {
 	writeFile(t, filepath.Join(bad, "9-000000ff.json"))
 	was := folderID(t, spool)
 
-	dropped, err := datadir.SecureAndReport(dir, top)
+	dropped, err := datadir.Secure(dir, top)
 	if err != nil {
-		t.Fatalf("SecureAndReport(%s): %v", dir, err)
+		t.Fatalf("Secure(%s): %v", dir, err)
 	}
 	if dropped != len(eventFiles) {
-		t.Errorf("SecureAndReport dropped %d events, want %d waiting events (the bad folder's are not counted)", dropped, len(eventFiles))
+		t.Errorf("Secure dropped %d events, want %d waiting events (the bad folder's are not counted)", dropped, len(eventFiles))
 	}
 	if now := folderID(t, spool); now == was {
 		t.Errorf("%s was secured in place, want it made anew with its bad folder", spool)
@@ -283,7 +283,7 @@ func TestSecureAndReport_RemakesASpoolThatAlsoHoldsItsBadFolder(t *testing.T) {
 	}
 }
 
-func TestSecureAndReport_KeepsEveryEventInASpoolNobodyElseCanWriteTo(t *testing.T) {
+func TestSecure_KeepsEveryEventInASpoolNobodyElseCanWriteTo(t *testing.T) {
 	top := privateTop(t)
 	dir := filepath.Join(top, "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
@@ -298,12 +298,12 @@ func TestSecureAndReport_KeepsEveryEventInASpoolNobodyElseCanWriteTo(t *testing.
 	}
 	was := folderID(t, spool)
 
-	dropped, err := datadir.SecureAndReport(dir, top)
+	dropped, err := datadir.Secure(dir, top)
 	if err != nil {
-		t.Fatalf("SecureAndReport(%s): %v", dir, err)
+		t.Fatalf("Secure(%s): %v", dir, err)
 	}
 	if dropped != 0 {
-		t.Errorf("SecureAndReport dropped %d events from a private spool, want 0", dropped)
+		t.Errorf("Secure dropped %d events from a private spool, want 0", dropped)
 	}
 	if now := folderID(t, spool); now != was {
 		t.Errorf("%s was made anew, want a spool nobody else can write to left in place", spool)
@@ -340,7 +340,7 @@ func loadlineDir(t *testing.T) string {
 	return dir
 }
 
-func TestSecureAndReport_RefusesASpoolThatHoldsANonLoadlineFile(t *testing.T) {
+func TestSecure_RefusesASpoolThatHoldsANonLoadlineFile(t *testing.T) {
 	// A file in an exposed spool whose name is not an event's, a put's
 	// temporary, or the bad folder can be the user's own, so the spool is
 	// refused, naming the file, and nothing is deleted — not made anew around it.
@@ -349,9 +349,9 @@ func TestSecureAndReport_RefusesASpoolThatHoldsANonLoadlineFile(t *testing.T) {
 	writeFile(t, note)
 	was := folderID(t, spool)
 
-	_, err := datadir.SecureAndReport(dir, top)
+	_, err := datadir.Secure(dir, top)
 	if err == nil {
-		t.Fatalf("SecureAndReport(%s) succeeded, want it refused: the spool holds notes.txt", dir)
+		t.Fatalf("Secure(%s) succeeded, want it refused: the spool holds notes.txt", dir)
 	}
 	if !strings.Contains(err.Error(), "notes.txt") || !strings.Contains(err.Error(), "not Loadline's") {
 		t.Errorf("refusal = %q, want it to name notes.txt as not Loadline's", err)
@@ -369,7 +369,7 @@ func TestSecureAndReport_RefusesASpoolThatHoldsANonLoadlineFile(t *testing.T) {
 	}
 }
 
-func TestSecureAndReport_RefusesASpoolWhoseBadFolderHoldsANonEvent(t *testing.T) {
+func TestSecure_RefusesASpoolWhoseBadFolderHoldsANonEvent(t *testing.T) {
 	// The bad folder holds only events a drain set aside, so a file in it with
 	// another name can be the user's own; the spool is refused, naming it, and
 	// nothing is deleted.
@@ -382,9 +382,9 @@ func TestSecureAndReport_RefusesASpoolWhoseBadFolderHoldsANonEvent(t *testing.T)
 	writeFile(t, note)
 	was := folderID(t, spool)
 
-	_, err := datadir.SecureAndReport(dir, top)
+	_, err := datadir.Secure(dir, top)
 	if err == nil {
-		t.Fatalf("SecureAndReport(%s) succeeded, want it refused: the bad folder holds notes.txt", dir)
+		t.Fatalf("Secure(%s) succeeded, want it refused: the bad folder holds notes.txt", dir)
 	}
 	if !strings.Contains(err.Error(), "notes.txt") || !strings.Contains(err.Error(), "not Loadline's") {
 		t.Errorf("refusal = %q, want it to name the bad folder's notes.txt as not Loadline's", err)
@@ -397,7 +397,7 @@ func TestSecureAndReport_RefusesASpoolWhoseBadFolderHoldsANonEvent(t *testing.T)
 	}
 }
 
-func TestSecureAndReport_RemakesASpoolThatHoldsAPutTemporaryFile(t *testing.T) {
+func TestSecure_RemakesASpoolThatHoldsAPutTemporaryFile(t *testing.T) {
 	// A file a put is still writing (.put-*.tmp) is its writer's, dropped with
 	// the remake like the waiting events but not counted among them, so a spool
 	// that holds one beside its events is still made anew.
@@ -405,12 +405,12 @@ func TestSecureAndReport_RemakesASpoolThatHoldsAPutTemporaryFile(t *testing.T) {
 	writeFile(t, filepath.Join(spool, ".put-0a1b2c3d.tmp"))
 	was := folderID(t, spool)
 
-	dropped, err := datadir.SecureAndReport(dir, top)
+	dropped, err := datadir.Secure(dir, top)
 	if err != nil {
-		t.Fatalf("SecureAndReport(%s): %v", dir, err)
+		t.Fatalf("Secure(%s): %v", dir, err)
 	}
 	if dropped != len(eventFiles) {
-		t.Errorf("SecureAndReport dropped %d, want %d (the put temporary is not counted)", dropped, len(eventFiles))
+		t.Errorf("Secure dropped %d, want %d (the put temporary is not counted)", dropped, len(eventFiles))
 	}
 	if now := folderID(t, spool); now == was {
 		t.Errorf("%s was secured in place, want it made anew", spool)
@@ -526,7 +526,7 @@ func TestMake_RemakesASpoolOnceWhatHeldItOpenIsClosed(t *testing.T) {
 		}
 	})
 
-	err = datadir.Secure(dir, top)
+	err = secured(dir, top)
 	if err == nil {
 		t.Fatalf("Secure(%s) succeeded, want the spool refused while it is held open", dir)
 	}
@@ -540,7 +540,7 @@ func TestMake_RemakesASpoolOnceWhatHeldItOpenIsClosed(t *testing.T) {
 		t.Fatal(err)
 	}
 	open = false
-	if err := datadir.Secure(dir, top); err != nil {
+	if err := secured(dir, top); err != nil {
 		t.Fatalf("Secure after the handle closed: %v; want the spool made anew", err)
 	}
 	if left, err := os.ReadDir(spool); err != nil || len(left) != 0 {

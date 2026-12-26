@@ -86,7 +86,7 @@ func TestSecure_RefusesAJunctionNamedLikeAFileBeingWritten(t *testing.T) {
 			fspermtest.Junction(t, link, project)
 			beforeProject, beforeDoc := fspermtest.AccessList(t, project), fspermtest.AccessList(t, doc)
 
-			err := datadir.Secure(dir, parent)
+			err := secured(dir, parent)
 
 			if err == nil || !strings.Contains(err.Error(), link+" is a link") {
 				t.Errorf("Secure = %v, want it to refuse %s as a link", err, link)
@@ -219,7 +219,7 @@ func linkedHome(t *testing.T) (top, home, target string) {
 func TestSecure_MakesTheFolderALinkLeadsToPrivateWhenNamedItself(t *testing.T) {
 	top, _, target := linkedHome(t)
 
-	if err := datadir.Secure(target, top); err != nil {
+	if err := secured(target, top); err != nil {
 		t.Fatalf("Secure(%s) = %v", target, err)
 	}
 
@@ -238,7 +238,7 @@ func TestSecure_RefusesADataDirectoryThatIsALink(t *testing.T) {
 	want := home + " is a link to " + target
 
 	for step, err := range map[string]error{
-		"Verify": datadir.Verify(home, top), "Make": datadir.Make(home), "Secure": datadir.Secure(home, top),
+		"Verify": datadir.Verify(home, top), "Make": datadir.Make(home), "Secure": secured(home, top),
 	} {
 		if err == nil || !strings.HasPrefix(err.Error(), want) || !strings.Contains(err.Error(), "set LOADLINE_HOME to "+target) {
 			t.Errorf("%s = %v; want it refused, starting %q and suggesting %s", step, err, want, target)
@@ -268,7 +268,7 @@ func refusedAsALink(t *testing.T, home, top string, plain bool) {
 	if err := datadir.Make(home); err == nil || !strings.Contains(err.Error(), "is a link") {
 		t.Errorf("Make(%q) = %v, want it refused as a link", home, err)
 	}
-	if err := datadir.Secure(home, top); !refused(err) {
+	if err := secured(home, top); !refused(err) {
 		t.Errorf("Secure(%q) = %v, want it refused as a link", home, err)
 	}
 	got, err := datadir.Check(home, top)
@@ -310,7 +310,7 @@ func TestSecure_RefusesALinkToALink(t *testing.T) {
 
 	refusedAsALink(t, second, top, true)
 
-	if err := datadir.Secure(target, top); err != nil {
+	if err := secured(target, top); err != nil {
 		t.Errorf("Secure(%s), the folder itself = %v", target, err)
 	}
 	if others := fspermtest.Others(t, target, fspermtest.Any); len(others) != 0 {
@@ -371,7 +371,7 @@ func TestSecure_LeavesAFileOutsideTheDataDirectoryAsItIs(t *testing.T) {
 			}
 			before := fspermtest.AccessList(t, doc)
 
-			err := datadir.Secure(home, top)
+			err := secured(home, top)
 
 			if want := event + " has another name"; err == nil || !strings.HasPrefix(err.Error(), want) {
 				t.Errorf("Secure = %v, want it refused, starting %q", err, want)
@@ -415,7 +415,7 @@ func TestSecure_LeavesAFileOutsideAsItIsWhenTheDataDirectoryIsNotPrivateYet(t *t
 	}
 	before := fspermtest.AccessList(t, doc)
 
-	err := datadir.Secure(dir, parent)
+	err := secured(dir, parent)
 
 	if want := event + " has another name"; err == nil || !strings.HasPrefix(err.Error(), want) {
 		t.Errorf("Secure = %v, want it refused, starting %q", err, want)
@@ -450,7 +450,7 @@ func TestSecure_RefusesANameElsewhereHiddenBesideALeftoverTemporaryName(t *testi
 	t.Cleanup(func() { _ = fsperm.ClearExplicit(spool) })
 	before := fspermtest.AccessList(t, doc)
 
-	err := datadir.Secure(home, top)
+	err := secured(home, top)
 
 	if want := leftover + " has another name"; err == nil || !strings.HasPrefix(err.Error(), want) {
 		t.Errorf("Secure = %v, want it refused, starting %q", err, want)
@@ -499,7 +499,7 @@ func TestSecure_RepairsWhatItHasJudgedEvenWhenItRefuses(t *testing.T) {
 	}
 	beforeBegun, beforeDoc := fspermtest.AccessList(t, begun), fspermtest.AccessList(t, doc)
 
-	if err := datadir.Secure(dir, parent); err == nil || !strings.Contains(err.Error(), "has another name") {
+	if err := secured(dir, parent); err == nil || !strings.Contains(err.Error(), "has another name") {
 		t.Fatalf("Secure = %v, want it refused for the hard link in the spool", err)
 	}
 
@@ -539,7 +539,7 @@ func TestSecure_RefusesAJunctionHiddenInAFolderThatKeepsTheUserOut(t *testing.T)
 	if got, err := datadir.Check(home, top); err != nil || !strings.HasPrefix(got, spool+" keeps you from seeing what it holds") {
 		t.Errorf("Check before = %q, %v; want it to report %s", got, err, spool)
 	}
-	err := datadir.Secure(home, top)
+	err := secured(home, top)
 
 	if err == nil || !strings.HasPrefix(err.Error(), hidden+" is a link") {
 		t.Errorf("Secure = %v, want it to refuse %s as a link", err, hidden)

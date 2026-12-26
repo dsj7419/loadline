@@ -113,7 +113,7 @@ func TestSecure_WritesNothingToWhatLoadlineItselfLeaves(t *testing.T) {
 	}
 
 	for range 2 {
-		if err := datadir.Secure(home, top); err != nil {
+		if err := secured(home, top); err != nil {
 			t.Fatalf("Secure: %v", err)
 		}
 	}

@@ -333,18 +333,15 @@ func InspectAsOwner(path string) (Entry, error) { return Inspect(path) }
 // 0700 folder that holds it keeps everyone else out whatever that is.
 func ClearExplicit(string) error { return nil }
 
-// IsLink reports whether path itself is a symbolic link.
-func IsLink(path string) (bool, error) {
+// IsNameSurrogate reports whether path itself is a symbolic link, the only
+// link here, which stands for another path.
+func IsNameSurrogate(path string) (bool, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return false, fmt.Errorf("read %s: %w", path, err)
 	}
 	return info.Mode()&fs.ModeSymlink != 0, nil
 }
-
-// IsNameSurrogate reports whether path itself is a symbolic link, the only
-// link here, which stands for another path.
-func IsNameSurrogate(path string) (bool, error) { return IsLink(path) }
 
 // SyncRoot never says path is in a folder that a cloud service keeps in
 // sync: only Windows tells which folders those are.

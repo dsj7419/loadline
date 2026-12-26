@@ -173,33 +173,6 @@ func closeDB(ctx context.Context, db *sql.DB) error {
 	return db.Close()
 }
 
-// UpsertSession stores the session as it now stands, and a state change
-// when its state differs from the stored one or the session is new. It stores
-// neither when the history holds a row of the session that this version cannot
-// read. That row is kept for a version that can, and a state change beside it
-// would no longer fit it.
-func (s *SQLite) UpsertSession(ctx context.Context, session domain.Session) error {
-	return inTx(ctx, s.db, func(tx *sql.Tx) error { return upsertSession(ctx, tx, session) })
-}
-
-// UpsertAccount stores the account as it now stands, unless the history holds
-// a row of it that this version cannot read: that one is kept, for a version
-// that can.
-func (s *SQLite) UpsertAccount(ctx context.Context, a domain.Account) error {
-	return inTx(ctx, s.db, func(tx *sql.Tx) error { return upsertAccount(ctx, tx, a) })
-}
-
-// AddLimitSample stores a sample of each window limits holds, as of its
-// ObservedAt.
-func (s *SQLite) AddLimitSample(ctx context.Context, dir domain.ConfigDir, limits domain.Limits) error {
-	return inTx(ctx, s.db, func(tx *sql.Tx) error { return addLimitSample(ctx, tx, dir, limits) })
-}
-
-// AddUsage adds a model call to the usage of its minute, session and model.
-func (s *SQLite) AddUsage(ctx context.Context, dir domain.ConfigDir, r domain.APIRequest) error {
-	return inTx(ctx, s.db, func(tx *sql.Tx) error { return addUsage(ctx, tx, dir, r) })
-}
-
 // inTx runs write in a transaction, which it commits when write succeeds.
 func inTx(ctx context.Context, db *sql.DB, write func(*sql.Tx) error) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -277,6 +250,11 @@ const (
 		spend_usd = excluded.spend_usd, waiting_usd = excluded.waiting_usd`
 )
 
+// upsertSession stores the session as it now stands, and a state change when
+// its state differs from the stored one or the session is new. It stores
+// neither when the history holds a row of the session that this version cannot
+// read: that row is kept for a version that can, and a state change beside it
+// would no longer fit it.
 func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
 	state, err := textOf(s.State)
 	if err != nil {
@@ -319,6 +297,9 @@ func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
 	return nil
 }
 
+// upsertAccount stores the account as it now stands, unless the history holds
+// a row of it that this version cannot read: that one is kept, for a version
+// that can.
 func upsertAccount(ctx context.Context, tx *sql.Tx, a domain.Account) error {
 	auth, err := textOf(a.Auth)
 	if err != nil {

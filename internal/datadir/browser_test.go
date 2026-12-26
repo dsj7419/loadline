@@ -21,7 +21,7 @@ func securedHome(t *testing.T) (home, top string) {
 	t.Helper()
 	top = t.TempDir()
 	home = filepath.Join(top, "loadline")
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(home, "token"), []byte(strings.Repeat("ab", 32)), 0o600); err != nil {
