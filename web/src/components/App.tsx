@@ -141,7 +141,7 @@ export function App({
   }, [openId, view, open]);
 
   const stale = !upToDate.has(status);
-  const notice = <Notice status={status} onReload={reload} />;
+  const notice = <Notice status={status} onReload={reload} hasView={view !== null} />;
   return (
     <>
       <div class="page" inert={open !== null}>
@@ -154,7 +154,7 @@ export function App({
             awaitingView.has(status) && <p class="waiting">Waiting for the Loadline server…</p>
           ) : (
             <>
-              <AlertBanner alerts={view.alerts} />
+              <AlertBanner alerts={view.alerts} sessions={view.sessions} />
               <Accounts accounts={view.accounts} now={now} range={range} weeklyAlertPct={view.alertsAt.weeklyPct} />
               <Sessions
                 sessions={view.sessions}

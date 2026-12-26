@@ -58,6 +58,17 @@ export function waitingOn(session: SessionView): string {
 }
 
 /**
+ * What a waiting session's alert says: that the session needs the user, and
+ * what it is waiting on, so the alert names the same thing the row and the
+ * detail panel show through waitingOn.
+ */
+export function waitingAlert(session: SessionView): string {
+  const on = waitingOn(session);
+  const needsYou = `${sessionTitle(session)} needs you`;
+  return on === '' ? needsYou : `${needsYou}: ${on}`;
+}
+
+/**
  * States, as a plain fact, that a session runs on an account other than the one
  * its project is assigned to. Null when it runs where its project is assigned,
  * or no account is assigned to it.

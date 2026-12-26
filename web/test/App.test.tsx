@@ -286,6 +286,19 @@ describe('App', () => {
     ]);
   });
 
+  it("says what a waiting session's alert is waiting on, as its row does", () => {
+    const { send } = renderApp();
+    send(
+      viewOf({
+        sessions: [sessionOf({ ...waiting, waitTool: 'Edit', waitTarget: '…/tracker/view.go' })],
+        alerts: [alertOf({ session: 'waiting-1', message: 'copper-lantern needs you: permission prompt' })],
+      }),
+    );
+
+    const alert = within(screen.getByRole('region', { name: /alerts/i })).getByRole('listitem');
+    expect(alert.querySelector('.alert-message')?.textContent).toBe('copper-lantern needs you: Edit …/tracker/view.go');
+  });
+
   it('labels the credit alerts', () => {
     const { send } = renderApp();
     send(
@@ -340,6 +353,30 @@ describe('App', () => {
     lose('signed_out');
     expect(screen.getByText(/signed out — run/i)).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Sessions' })).toBeTruthy();
+  });
+
+  it('says it is reconnecting and showing the last update, once it has a view', () => {
+    const { send, lose } = renderApp();
+    // Before any view there is nothing to show, so the page waits instead.
+    lose('reconnecting');
+    expect(screen.queryByText('Reconnecting. Showing the last update.')).toBeNull();
+    expect(screen.getByText(/waiting for the loadline server/i)).toBeTruthy();
+
+    send(viewOf({ sessions: [sessionOf({ ...waiting })] }));
+    lose('reconnecting');
+    expect(screen.getByText('Reconnecting. Showing the last update.').closest('.notice')).not.toBeNull();
+    expect(screen.getByRole('main').classList.contains('is-stale')).toBe(true);
+  });
+
+  it('shows the reconnecting notice inside open details too', async () => {
+    const user = userEvent.setup();
+    const { send, lose } = renderApp();
+    send(viewOf({ sessions: [sessionOf({ ...waiting })] }));
+    await user.click(screen.getByRole('button', { name: /copper-lantern/ }));
+
+    lose('reconnecting');
+    const dialog = screen.getByRole('dialog', { name: 'copper-lantern' });
+    expect(within(dialog).getByText('Reconnecting. Showing the last update.')).toBeTruthy();
   });
 
   const cannotRead: readonly [StreamStatus, string][] = [

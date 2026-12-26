@@ -106,13 +106,15 @@ describe('paceTone', () => {
 });
 
 describe('paceTooltip', () => {
+  // One sentence shape for every figure, so a reader learns it once; above the
+  // cap it says "more than 99x" in place of a figure.
   it.each<[number, string, string]>([
-    [0, '0.0', 'Burning at 0.0× the pace that reaches 100% at reset.'],
-    [0.9, '0.9', 'Burning at 0.9× the pace that reaches 100% at reset.'],
-    [1, '1.0', 'Burning at the pace that reaches 100% at reset.'],
-    [1.1, '1.1', 'Burning 1.1× faster than the pace that reaches 100% at reset.'],
-    [99, '99', 'Burning 99× faster than the pace that reaches 100% at reset.'],
-    [100, '99+', 'Burning more than 99× faster than the pace that reaches 100% at reset.'],
+    [0, '0.0', 'Using 0.0x the rate that would reach 100% at reset.'],
+    [0.9, '0.9', 'Using 0.9x the rate that would reach 100% at reset.'],
+    [1, '1.0', 'Using 1.0x the rate that would reach 100% at reset.'],
+    [1.1, '1.1', 'Using 1.1x the rate that would reach 100% at reset.'],
+    [99, '99', 'Using 99x the rate that would reach 100% at reset.'],
+    [100, '99+', 'Using more than 99x the rate that would reach 100% at reset.'],
   ])('words a pace of %s, shown as ×%s', (rounded, shown, want) => {
     expect(paceTooltip(rounded, shown)).toBe(want);
   });

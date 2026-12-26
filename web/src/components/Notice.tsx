@@ -8,7 +8,7 @@ type NoticeProps = {
 };
 
 /** Why the page no longer follows the server, and what to do about it. */
-export function Notice({ status, onReload }: NoticeProps) {
+export function Notice({ status, onReload, hasView }: NoticeProps & { readonly hasView: boolean }) {
   switch (status) {
     case 'signed_out':
       return (
@@ -31,10 +31,17 @@ export function Notice({ status, onReload }: NoticeProps) {
           The Loadline server sent something this page cannot read.
         </ReloadNotice>
       );
+    // Reconnecting on its own needs no notice, but once there is a view to show,
+    // say it is the last one — most of all after an idle server has ended.
+    case 'reconnecting':
+      return hasView ? (
+        <div class="notice">
+          <p role="status">Reconnecting. Showing the last update.</p>
+        </div>
+      ) : null;
     case 'connecting':
     case 'live':
     case 'updated':
-    case 'reconnecting':
       return null;
   }
 }

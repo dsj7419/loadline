@@ -101,7 +101,7 @@ html.has-dialog {
 .main.is-stale > :not(.notice),
 .sheet.is-stale > :not(.notice, .sheet-head),
 .sheet.is-stale .sheet-heading {
-  opacity: 0.7;
+  opacity: 0.9;
 }
 
 .waiting,
@@ -296,9 +296,11 @@ html.has-dialog {
   color: var(--muted);
 }
 
+/* The count is a neutral tally, not a status: only its weight marks that there
+   is something to see, so its colour never reads as a waiting session. */
 .alert-count.has-alerts {
   font-weight: 600;
-  color: var(--accent);
+  color: var(--text);
 }
 
 .notify {
@@ -341,7 +343,7 @@ button.notify:hover {
 
 .notify[aria-pressed="true"] .notify-state {
   color: var(--ok);
-  background: color-mix(in srgb, var(--ok) 14%, transparent);
+  background: color-mix(in srgb, var(--ok) 7%, transparent);
 }
 
 /* Alerts */
@@ -630,6 +632,10 @@ button.notify:hover {
 
 .badge-bad {
   color: var(--bad);
+}
+
+.badge-warn {
+  color: var(--warn);
 }
 
 /* Model splits */

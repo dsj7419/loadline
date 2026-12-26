@@ -36,19 +36,14 @@ export function planOf(account: AccountView): string {
 }
 
 /**
- * What a pace's tooltip says: one above ×1.0 is faster than the pace that
- * reaches 100% at reset, and one below it a fraction of that pace. It takes
- * the pace as rounded and as shown.
+ * What a pace means, in one sentence whatever the figure: it is a multiple of
+ * the rate that would use the whole window exactly at reset. Above the cap it
+ * says "more than Nx" rather than a figure. It takes the pace as rounded and as
+ * shown, and both the tooltip and the screen-reader text use this one wording.
  */
 export function paceTooltip(rounded: number, shown: string): string {
-  const target = 'the pace that reaches 100% at reset.';
-  if (rounded > paceCap) {
-    return `Burning more than ${paceCap}× faster than ${target}`;
-  }
-  if (rounded > 1) {
-    return `Burning ${shown}× faster than ${target}`;
-  }
-  return rounded === 1 ? `Burning at ${target}` : `Burning at ${shown}× ${target}`;
+  const rate = rounded > paceCap ? `more than ${paceCap}x` : `${shown}x`;
+  return `Using ${rate} the rate that would reach 100% at reset.`;
 }
 
 /**

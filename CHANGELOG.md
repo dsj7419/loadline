@@ -27,9 +27,10 @@ All notable changes to Loadline are recorded here. The format follows
   folder it is in, a command's program name, or a web address's host. The time counts from the
   latest prompt, so an answer that leaves the session waiting starts the clock again and the row
   flashes briefly. If Loadline's server has restarted since that prompt, the time counts from when
-  the session entered the state. The detail panel has a new **Waiting on** field. The short form is
-  worked out in the hook process; the rest of the tool's input never leaves it, and Loadline keeps
-  the short form in memory only, never on disk. (#74)
+  the session entered the state. The detail panel has a new **Waiting on** field, and the session's
+  alert in the banner names what it waits on too. The short form is worked out in the hook process;
+  the rest of the tool's input never leaves it, and Loadline keeps the short form in memory only,
+  never on disk. (#74)
 - Each account card shows what the account is for, in your own words. A session that runs on a
   different account than the one its project is assigned to carries a quiet note saying so, and the
   detail panel names the assigned account and the pattern that set it. A subscription card also
@@ -93,6 +94,19 @@ All notable changes to Loadline are recorded here. The format follows
 - The dashboard colours the weekly limit and a session's context bar by `alerts.weeklyPct` and
   `alerts.contextPct`, so each turns red where its alert fires, and amber from five sixths of that.
   The percentages were fixed, whatever `config.json` said. (#137)
+- On a subscription's card, the **On credits** badge is amber, matching its alert, rather than red:
+  it marks working on usage credits, not a failure.
+- The header's alert count takes the text colour around it, and only its weight marks that there are
+  alerts. It used to be the orange of a waiting session even when the alerts were of other kinds.
+- The note on a window's burn rate reads `Using 1.4x the rate that would reach 100% at reset`, the
+  same shape for every figure and `more than 99x` above the cap. It used to say `Burning 1.4× faster
+  than` that rate, which read as 1.4 times on top of the rate rather than 1.4 times of it. A screen
+  reader hears the same words the note shows.
+- The dashboard's text is darker and easier to read while it is out of date, as is the **On** marker
+  on the notifications toggle.
+- While the dashboard is reconnecting and still showing its last data, it says `Reconnecting.
+  Showing the last update.`, in the open details too. It used to dim the page with nothing to say
+  why, which was most confusing after an idle server had stopped.
 - Turning the dashboard's desktop notifications on or off now applies to all its open tabs. The others
   used to keep their own setting until they were reloaded, so one could go on notifying.
 - The dashboard no longer says `No alerts` before it has heard from the server.
