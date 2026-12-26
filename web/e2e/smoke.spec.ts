@@ -13,6 +13,8 @@ test('dashboard renders demo state', async ({ dashboard: page }) => {
   const sessions = page.getByRole('region', { name: 'Sessions' });
   await expect(sessions.getByRole('listitem')).toHaveCount(6);
   await expect(sessions.getByRole('heading', { level: 3 }).first()).toHaveText('Needs you');
+  // The waiting session names the tool it asks about.
+  await expect(sessions.getByRole('listitem').filter({ hasText: 'copper-lantern' })).toContainText('Edit');
   const main = page.getByRole('article', { name: 'Main', exact: true });
   await expect(main).toContainText('100%');
   await expect(main).toContainText(/Credits ≈ \$\d+\.\d\d of \$20 used/);

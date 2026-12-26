@@ -301,6 +301,12 @@ The dashboard groups sessions by state:
 | Parked | A background session with no live process, which can be resumed. |
 | Ended | **Ended:** ended, or missing from the poll with no status line for 30 s. **Error:** the last turn failed more than an hour ago, and the session's process has gone. |
 
+A session in **Needs you** says what it waits on, beside how long it has waited: the tool it asks to
+use, such as `Edit`, or a question. When Claude Code names no tool, it says the reason instead. The
+time counts from the latest prompt, so an answer that leaves the session waiting starts the clock
+again, and the row flashes briefly. If Loadline's server has restarted since that prompt, the time
+counts from when the session entered the state. The detail panel repeats it as **Waiting on**.
+
 A session whose process has gone has a **Dismiss** button, which hides it until its state changes or
 the dashboard sees it run again. The line below the list says how many are dismissed, and **Show**
 lists them, each with **Restore**. The dashboard keeps their IDs and times in the browser's local
