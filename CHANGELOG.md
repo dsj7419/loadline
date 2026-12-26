@@ -108,8 +108,8 @@ All notable changes to Loadline are recorded here. The format follows
 - A session's name is no longer written to disk. When you give a session no name, Claude Code makes
   one from your first prompt, and earlier versions kept it in the history. The dashboard,
   `loadline status` and desktop notifications still show names, from memory alone: after the server
-  restarts, a session has none until its next status line or poll. The first start of this version
-  removes the names that an earlier one stored.
+  restarts, a session has none until its next status line or poll. The names that an earlier version
+  stored are removed when the server first starts, or at a later start if that can't finish.
 - `loadline install` installs nothing when the `port` in `config.json` changes while it waits for your
   answer, and says to run it again. It used to move the server to the new port and point the settings
   at the old one. When the environment names no home directory, or one that is not there, it leaves
