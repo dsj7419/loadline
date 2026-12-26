@@ -256,6 +256,9 @@ func (f *serveFixture) keepAccountAndSession() {
 	f.t.Helper()
 	dir := f.defaultDir()
 	history := f.openHistory()
+	if err := history.Rebuild(f.t.Context()); err != nil {
+		f.t.Fatalf("rebuild the history, as a run does: %v", err)
+	}
 	session := domain.NewSession("s1", dir, t0.Add(-2*time.Hour))
 	session.State, session.StateAt, session.LastSeenAt, session.Subagents = domain.StateWorking, t0.Add(-time.Hour), t0.Add(-time.Hour), 2
 	session = session.WithSubagentIDs(domain.SubagentIDs{Running: []string{"agent-1", "agent-2"}})

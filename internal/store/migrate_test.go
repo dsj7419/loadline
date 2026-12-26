@@ -233,7 +233,8 @@ const secondSchemaRows = `
 var secondSchemaTables = []string{"accounts", "sessions", "state_changes", "limit_samples", "usage_minutes"}
 
 // rowsOf returns every row of each of tables, in the order they were written,
-// with every column in its text form.
+// with every column in its text form but a session's name, which the fourth
+// version of the schema drops.
 func rowsOf(t *testing.T, db *sql.DB, tables []string) map[string][]string {
 	t.Helper()
 	kept := make(map[string][]string)
@@ -254,7 +255,13 @@ func rowsOf(t *testing.T, db *sql.DB, tables []string) map[string][]string {
 			if err := rows.Scan(into...); err != nil {
 				t.Fatalf("read a row of %s: %v", table, err)
 			}
-			kept[table] = append(kept[table], fmt.Sprintf("%v %v", columns, values))
+			var row []string
+			for i, column := range columns {
+				if column != "name" {
+					row = append(row, fmt.Sprintf("%s=%v", column, values[i]))
+				}
+			}
+			kept[table] = append(kept[table], strings.Join(row, " "))
 		}
 		if err := rows.Err(); err != nil {
 			t.Fatalf("read %s: %v", table, err)

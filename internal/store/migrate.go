@@ -111,6 +111,13 @@ var migrations = []string{
 	) STRICT;
 
 	PRAGMA user_version = 3;`,
+
+	// A session's name is no longer kept (see upsertSessionSQL). SQLite leaves
+	// what it deletes in the file, so the table asks Rebuild to clear it out.
+	`ALTER TABLE sessions DROP COLUMN name;
+	CREATE TABLE rebuild_pending (pending INTEGER) STRICT;
+
+	PRAGMA user_version = 4;`,
 }
 
 const readVersionSQL = `PRAGMA user_version`
