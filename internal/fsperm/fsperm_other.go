@@ -3,6 +3,7 @@
 package fsperm
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -13,6 +14,12 @@ import (
 	"strings"
 	"syscall"
 )
+
+// notDir reports a failure to look at a path that comes of a file lying where
+// a folder was expected (ENOTDIR). Like fs.ErrNotExist, it means the path is
+// not made yet; Go maps only ENOENT to fs.ErrNotExist, so exists tests for it
+// on its own.
+func notDir(err error) bool { return errors.Is(err, syscall.ENOTDIR) }
 
 // privateDirMode lets only the user list, enter and change a directory.
 const privateDirMode fs.FileMode = 0o700

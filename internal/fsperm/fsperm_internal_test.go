@@ -25,6 +25,23 @@ func TestMovableAncestor_SaysWhatToDoWhenThePathCannotBeResolved(t *testing.T) {
 	}
 }
 
+// A folder above the data directory that is not there yet is passed over, on
+// every system: fs.ErrNotExist means "not made yet", and Loadline creates the
+// folders it will use private. Only a folder that exists but cannot be looked
+// at is refused.
+func TestMovableAncestor_StillPassesOverAFolderNotMadeYet(t *testing.T) {
+	top := t.TempDir()
+	if err := Private(top); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := MovableAncestor(filepath.Join(top, "notyet", "loadline"), top)
+
+	if err != nil || got.Problem != "" {
+		t.Errorf("MovableAncestor = %+v, %v; want it passed over a folder not made yet", got, err)
+	}
+}
+
 // An ID read in full and one read as a 64-bit index can hold the same
 // numbers and still be two different files: a volume serial number is 32 bits
 // beside an index and 64 bits beside a full ID. The two forms never compare

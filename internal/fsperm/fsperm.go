@@ -191,7 +191,10 @@ type Movable struct {
 // lets someone other than the user, SYSTEM or Administrators delete or
 // rename it, or give themselves the right to, and so put a folder of their
 // own in its place, or the zero Movable when none can. Folders on the way
-// that do not exist yet are left out: Loadline creates them private.
+// that are not there yet are left out: Loadline creates them private. One
+// that is there but cannot be looked at, for any reason but that, is refused,
+// since Loadline cannot tell whether someone else could move the data
+// directory aside through it.
 //
 // A folder is not safe when it belongs to anyone else, who may always
 // change its permissions, or when it lets anyone else delete or rename
@@ -251,6 +254,30 @@ func unresolved(path string, err error) error {
 	return fmt.Errorf("find the folders that hold %s: %w; set LOADLINE_HOME to a folder in your user profile", path, err)
 }
 
+// cannotLookAt builds the refusal for folder, above the data directory, that
+// Loadline could not look at (err, which is not its simply not being there).
+// It names the cause, since a bad name or an unreachable share is not a
+// permission problem and the advice for one would mislead, and adds how to
+// grant access only when the cause is one. errors.Is still finds err.
+func cannotLookAt(folder string, err error) error {
+	sentence := folder + ", above the data directory, cannot be looked at (" + leafCause(err) +
+		"), so Loadline cannot tell who may move the data directory aside: set LOADLINE_HOME to a folder of your own"
+	if errors.Is(err, fs.ErrPermission) {
+		sentence += ", or have that folder's owner let you read its attributes"
+	}
+	return &sentenceError{sentence: sentence, cause: err}
+}
+
+// leafCause gives the underlying reason of a stat failure without the path it
+// already names, so cannotLookAt can quote it inside its own sentence.
+func leafCause(err error) string {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return err.Error()
+}
+
 // sentenceError says in a sentence of its own what went wrong and what to do,
 // in place of its cause's message. errors.Is and errors.As still find the
 // cause.
@@ -266,7 +293,10 @@ func (e *sentenceError) Unwrap() error { return e.cause }
 // movableChain judges dir and the folders above it, as MovableAncestor
 // does, by the names in dir alone.
 func movableChain(dir, top string) (Movable, error) {
-	if exists(dir) {
+	// The data directory's own inspectability is not judged here: Loadline
+	// makes it private, and refuses it elsewhere when the user cannot list
+	// it. Only its owner is judged, when it can be read.
+	if there, _ := exists(dir); there {
 		if found, err := foreignOwner(dir); err != nil || found.Problem != "" {
 			return found, err
 		}
@@ -276,9 +306,18 @@ func movableChain(dir, top string) (Movable, error) {
 		if parent == x {
 			return Movable{}, nil
 		}
-		if x != dir && exists(x) {
-			if found, err := byList(x, movable); err != nil || found.Problem != "" {
-				return found, err
+		if x != dir {
+			there, err := exists(x)
+			// The parent site below is the deciding inspect of each folder;
+			// this arm only closes the window where its permissions change
+			// between that stat and this one.
+			if err != nil {
+				return Movable{}, cannotLookAt(x, err)
+			}
+			if there {
+				if found, err := byList(x, movable); err != nil || found.Problem != "" {
+					return found, err
+				}
 			}
 		}
 		if top != "" && samePath(parent, top) {
@@ -286,7 +325,11 @@ func movableChain(dir, top string) (Movable, error) {
 		}
 		// Every folder between dir and top is judged here, as the one that
 		// holds the folder below it, before it is judged as itself.
-		if exists(parent) {
+		there, err := exists(parent)
+		if err != nil {
+			return Movable{}, cannotLookAt(parent, err)
+		}
+		if there {
 			if found, err := foreignOwner(parent); err != nil || found.Problem != "" {
 				return found, err
 			}
@@ -332,9 +375,20 @@ func samePath(a, b string) bool {
 	return filepath.Clean(a) == filepath.Clean(b)
 }
 
-func exists(path string) bool {
+// exists reports whether path is there to be judged, and returns any failure
+// to look at it other than its simply not being there. fs.ErrNotExist, and on
+// Unix a file where a folder belongs (notDir), mean it is not made yet, which
+// is safe to pass over since Loadline creates its own folders private.
+func exists(path string) (bool, error) {
 	_, err := os.Stat(path)
-	return err == nil
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist) || notDir(err):
+		return false, nil
+	default:
+		return false, err
+	}
 }
 
 // FinalPath returns the path the system opens for path, which must exist:
@@ -367,7 +421,11 @@ func Resolved(path string) (string, error) {
 func resolved(path string) (string, error) {
 	var rest []string
 	for existing := path; ; existing = filepath.Dir(existing) {
-		if exists(existing) {
+		// A path that cannot be looked at is resolved against the first folder
+		// above it that can, as one not made yet is: MovableAncestor judges the
+		// chain first and refuses such a folder above the data directory before
+		// this runs.
+		if there, _ := exists(existing); there {
 			final, err := finalPath(existing)
 			if err != nil {
 				return "", err

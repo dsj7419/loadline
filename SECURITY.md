@@ -197,7 +197,9 @@ What it defends against:
   They judge the folders that really hold the data directory as well as those its path names: when
   a junction, a symbolic link or, on Windows, a `subst` drive is on the way, the folders that hold
   where it leads are judged too. A data directory whose path cannot be followed that way is
-  refused, since those folders would go unjudged. `loadline doctor` reports the same, for a data
+  refused, since those folders would go unjudged. A folder above it that you may pass through but
+  cannot look at is refused for the same reason; only a folder not made yet is passed over, since
+  Loadline makes each folder it creates private. `loadline doctor` reports the same, for a data
   directory that does not exist yet too, saying that install would refuse to make it. The default
   location passes, and so does a `LOADLINE_HOME` directly in a drive root, such as `D:\loadline`,
   that you created; one deeper in a folder every user can modify, such as `D:\tools\loadline`,
@@ -465,17 +467,3 @@ or is narrow.
   - *Mitigation:* use the default on a standard profile. Otherwise, if the folder or file is yours,
     run the command the message offers, or take ownership of the folder or file it names yourself
     (for example `takeown /f <folder>`), and run `loadline install`.
-- **A folder above the data directory that you cannot look at.**
-  - *What it takes:* a `LOADLINE_HOME` below a folder that you may pass through but not look at:
-    its permissions deny you the right to read its attributes, and the folder that holds it does
-    not let you list it, as a shared folder set up by someone else can. This has been so since
-    v0.1.0.
-  - *Impact:* the check that nobody else can move the data directory aside takes such a folder
-    for one not made yet, and does not judge it, nor its owner. When it lets other users delete or
-    rename what it holds, they could move the data directory aside and put a folder of their own
-    in its place, and install, the server and `loadline doctor` do not say so. Loadline's own
-    files stay private.
-  - *Mitigation:* use the default, or keep `LOADLINE_HOME` in folders of your own, such as one in
-    your user profile. Elsewhere, make sure you can list every folder above it, up to the drive:
-    a folder in one you can list can always be looked at, and is checked. Where you cannot, ask
-    whoever set that folder up, or move `LOADLINE_HOME` elsewhere and run `loadline install`.
