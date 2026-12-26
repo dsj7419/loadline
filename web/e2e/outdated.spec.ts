@@ -48,6 +48,30 @@ async function uncovered(element: Locator): Promise<boolean> {
   });
 }
 
+test('the notice stays in sight as the page scrolls, and hides nothing that has focus', async ({ page }) => {
+  const names = Array.from({ length: 12 }, (_, index) => `session-${index + 1}`);
+  const server = await startScriptedServer(viewOf({ sessions: names.map((name) => sessionOf({ id: name, name })) }));
+  try {
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto(server.url);
+    const rows = page.locator('button[data-session]');
+    await expect(rows).toHaveCount(names.length);
+
+    server.send({ ...viewOf(), sessions: {} });
+    const notice = page.getByRole('alert');
+    await rows.last().focus();
+    for (let row = names.length - 1; row >= 0; row -= 1) {
+      while (!(await rows.nth(row).evaluate((node) => node === document.activeElement))) {
+        await page.keyboard.press('Shift+Tab');
+      }
+      expect(await uncovered(rows.nth(row))).toBe(true);
+      expect(await uncovered(notice)).toBe(true);
+    }
+  } finally {
+    await server.close();
+  }
+});
+
 test('the open details of a session say so too, however far they are scrolled, and keep the keyboard', async ({ page }) => {
   const session = sessionOf({
     name: 'harbor-api',
@@ -75,8 +99,6 @@ test('the open details of a session say so too, however far they are scrolled, a
     await expect(notice).toBeInViewport({ ratio: 1 });
     expect(await uncovered(notice)).toBe(true);
     await expect(close).toBeFocused();
-    await expect(details.locator('.facts')).toHaveCSS('opacity', '0.7');
-    await expect(details.locator('.notice')).toHaveCSS('opacity', '1');
 
     // The notice stays put at the top, and must not hide what has focus.
     const reload = details.getByRole('button', { name: 'Reload' });

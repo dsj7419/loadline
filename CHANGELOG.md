@@ -27,9 +27,9 @@ All notable changes to Loadline are recorded here. The format follows
   folder it is in, a command's program name, or a web address's host. The time counts from the
   latest prompt, so an answer that leaves the session waiting starts the clock again and the row
   flashes briefly. If Loadline's server has restarted since that prompt, the time counts from when
-  the session entered the state. The detail panel has a new **Waiting on** field. The short form is
-  worked out in the hook process; the rest of the tool's input never leaves it, and Loadline keeps
-  the short form in memory only, never on disk. (#74)
+  the session entered the state. The detail panel has a new **Waiting on** field, and the session's
+  alert says it too. The short form is worked out in the hook process; the rest of the tool's input
+  never leaves it, and Loadline keeps the short form in memory only, never on disk. (#74)
 - Each account card shows what the account is for, in your own words. A session that runs on a
   different account than the one its project is assigned to carries a quiet note saying so, and the
   detail panel names the assigned account and the pattern that set it. A subscription card also
@@ -96,6 +96,14 @@ All notable changes to Loadline are recorded here. The format follows
 - The dashboard colours the weekly limit and a session's context bar by `alerts.weeklyPct` and
   `alerts.contextPct`, so each turns red where its alert fires, and amber from five sixths of that.
   The percentages were fixed, whatever `config.json` said. (#137)
+- While it reconnects, the dashboard says `Reconnecting. Showing the last update.` It used to dim the
+  page, with no more than a word in the header to say why. A page that is out of date is no longer
+  dimmed, which made its text hard to read; the line that says so stays in sight as you scroll.
+- The number of alerts in the dashboard's header is no longer orange, the colour of a session that
+  waits for you, whatever the alerts are about. The **On credits** badge is amber, as its alert is,
+  and no longer red. **On** beside the notifications button is easier to read.
+- The tooltip of a window's pace reads `Using 1.4 times the rate that would reach 100% at reset.` It
+  used to say `1.4× faster` than that rate, which would be more.
 - Turning the dashboard's desktop notifications on or off now applies to all its open tabs. The others
   used to keep their own setting until they were reloaded, so one could go on notifying.
 - The dashboard no longer says `No alerts` before it has heard from the server.
