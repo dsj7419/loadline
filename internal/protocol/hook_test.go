@@ -520,11 +520,16 @@ func TestReadClaudeHookInput_DerivesTheTargetAndDropsTheToolInput(t *testing.T) 
 		t.Errorf("ToolTarget = %q, want the short target", in.ToolTarget)
 	}
 	out := marshal(t, in)
-	// The 2 MiB content, inside tool_input, is passed over, not kept: what is
-	// re-encoded is a handful of short fields, far smaller than the input, and
-	// names neither the tool's input nor the file path it held.
-	if len(out) > 4<<10 {
-		t.Errorf("re-encoded input is %d bytes, want the small kept fields, not the %d-byte content", len(out), content)
+	// What leaves the hook process is exactly the short kept fields; the 2 MiB
+	// content, the file path, and the tool_input around them are gone.
+	want := marshal(t, protocol.HookInput{
+		SessionID:     "s",
+		HookEventName: "PermissionRequest",
+		ToolName:      "Write",
+		ToolTarget:    "…/memory/notes.md",
+	})
+	if out != want {
+		t.Errorf("re-encoded input = %s, want %s", out, want)
 	}
 	for _, dropped := range []string{"tool_input", "content", "file_path", `/work/harbor-api`} {
 		if strings.Contains(out, dropped) {
@@ -574,6 +579,33 @@ func TestReadClaudeHookInput_DerivesATargetOnlyForAPermissionRequest(t *testing.
 		if strings.Contains(marshal(t, in), "tool_input") {
 			t.Errorf("%s re-encoded input still holds tool_input", event)
 		}
+	}
+}
+
+// tool_input is found at the top level however JSON writes its key — a
+// duplicate, where the last wins; another letter case; or an escaped key — and
+// its members are read for the target and then dropped.
+func TestReadClaudeHookInput_FindsToolInputHoweverItsKeyIsWritten(t *testing.T) {
+	const head = `{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"Write",`
+	for name, body := range map[string]string{
+		"a duplicate key":     `"tool_input":{"file_path":"/work/other/ignored.md"},"tool_input":{"file_path":"/work/kept/notes.md"}}`,
+		"another letter case": `"Tool_Input":{"file_path":"/work/kept/notes.md"}}`,
+		"an escaped key":      `"\u0074ool_input":{"file_path":"/work/kept/notes.md"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			in, err := protocol.ReadClaudeHookInput(strings.NewReader(head + body))
+			if err != nil {
+				t.Fatalf("ReadClaudeHookInput: %v", err)
+			}
+			if in.ToolTarget != "…/kept/notes.md" {
+				t.Errorf("target = %q, want …/kept/notes.md", in.ToolTarget)
+			}
+			for _, dropped := range []string{"tool_input", "file_path", "/work", "ignored"} {
+				if strings.Contains(marshal(t, in), dropped) {
+					t.Errorf("re-encoded input still holds %q", dropped)
+				}
+			}
+		})
 	}
 }
 

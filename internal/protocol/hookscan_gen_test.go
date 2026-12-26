@@ -109,10 +109,24 @@ func (g genJSON) big(size, depth int) string {
 }
 
 // genKeys are member keys, with allowlisted ones repeated, in other letter
-// cases, escaped, and folded as encoding/json folds them.
+// cases, escaped, and folded as encoding/json folds them. hook_event_name and
+// tool_target are among them so a random object can reach the gate that keeps
+// a target only for a permission request.
 var genKeys = []string{
 	`"session_id"`, `"session_id"`, `"SESSION_ID"`, `"session_` + bu + `0069d"`, `"` + "\xc5\xbf" + `ession_id"`,
 	`"hoo` + "\xe2\x84\xaa" + `_event_name"`, `"cwd"`, `"tool_name"`, `"tool_response"`, `"x"`,
+	`"hook_event_name"`, `"tool_target"`, `"TOOL_TARGET"`,
+}
+
+// hookValue is a short value of the kind the gated fields carry — a permission
+// event name, a valid or invalid short target — so a random object can keep or
+// drop a tool_target.
+func (g genJSON) hookValue() string {
+	return []string{
+		`"PermissionRequest"`, `"Stop"`, `"Notification"`,
+		`"` + "\u2026" + `/memory/notes.md"`, `"notes.md"`, `"ls ` + "\u2026" + `"`,
+		`"` + bu + `0000"`, `"` + strings.Repeat("t", 200) + `"`,
+	}[g.r.IntN(8)]
 }
 
 // object returns a payload of a few members, many of them on either side
@@ -125,13 +139,15 @@ func (g genJSON) object() []byte {
 			key = g.str(maxMember - 20 + g.r.IntN(40))
 		}
 		var value string
-		switch g.r.IntN(4) {
+		switch g.r.IntN(5) {
 		case 0:
 			value = g.small(0)
 		case 1:
 			// Escapes shrink as a payload encodes them again, so the text
 			// runs well past the field cap to put the field on both sides.
 			value = g.str(maxField - 400 + g.r.IntN(2400))
+		case 2:
+			value = g.hookValue()
 		default:
 			value = g.big(maxMember-200+g.r.IntN(maxMember), 0)
 		}

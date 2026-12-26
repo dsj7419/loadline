@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -17,9 +18,6 @@ const (
 	// maxSegmentRunes caps a file-path segment before it is cut to its first
 	// maxSegmentRunes-1 runes and an ellipsis.
 	maxSegmentRunes = 48
-	// maxProgramRunes caps a command's program name, which is never cut to
-	// fit: a longer one gives no target.
-	maxProgramRunes = 32
 )
 
 // ToolInput is the part of a hook's tool_input a short target is worked out
@@ -51,9 +49,9 @@ func ToolTarget(tool string, in ToolInput) string {
 	case "Glob", "Grep":
 		target = fileTarget(in.Path)
 	case "Bash":
-		target = commandTarget(in.Command, false)
+		target = commandTarget(bashProgram, in.Command)
 	case "PowerShell":
-		target = commandTarget(in.Command, true)
+		target = commandTarget(powershellProgram, in.Command)
 	case "WebFetch":
 		target = webTarget(in.URL)
 	default:
@@ -149,175 +147,63 @@ func cutSegment(segment string) string {
 	return segment
 }
 
-// commandTarget is the short form of a command: its program's name alone,
-// with an ellipsis for whatever followed. It skips leading white space, a
-// call or dot-source operator (& or .) as a whole word, and leading NAME=value
-// assignments whose value holds only the safe characters. An assignment whose
-// value holds anything else gives no target, so a quoted secret never leaks.
-//
-// The two shells read the first word differently, so powershell says which is
-// in hand. In Bash a quoted first word is the command. In PowerShell a quoted
-// first word is a value, not a program, unless a call (&) or dot-source (.)
-// operator came before it; and without such an operator the program's name
-// must begin with a letter, which keeps a number or an operator such as -join
-// from being read as a program and its text leaking.
-func commandTarget(command string, powershell bool) string {
-	s := command
-	called := false
-	for {
-		s = strings.TrimLeft(s, " \t\n\r")
-		if s == "" {
-			return ""
-		}
-		if (s[0] == '&' || s[0] == '.') && (len(s) == 1 || isSpace(s[1])) {
-			called, s = true, s[1:]
-			continue
-		}
-		rest, isAssignment, unsafe := leadingAssignment(s)
-		if !isAssignment {
-			break
-		}
-		if unsafe {
-			return ""
-		}
-		s = rest
-	}
+// A command's first word must be a program as a whole: its name, or a path to
+// it. Each pattern captures the name, and matches nothing when the word could
+// be data. PowerShell reads a quoted word as a value unless & or . stands
+// before it, and a word that begins with a digit or an operator as an
+// expression.
+const (
+	space       = `[ \t\r\n]`
+	assignments = `(?:[A-Za-z_][A-Za-z0-9_]*=[A-Za-z0-9_./:@%+,-]*` + space + `+)*`
 
-	quoted := s[0] == '"' || s[0] == '\''
-	word, rest, ok := programWord(s)
-	if !ok {
+	root          = `(?:~[/\\]|[A-Za-z]:[/\\])?`
+	folders       = `(?:[A-Za-z0-9_.+-]*[/\\])*`
+	quotedFolders = `(?:[A-Za-z0-9_.+ ()-]*[/\\])*`
+	name          = `([A-Za-z0-9][A-Za-z0-9_.+-]{0,31})`
+	program       = `(?:` + root + folders + name + `|"` + root + quotedFolders + name + `"|'` + root + quotedFolders + name + `')`
+
+	bareFolders = `(?:(?:~|[A-Za-z]:|\.*(?:[A-Za-z][A-Za-z0-9_.+-]*)?)[/\\]` + folders + `)?`
+	bareName    = `([A-Za-z][A-Za-z0-9_.+-]{0,31})`
+
+	wordEnd = `(?:` + space + `|$)`
+)
+
+var (
+	bashProgram       = regexp.MustCompile(`^` + space + `*` + assignments + `(?:\.` + space + `+)?` + program + wordEnd)
+	powershellProgram = regexp.MustCompile(`^` + space + `*(?:[&.]` + space + `+` + program + `|` + bareFolders + bareName + `)` + wordEnd)
+)
+
+// commandTarget is the name of the program that command runs, as pattern finds
+// it, with an ellipsis for any arguments that follow.
+func commandTarget(pattern *regexp.Regexp, command string) string {
+	match := pattern.FindStringSubmatch(command)
+	if match == nil {
 		return ""
 	}
-	// A quoted word at the start of a PowerShell command is a value; only a
-	// call or dot-source operator makes it a program.
-	if powershell && quoted && !called {
-		return ""
+	// The name is in the one group that took part in the match.
+	target := strings.Join(match[1:], "")
+	if strings.Trim(command[len(match[0]):], " \t\r\n") != "" {
+		target += " " + ellipsis
 	}
-	program := lastPathElement(word)
-	if !validProgram(program) {
-		return ""
-	}
-	// Without a call operator, a PowerShell program's name begins with a
-	// letter; a number or an operator is not a program whose name may be kept.
-	if powershell && !called && !isLetter(program[0]) {
-		return ""
-	}
-	if strings.TrimLeft(rest, " \t\n\r") != "" {
-		return program + " " + ellipsis
-	}
-	return program
+	return target
 }
 
-func isLetter(b byte) bool { return ('A' <= b && b <= 'Z') || ('a' <= b && b <= 'z') }
+// hostChars is the whole of a kept host: ASCII letters, digits, dot, hyphen,
+// underscore, or colon for IPv6. A zone or another script gives no target.
+var hostChars = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
 
-// leadingAssignment reads a leading NAME=value word. isAssignment is true when
-// s begins with NAME=, NAME being [A-Za-z_][A-Za-z0-9_]*. unsafe is true when
-// the value, read to the next white space, holds a character outside the safe
-// set, so the command gives no target. rest is what follows a safe assignment.
-func leadingAssignment(s string) (rest string, isAssignment, unsafe bool) {
-	i := 0
-	if i >= len(s) || !isNameStart(s[i]) {
-		return s, false, false
-	}
-	for i < len(s) && isNameByte(s[i]) {
-		i++
-	}
-	if i >= len(s) || s[i] != '=' {
-		return s, false, false
-	}
-	i++
-	value := i
-	for i < len(s) && !isSpace(s[i]) {
-		i++
-	}
-	if !safeAssignmentValue(s[value:i]) {
-		return s, true, true
-	}
-	return s[i:], true, false
-}
-
-// programWord reads the program at the start of s: up to white space, or, when
-// it opens with a quote, up to the matching quote. ok is false when a quote
-// has no match. rest is what follows the program word.
-func programWord(s string) (word, rest string, ok bool) {
-	if s == "" {
-		return "", "", false
-	}
-	if s[0] == '"' || s[0] == '\'' {
-		end := strings.IndexByte(s[1:], s[0])
-		if end < 0 {
-			return "", "", false
-		}
-		return s[1 : 1+end], s[2+end:], true
-	}
-	if end := strings.IndexAny(s, " \t\n\r"); end >= 0 {
-		return s[:end], s[end:], true
-	}
-	return s, "", true
-}
-
-// lastPathElement keeps what follows the last / or \ of s.
-func lastPathElement(s string) string {
-	if i := strings.LastIndexAny(s, `/\`); i >= 0 {
-		return s[i+1:]
-	}
-	return s
-}
-
-// validProgram reports whether program is 1 to maxProgramRunes of the
-// characters a program name may hold, and so may be kept as one. The set is
-// ASCII, so its length in bytes is its length in runes.
-func validProgram(program string) bool {
-	if len(program) < 1 || len(program) > maxProgramRunes {
-		return false
-	}
-	for i := 0; i < len(program); i++ {
-		if !isProgramByte(program[i]) {
-			return false
-		}
-	}
-	return true
-}
-
-// webTarget is the host of an http or https URL, without its user, password,
-// port, path or query. A URL of any other scheme, or one that will not parse,
-// gives no target.
+// webTarget is the host of an http or https URL alone — no user, port, path or
+// query — and empty for any other scheme or a host of other characters.
 func webTarget(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 		return ""
 	}
-	return u.Hostname()
-}
-
-func isNameStart(b byte) bool {
-	return b == '_' || ('A' <= b && b <= 'Z') || ('a' <= b && b <= 'z')
-}
-
-func isNameByte(b byte) bool { return isNameStart(b) || ('0' <= b && b <= '9') }
-
-// safeAssignmentValue reports whether value holds only the characters a
-// leading assignment's value may, and so says nothing that needs hiding.
-func safeAssignmentValue(value string) bool {
-	for i := 0; i < len(value); i++ {
-		b := value[i]
-		switch {
-		case 'A' <= b && b <= 'Z', 'a' <= b && b <= 'z', '0' <= b && b <= '9':
-		case strings.IndexByte("_./:@%+,-", b) >= 0:
-		default:
-			return false
-		}
+	host := u.Hostname()
+	if !hostChars.MatchString(host) {
+		return ""
 	}
-	return true
-}
-
-func isProgramByte(b byte) bool {
-	switch {
-	case 'A' <= b && b <= 'Z', 'a' <= b && b <= 'z', '0' <= b && b <= '9':
-		return true
-	default:
-		return strings.IndexByte("_.+-", b) >= 0
-	}
+	return host
 }
 
 // emptyLongFields empties each kept member that a payload would encode in more

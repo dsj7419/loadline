@@ -2,7 +2,6 @@ package protocol_test
 
 import (
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -13,6 +12,10 @@ import (
 // for whatever followed. Nothing of a command's arguments ever reaches it.
 var commandTarget = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,32}( …)?$`)
 
+// hostSet is the whole of a WebFetch host: ASCII letters, digits, a dot,
+// hyphen or underscore, or a colon for IPv6. Nothing else may reach a target.
+var hostSet = regexp.MustCompile(`^[A-Za-z0-9._:-]+$`)
+
 func FuzzToolTarget(f *testing.F) {
 	f.Add("Write", `D:\work\harbor-api\memory\notes.md`, "git push origin main", "https://example.com/a?token=x", "sk-example")
 	f.Add("Bash", "notes.md", `API_KEY=secret curl https://example.com`, "ftp://host", "secret")
@@ -22,6 +25,10 @@ func FuzzToolTarget(f *testing.F) {
 	// program name: the one input that makes the canary property below fail on
 	// a derivation that reads a quoted leading word as a program.
 	f.Add("PowerShell", "", `'hunter2' | Set-Content key.txt`, "", "hunter2")
+	// A seed whose canary is a clean path-tail fragment: it makes the prefix
+	// property below fail on a derivation that takes the last-separator tail
+	// before judging the whole first word.
+	f.Add("Bash", "", "", "", "Passw0rd123")
 
 	f.Fuzz(func(t *testing.T, tool, file, command, address, canary string) {
 		for _, out := range []string{
@@ -65,12 +72,22 @@ func FuzzToolTarget(f *testing.F) {
 			}
 		}
 
-		// The WebFetch target is the host alone. Whatever the URL, it never
-		// carries the parts around a host: userinfo (before @), a path (/), a
-		// query (?) or a fragment (#). This is asserted without recomputing the
-		// host the way the rule does.
-		if host := protocol.ToolTarget("WebFetch", protocol.ToolInput{URL: address}); strings.ContainsAny(host, "@/?# \t\r\n") {
-			t.Errorf("WebFetch target %q from %q carries more than a host", host, address)
+		// None of these first-word shapes is a program, so the tail after its
+		// last separator never surfaces: the target is empty in either shell.
+		for _, prefix := range []string{`$p=`, `(`, `@(`, `[IO.File]::ReadAllText(`, `&`, `X+=`, `X[0]=`, `>`, `#`, `!`, `{`, `-split`} {
+			command := prefix + `"folder/` + canary + ` x" cmd`
+			for _, shell := range []string{"Bash", "PowerShell"} {
+				if got := protocol.ToolTarget(shell, protocol.ToolInput{Command: command}); got != "" {
+					t.Errorf("%s target for %q = %q, want %q (a path fragment must never surface)", shell, command, got, "")
+				}
+			}
+		}
+
+		// The WebFetch target is a host of host characters alone, or nothing:
+		// never userinfo, a path, a query, a zone, or a non-ASCII address.
+		host := protocol.ToolTarget("WebFetch", protocol.ToolInput{URL: address})
+		if host != "" && !hostSet.MatchString(host) {
+			t.Errorf("WebFetch target %q from %q is not host characters alone", host, address)
 		}
 	})
 }

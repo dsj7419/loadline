@@ -153,6 +153,11 @@ var hookSeeds = []string{
 	`{"a":` + strings.Repeat("[", 10000) + strings.Repeat("]", 10000) + `,"session_id":"s1"}`,
 	`{"session_id":"` + strings.Repeat("s", maxField) + `"}`,
 	`{"session_id":"` + strings.Repeat("s", maxField+1) + `"}`,
+	`{"session_id":"s1","hook_event_name":"PermissionRequest","tool_target":"` + "\u2026" + `/memory/notes.md"}`,
+	`{"session_id":"s1","hook_event_name":"Stop","tool_target":"notes.md"}`,
+	`{"session_id":"s1","hook_event_name":"PermissionRequest","tool_target":"` + strings.Repeat("t", 200) + `"}`,
+	`{"session_id":"s1","hook_event_name":"PermissionRequest","tool_target":"a","TOOL_TARGET":"ls ` + "\u2026" + `"}`,
+	`{"session_id":"s1","hook_event_name":"PermissionRequest","tool_target":"` + bu + `0000bad"}`,
 }
 
 func TestReadHookInput_MatchesEncodingJSONOnShortMembers(t *testing.T) {
