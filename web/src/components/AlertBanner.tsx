@@ -1,5 +1,6 @@
 import { useId } from 'preact/hooks';
-import { unrecognised, type AlertKind, type AlertView } from '../api/types';
+import { unrecognised, type AlertKind, type AlertView, type SessionView } from '../api/types';
+import { waitingAlert } from '../model/describe';
 import { StateIcon } from './StateTag';
 import { WarningIcon } from './Icons';
 
@@ -14,12 +15,17 @@ const kindLabels: Readonly<Record<AlertKind, string>> = {
   unrecognised: 'Alert',
 };
 
+type AlertBannerProps = {
+  readonly alerts: readonly AlertView[];
+  readonly sessions: readonly SessionView[];
+};
+
 /**
  * The current alerts, in the server's order: the most urgent first. One of a
  * kind the page does not know is told in the server's words, and without any
  * there is nothing to tell.
  */
-export function AlertBanner({ alerts }: { readonly alerts: readonly AlertView[] }) {
+export function AlertBanner({ alerts, sessions }: AlertBannerProps) {
   const headingId = useId();
   const told = alerts.filter(({ kind, message }) => kind !== unrecognised || message !== '');
   if (told.length === 0) {
@@ -37,12 +43,19 @@ export function AlertBanner({ alerts }: { readonly alerts: readonly AlertView[] 
               {alert.kind === 'needs_you' ? <StateIcon state="needs_you" /> : <WarningIcon />}
               {kindLabels[alert.kind]}
             </span>
-            <span class="alert-message">{alert.message}</span>
+            <span class="alert-message">{messageOf(alert, sessions)}</span>
           </li>
         ))}
       </ul>
     </section>
   );
+}
+
+// The server's words, which go to desktop notifications and the terminal too,
+// leave out what a permission prompt is for. The page adds it.
+function messageOf({ kind, session: id, message }: AlertView, sessions: readonly SessionView[]): string {
+  const session = kind === 'needs_you' ? sessions.find((candidate) => candidate.id === id) : undefined;
+  return session === undefined ? message : waitingAlert(session);
 }
 
 // An account or session has one alert of each kind. Alerts of kinds the page

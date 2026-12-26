@@ -35,20 +35,9 @@ export function planOf(account: AccountView): string {
   }
 }
 
-/**
- * What a pace's tooltip says: one above ×1.0 is faster than the pace that
- * reaches 100% at reset, and one below it a fraction of that pace. It takes
- * the pace as rounded and as shown.
- */
-export function paceTooltip(rounded: number, shown: string): string {
-  const target = 'the pace that reaches 100% at reset.';
-  if (rounded > paceCap) {
-    return `Burning more than ${paceCap}× faster than ${target}`;
-  }
-  if (rounded > 1) {
-    return `Burning ${shown}× faster than ${target}`;
-  }
-  return rounded === 1 ? `Burning at ${target}` : `Burning at ${shown}× ${target}`;
+/** A pace in words, given as rounded and as shown. */
+export function paceInWords(rounded: number, shown: string): string {
+  return `Using ${rounded > paceCap ? `more than ${paceCap}` : shown} times the rate that would reach 100% at reset.`;
 }
 
 /**

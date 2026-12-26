@@ -8,7 +8,7 @@ import { now } from './render';
 
 describe('DetailPanel', () => {
   function renderPanel(fields: Parameters<typeof sessionOf>[0]) {
-    render(<DetailPanel session={sessionOf(fields)} now={signal(now)} stale={false} notice={null} onClose={vi.fn()} />);
+    render(<DetailPanel session={sessionOf(fields)} now={signal(now)} notice={null} onClose={vi.fn()} />);
     return screen.getByRole('dialog');
   }
 

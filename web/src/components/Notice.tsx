@@ -1,14 +1,19 @@
 import type { ComponentChildren } from 'preact';
 import type { LinkStatus } from './Header';
 
-type NoticeProps = {
+type UpdateNoticeProps = {
   readonly status: LinkStatus;
   /** Loads the page afresh from the server. */
   readonly onReload: () => void;
 };
 
+type NoticeProps = UpdateNoticeProps & {
+  /** Whether there is a last update to show. */
+  readonly hasView: boolean;
+};
+
 /** Why the page no longer follows the server, and what to do about it. */
-export function Notice({ status, onReload }: NoticeProps) {
+export function Notice({ status, onReload, hasView }: NoticeProps) {
   switch (status) {
     case 'signed_out':
       return (
@@ -31,10 +36,15 @@ export function Notice({ status, onReload }: NoticeProps) {
           The Loadline server sent something this page cannot read.
         </ReloadNotice>
       );
+    case 'reconnecting':
+      return hasView ? (
+        <div class="notice">
+          <p role="status">Reconnecting. Showing the last update.</p>
+        </div>
+      ) : null;
     case 'connecting':
     case 'live':
     case 'updated':
-    case 'reconnecting':
       return null;
   }
 }
@@ -58,7 +68,7 @@ function ReloadNotice({ onReload, children }: ReloadNoticeProps) {
  * has another page by now. Its live region is there, empty, while there is
  * nothing to say: a screen reader may miss one that comes with its words.
  */
-export function UpdateNotice({ status, onReload }: NoticeProps) {
+export function UpdateNotice({ status, onReload }: UpdateNoticeProps) {
   const updated = status === 'updated';
   return (
     <div class={updated ? 'notice notice-quiet' : 'notice-idle'}>
