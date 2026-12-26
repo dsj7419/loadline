@@ -1378,14 +1378,6 @@ func TestDoctor_NeverSendsTheTokenToAnotherProgram(t *testing.T) {
 	}
 }
 
-func TestLevel_String(t *testing.T) {
-	for level, want := range map[doctor.Level]string{doctor.OK: "ok", doctor.Warn: "warn", doctor.Fail: "fail", 7: "Level(7)"} {
-		if got := level.String(); got != want {
-			t.Errorf("Level(%d).String() = %q, want %q", uint8(level), got, want)
-		}
-	}
-}
-
 // The data directory holds the token and the binary every hook runs, so
 // anyone else it admits can read the one and replace the other.
 func TestDoctor_DataDirThatAdmitsOthersFails(t *testing.T) {

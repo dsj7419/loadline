@@ -41,11 +41,22 @@ const movableAdvice = ", and with it replace the binary every hook runs; " +
 // access, as Make does, then refuses what Verify refuses, and then does what
 // Make does.
 //
+// It returns how many waiting hook events it dropped when it made a spool
+// that others could write to anew, which install reports to the user. That is
+// zero for the common data directory, which nobody else can write to, and for
+// a first install, where there is no spool yet.
+//
 // The check of the folders above dir goes up to the volume root, or when top
 // is set, stops below top, which it trusts with every folder above it.
-func Secure(dir, top string) error {
-	_, err := SecureAndReport(dir, top)
-	return err
+func Secure(dir, top string) (droppedSpoolEvents int, err error) {
+	dir = filepath.Clean(dir)
+	if err := letBackIn(dir); err != nil {
+		return 0, err
+	}
+	if err := Verify(dir, top); err != nil {
+		return 0, err
+	}
+	return makeReporting(dir)
 }
 
 // SecureIfPresent secures dir as Secure does when it is there, and returns
@@ -57,7 +68,7 @@ func SecureIfPresent(dir, top string) (note string, err error) {
 	if _, statErr := os.Stat(dir); !present(statErr) {
 		return "", nil
 	}
-	dropped, err := SecureAndReport(dir, top)
+	dropped, err := Secure(dir, top)
 	return DroppedSpoolNote(dropped), err
 }
 
@@ -79,21 +90,6 @@ func DroppedSpoolNote(dropped int) string {
 		return fmt.Sprintf("Note: other users of the computer could write to the spool, so it was made anew and %d waiting hook events were dropped.", dropped)
 	}
 	return ""
-}
-
-// SecureAndReport is Secure, and returns how many waiting hook events it
-// dropped when it made a spool that others could write to anew, which install
-// reports to the user. It is zero for the common data directory, which nobody
-// else can write to, and for a first install, where there is no spool yet.
-func SecureAndReport(dir, top string) (droppedSpoolEvents int, err error) {
-	dir = filepath.Clean(dir)
-	if err := letBackIn(dir); err != nil {
-		return 0, err
-	}
-	if err := Verify(dir, top); err != nil {
-		return 0, err
-	}
-	return makeReporting(dir)
 }
 
 // Make prepares dir as Secure does, but without judging the folders above

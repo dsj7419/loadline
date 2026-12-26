@@ -64,7 +64,7 @@ func stillWorks(t *testing.T, local, dir string, tok []byte) {
 	if temps, _ := filepath.Glob(filepath.Join(dir, ".token-*")); len(temps) != 1 {
 		t.Errorf("Verify, which changes nothing, left %v", temps)
 	}
-	if err := datadir.Secure(dir, local); err != nil {
+	if _, err := datadir.Secure(dir, local); err != nil {
 		t.Errorf("Secure, which install and every server start run: %v", err)
 	}
 	if temps, _ := filepath.Glob(filepath.Join(dir, ".token-*")); len(temps) != 0 {
@@ -127,7 +127,7 @@ func TestSecure_GoesOnWhenItCannotRemoveTheTokensTemporaryName(t *testing.T) {
 	}
 	holdOpen(t, leftover)
 
-	if err := datadir.Secure(dir, local); err != nil {
+	if _, err := datadir.Secure(dir, local); err != nil {
 		t.Errorf("Secure = %v, want it to go on", err)
 	}
 	if _, err := os.Lstat(leftover); err != nil {
@@ -207,7 +207,7 @@ func TestEnsureToken_FirstCallersWhileAReaderHoldsNewFiles(t *testing.T) {
 		}
 	}
 	left, _ := filepath.Glob(filepath.Join(dir, ".token-*"))
-	if err := datadir.Secure(dir, top); err != nil {
+	if _, err := datadir.Secure(dir, top); err != nil {
 		t.Errorf("with %d temporary names left behind, Secure = %v", len(left), err)
 	}
 	if problem, err := datadir.Check(dir, top); err != nil || problem != "" {

@@ -45,7 +45,7 @@ func profileGoingAway(t *testing.T, gone func(t *testing.T, profile string)) {
 		t.Run(step, func(t *testing.T) {
 			top := t.TempDir()
 			dir := filepath.Join(top, "loadline")
-			if err := Secure(dir, top); err != nil {
+			if err := secured(dir, top); err != nil {
 				t.Fatal(err)
 			}
 			profile := filepath.Join(dir, browserProfile)

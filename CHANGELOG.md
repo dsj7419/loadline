@@ -114,6 +114,11 @@ All notable changes to Loadline are recorded here. The format follows
   The server now does not start until that is put right, and `loadline doctor` names the link or the
   drive. The hooks and the status line go on with the defaults, as with any config they cannot read.
   (#27)
+- When a `settings.json` that `loadline install`, `loadline accounts` or `loadline token rotate`
+  would edit is a link whose target is gone, Loadline refuses and names the link and where it
+  pointed, so you can bring that file back or remove the link. It used to follow the broken link,
+  find nothing, and leave a new plain file in the link's place, which dropped the link and cut off
+  the account whose settings it reached.
 - Ctrl+C while `loadline install` waits for your answer now keeps it from installing anything, whatever
   you answer then. Pressed after that, it stops before the next settings file, or before it replaces a
   running server, and ends with an error that says what is in place and what to run. Before, install
@@ -125,6 +130,11 @@ All notable changes to Loadline are recorded here. The format follows
 - When `loadline install` or `loadline uninstall` cannot edit a settings file, it removes the backup
   it has just made. If the settings have changed meanwhile or cannot be read, the backup may be the
   only copy of what they held, so it stays. The error names each file that stays. (#182)
+- Two configuration folders that reach the same `settings.json`, through a junction, a `subst`
+  drive or a symlinked parent, or because one folder's `settings.json` is a link to the other's,
+  are edited once. They used to be edited twice, and the second edit failed because the first had
+  already changed the file, which could leave an account out of `loadline install` and give
+  `loadline token rotate` the wrong advice.
 - Ctrl+C now stops `loadline uninstall` before the next settings file. It says which files it has
   changed and which not. Before, it changed them all and reported success. (#182)
 - On Windows, install and `loadline doctor` skip a `PATH` entry that names no folder, such as `\\`

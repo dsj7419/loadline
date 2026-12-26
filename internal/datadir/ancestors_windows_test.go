@@ -79,7 +79,7 @@ func TestVerify_ChecksTheFoldersThatReallyHoldTheDataDirectory(t *testing.T) {
 	fspermtest.Junction(t, local, target)
 	home := filepath.Join(local, "loadline")
 
-	err := datadir.Secure(home, top)
+	err := secured(home, top)
 
 	if err == nil {
 		t.Fatalf("Secure(%s) succeeded, want it refused: %s lets others empty it", home, holder)

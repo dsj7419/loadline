@@ -99,6 +99,13 @@ func ReadWhenFree(ctx context.Context, path string) ([]byte, error) {
 		return data, nil
 	case errors.Is(err, ErrInterrupted):
 		return nil, fmt.Errorf("%s: %w", path, err)
+	case errors.Is(err, fs.ErrNotExist):
+		// Taken for an absent file, the link would be replaced by a plain one.
+		if target, linkErr := os.Readlink(path); linkErr == nil {
+			return nil, fmt.Errorf("%s is a link that leads nowhere (it points to %s), so nothing was written to it; "+
+				"bring that file back or remove the link, and try again", path, target)
+		}
+		return nil, fmt.Errorf("read %s: %w", path, err)
 	case fsperm.Transient(err):
 		return nil, fmt.Errorf("read %s: another program may have it open, or you may not have the right to read it; "+
 			"nothing was written to it, so close that program or correct the file's permissions, and try again: %w", path, err)

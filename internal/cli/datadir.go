@@ -14,7 +14,7 @@ var trustFrom string
 // there yet, such as install once it is about to create it; a caller that must
 // leave a missing directory alone uses datadir.SecureIfPresent.
 func secureDataDir(dir string) (droppedSpoolEvents int, err error) {
-	return datadir.SecureAndReport(dir, trustFrom)
+	return datadir.Secure(dir, trustFrom)
 }
 
 // noteDroppedSpoolEvents prints the sentence datadir gives for the events a

@@ -23,7 +23,7 @@ func TestSecure_RefusesAFolderOthersCanWriteWithoutTheStickyBit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := datadir.Secure(filepath.Join(shared, "loadline"), top)
+	err := secured(filepath.Join(shared, "loadline"), top)
 
 	if err == nil || !strings.Contains(err.Error(), shared+" lets group and others rename the folders in it") {
 		t.Errorf("Secure = %v, want it refused, naming %s", err, shared)
@@ -33,7 +33,7 @@ func TestSecure_RefusesAFolderOthersCanWriteWithoutTheStickyBit(t *testing.T) {
 func TestSecure_CreatesTheDataDirectoryWithMode0700(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "loadline")
 
-	if err := datadir.Secure(home, filepath.Dir(home)); err != nil {
+	if err := secured(home, filepath.Dir(home)); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
@@ -56,7 +56,7 @@ func TestSecure_RefusesASymlinkAmongLoadlinesFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := datadir.Secure(home, filepath.Dir(home))
+	err := secured(home, filepath.Dir(home))
 
 	if err == nil || !strings.Contains(err.Error(), token+" is a link") {
 		t.Errorf("Secure = %v, want it refused, naming %s as a link", err, token)
@@ -78,7 +78,7 @@ func TestSecure_RefusesASymlinkNamedLikeAFileBeingWritten(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				err := datadir.Secure(home, filepath.Dir(home))
+				err := secured(home, filepath.Dir(home))
 
 				if err == nil || !strings.Contains(err.Error(), link+" is a link") {
 					t.Errorf("Secure = %v, want it refused, naming %s as a link", err, link)
@@ -100,7 +100,7 @@ func TestSecure_RefusesAPipeNamedLikeABackupOfTheConfigFile(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			err := datadir.Secure(home, filepath.Dir(home))
+			err := secured(home, filepath.Dir(home))
 
 			if want := home + " holds " + name + ", which is not Loadline's"; err == nil || !strings.HasPrefix(err.Error(), want) {
 				t.Errorf("Secure = %v, want it refused, starting %q", err, want)
@@ -119,7 +119,7 @@ func TestSecure_RefusesADataDirectoryThatIsASymlink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := datadir.Secure(home, filepath.Dir(home))
+	err := secured(home, filepath.Dir(home))
 
 	if want := home + " is a link to " + target; err == nil || !strings.HasPrefix(err.Error(), want) {
 		t.Errorf("Secure = %v, want it refused, starting %q", err, want)
@@ -138,7 +138,7 @@ func TestCheck_SaysWhyInstallWouldRefuseADataDirectoryNotMadeYet(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := filepath.Join(shared, "apps", "loadline")
-	refused := datadir.Secure(home, top)
+	refused := secured(home, top)
 	if refused == nil {
 		t.Fatalf("Secure(%s) succeeded, want it refused", home)
 	}
@@ -189,7 +189,7 @@ func TestSecure_RefusesAFileOfLoadlinesWithAnotherName(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := datadir.Secure(home, filepath.Dir(home))
+	err := secured(home, filepath.Dir(home))
 
 	if want := event + " has another name"; err == nil || !strings.HasPrefix(err.Error(), want) {
 		t.Errorf("Secure = %v, want it refused, starting %q", err, want)
@@ -224,7 +224,7 @@ func TestSecure_TakesBackADataDirectoryWithNoOwnerPermissions(t *testing.T) {
 	if err := datadir.Verify(home, filepath.Dir(home)); err != nil {
 		t.Errorf("Verify = %v, want nil: Secure lets the user back in before it judges the folder", err)
 	}
-	if err := datadir.Secure(home, filepath.Dir(home)); err != nil {
+	if err := secured(home, filepath.Dir(home)); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
