@@ -1,53 +1,47 @@
 package cli_test
 
 import (
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
 )
 
-// The ingest token is created only by the hooks and the server of the
-// installation that owns it. A read-only command that made one would make a
-// data directory, and a token, for a server it may not own: the server
-// already answering on the port here holds another installation's token, so
-// status cannot read its usage and must leave the port, and the disk, as it
-// found them.
-func TestStatus_ReadsTheTokenAndNeverMakesOne(t *testing.T) {
-	home := stopHome(t)
-	fake := newFakeLoadline(t, ours(tokenFor(2)))
-	writeConfigPort(t, home, fake.port)
+func TestStatusAndOpen_MakeNoTokenForAnotherInstallationsServer(t *testing.T) {
+	for name, run := range map[string]func(t *testing.T, home string) (code int, stderr string){
+		"status": func(t *testing.T, _ string) (int, string) {
+			t.Helper()
+			got := runStatus(t)
+			return got.code, got.stderr
+		},
+		"open": func(t *testing.T, home string) (int, string) {
+			t.Helper()
+			paths, err := config.DefaultPaths()
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := runOpen(t.Context(), cli.OpenOptions{Paths: paths, DefaultPort: cli.SealedPlatform.Port, Home: home, Exe: testExe})
+			return got.code, got.stderr
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := stopHome(t)
+			fake := newFakeLoadline(t, ours(tokenFor(2)))
+			writeConfigPort(t, home, fake.port)
 
-	got := runStatus(t)
+			code, stderr := run(t, home)
 
-	if _, err := os.Stat(filepath.Join(home, "token")); !os.IsNotExist(err) {
-		t.Errorf("status left a token file behind (Stat error %v); it must only read one", err)
-	}
-	if got.code != 1 || !strings.Contains(got.stderr, "another installation") {
-		t.Errorf("status = %d, stderr %q; want 1 and that the server belongs to another installation", got.code, got.stderr)
-	}
-}
-
-// open reads the token the same way, and starts no data directory of its own
-// for a server another installation owns.
-func TestOpen_ReadsTheTokenAndNeverMakesOne(t *testing.T) {
-	home := stopHome(t)
-	fake := newFakeLoadline(t, ours(tokenFor(2)))
-	writeConfigPort(t, home, fake.port)
-	paths, err := config.DefaultPaths()
-	if err != nil {
-		t.Fatalf("DefaultPaths: %v", err)
-	}
-
-	got := runOpen(t.Context(), cli.OpenOptions{Paths: paths, DefaultPort: cli.SealedPlatform.Port, Home: home, Exe: testExe})
-
-	if _, err := os.Stat(filepath.Join(home, "token")); !os.IsNotExist(err) {
-		t.Errorf("open left a token file behind (Stat error %v); it must only read one", err)
-	}
-	if got.code != 1 || !strings.Contains(got.stderr, "another installation") {
-		t.Errorf("open = %d, stderr %q; want 1 and that the server belongs to another installation", got.code, got.stderr)
+			want := fmt.Sprintf("loadline: the server on port %d did not take this installation's token: it belongs to another installation\n", fake.port)
+			if code != 1 || stderr != want {
+				t.Errorf("exit code %d, stderr %q; want 1, %q", code, stderr, want)
+			}
+			if _, err := os.Stat(filepath.Join(home, "token")); !os.IsNotExist(err) {
+				t.Errorf("Stat of the token file: %v; want %v", err, fs.ErrNotExist)
+			}
+		})
 	}
 }

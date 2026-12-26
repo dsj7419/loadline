@@ -49,8 +49,7 @@ func runStopCommand(ctx context.Context, args []string, stdio IO, platform confi
 		*port = cfg.Port
 	}
 	// Read, never created: a server started later would take a token that
-	// no hook holds. Without one, a server that answers is another
-	// installation's.
+	// no hook holds.
 	tok, err := readOptionalToken(paths.TokenFile)
 	if err != nil {
 		return fail(stdio, err)
@@ -79,7 +78,7 @@ func stopOutcomeFailure(stdio IO, port int, outcome serverctl.Outcome) (code int
 		_, _ = io.WriteString(stdio.Err, oldServerInstruction(runtime.GOOS, port))
 		return exitFailure, true
 	case serverctl.NotOurs:
-		return fail(stdio, notOursError(port)), true
+		return fail(stdio, leftRunningError(port)), true
 	case serverctl.StillRunning:
 		return fail(stdio, fmt.Errorf("%w; run loadline stop again in a moment", stillRunningError(port, outcome))), true
 	case serverctl.Unwatched:
@@ -121,7 +120,12 @@ func unwatchedError(port, pid int) error {
 // notOursError says that the server on port refused this installation's
 // token.
 func notOursError(port int) error {
-	return fmt.Errorf("the server on port %d did not take this installation's token: it belongs to another installation, and was left running", port)
+	return fmt.Errorf("the server on port %d did not take this installation's token: it belongs to another installation", port)
+}
+
+// leftRunningError is notOursError for a server that was to be stopped.
+func leftRunningError(port int) error {
+	return fmt.Errorf("%w, and was left running", notOursError(port))
 }
 
 // stillRunningError says what of the server on port outlasted the wait.

@@ -51,7 +51,7 @@ func (r rotation) settle(ctx context.Context, stopped bool, oldTok, newTok []byt
 			r.restart(ctx, newClient)
 			stopped = false
 		case portOther:
-			return notOursError(r.port)
+			return leftRunningError(r.port)
 		case portUnclear:
 			return r.unclearError()
 		case portOldToken:

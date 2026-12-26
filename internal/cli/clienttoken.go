@@ -10,11 +10,9 @@ import (
 	"github.com/dsj7419/loadline/internal/token"
 )
 
-// readOptionalToken reads the ingest token stored at path and never creates
-// one: a command that only reads the server must make neither a data directory
-// nor a token, least of all for a server it may not even own. A missing token
-// file is not an error — the token is then nil, and the server's answer decides
-// whether this installation can speak to it.
+// readOptionalToken reads the ingest token at path, and gives nil when there is
+// none. A server that answers then belongs to another installation, since each
+// makes its token before it answers.
 func readOptionalToken(path string) ([]byte, error) {
 	tok, err := token.Read(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -23,12 +21,9 @@ func readOptionalToken(path string) ([]byte, error) {
 	return tok, err
 }
 
-// clientToken reads the token that status and open present to the server at
-// client's address, never creating one, and returns it to send. A server that
-// refuses the token it reads holds another installation's, so there is nothing
-// for this installation to read there; clientToken reports that in the words
-// loadline stop uses. A server that takes the token, or gives no clear answer,
-// is left to the request that follows.
+// clientToken gives the token to send to the server at client's address, or an
+// error when that server refuses it. Without a clear answer, the request that
+// follows says what is wrong.
 func clientToken(ctx context.Context, client forward.Client, path string, port int) ([]byte, error) {
 	tok, err := readOptionalToken(path)
 	if err != nil {
