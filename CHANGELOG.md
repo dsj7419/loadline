@@ -22,10 +22,14 @@ All notable changes to Loadline are recorded here. The format follows
   earlier than the main account does, and when an API key or another credential in the shared
   `settings.json` signs every account in. (#30)
 - A session in **Needs you** shows what it is waiting on, beside how long it has waited: the tool it
-  asks to use, such as `Edit`, a question, or the reason when Claude Code names no tool. The time
-  counts from the latest prompt, so an answer that leaves the session waiting starts the clock again
-  and the row flashes briefly. If Loadline's server has restarted since that prompt, the time counts
-  from when the session entered the state. The detail panel has a new **Waiting on** field. (#74)
+  asks to use, a question, or the reason when Claude Code names no tool. For a permission request it
+  adds a short form of what the request is for, such as `Edit …/src/main.go`: a file's name and the
+  folder it is in, a command's program name, or a web address's host. The time counts from the
+  latest prompt, so an answer that leaves the session waiting starts the clock again and the row
+  flashes briefly. If Loadline's server has restarted since that prompt, the time counts from when
+  the session entered the state. The detail panel has a new **Waiting on** field. The short form is
+  worked out in the hook process; the rest of the tool's input never leaves it, and Loadline keeps
+  the short form in memory only, never on disk. (#74)
 
 ### Changed
 

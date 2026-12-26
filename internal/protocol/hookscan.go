@@ -2,9 +2,11 @@ package protocol
 
 import (
 	"bufio"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 )
 
 const (
@@ -34,7 +36,13 @@ var (
 // key with an empty string, so that, as in encoding/json, it still replaces
 // an earlier member of the same name. Reading stops at the object's closing
 // brace.
-func shortMembers(r *bufio.Reader) ([]byte, error) {
+//
+// When tin is not nil, a top-level tool_input member is entered as a stream
+// rather than kept: its target members (see scanToolInputObject) are read into
+// *tin, and the member itself is left out of the result, so the tool's input
+// never leaves in the object returned. As at the top level, the last
+// tool_input wins, in any letter case.
+func shortMembers(r *bufio.Reader, tin *ToolInput) ([]byte, error) {
 	if err := expect(r, '{'); err != nil {
 		return nil, err
 	}
@@ -57,20 +65,28 @@ func shortMembers(r *bufio.Reader) ([]byte, error) {
 		if err := expect(r, ':'); err != nil {
 			return nil, err
 		}
-		value, err := scanValue(r)
-		if err != nil {
-			return nil, err
-		}
 
-		switch {
-		case key.long:
-		case value.long:
-			kept = appendMember(kept, key.text, []byte(`""`))
-		default:
-			kept = appendMember(kept, key.text, value.text)
-		}
-		if len(kept) > maxHookKept {
-			return nil, errHookTooManyFields
+		if tin != nil && isToolInputKey(key) {
+			parsed, err := parseToolInput(r)
+			if err != nil {
+				return nil, err
+			}
+			*tin = parsed
+		} else {
+			value, err := scanValue(r)
+			if err != nil {
+				return nil, err
+			}
+			switch {
+			case key.long:
+			case value.long:
+				kept = appendMember(kept, key.text, []byte(`""`))
+			default:
+				kept = appendMember(kept, key.text, value.text)
+			}
+			if len(kept) > maxHookKept {
+				return nil, errHookTooManyFields
+			}
 		}
 
 		switch b, err = nextToken(r); {
@@ -84,6 +100,129 @@ func shortMembers(r *bufio.Reader) ([]byte, error) {
 		if b, err = nextToken(r); err != nil {
 			return nil, err
 		}
+	}
+}
+
+// isToolInputKey reports whether key, a captured JSON object key, is the
+// tool_input member, in any letter case and however it was escaped.
+func isToolInputKey(key capture) bool {
+	if key.long {
+		return false
+	}
+	var name string
+	if err := json.Unmarshal(key.text, &name); err != nil {
+		return false
+	}
+	return strings.EqualFold(name, "tool_input")
+}
+
+// parseToolInput reads one tool_input value and returns the five members the
+// target is worked out from. A value that is not an object gives no target.
+// It checks the whole value's grammar as encoding/json does, while holding
+// only the kept members, so a 2 MiB member between them costs a read buffer,
+// not its own size.
+func parseToolInput(r *bufio.Reader) (ToolInput, error) {
+	first, err := nextToken(r)
+	if err != nil {
+		return ToolInput{}, err
+	}
+	if first != '{' {
+		discard := capture{long: true}
+		if err := scanValueGiven(r, first, &discard); err != nil {
+			return ToolInput{}, err
+		}
+		return ToolInput{}, nil
+	}
+	var in ToolInput
+	if err := scanToolInputObject(r, &in); err != nil {
+		return ToolInput{}, err
+	}
+	in.emptyLongFields()
+	return in, nil
+}
+
+// scanToolInputObject reads a tool_input object, whose opening brace is read,
+// to its matching close, reading the five target members into out and passing
+// over every other member. As in encoding/json, the last string-valued
+// occurrence of a key wins, in any letter case; an occurrence of another type
+// contributes nothing and does not clear a string already read.
+func scanToolInputObject(r *bufio.Reader, out *ToolInput) error {
+	b, err := nextToken(r)
+	if err != nil {
+		return err
+	}
+	if b == '}' {
+		return nil
+	}
+	for {
+		if b != '"' {
+			return fmt.Errorf("invalid character %q where an object key belongs", b)
+		}
+		key := capture{text: []byte{'"'}}
+		if err := scanString(r, &key); err != nil {
+			return err
+		}
+		if err := expect(r, ':'); err != nil {
+			return err
+		}
+		field := targetField(out, key)
+		first, err := nextToken(r)
+		if err != nil {
+			return err
+		}
+		value := capture{}
+		if field == nil || first != '"' {
+			// Not a kept string: check the grammar and keep nothing of it.
+			value.long = true
+		}
+		if err := scanValueGiven(r, first, &value); err != nil {
+			return err
+		}
+		if field != nil && first == '"' && !value.long {
+			var decoded string
+			if err := json.Unmarshal(value.text, &decoded); err != nil {
+				return err
+			}
+			*field = decoded
+		}
+
+		switch b, err = nextToken(r); {
+		case err != nil:
+			return err
+		case b == '}':
+			return nil
+		case b != ',':
+			return fmt.Errorf("invalid character %q after an object member", b)
+		}
+		if b, err = nextToken(r); err != nil {
+			return err
+		}
+	}
+}
+
+// targetField returns the ToolInput field a tool_input key names, or nil for a
+// key that names none, matching encoding/json's field names in any letter case.
+func targetField(out *ToolInput, key capture) *string {
+	if key.long {
+		return nil
+	}
+	var name string
+	if err := json.Unmarshal(key.text, &name); err != nil {
+		return nil
+	}
+	switch {
+	case strings.EqualFold(name, "file_path"):
+		return &out.FilePath
+	case strings.EqualFold(name, "notebook_path"):
+		return &out.NotebookPath
+	case strings.EqualFold(name, "path"):
+		return &out.Path
+	case strings.EqualFold(name, "command"):
+		return &out.Command
+	case strings.EqualFold(name, "url"):
+		return &out.URL
+	default:
+		return nil
 	}
 }
 
@@ -116,23 +255,29 @@ func (c *capture) addByte(b byte) { c.add([]byte{b}) }
 
 // scanValue reads the value of a member of the payload's object.
 func scanValue(r *bufio.Reader) (capture, error) {
-	var c capture
 	first, err := nextToken(r)
 	if err != nil {
-		return c, err
+		return capture{}, err
 	}
+	var c capture
+	return c, scanValueGiven(r, first, &c)
+}
+
+// scanValueGiven reads a value whose first non-space byte, first, is already
+// read, into c. A caller that wants only to check a value's grammar, not keep
+// it, passes a c that keeps nothing (its long flag already set).
+func scanValueGiven(r *bufio.Reader, first byte, c *capture) error {
 	c.addByte(first)
 	switch {
 	case first == '"':
-		err = scanString(r, &c)
+		return scanString(r, c)
 	case first == '{' || first == '[':
-		err = scanNested(r, &c, first)
+		return scanNested(r, c, first)
 	case isScalarByte(first):
-		err = scanScalar(r, &c, first)
+		return scanScalar(r, c, first)
 	default:
-		err = fmt.Errorf("invalid character %q where a value belongs", first)
+		return fmt.Errorf("invalid character %q where a value belongs", first)
 	}
-	return c, err
 }
 
 // nestedState is what a nested object or array accepts next.

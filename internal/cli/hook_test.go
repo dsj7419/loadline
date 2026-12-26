@@ -49,7 +49,25 @@ func (f *fixture) hook(input io.Reader) int {
 // hookFields are the payload fields Loadline keeps from a hook.
 var hookFields = []string{
 	"session_id", "hook_event_name", "source", "reason", "notification_type",
-	"tool_name", "agent_id", "agent_type", "permission_mode", "cwd",
+	"tool_name", "agent_id", "agent_type", "permission_mode", "cwd", "tool_target",
+}
+
+// permissionFilePath is the file an Edit prompt asks about in these tests. Its
+// short target is …/memory/notes.md: the file's name and the folder it is in.
+const permissionFilePath = "/work/harbor-api/memory/notes.md"
+
+// permissionInput is a PermissionRequest whose tool_input holds that file path
+// and sizeBytes of content carrying the canary. Only the short target, the
+// file's name and folder, should ever leave the hook.
+func permissionInput(t *testing.T, sizeBytes int) string {
+	t.Helper()
+	return marshal(t, map[string]any{
+		"session_id":      "s1",
+		"hook_event_name": "PermissionRequest",
+		"tool_name":       "Edit",
+		"permission_mode": "default",
+		"tool_input":      map[string]any{"file_path": permissionFilePath, "content": canary + strings.Repeat("x", sizeBytes)},
+	})
 }
 
 // assertHookAllowlisted checks that a forwarded or spooled hook carries the
@@ -158,6 +176,39 @@ func TestRunHook_FiftyMegabytesOfStdinStayWithinBoundedMemory(t *testing.T) {
 	}
 	allocated := after.TotalAlloc - before.TotalAlloc
 	t.Logf("50 MiB stdin: %v, %d KiB allocated", elapsed, allocated>>10)
+	if allocated > 8<<20 {
+		t.Errorf("allocated %d MiB for a %d MiB input, want under 8 MiB", allocated>>20, len(input)>>20)
+	}
+}
+
+// The same bound holds for a large member inside tool_input, which a
+// permission prompt scans on its own to work out the target. The tool's input
+// is passed over as it is read, so a 50 MiB content field there costs no more
+// memory than a small one, and only the short target leaves the hook.
+func TestRunHook_FiftyMegabytesInToolInputStayWithinBoundedMemory(t *testing.T) {
+	cli.SetHookSendTimeout(t, postWindow)
+	f := newFixture(t)
+	srv := f.serve()
+	input := []byte(permissionInput(t, 50<<20))
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	start := time.Now()
+
+	code := f.hook(bytes.NewReader(input))
+
+	elapsed := time.Since(start)
+	runtime.ReadMemStats(&after)
+	if code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
+	if posts := srv.received(); len(posts) != 1 {
+		t.Fatalf("server received %d posts, want 1", len(posts))
+	} else if got := string(payloadFields(t, posts[0].envelope)["tool_target"]); got != `"…/memory/notes.md"` {
+		t.Errorf("tool_target = %s, want the short target", got)
+	}
+	allocated := after.TotalAlloc - before.TotalAlloc
+	t.Logf("50 MiB in tool_input: %v, %d KiB allocated", elapsed, allocated>>10)
 	if allocated > 8<<20 {
 		t.Errorf("allocated %d MiB for a %d MiB input, want under 8 MiB", allocated>>20, len(input)>>20)
 	}
@@ -322,6 +373,125 @@ func TestRunHook_RefusedEventIsSpooledUnderItsID(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The hook forwards only the short target of a permission prompt, worked out
+// in the hook process, and drops the tool's input, a 1 MiB content field and
+// all.
+func TestRunHook_ForwardsOnlyTheShortTarget(t *testing.T) {
+	cli.SetHookSendTimeout(t, postWindow)
+	f := newFixture(t)
+	srv := f.serve()
+
+	if code := f.hook(strings.NewReader(permissionInput(t, 1<<20))); code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
+
+	posts := srv.received()
+	if len(posts) != 1 {
+		t.Fatalf("server received %d posts, want 1", len(posts))
+	}
+	assertNoContent(t, posts[0].raw)
+	fields := payloadFields(t, posts[0].envelope)
+	for name := range fields {
+		if !slices.Contains(hookFields, name) {
+			t.Errorf("payload carries %q, which is not allowlisted", name)
+		}
+	}
+	if got := string(fields["tool_target"]); got != `"…/memory/notes.md"` {
+		t.Errorf("tool_target = %s, want the short target", got)
+	}
+	if _, ok := fields["tool_input"]; ok {
+		t.Errorf("payload carries tool_input: %.200s", posts[0].envelope.Payload)
+	}
+}
+
+// With the server down, the prompt is spooled, and the spooled copy, which
+// goes to disk, carries no target: the target reaches neither the spool nor
+// the directory beneath it.
+func TestRunHook_SpoolsNoToolTarget(t *testing.T) {
+	f := newFixture(t)
+	f.token()
+	f.serverDown()
+
+	if code := f.hook(strings.NewReader(permissionInput(t, 16))); code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
+
+	spooled := f.spooled()
+	if len(spooled) != 1 {
+		t.Fatalf("spooled %d events, want 1", len(spooled))
+	}
+	if _, ok := payloadFields(t, spooled[0])["tool_target"]; ok {
+		t.Errorf("the spooled payload carries tool_target: %.200s", spooled[0].Payload)
+	}
+	for _, name := range []string{"notes.md", "memory", "harbor-api"} {
+		if holds := spoolHolds(t, f.paths.SpoolDir, name); holds != "" {
+			t.Errorf("%s holds %q of the target", holds, name)
+		}
+	}
+}
+
+// The other spool path keeps no target either. With the token unreadable the
+// hook never sends, so it spools the prompt straight away; that copy, bound
+// for disk, carries no target, and none of it reaches the spool directory.
+func TestRunHook_SpoolsNoToolTargetWhenTheTokenCannotBeRead(t *testing.T) {
+	f := newFixture(t)
+	srv := f.serve()
+	if err := os.WriteFile(f.paths.TokenFile, []byte("not a token"), 0o600); err != nil {
+		t.Fatalf("write token: %v", err)
+	}
+
+	if code := f.hook(strings.NewReader(permissionInput(t, 16))); code != 0 {
+		t.Errorf("exit code = %d, want 0", code)
+	}
+
+	if posts := srv.received(); len(posts) != 0 {
+		t.Fatalf("server received %d posts without a readable token, want none", len(posts))
+	}
+	spooled := f.spooled()
+	if len(spooled) != 1 {
+		t.Fatalf("spooled %d events, want 1", len(spooled))
+	}
+	if _, ok := payloadFields(t, spooled[0])["tool_target"]; ok {
+		t.Errorf("the spooled payload carries tool_target: %.200s", spooled[0].Payload)
+	}
+	for _, name := range []string{"notes.md", "memory", "harbor-api"} {
+		if holds := spoolHolds(t, f.paths.SpoolDir, name); holds != "" {
+			t.Errorf("%s holds %q of the target", holds, name)
+		}
+	}
+}
+
+// spoolHolds returns the path of a file under dir, its bad/ subfolder
+// included, whose bytes hold text, or "" when none does. The spool writes
+// flat files under dir and moves ones it cannot read into bad/, so those two
+// folders are the whole of it.
+func spoolHolds(t *testing.T, dir, text string) string {
+	t.Helper()
+	for _, folder := range []string{dir, filepath.Join(dir, "bad")} {
+		entries, err := os.ReadDir(folder)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			t.Fatalf("read %s: %v", folder, err)
+		}
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			path := filepath.Join(folder, entry.Name())
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("read %s: %v", path, err)
+			}
+			if bytes.Contains(data, []byte(text)) {
+				return path
+			}
+		}
+	}
+	return ""
 }
 
 func TestRunHook_InvalidJSONExitsZero(t *testing.T) {

@@ -73,6 +73,11 @@ func oracle(input []byte) (in protocol.HookInput, ok bool) {
 			fields.Field(i).SetString("")
 		}
 	}
+	// The server keeps a tool_target only for a permission request, and only
+	// when it is a valid short target.
+	if in.HookEventName != "PermissionRequest" || !protocol.ValidTarget(in.ToolTarget) {
+		in.ToolTarget = ""
+	}
 	return in, true
 }
 
@@ -148,6 +153,11 @@ var hookSeeds = []string{
 	`{"a":` + strings.Repeat("[", 10000) + strings.Repeat("]", 10000) + `,"session_id":"s1"}`,
 	`{"session_id":"` + strings.Repeat("s", maxField) + `"}`,
 	`{"session_id":"` + strings.Repeat("s", maxField+1) + `"}`,
+	`{"session_id":"s1","hook_event_name":"PermissionRequest","tool_target":"` + "\u2026" + `/memory/notes.md"}`,
+	`{"session_id":"s1","hook_event_name":"Stop","tool_target":"notes.md"}`,
+	`{"session_id":"s1","hook_event_name":"PermissionRequest","tool_target":"` + strings.Repeat("t", 200) + `"}`,
+	`{"session_id":"s1","hook_event_name":"PermissionRequest","tool_target":"a","TOOL_TARGET":"ls ` + "\u2026" + `"}`,
+	`{"session_id":"s1","hook_event_name":"PermissionRequest","tool_target":"` + bu + `0000bad"}`,
 }
 
 func TestReadHookInput_MatchesEncodingJSONOnShortMembers(t *testing.T) {
@@ -401,6 +411,12 @@ func TestReadHookInput_EmptiesFieldsTooLongForAPayload(t *testing.T) {
 			fields := reflect.ValueOf(in)
 			for i := range fields.NumField() {
 				got, name := fields.Field(i).String(), fields.Type().Field(i).Name
+				// ToolTarget has its own length and content rule, checked by
+				// TestReadHookInput_DropsAnOverlongOrControlTarget, so a value
+				// of this size never survives in it.
+				if name == "ToolTarget" {
+					continue
+				}
 				if tt.kept && got != tt.value {
 					t.Errorf("%s = %d bytes, want the %d byte value kept", name, len(got), len(tt.value))
 				}

@@ -196,6 +196,30 @@ func (l *logRecorder) find(level slog.Level, message string) []map[string]string
 	return found
 }
 
+// mentions returns a description of the first record whose message, or any
+// attribute by key or value, holds text, or "" when none does.
+func (l *logRecorder) mentions(text string) string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, r := range l.records {
+		if strings.Contains(r.Message, text) {
+			return r.Message
+		}
+		hit := ""
+		r.Attrs(func(a slog.Attr) bool {
+			if strings.Contains(a.Key, text) || strings.Contains(a.Value.String(), text) {
+				hit = r.Message + " " + a.Key + "=" + a.Value.String()
+				return false
+			}
+			return true
+		})
+		if hit != "" {
+			return hit
+		}
+	}
+	return ""
+}
+
 func withLog(logs *logRecorder) func(*server.Deps) {
 	return func(d *server.Deps) { d.Log = slog.New(logs) }
 }

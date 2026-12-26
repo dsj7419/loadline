@@ -169,10 +169,18 @@ type Session struct {
 	// alone is empty when the prompt named no tool, or one too long to send.
 	// The history keeps neither.
 	//
-	// WaitTool is Claude Code's text, or an MCP server's, and can hold
-	// anything: it is data, not to be printed as it is.
-	WaitTool  string
-	WaitSince time.Time
+	// WaitTarget is the short target of that prompt — what it is for, a file's
+	// name, a program's name or a web host — set and cleared with WaitTool, and
+	// empty when the prompt has none (a question, say). The history never keeps
+	// it, nor does any store, spool, log, timeline or alert: it lives only here
+	// and in the view, for as long as the prompt waits.
+	//
+	// WaitTool is Claude Code's text or an MCP server's; WaitTarget the hook
+	// works out from the tool's input. Both can hold anything: they are data,
+	// not to be printed as they are.
+	WaitTool   string
+	WaitTarget string
+	WaitSince  time.Time
 	// unclearUntil is the time before which a prompt names nothing, as another
 	// may be the one the user is asked: a subagent asked then, or a session
 	// that a store kept was last seen then.

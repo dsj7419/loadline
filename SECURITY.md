@@ -14,8 +14,8 @@ Fixes go into the latest release only.
 Loadline runs on one computer, for the user who installed it. It holds metadata about that user's
 Claude Code sessions (account emails and plans, session names, project paths, models, token counts,
 costs and states), the ingest token, and the edits it made to Claude Code's settings. It never holds
-prompts, responses, tool input or output, file contents or credentials, so none of that can leak
-through it.
+prompts, responses, tool output, file contents or credentials. Of a tool's input it holds only the
+short form of a waiting permission prompt that README describes, in memory, and never on disk.
 
 There is one exception. `loadline accounts add` takes the MCP servers, which can hold keys and
 tokens, out of the main account's `.claude.json`. Before and after it copies them, it also reads the

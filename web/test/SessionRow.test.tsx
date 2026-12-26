@@ -81,6 +81,33 @@ describe('SessionRow', () => {
     expect(row.textContent).toContain('Edit');
   });
 
+  it('shows the tool and its shortened target on a row that needs you', () => {
+    const { row } = renderRow({ ...waiting, waitTool: 'Edit', waitTarget: '…/memory/notes.md', waitReason: 'permission prompt' });
+    const time = row.querySelector('.meta-time');
+    expect(time?.textContent).toContain('Edit …/memory/notes.md');
+    // The layout cuts the line; its title gives the whole of it.
+    expect(time?.getAttribute('title')).toBe(time?.textContent);
+  });
+
+  it('shows the tool alone for a prompt that was spooled', () => {
+    const { row } = renderRow({ ...waiting, waitTool: 'Edit', waitTarget: '', waitReason: 'permission prompt' });
+    const time = row.querySelector('.meta-time');
+    expect(time?.textContent).toContain('Edit');
+    expect(time?.textContent).not.toContain('…');
+  });
+
+  it('gives the time no title on a row that does not need you', () => {
+    const { row } = renderRow({ state: 'working' });
+    expect(row.querySelector('.meta-time')?.getAttribute('title')).toBeNull();
+  });
+
+  it('renders a target as text, never markup', () => {
+    const markup = '<img src=x onerror=alert(1)>';
+    const { row } = renderRow({ ...waiting, waitTool: 'Edit', waitTarget: markup });
+    expect(row.querySelector('img')).toBeNull();
+    expect(row.textContent).toContain(markup);
+  });
+
   it('renders a tool name as text, never markup', () => {
     const markup = '<img src=x onerror="alert(1)"> "it\u2019s" \u4e2d\u6587';
     const veryLong = `tool_${'x'.repeat(220)}_name`;

@@ -259,7 +259,7 @@ func (s *script) copperLantern() {
 	s.hook(x, 21*time.Minute, domain.Hook{Name: "PermissionRequest", ToolName: "Bash"})
 	s.hook(x, 20*time.Minute, domain.Hook{Name: "PostToolUse", ToolName: "Bash"})
 	s.status(x, 80*time.Second, cost, nil)
-	s.hook(x, 72*time.Second, domain.Hook{Name: "PermissionRequest", ToolName: "Edit"})
+	s.hook(x, 72*time.Second, domain.Hook{Name: "PermissionRequest", ToolName: "Edit", ToolTarget: "…/copper-lantern/README.md"})
 }
 
 // harborAPI is working with two subagents, and its status lines carry Main's

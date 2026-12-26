@@ -15,6 +15,13 @@ import (
 // them the prompt, tool input and output, and messages, before anything is
 // posted or spooled. Do not add a field without deciding that it can never
 // carry content.
+//
+// ToolTarget is the one exception, and the reason the two readers below
+// differ: it is not a field Claude Code sends but the short target
+// ReadClaudeHookInput works out from tool_input in the hook process, after
+// which the rest of the input is dropped. The server's ReadHookInput keeps a
+// ToolTarget only when validTarget holds, so a forged or oversized one is
+// dropped.
 type HookInput struct {
 	SessionID        string `json:"session_id,omitempty"`
 	HookEventName    string `json:"hook_event_name,omitempty"`
@@ -26,7 +33,14 @@ type HookInput struct {
 	AgentType        string `json:"agent_type,omitempty"`
 	PermissionMode   string `json:"permission_mode,omitempty"`
 	Cwd              string `json:"cwd,omitempty"`
+	// ToolTarget is the short target of a permission prompt (see ToolTarget).
+	// Only ReadClaudeHookInput sets it, and only for a permission request.
+	ToolTarget string `json:"tool_target,omitempty"`
 }
+
+// permissionRequestEvent is the hook_event_name of a permission prompt, the
+// one event a short target is derived and forwarded for.
+const permissionRequestEvent = "PermissionRequest"
 
 // ReadHookInput decodes the JSON object at the start of r into a HookInput,
 // as encoding/json would, in memory that does not grow with the input. A
@@ -46,7 +60,7 @@ type HookInput struct {
 // at the object's closing brace, though up to 16 KiB past it may have been
 // read from r into the buffer.
 func ReadHookInput(r io.Reader) (HookInput, error) {
-	kept, err := shortMembers(bufio.NewReaderSize(r, hookReadBuffer))
+	kept, err := shortMembers(bufio.NewReaderSize(r, hookReadBuffer), nil)
 	if err != nil {
 		return HookInput{}, fmt.Errorf("decode hook input: %w", err)
 	}
@@ -55,6 +69,39 @@ func ReadHookInput(r io.Reader) (HookInput, error) {
 		return HookInput{}, fmt.Errorf("decode hook input: %w", err)
 	}
 	in.emptyLongFields()
+	// The hook sends a target only for a permission request, and the server
+	// keeps it in memory only and there alone, re-checking it: a target on any
+	// other event, or one that is not a valid short target, was forged or
+	// spooled by another version, and is dropped.
+	if in.HookEventName != permissionRequestEvent || !validTarget(in.ToolTarget) {
+		in.ToolTarget = ""
+	}
+	return in, nil
+}
+
+// ReadClaudeHookInput is the hook process's reader. It decodes the hook's JSON
+// input as ReadHookInput does, and on top of that works out the short target
+// (ToolTarget) from tool_input before dropping the tool's input. The
+// HookInput it returns, encoded, never holds tool_input: the input leaves the
+// hook process as, at most, the short target, and only for a permission
+// request the dashboard will show — the session's own, not a subagent's, which
+// it never surfaces. Any tool_target Claude Code itself sends is ignored; the
+// hook derives its own.
+func ReadClaudeHookInput(r io.Reader) (HookInput, error) {
+	var tin ToolInput
+	kept, err := shortMembers(bufio.NewReaderSize(r, hookReadBuffer), &tin)
+	if err != nil {
+		return HookInput{}, fmt.Errorf("decode hook input: %w", err)
+	}
+	var in HookInput
+	if err := ignoreFieldTypeError(json.Unmarshal(kept, &in)); err != nil {
+		return HookInput{}, fmt.Errorf("decode hook input: %w", err)
+	}
+	in.emptyLongFields()
+	in.ToolTarget = ""
+	if in.HookEventName == permissionRequestEvent && in.AgentID == "" {
+		in.ToolTarget = ToolTarget(in.ToolName, tin)
+	}
 	return in, nil
 }
 
@@ -69,7 +116,7 @@ const maxHookField = 4 << 10
 func (in *HookInput) emptyLongFields() {
 	for _, field := range []*string{
 		&in.SessionID, &in.HookEventName, &in.Source, &in.Reason, &in.NotificationType,
-		&in.ToolName, &in.AgentID, &in.AgentType, &in.PermissionMode, &in.Cwd,
+		&in.ToolName, &in.AgentID, &in.AgentType, &in.PermissionMode, &in.Cwd, &in.ToolTarget,
 	} {
 		if !fitsInAField(*field) {
 			*field = ""
@@ -104,6 +151,7 @@ func HookEvent(env Envelope, in HookInput) (domain.Hook, error) {
 		Reason:           in.Reason,
 		NotificationType: in.NotificationType,
 		ToolName:         in.ToolName,
+		ToolTarget:       in.ToolTarget,
 		AgentID:          in.AgentID,
 	}, nil
 }
