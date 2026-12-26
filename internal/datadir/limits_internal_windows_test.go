@@ -28,6 +28,15 @@ func lockedOutDir(t *testing.T, sddl string) (dir, top string) {
 	return dir, top
 }
 
+// takeOverOfferTwoCommands is the tail a refusal of a data directory the user
+// may not change ends with, where the folder above it is private: set
+// LOADLINE_HOME, rename it, or have an administrator run the two commands.
+func takeOverOfferTwoCommands(dir string) string {
+	return "set LOADLINE_HOME to a folder of your own; or rename this one and run loadline install, which makes a new, " +
+		"private one and leaves this one as it is; or, if this one is yours, have an administrator " +
+		`run takeown /f "` + dir + `" /a and then icacls "` + dir + `" /reset, then run loadline install`
+}
+
 // listsUnchangeable makes every folder, for the rest of the test, one whose
 // list this process may not change, as for a user who is not its owner: an
 // account that is not elevated cannot give a folder another owner.
@@ -49,9 +58,10 @@ func ownedAs(t *testing.T, owner func(string) (string, error)) {
 
 // A data directory that keeps the user out, and whose list they may not
 // change, as one an elevated shell made, which Administrators own, is
-// refused, naming its owner and the command an administrator can reset it
-// with. A folder that gives this process nothing may not let it read its
-// owner either, and the sentence then says so. Nothing is changed.
+// refused, naming its owner and the tools an administrator can take it over
+// and give it to the user with. A folder that gives this process nothing may
+// not let it read its owner either, and the sentence then says so. Nothing is
+// changed.
 func TestSecure_RefusesALockedDataDirectoryItCannotChange(t *testing.T) {
 	for name, tt := range map[string]struct {
 		owner func(string) (string, error)
@@ -72,7 +82,7 @@ func TestSecure_RefusesALockedDataDirectoryItCannotChange(t *testing.T) {
 			ownedAs(t, tt.owner)
 			before := fspermtest.Descriptor(t, dir)
 			want := dir + " keeps you out, and Loadline cannot let you back in without widening who else may use it; " +
-				tt.says + `: an administrator can reset it with icacls "` + dir + `" /reset, then run loadline install`
+				tt.says + ": " + takeOverOfferTwoCommands(dir)
 
 			for step, err := range map[string]error{"Secure": Secure(dir, top), "Make": Make(dir), "Verify": Verify(dir, top)} {
 				if err == nil || err.Error() != want {
@@ -108,8 +118,7 @@ func TestSecure_RefusesADataDirectoryItMayListButNotChange(t *testing.T) {
 			ownedAs(t, func(string) (string, error) { return `BUILTIN\Administrators`, nil })
 			before := fspermtest.Descriptor(t, dir)
 			want := dir + ` cannot be made private, since you may not change who may use it; it belongs to BUILTIN\Administrators: ` +
-				`set LOADLINE_HOME to a folder of your own, or have an administrator reset it with icacls "` + dir +
-				`" /reset, then run loadline install`
+				takeOverOfferTwoCommands(dir)
 
 			for step, err := range map[string]error{"Secure": Secure(dir, top), "Make": Make(dir), "Verify": Verify(dir, top)} {
 				if err == nil || err.Error() != want {
@@ -147,5 +156,20 @@ func TestSecure_TakesAPrivateDataDirectoryItMayNotChange(t *testing.T) {
 	}
 	if got, err := Check(dir, top); err != nil || got != "" {
 		t.Errorf("Check = %q, %v; want \"\"", got, err)
+	}
+}
+
+// Loadline's own files that are private already need no change either.
+func TestSecure_TakesPrivateFilesOfLoadlinesItMayNotChange(t *testing.T) {
+	dir := home(t)
+	if err := Make(dir); err != nil {
+		t.Fatal(err)
+	}
+	listsUnchangeable(t)
+
+	for step, err := range map[string]error{"Secure": Secure(dir, filepath.Dir(dir)), "Verify": Verify(dir, filepath.Dir(dir))} {
+		if err != nil {
+			t.Errorf("%s = %v, want the private files taken", step, err)
+		}
 	}
 }

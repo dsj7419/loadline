@@ -282,6 +282,10 @@ func ResetAdvice(dir string) string {
 	return "give it to you with sudo chown " + id + " '" + strings.ReplaceAll(dir, "'", `'\''`) + "'"
 }
 
+// TakeOverAdvice is ResetAdvice here: who owns a folder may change its mode,
+// so to give it to the user is all it takes.
+func TakeOverAdvice(dir string) string { return ResetAdvice(dir) }
+
 // InProfile never says a path is in the user's profile here. It tells only
 // where Loadline may offer to take back a folder that an account this
 // computer no longer has owns, and only Windows tells that an account is
@@ -313,6 +317,10 @@ func Inspect(path string) (Entry, error) {
 		ID:      indexFileID(uint64(stat.Dev), stat.Ino), //nolint:gosec,unconvert,nolintlint // Dev is int32 on macOS and uint64 on Linux; a device number is never negative
 	}, nil
 }
+
+// InspectAsOwner is Inspect here: a path's own mode keeps nobody from looking
+// at it.
+func InspectAsOwner(path string) (Entry, error) { return Inspect(path) }
 
 // ClearExplicit does nothing here: a file carries only its mode, and the
 // 0700 folder that holds it keeps everyone else out whatever that is.

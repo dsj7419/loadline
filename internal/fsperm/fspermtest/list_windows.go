@@ -51,19 +51,32 @@ func AccessList(tb testing.TB, path string) List {
 	return listOf(tb, sd)
 }
 
+// procGetFileSecurity is GetFileSecurity, which returns a list as the file
+// system keeps it. GetNamedSecurityInfo does not in every case: it reports a
+// list that Windows has not worked out inheritance for as protected, or marks
+// as inherited the entries that match what the folder above passes down.
+var procGetFileSecurity = windows.NewLazySystemDLL("advapi32.dll").NewProc("GetFileSecurityW")
+
 // Descriptor returns the access list of path, with the control bits that say
 // whether it is protected and whether Windows worked out what it inherits,
 // as the bytes Windows keeps them in. Two lists that hold the same entries
 // can differ in those bytes, as in unused space after an entry's SID.
 func Descriptor(tb testing.TB, path string) []byte {
 	tb.Helper()
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
+		tb.Fatal(err)
+	}
+	// An access list holds at most 64 KiB, and its descriptor little more.
+	stored := make([]byte, 65<<10)
+	var size uint32
+	//nolint:gosec // G103: the call writes at most as many bytes to stored as it is told, and then size
+	ok, _, err := procGetFileSecurity.Call(uintptr(unsafe.Pointer(name)), windows.DACL_SECURITY_INFORMATION,
+		uintptr(unsafe.Pointer(&stored[0])), uintptr(len(stored)), uintptr(unsafe.Pointer(&size)))
+	if ok == 0 {
 		tb.Fatalf("read the access list of %s: %v", path, err)
 	}
-	defer runtime.KeepAlive(sd)
-	//nolint:gosec // G103: a self-relative security descriptor is Length bytes long
-	return bytes.Clone(unsafe.Slice((*byte)(unsafe.Pointer(sd)), sd.Length()))
+	return bytes.Clone(stored[:size])
 }
 
 // ParseList returns the access list sddl, a security descriptor string such

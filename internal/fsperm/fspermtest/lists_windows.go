@@ -66,6 +66,21 @@ func SetAccessList(tb testing.TB, path, sddl string) {
 // nothing from the folder above.
 func SetAccessListAsIs(tb testing.TB, path, sddl string) {
 	tb.Helper()
+	storeAsIs(tb, path, sddl, windows.FILE_FLAG_BACKUP_SEMANTICS)
+}
+
+// SetAccessListOfItself is SetAccessListAsIs for path itself: a link, such as
+// a junction, has an access list of its own, and gets sddl, not what it leads
+// to.
+func SetAccessListOfItself(tb testing.TB, path, sddl string) {
+	tb.Helper()
+	storeAsIs(tb, path, sddl, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT)
+}
+
+// storeAsIs stores the access list sddl describes on what path, opened with
+// flags, is, exactly as written.
+func storeAsIs(tb testing.TB, path, sddl string, flags uint32) {
+	tb.Helper()
 	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
 		tb.Fatalf("parse %s: %v", sddl, err)
@@ -87,7 +102,7 @@ func SetAccessListAsIs(tb testing.TB, path, sddl string) {
 	}
 	handle, err := windows.CreateFile(name, windows.WRITE_DAC|windows.READ_CONTROL,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
-		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+		windows.OPEN_EXISTING, flags, 0)
 	if err != nil {
 		tb.Fatalf("open %s: %v", path, err)
 	}

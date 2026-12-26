@@ -74,7 +74,8 @@ func Secure(dir, top string) error {
 // creates dir, and each missing folder above it, private to the user, or
 // makes the existing dir private: it judges each of Loadline's own files and
 // folders, refusing a link, a file with another name and one that belongs
-// to someone else, and takes off each that it found none of that in
+// to someone else, or whose permissions the user may not both read and change
+// (ownKeptOutProblem), and takes off each that it found none of that in
 // whatever its access list holds of its own, which making the dir private
 // leaves (fsperm.EntryPrivate), even when it goes on to refuse another. Only
 // when it refuses none, and has judged the names of every file still being
@@ -128,16 +129,16 @@ func Make(dir string) error {
 		before: func(path string, folder bool) error {
 			problem, err := ownerProblem(dir, path)
 			if err != nil {
-				return err
+				return ownRefusal(dir, path, err)
 			}
 			if problem != "" {
 				return errors.New(problem)
 			}
 			if !folder {
-				return clearOwnEntries(path)
+				return ownRefusal(dir, path, clearOwnEntries(path))
 			}
 			unlocked[path], err = makePrivateHere(path)
-			return err
+			return ownRefusal(dir, path, err)
 		},
 		temporary: func(path string) error { return repairTemporary(dir, path) },
 		after: func(path string) error {
@@ -272,7 +273,9 @@ func Verify(dir, top string) error {
 // make it, is an error that matches fs.ErrNotExist. It changes nothing.
 func Check(dir, top string) (string, error) {
 	dir = filepath.Clean(dir)
-	if _, err := os.Lstat(dir); err != nil {
+	// A dir that Windows does not let the user look at is locked, and one
+	// that is a link is refused as that: lockout and refusal tell.
+	if _, err := lookAt(dir); err != nil && !fsperm.Transient(err) {
 		return notMadeYet(dir, top, err)
 	}
 	problem, regainable, err := lockout(dir)
@@ -314,19 +317,53 @@ func temporaryFileProblem(dir, path string) (string, error) {
 	if problem, err := ownerProblem(dir, path); err != nil || problem != "" {
 		return problem, err
 	}
+	stuck, err := beyondRepair(path)
+	if err != nil || !stuck {
+		return "", err
+	}
+	return keptOut(path)
+}
+
+// beyondRepair reports whether path, a file or folder in the data directory,
+// has permissions that Make would put right, since they are not what its
+// folder passes down, but that the user may not change (canChangeList).
+func beyondRepair(path string) (bool, error) {
 	var private bool
 	err := settle(func() (err error) {
 		private, err = fsperm.EntryPrivate(path)
 		return err
 	})
 	if err != nil || private {
-		return "", err
+		return false, err
 	}
 	changeable, err := canChangeList(path)
-	if err != nil || changeable {
-		return "", err
+	return err == nil && !changeable, err
+}
+
+// ownFileProblem reports what Make would refuse path, one of Loadline's own
+// files or folders in dir, for: one that belongs to someone else
+// (ownerProblem), or, as an error, one whose permissions the user may not
+// both read and change (ownRefusal). Whether they may change them Make asks
+// only of those it would, and so never of profile, the browser profile, which
+// it never repairs: a profile that keeps the user out is refused as one that
+// is removed and made again (profileRefusal). It returns "" when there is
+// none, and for a path that has gone.
+func ownFileProblem(dir, path, profile string) (string, error) {
+	problem, err := ownerProblem(dir, path)
+	if err == nil && problem == "" && path != profile {
+		var stuck bool
+		stuck, err = beyondRepair(path)
+		if stuck {
+			err = fmt.Errorf("change who may use %s: %w", path, fs.ErrPermission)
+		}
 	}
-	return keptOut(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if path == profile {
+		return problem, profileRefusal(path, err)
+	}
+	return problem, ownRefusal(dir, path, err)
 }
 
 // temporaryProblem returns the first problem judge finds with one of paths,
@@ -351,7 +388,6 @@ func temporaryProblem(paths []string, judge func(path string) (string, error)) (
 // or missing and install would make it. A server refuses such a dir before
 // it makes anything there, so doctor finds none to judge, and says why here.
 func notMadeYet(dir, top string, unread error) (string, error) {
-	unread = fmt.Errorf("read the data directory: %w", unread)
 	if !errors.Is(unread, fs.ErrNotExist) {
 		return "", unread
 	}
@@ -417,7 +453,16 @@ func contentProblem(dir string) (string, error) {
 		return problem, nil
 	}
 	for _, path := range found.paths {
-		if problem, err := ownerProblem(dir, path); err != nil || problem != "" {
+		problem, err := ownFileProblem(dir, path, found.profile)
+		if err != nil {
+			// What keeps the user from changing the whole directory is said of
+			// the directory, with the way out LOADLINE_HOME is, not of each
+			// file in it one after another (unchangeable).
+			if whole, wholeErr := unchangeable(dir); wholeErr != nil || whole != "" {
+				return whole, wholeErr
+			}
+		}
+		if err != nil || problem != "" {
 			return problem, err
 		}
 	}
@@ -475,7 +520,7 @@ func cloudProblem(dir string) string {
 // only the user while the folder it leads to, which then holds the token and
 // the binary every hook runs, stayed as open as it is.
 func dirLinkProblem(dir string) (string, error) {
-	entry, err := inspect(dir)
+	entry, err := lookAt(dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist), err == nil && !entry.Link:
 		return "", nil
