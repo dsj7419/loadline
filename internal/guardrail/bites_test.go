@@ -168,8 +168,7 @@ func TestImportProblems_CatchesAPathThroughServerctl(t *testing.T) {
 	wantProblem(t, got, "internal/x > internal/serverctl > internal/forward")
 }
 
-// Reading the stored token lets a package ask the running server for usage.
-// Whoever imports internal/token may not for that reason alone.
+// The running server gives usage to whoever has its token.
 func TestImportProblems_CatchesAReaderOfTheToken(t *testing.T) {
 	const token = module + "internal/token"
 	deps := maps.Clone(packageGraphs(t)[builds[0]])
@@ -460,9 +459,7 @@ func TestCLIProblems_CatchesACommandThatControlsTheServer(t *testing.T) {
 	wantProblem(t, got, "start", "runStart > restart", "restart.go", "imports internal/serverctl")
 }
 
-// The running server answers whoever has its token. A command that reaches the
-// package which holds it can ask the server, here through Rotate, which returns
-// a fresh token; reaching the package at all is the violation.
+// Rotate returns the token as well, the new one.
 func TestCLIProblems_CatchesACommandThatReadsTheToken(t *testing.T) {
 	got := cliProblemsOf(cliWithHole(t, map[string]string{
 		"start.go": `package cli

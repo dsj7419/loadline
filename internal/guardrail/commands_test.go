@@ -181,9 +181,8 @@ type cliFile struct {
 	name string
 	// imports are the names the file's imports go by.
 	imports map[string]bool
-	// usage says how the file can reach usage: a package it imports that leads to
-	// it, internal/token now among them because holding the token can ask the
-	// running server. It is empty when no import of the file does.
+	// usage says which package that reaches usage the file imports. It is empty
+	// when it imports none.
 	usage string
 }
 
