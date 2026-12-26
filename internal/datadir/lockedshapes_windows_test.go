@@ -44,7 +44,7 @@ func lockedWhereUnlisted(t *testing.T, sddl string) (dir, top string) {
 	top = privateTop(t)
 	holder := filepath.Join(top, "holder")
 	dir = filepath.Join(holder, "loadline")
-	if err := datadir.Secure(dir, top); err != nil {
+	if err := secured(dir, top); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(dir, "token"))
@@ -90,7 +90,7 @@ func askAll(dir, top string) []answer {
 	if err == nil && problem != "" {
 		err = errors.New(problem)
 	}
-	return []answer{{"Check", err}, {"Verify", datadir.Verify(dir, top)}, {"Secure", datadir.Secure(dir, top)}, {"Make", datadir.Make(dir)}}
+	return []answer{{"Check", err}, {"Verify", datadir.Verify(dir, top)}, {"Secure", secured(dir, top)}, {"Make", datadir.Make(dir)}}
 }
 
 // refusedBecause fails the test unless every way into dir refuses it with
@@ -127,7 +127,7 @@ func ownerOf(t *testing.T, dir string) string {
 // who may use it. The folder that holds it keeps its list.
 func TestSecure_LetsTheUserBackIntoALockedDataDirectoryInAFolderTheyCannotList(t *testing.T) {
 	for name, secure := range map[string]func(dir, top string) error{
-		"install and the server":    datadir.Secure,
+		"install and the server":    secured,
 		"the creation of the token": func(dir, _ string) error { return datadir.Make(dir) },
 	} {
 		for kind, list := range map[string]string{
@@ -196,7 +196,7 @@ func lockedJunction(t *testing.T, linkList, targetList string) (link, target, to
 	t.Helper()
 	top = privateTop(t)
 	target = filepath.Join(top, "real")
-	if err := datadir.Secure(target, top); err != nil {
+	if err := secured(target, top); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(target, "token"))
@@ -401,7 +401,7 @@ func TestSecure_MakesPrivateAFileOfLoadlinesThatKeepsItsOwnerOut(t *testing.T) {
 				if err := datadir.Verify(home, top); err != nil {
 					t.Errorf("Verify = %v, want nil, as Secure makes the file private", err)
 				}
-				if err := datadir.Secure(home, top); err != nil {
+				if err := secured(home, top); err != nil {
 					t.Fatalf("Secure = %v, want nil", err)
 				}
 
@@ -530,14 +530,14 @@ func TestSecure_GoesOnOnceTheUserRemovesALockedTokenAsTheRefusalSays(t *testing.
 		t.Run(kind, func(t *testing.T) {
 			home, top, path := ownFile(t, "token", list)
 
-			if err := datadir.Secure(home, top); err == nil || err.Error() != removedUnread(path, removeAndRemake) {
+			if err := secured(home, top); err == nil || err.Error() != removedUnread(path, removeAndRemake) {
 				t.Fatalf("Secure = %v\nwant %s", err, removedUnread(path, removeAndRemake))
 			}
 
 			if err := os.Remove(path); err != nil {
 				t.Fatalf("remove %s as the refusal says: %v", path, err)
 			}
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Errorf("Secure = %v once the token is gone, want nil", err)
 			}
 			if private, err := fsperm.EntryPrivate(home); err != nil || !private {
@@ -663,7 +663,7 @@ func TestSecure_RefusesWhatItFindsOnlyOnceItsFolderIsPrivate(t *testing.T) {
 			fspermtest.SetAccessListAsIs(t, spool, "D:P")
 			t.Cleanup(func() { _ = fsperm.PrivateHere(spool) })
 
-			if err := datadir.Secure(home, top); err == nil || err.Error() != tt.want(t, path) {
+			if err := secured(home, top); err == nil || err.Error() != tt.want(t, path) {
 				t.Errorf("Secure = %v\nwant %s", err, tt.want(t, path))
 			}
 		})
@@ -687,7 +687,7 @@ func TestSecure_GivesNoCommandsThatWouldNotPutAFileRight(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			top := privateTop(t)
 			home := filepath.Join(top, tt.home)
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Fatal(err)
 			}
 			path := filepath.Join(home, "token")
@@ -704,7 +704,7 @@ func TestSecure_GivesNoCommandsThatWouldNotPutAFileRight(t *testing.T) {
 			// Administrators, and as its owner then give themselves the rest.
 			atPrompt(t, `takeown /f "`+path+`"`)
 			atPrompt(t, `icacls "`+path+`" /grant *`+user+`:F`)
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Errorf("Secure = %v once the user has full control of %s, want nil", err, path)
 			}
 			for _, made := range []string{home, path} {
@@ -724,7 +724,7 @@ func TestSecure_GoesOnOnceTheUserRemovedWhatTheRefusalSaysTheyCan(t *testing.T) 
 		for kind, list := range map[string]string{"read": ownerReadsList, "change": ownerChangesList, "neither": ownerGetsNothing} {
 			t.Run(name+", "+kind, func(t *testing.T) {
 				home, top, path := ownFile(t, ownFiles[name], list)
-				if err := datadir.Secure(home, top); err == nil || !strings.Contains(err.Error(), "remove it") {
+				if err := secured(home, top); err == nil || !strings.Contains(err.Error(), "remove it") {
 					t.Fatalf("Secure = %v, want it to say that %s can be removed", err, path)
 				}
 
@@ -735,7 +735,7 @@ func TestSecure_GoesOnOnceTheUserRemovedWhatTheRefusalSaysTheyCan(t *testing.T) 
 					t.Fatalf("remove %s: %v", path, err)
 				}
 
-				if err := datadir.Secure(home, top); err != nil {
+				if err := secured(home, top); err != nil {
 					t.Errorf("Secure = %v once the file is gone, want nil", err)
 				}
 			})
@@ -818,14 +818,14 @@ func TestSecure_GoesOnOnceAnAdministratorRanTheCommandsOfItsRefusal(t *testing.T
 			if f.admin && !elevated {
 				t.Skip("this shell is not elevated, and only an administrator may reset these permissions")
 			}
-			refusal := datadir.Secure(f.dir, f.top)
+			refusal := secured(f.dir, f.top)
 			if refusal == nil {
 				t.Fatal("Secure = nil, want it refused, or the test proves nothing")
 			}
 
 			runAsWritten(t, refusal)
 
-			if err := datadir.Secure(f.dir, f.top); err != nil {
+			if err := secured(f.dir, f.top); err != nil {
 				t.Errorf("Secure = %v after the commands, want nil", err)
 			}
 			if got, err := os.ReadFile(f.kept); err != nil || string(got) != strings.Repeat("ab", 32) {
@@ -875,7 +875,7 @@ func TestSecure_TakesADataDirectoryThatTheUserHasFullControlOf(t *testing.T) {
 			if err := datadir.Verify(dir, top); err != nil {
 				t.Errorf("Verify = %v, want nil", err)
 			}
-			if err := datadir.Secure(dir, top); err != nil {
+			if err := secured(dir, top); err != nil {
 				t.Fatalf("Secure = %v, want nil", err)
 			}
 			if private, err := fsperm.DirPrivate(dir); err != nil || !private {

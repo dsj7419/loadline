@@ -313,7 +313,7 @@ func removeAsideAndLog(log *slog.Logger, dataDir string) {
 // nothing in it but Loadline's own files and no link among them.
 func secureServedDataDir(dir, trustFrom string, demoMode bool) (dropped int, relaxed, err error) {
 	if !demoMode {
-		dropped, err = datadir.SecureAndReport(dir, trustFrom)
+		dropped, err = datadir.Secure(dir, trustFrom)
 		return dropped, nil, err
 	}
 	if err := datadir.Make(dir); err != nil {

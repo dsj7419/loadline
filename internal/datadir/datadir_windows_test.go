@@ -55,7 +55,7 @@ func TestSecure_RefusesADataDirectoryOthersCanMoveAside(t *testing.T) {
 	}
 	home := filepath.Join(tools, "loadline")
 
-	err := datadir.Secure(home, top)
+	err := secured(home, top)
 
 	if err == nil {
 		t.Fatalf("Secure(%s) succeeded, want it refused: %s lets others move it aside", home, tools)
@@ -77,7 +77,7 @@ func TestSecure_CreatesTheDataDirectoryPrivate(t *testing.T) {
 	top := driveRoot(t)
 	home := filepath.Join(top, "loadline")
 
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
@@ -93,7 +93,7 @@ func TestSecure_MakesAnExistingDataDirectoryPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
@@ -110,7 +110,7 @@ func TestCheck_ReportsWhatSecureRefuses(t *testing.T) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	refused := datadir.Secure(home, top)
+	refused := secured(home, top)
 	if refused == nil {
 		t.Fatal("Secure succeeded, want it refused")
 	}
@@ -139,7 +139,7 @@ func TestCheck_ReportsADataDirectoryOthersCanGetInto(t *testing.T) {
 func TestCheck_APrivateDataDirectoryPasses(t *testing.T) {
 	top := driveRoot(t)
 	home := filepath.Join(top, "loadline")
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatal(err)
 	}
 
@@ -171,7 +171,7 @@ func TestCheck_SaysWhyInstallWouldRefuseADataDirectoryNotMadeYet(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, home := range []string{filepath.Join(tools, "loadline"), filepath.Join(tools, "apps", "loadline")} {
-		refused := datadir.Secure(home, top)
+		refused := secured(home, top)
 		if refused == nil {
 			t.Fatalf("Secure(%s) succeeded, want it refused", home)
 		}
@@ -229,7 +229,7 @@ func TestSecure_RemovesExplicitEntriesFromLoadlinesFiles(t *testing.T) {
 	fspermtest.Grant(t, token, fspermtest.Read, windows.NO_INHERITANCE)
 	fspermtest.Grant(t, binary, fspermtest.Read, windows.NO_INHERITANCE)
 
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
@@ -250,7 +250,7 @@ func TestCheck_ReportsAFileOfLoadlinesOthersCanGetInto(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			top := driveRoot(t)
 			home := filepath.Join(top, "loadline")
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Fatal(err)
 			}
 			path := filepath.Join(home, name)
@@ -282,7 +282,7 @@ func loadlineHome(t *testing.T) (home, top string) {
 	for _, name := range []string{"token", filepath.Join("spool", "1-0000000a.json"), filepath.Join("bin", "loadline.exe")} {
 		writeFile(t, filepath.Join(home, name))
 	}
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatal(err)
 	}
 	return home, top
@@ -342,7 +342,7 @@ func TestSecure_LeavesAFileAnotherProcessIsWritingAlone(t *testing.T) {
 				t.Fatalf("%s, with %s, is not private (%v), so the test proves nothing", path, before, err)
 			}
 
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Fatalf("Secure: %v", err)
 			}
 			if err := datadir.Make(home); err != nil {
@@ -371,7 +371,7 @@ func TestSecure_PutsRightAFileAnotherProcessIsWritingWithoutStoppingIt(t *testin
 			}
 			t.Cleanup(func() { _ = writer.Close() })
 
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Fatalf("Secure: %v", err)
 			}
 
@@ -404,7 +404,7 @@ func TestSecure_PassesTheListDownToAFileBegunBeforeTheDirectoryWasPrivate(t *tes
 		t.Fatalf("%s admits nobody else, so the test proves nothing", path)
 	}
 
-	if err := datadir.Secure(dir, parent); err != nil {
+	if err := secured(dir, parent); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
@@ -455,13 +455,13 @@ func TestSecure_RepairsATemporaryFileLeftFromBeforeARefusedRun(t *testing.T) {
 	fspermtest.SetAccessListAsIs(t, bin, "D:P(A;OICI;FA;;;SY)")
 	t.Cleanup(func() { _ = fsperm.ClearExplicit(bin) })
 
-	if err := datadir.Secure(dir, top); err == nil || !strings.HasPrefix(err.Error(), binary+" has another name") {
+	if err := secured(dir, top); err == nil || !strings.HasPrefix(err.Error(), binary+" has another name") {
 		t.Fatalf("Secure = %v, want it refused, starting %q", err, binary+" has another name")
 	}
 	if err := os.Remove(planted); err != nil {
 		t.Fatal(err)
 	}
-	if err := datadir.Secure(dir, top); err != nil {
+	if err := secured(dir, top); err != nil {
 		t.Fatalf("Secure, once %s is removed: %v", planted, err)
 	}
 
@@ -497,7 +497,7 @@ func TestSecure_RefusesATemporaryFileThatKeepsTheUserOut(t *testing.T) {
 			prefix := path + " does not let you both read and change who may use it, so Loadline cannot make sure it is private; "
 			suffix := ": remove it, or have an administrator remove it if you cannot, then run loadline install"
 
-			err := datadir.Secure(home, top)
+			err := secured(home, top)
 
 			if err == nil || !strings.HasPrefix(err.Error(), prefix) || !strings.HasSuffix(err.Error(), suffix) {
 				t.Fatalf("Secure = %v, want it refused, starting %q and ending %q", err, prefix, suffix)
@@ -511,7 +511,7 @@ func TestSecure_RefusesATemporaryFileThatKeepsTheUserOut(t *testing.T) {
 			if removeErr := os.Remove(path); removeErr != nil {
 				t.Fatalf("remove %s, as the refusal says: %v", path, removeErr)
 			}
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Errorf("Secure, once %s is removed: %v", path, err)
 			}
 		})
@@ -550,7 +550,7 @@ func TestCheck_ReportsATemporaryFileOthersCanRead(t *testing.T) {
 				t.Errorf("Check = %q, %v; want it to say %s lets %s in, and that install fixes it",
 					got, err, path, fspermtest.AuthenticatedUsers(t))
 			}
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Fatalf("Secure: %v", err)
 			}
 			if got, err := datadir.Check(home, top); err != nil || got != "" {
@@ -576,7 +576,7 @@ func TestSecure_TakesADataDirectoryWhileAnotherProcessDeletesItsFile(t *testing.
 			if err := datadir.Verify(home, top); err != nil {
 				t.Errorf("Verify: %v", err)
 			}
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Errorf("Secure: %v", err)
 			}
 			if err := datadir.Make(home); err != nil {
@@ -644,7 +644,7 @@ func TestSecure_LeavesATemporaryFileBeingDeleted(t *testing.T) {
 			}
 			fspermtest.DeletePending(t, going)
 
-			if err := datadir.Secure(dir, parent); err != nil {
+			if err := secured(dir, parent); err != nil {
 				t.Fatalf("Secure = %v, want it to go on", err)
 			}
 
@@ -670,7 +670,7 @@ func TestSecure_LeavesATemporaryFileBeingDeleted(t *testing.T) {
 // is waited out, and the file, once gone, left out.
 func TestSecure_LeavesOutAFileOfLoadlinesThatIsBeingDeleted(t *testing.T) {
 	for name, prepare := range map[string]func(home, top string) error{
-		"Secure": datadir.Secure,
+		"Secure": secured,
 		"Check": func(home, top string) error {
 			if got, err := datadir.Check(home, top); err != nil || got != "" {
 				return fmt.Errorf("Check = %q, %w", got, err)
@@ -701,7 +701,7 @@ func TestSecure_RefusesAFileOfLoadlinesItCannotOpen(t *testing.T) {
 	event := filepath.Join(home, "spool", "1-0000000a.json")
 	fspermtest.DeletePending(t, event)
 
-	if err := datadir.Secure(home, top); err == nil || !strings.Contains(err.Error(), event) {
+	if err := secured(home, top); err == nil || !strings.Contains(err.Error(), event) {
 		t.Errorf("Secure = %v, want it to fail, naming %s", err, event)
 	}
 	if got, err := datadir.Check(home, top); err == nil || !strings.Contains(err.Error(), event) {
@@ -725,7 +725,7 @@ func TestSecure_LeavesLoadlinesPrivateFoldersAsTheyAre(t *testing.T) {
 		before[i] = fspermtest.AccessList(t, folder)
 	}
 
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
@@ -745,7 +745,7 @@ func TestSecure_TakesOthersOffAFileOfLoadlinesThatInheritedThem(t *testing.T) {
 			path := filepath.Join(home, name)
 			moveIn(t, top, path)
 
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Fatalf("Secure: %v", err)
 			}
 
@@ -773,7 +773,7 @@ func TestSecure_RefusesALinkAmongLoadlinesFiles(t *testing.T) {
 	bin := filepath.Join(home, "bin")
 	fspermtest.Junction(t, bin, theirs)
 
-	err := datadir.Secure(home, top)
+	err := secured(home, top)
 
 	if err == nil || !strings.Contains(err.Error(), bin+" is a link") {
 		t.Fatalf("Secure = %v, want it refused, naming %s as a link", err, bin)
@@ -823,7 +823,7 @@ func TestSecure_DoesNotFollowASystemNamedJunction(t *testing.T) {
 	before := fspermtest.AccessList(t, shared)
 	fspermtest.Junction(t, filepath.Join(home, "desktop.ini"), outside)
 
-	err := datadir.Secure(home, top)
+	err := secured(home, top)
 
 	if err == nil || !strings.Contains(err.Error(), "desktop.ini, which is not Loadline's") {
 		t.Errorf("Secure = %v, want it refused, naming desktop.ini", err)

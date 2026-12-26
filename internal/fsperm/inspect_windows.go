@@ -17,13 +17,6 @@ import (
 // gives as fs.ErrNotExist, so exists reads such a path as not made yet.
 func notDir(error) bool { return false }
 
-// IsLink reports whether path itself is a link (Entry.Link): a symbolic
-// link, a junction or any other reparse point but a deduplicated file.
-func IsLink(path string) (bool, error) {
-	entry, err := Inspect(path)
-	return entry.Link, err
-}
-
 // IsNameSurrogate reports whether path itself is a link that stands for
 // another path, such as a symbolic link or a junction, which can be followed
 // to say where it leads. A cloud file, a deduplicated file and a reparse

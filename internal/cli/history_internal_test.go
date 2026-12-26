@@ -116,19 +116,13 @@ func storedSession(t *testing.T, path string, dir domain.ConfigDir) {
 	}
 	defer func() { _ = db.Close() }()
 	account := domain.Account{Dir: dir, Email: "dev@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription, ProbedAt: restartT0.Add(-time.Hour)}
-	if err := db.UpsertAccount(t.Context(), account); err != nil {
-		t.Fatal(err)
-	}
+	record(t, db, func(r tracker.Recorder) { r.AccountChanged(account, nil) })
 	s := domain.NewSession("s1", dir, restartT0.Add(-time.Hour))
 	s.PID = 4242
-	if err := db.UpsertSession(t.Context(), s); err != nil {
-		t.Fatal(err)
-	}
+	record(t, db, func(r tracker.Recorder) { r.SessionChanged(s) })
 	s.State, s.StateAt, s.LastSeenAt, s.Subagents = domain.StateWorking, restartT0.Add(-10*time.Minute), restartT0.Add(-time.Minute), 2
 	s = s.WithSubagentIDs(domain.SubagentIDs{Running: []string{"agent-1", "agent-2"}})
-	if err := db.UpsertSession(t.Context(), s); err != nil {
-		t.Fatal(err)
-	}
+	record(t, db, func(r tracker.Recorder) { r.SessionChanged(s) })
 }
 
 // storedFigures is what an earlier run kept of the limits of dir's account
@@ -148,13 +142,9 @@ func storedFigures(t *testing.T, path string, dir domain.ConfigDir) {
 			SevenDay:   &domain.Window{UsedPct: 40, ResetsAt: at.Add(2 * day)},
 			ObservedAt: at,
 		}
-		if err := db.AddLimitSample(t.Context(), dir, limits); err != nil {
-			t.Fatal(err)
-		}
+		record(t, db, func(r tracker.Recorder) { r.LimitSampled(dir, limits) })
 		call := domain.APIRequest{At: at, Session: "s1", Model: "claude-opus-5-5", Input: 10, Output: 20, CostUSD: 0.25, DurationMS: 900}
-		if err := db.AddUsage(t.Context(), dir, call); err != nil {
-			t.Fatal(err)
-		}
+		record(t, db, func(r tracker.Recorder) { r.UsageRecorded(dir, call, nil) })
 	}
 	at := restartT0.Add(-10 * time.Minute)
 	reading := domain.Sample{At: at, UsedPct: 40, ResetsAt: at.Add(2 * day)}
@@ -162,15 +152,22 @@ func storedFigures(t *testing.T, path string, dir domain.ConfigDir) {
 	keepValueBase(t, db, dir, base)
 }
 
+// record writes each change to db through a real AsyncRecorder and waits for
+// the batch, as a server does.
+func record(t *testing.T, db *store.SQLite, change func(tracker.Recorder)) {
+	t.Helper()
+	rec := store.NewAsyncRecorder(db, slog.New(slog.DiscardHandler))
+	change(rec)
+	if err := rec.Close(t.Context()); err != nil || rec.Errors() > 0 {
+		t.Fatalf("record through the history: %v, %d writes failed", err, rec.Errors())
+	}
+}
+
 // keepValueBase stores base for dir's account as a server does, through a
 // recorder.
 func keepValueBase(t *testing.T, db *store.SQLite, dir domain.ConfigDir, base tracker.ValueBase) {
 	t.Helper()
-	rec := store.NewAsyncRecorder(db, slog.New(slog.DiscardHandler))
-	rec.ValueBaseSet(dir, base)
-	if err := rec.Close(t.Context()); err != nil || rec.Errors() > 0 {
-		t.Fatalf("keep a value base: %v, %d writes failed", err, rec.Errors())
-	}
+	record(t, db, func(r tracker.Recorder) { r.ValueBaseSet(dir, base) })
 }
 
 // An event that arrives while the history is being restored would make its

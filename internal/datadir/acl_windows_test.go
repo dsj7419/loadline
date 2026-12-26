@@ -43,7 +43,7 @@ func TestSecure_TakesOffAnObjectEntryThatAdmitsOthers(t *testing.T) {
 			path := filepath.Join(home, name)
 			fspermtest.SetEntry(t, path, fspermtest.Entry{Kind: fspermtest.Object, Mask: fspermtest.FullControl})
 
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Fatalf("Secure: %v", err)
 			}
 
@@ -110,7 +110,7 @@ func TestSecure_TakesOffACreatorGroupEntryOnTheSpool(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	fspermtest.SetAccessList(t, spool, "D:P(A;OICIIO;FA;;;CG)(A;OICI;FA;;;"+user+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
 
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
@@ -168,7 +168,7 @@ func TestSecure_LeavesOnlyWhatTheDataDirectoryPassesDown(t *testing.T) {
 			want := fspermtest.AccessList(t, fresh)
 			fspermtest.SetAccessList(t, path, tt.list)
 
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Fatalf("Secure: %v", err)
 			}
 
@@ -194,7 +194,7 @@ func TestSecure_TakesOffADenyEntryThatLocksTheUserOut(t *testing.T) {
 		t.Fatal("the deny entry did not keep a put out; the test proves nothing")
 	}
 
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
@@ -209,7 +209,7 @@ func TestSecure_TakesOffADenyEntryOnTheBinary(t *testing.T) {
 	exe := filepath.Join(home, "bin", "loadline.exe")
 	fspermtest.SetAccessList(t, exe, "D:(D;;WP;;;WD)")
 
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
@@ -238,7 +238,7 @@ func TestSecure_RefusesAFileWhoseAccessListItCannotRead(t *testing.T) {
 	log := filepath.Join(home, "loadline.log")
 	unreadable(t, log)
 
-	if err := datadir.Secure(home, top); err == nil || !strings.Contains(err.Error(), log) {
+	if err := secured(home, top); err == nil || !strings.Contains(err.Error(), log) {
 		t.Errorf("Secure = %v, want it to fail, naming %s", err, log)
 	}
 }
@@ -286,7 +286,7 @@ func TestSecure_RestoresWhatTheDataDirectoryPassesDown(t *testing.T) {
 			// So that the temporary folder can be removed whatever Secure did.
 			t.Cleanup(func() { _ = fsperm.ClearExplicit(path) })
 
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Fatalf("Secure: %v", err)
 			}
 
@@ -321,7 +321,7 @@ func TestSecure_ReplacesAProtectedListThatIsNotExactlyThePrivateOne(t *testing.T
 				}
 				fspermtest.SetAccessList(t, path, list)
 
-				if err := datadir.Secure(home, top); err != nil {
+				if err := secured(home, top); err != nil {
 					t.Fatalf("Secure: %v", err)
 				}
 
@@ -361,7 +361,7 @@ func TestSecure_TakesOffAccessGivenToASystemFile(t *testing.T) {
 	if got, err := datadir.Check(home, top); err != nil || !strings.HasPrefix(got, ini+" is not private") {
 		t.Errorf("Check = %q, %v; want it to report %s", got, err, ini)
 	}
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 
@@ -408,7 +408,7 @@ func TestSecure_PutsBackAListThatHoldsOneTrusteeTwice(t *testing.T) {
 			// So that the temporary folder can be removed whatever Secure did.
 			t.Cleanup(func() { _ = fsperm.ClearExplicit(path) })
 
-			if err := datadir.Secure(home, top); err != nil {
+			if err := secured(home, top); err != nil {
 				t.Fatalf("Secure: %v", err)
 			}
 
@@ -438,7 +438,7 @@ func TestSecure_TakesACopyOfThePrivateListOnAFolderForLoadlinesOwn(t *testing.T)
 		fspermtest.AllowEntry(t, "S-1-5-18", folderPrivate, fspermtest.FullControl, 0),
 		fspermtest.AllowEntry(t, "S-1-5-32-544", folderPrivate, fspermtest.FullControl, 0))
 
-	if err := datadir.Secure(home, top); err != nil {
+	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
 	if err := (forward.Spool{Dir: spool}).Put(hookEvent(t)); err != nil {

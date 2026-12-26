@@ -283,7 +283,7 @@ func TestSecure_AcceptsADeduplicatedBinary(t *testing.T) {
 		t.Fatalf("%s admits nobody else, so the test proves nothing", binary)
 	}
 
-	if err := Secure(dir, top); err != nil {
+	if err := secured(dir, top); err != nil {
 		t.Fatalf("Secure = %v; want the deduplicated binary taken", err)
 	}
 

@@ -80,9 +80,9 @@ func TestSettingsFiles_TakesEachConfigDirOnceHoweverSpelled(t *testing.T) {
 				want: []string{settingsIn(cwd + sep + longerInLower)},
 			},
 			row{
-				name: "extended-length path is a spelling of its own",
+				name: "extended-length path resolves to the same file",
 				dirs: []string{acme, `\\?\` + acme},
-				want: []string{settingsIn(acme), settingsIn(`\\?\` + acme)},
+				want: []string{settingsIn(acme)},
 			},
 		)
 	} else {

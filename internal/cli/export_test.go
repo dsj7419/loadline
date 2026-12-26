@@ -49,6 +49,13 @@ func KeepValueBase(t *testing.T, history *store.SQLite, dir domain.ConfigDir, ba
 	keepValueBase(t, history, dir, base)
 }
 
+// Record writes change to history through a real AsyncRecorder and waits for
+// it, as a server does.
+func Record(t *testing.T, history *store.SQLite, change func(tracker.Recorder)) {
+	t.Helper()
+	record(t, history, change)
+}
+
 // SendCall sends the server the usage record of a call session made, which
 // ended at the time at and cost 1.5 dollars.
 func SendCall(t *testing.T, client forward.Client, session string, at time.Time) {

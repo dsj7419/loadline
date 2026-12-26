@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
@@ -130,12 +131,10 @@ func serveUsage(t *testing.T, f *startFixture, week map[string]float64) *usageSe
 		dir := config.ResolveConfigDir(filepath.Join(f.home, folder), f.home)
 		labels[dir] = map[string]string{".claude-work": "Work", ".claude-team": "Team"}[folder]
 		limits := domain.Limits{SevenDay: &domain.Window{UsedPct: used, ResetsAt: now.Add(72 * time.Hour)}, ObservedAt: now}
-		if err := db.UpsertAccount(t.Context(), domain.Account{Dir: dir, Limits: limits}); err != nil {
-			t.Fatal(err)
-		}
-		if err := db.AddLimitSample(t.Context(), dir, limits); err != nil {
-			t.Fatal(err)
-		}
+		cli.Record(t, db, func(r tracker.Recorder) {
+			r.AccountChanged(domain.Account{Dir: dir, Limits: limits}, nil)
+			r.LimitSampled(dir, limits)
+		})
 	}
 	// The server shows what it reads back from the history, as after a restart.
 	restored, _, err := db.Load(t.Context(), now.Add(-24*time.Hour))
