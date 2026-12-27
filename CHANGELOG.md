@@ -124,6 +124,8 @@ All notable changes to Loadline are recorded here. The format follows
 - The table of `loadline status` and the checks of `loadline doctor` show a space for a line
   separator, U+2028, or a paragraph separator, U+2029, in a name or a folder. They printed the
   character itself, at which some terminals break the line. (#149)
+- When the server has to stop before all its history is written, its log says how many changes were
+  lost. The number used to be too low, or missing, since it was read before all of them were counted.
 - When the server on the port belongs to another installation, `loadline status` and `loadline open`
   say so. They used to make a token, and the data directory for it, before they failed with
   `401 Unauthorized`.
