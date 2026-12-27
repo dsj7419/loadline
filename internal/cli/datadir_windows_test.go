@@ -24,8 +24,8 @@ import (
 )
 
 // driveRoot returns a folder that lets every signed-in user modify what is
-// below it, as the root of a second drive does, and that install, serve and
-// doctor trust, with every folder above it, as nobody else can move a drive
+// below it, as the root of a second drive does, and that the check of the data
+// directory trusts, with every folder above it, as nobody else can move a drive
 // root.
 func driveRoot(t *testing.T) string {
 	t.Helper()

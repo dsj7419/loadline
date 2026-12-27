@@ -96,7 +96,8 @@ func TestRunServe_WithNoConfiguredPortServesOnThePlatformsPort(t *testing.T) {
 	}
 
 	port := freePort(t)
-	platform := config.Platform{Port: port, Paths: config.DefaultPaths}
+	platform := cli.SealedPlatform
+	platform.Port = port
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan int, 1)

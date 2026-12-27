@@ -108,7 +108,8 @@ func TestDoctor_ABadConfigFailsAndTheOtherChecksUseTheFallback(t *testing.T) {
 	}
 	// A platform on a port nothing listens on, so the run touches no real
 	// server; its files follow LOADLINE_HOME to the private home above.
-	platform := config.Platform{Port: closedPort(t), Paths: config.DefaultPaths}
+	platform := SealedPlatform
+	platform.Port = closedPort(t)
 	dir := t.TempDir()
 	var stdout, stderr bytes.Buffer
 

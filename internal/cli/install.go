@@ -54,7 +54,7 @@ func runInstall(ctx context.Context, args []string, stdio IO, platform config.Pl
 	}
 	// Refused before anything is shown or asked, since nothing could be
 	// installed there.
-	if err := datadir.Verify(paths.DataDir, trustFrom); err != nil {
+	if err := datadir.Verify(paths.DataDir, platform.TrustFrom); err != nil {
 		return fail(stdio, err)
 	}
 	// Before the data directory is put right, which is a change too. Only a
@@ -73,7 +73,7 @@ func runInstall(ctx context.Context, args []string, stdio IO, platform config.Pl
 	// only once the user has agreed.
 	out := &printer{w: stdio.Out}
 	if !edit.dryRun {
-		note, err := datadir.SecureIfPresent(paths.DataDir, trustFrom)
+		note, err := datadir.SecureIfPresent(paths.DataDir, platform.TrustFrom)
 		if note != "" {
 			out.printf("%s\n", note)
 		}
@@ -145,7 +145,7 @@ func runInstall(ctx context.Context, args []string, stdio IO, platform config.Pl
 		return fail(stdio, fmt.Errorf("%s: the port changed from %d to %d after it was read; nothing was installed, so run the command again",
 			paths.ConfigFile, cfg.Port, latest.Port))
 	}
-	if opts, err = prepareInstall(src, paths, opts); err != nil {
+	if opts, err = prepareInstall(src, paths, platform.TrustFrom, opts); err != nil {
 		return fail(stdio, err)
 	}
 	if install.HasEdits(binary) {
@@ -323,11 +323,11 @@ func statusLineShell(settings []byte) install.Shell {
 // prepareInstall makes the data directory private, copies the running binary
 // into place and creates the token, which the settings are about to refer
 // to.
-func prepareInstall(src string, paths config.Paths, opts install.Options) (install.Options, error) {
+func prepareInstall(src string, paths config.Paths, trustFrom string, opts install.Options) (install.Options, error) {
 	// The count is not reported here: an existing spool that others could write
-	// to was already made anew before the review (secureDataDir above), and a
-	// first install has no spool yet.
-	if _, err := secureDataDir(paths.DataDir); err != nil {
+	// to was already made anew before the review (datadir.SecureIfPresent in
+	// runInstall), and a first install has no spool yet.
+	if _, err := datadir.Secure(paths.DataDir, trustFrom); err != nil {
 		return opts, err
 	}
 	exe, err := install.SelfInstall(src, paths.DataDir)

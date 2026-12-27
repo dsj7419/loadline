@@ -17,6 +17,9 @@ import (
 // with where Loadline keeps its files, to every command as a config.Platform.
 const defaultPort = 8289
 
+// trustFrom is set only by the build of the upgrade test, with -ldflags.
+var trustFrom string
+
 func main() {
 	os.Exit(run())
 }
@@ -27,6 +30,6 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	platform := config.Platform{Port: defaultPort, Paths: config.DefaultPaths}
+	platform := config.Platform{Port: defaultPort, Paths: config.DefaultPaths, TrustFrom: trustFrom}
 	return cli.Run(ctx, os.Args[1:], cli.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}, platform)
 }

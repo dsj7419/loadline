@@ -75,7 +75,7 @@ func TestUpgrade_InstallHandsARunningServerOverToTheNewBinary(t *testing.T) {
 	build(t, s.claude, "./testdata/fakeclaude", "")
 	for exe, version := range map[string]string{oldExe: oldVersion, newExe: newVersion} {
 		build(t, exe, modulePath+"/cmd/loadline",
-			fmt.Sprintf("-X %s/internal/cli.Version=%s -X '%s/internal/cli.trustFrom=%s'", modulePath, version, modulePath, s.tree))
+			fmt.Sprintf("-X %s/internal/cli.Version=%s -X 'main.trustFrom=%s'", modulePath, version, s.tree))
 	}
 
 	// 2. The tree: the session the stand-in lists as live.
