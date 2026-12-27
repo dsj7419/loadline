@@ -17,6 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/rootcause"
 	"github.com/dsj7419/loadline/internal/termtext"
 )
 
@@ -129,7 +130,7 @@ func readStateFile(path string, found *fs.FileInfo) (map[string]MCPServer, error
 		err = cmp.Or(config.CheckAbsent(path), fs.ErrNotExist)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, reason(err))
+		return nil, fmt.Errorf("read %s: %w", path, rootcause.Of(err))
 	}
 	servers, err := readServers(content)
 	clear(content)

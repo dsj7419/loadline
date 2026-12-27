@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/rootcause"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
@@ -221,7 +222,7 @@ func swapOneFile(ctx context.Context, file string, oldTok, newTok []byte) fileRe
 	case errors.Is(readErr, fs.ErrNotExist):
 		original = emptySettings
 	case readErr != nil:
-		return fileResult{file: file, reason: "it cannot be read: " + leafCause(readErr)}
+		return fileResult{file: file, reason: "it cannot be read: " + rootcause.Of(readErr).Error()}
 	}
 	out, did, replaceErr := install.ReplaceToken(original, string(oldTok), string(newTok))
 	switch {
@@ -236,30 +237,17 @@ func swapOneFile(ctx context.Context, file string, oldTok, newTok []byte) fileRe
 	return fileResult{file: file, changed: true}
 }
 
-// writeFailureReason says why a settings write failed, in the leaf cause, and
+// writeFailureReason says why a settings write failed, in its root cause, and
 // names any file the failed write left behind so the token in it can be
 // deleted: install.Apply leaves a backup, or the new text, when another program
 // keeps it from removing them. Left names those files by path, never their
 // contents, so the token value is not printed.
 func writeFailureReason(err error) string {
-	reason := leafCause(err)
+	reason := rootcause.Of(err).Error()
 	if leftover, ok := errors.AsType[*jsonedit.LeftoverError](err); ok {
 		reason += " (" + leftover.Left + ")"
 	}
 	return reason
-}
-
-// leafCause is the message at the end of err's chain: the cause itself, such as
-// "Access is denied" or that a file is read-only, without the paths its
-// wrappers add, since the reason line already names the file.
-func leafCause(err error) string {
-	for {
-		unwrapped := errors.Unwrap(err)
-		if unwrapped == nil {
-			return err.Error()
-		}
-		err = unwrapped
-	}
 }
 
 // report prints what rotate changed, and for any file it could not the reason

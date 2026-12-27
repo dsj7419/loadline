@@ -327,5 +327,5 @@ func finish(file *os.File, path string, data []byte, mode fs.FileMode) (madeFile
 	if err == nil {
 		err = file.Sync()
 	}
-	return madeFile{path: path, real: realPath(path), info: info}, errors.Join(err, file.Close())
+	return madeFile{path: path, real: realPath(path), info: info}, cmp.Or(err, file.Close())
 }

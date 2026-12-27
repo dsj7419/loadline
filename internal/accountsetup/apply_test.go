@@ -427,13 +427,14 @@ func TestApply_SaysThatHalfAFileStays(t *testing.T) {
 	path := filepath.Join(t.TempDir(), memoryFile)
 	full, held := errors.New("the disk is full"), errors.New("the file is in use")
 	replace(t, &hardLink, func(string, string) error { return fslink.ErrHardLinkUnsupported })
-	replace(t, &rename, func(string, string) error { return held })
+	replace(t, &rename, func(from, to string) error { return &os.LinkError{Op: "rename", Old: from, New: to, Err: held} })
 	makeFail(t, true, failingFile{write: full}, func() {})
 
 	_, err := Apply(t.Context(), []Step{{Op: WriteNew, Path: path, Content: []byte("new!"), Mode: 0o600}})
 
-	if !errors.Is(err, full) || !errors.Is(err, held) || !strings.Contains(err.Error(), "stays") {
-		t.Errorf("Apply = %v; want both errors, and that the file stays", err)
+	want := "write " + path + ": the disk is full; what was written of it stays there: the file is in use"
+	if !errors.Is(err, full) || !errors.Is(err, held) || err.Error() != want {
+		t.Errorf("Apply = %v; want both errors, as %q", err, want)
 	}
 	filetest.WantTree(t, filepath.Dir(path), map[string]string{".": "a folder", memoryFile: filetest.FileOf("ne")})
 }

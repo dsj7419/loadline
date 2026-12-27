@@ -26,6 +26,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/rootcause"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
@@ -384,18 +385,15 @@ func symlinked(path string) []Check {
 // as the link holds it, when that can be read, and gives only the root cause
 // of err: the context around it names path, which the check's name holds.
 func brokenFileLink(path string, err error) string {
-	cause := err
-	for next := errors.Unwrap(cause); next != nil; next = errors.Unwrap(cause) {
-		cause = next
-	}
+	cause := rootcause.Of(err).Error()
 	target, readErr := os.Readlink(path)
 	if readErr != nil {
-		return "the file is a symlink that cannot be followed: " + cause.Error()
+		return "the file is a symlink that cannot be followed: " + cause
 	}
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(filepath.Dir(path), target)
 	}
-	return "the file is a symlink to " + target + ", which cannot be followed: " + cause.Error()
+	return "the file is a symlink to " + target + ", which cannot be followed: " + cause
 }
 
 // linkedFolder warns, as check name, that folder, which holds the settings

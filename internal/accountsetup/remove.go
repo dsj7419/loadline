@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/pathkey"
+	"github.com/dsj7419/loadline/internal/rootcause"
 )
 
 // Removal is what PlanRemoval found.
@@ -362,7 +363,7 @@ func removeLauncher(step Step) error {
 	aside, err := setAside(step.Path, func(name string) error {
 		same, err := isLauncher(OSFS{}, name, Launcher{Kind: step.Kind, Content: step.Content}, hasNoOtherComment)
 		if err != nil {
-			return fmt.Errorf("look at %s: %w", step.Path, reason(err))
+			return fmt.Errorf("look at %s: %w", step.Path, rootcause.Of(err))
 		}
 		if !same {
 			return fmt.Errorf("%s is not Loadline's launcher any more", step.Path)
@@ -377,7 +378,7 @@ func removeLauncher(step Step) error {
 		remove = removeName
 	}
 	if err := remove(aside); err != nil {
-		return fmt.Errorf("%s has the name %s now, which cannot be removed: %w", step.Path, aside, reason(err))
+		return fmt.Errorf("%s has the name %s now, which cannot be removed: %w", step.Path, aside, rootcause.Of(err))
 	}
 	return nil
 }
@@ -397,7 +398,7 @@ func setAside(path string, check func(name string) error) (string, error) {
 	}
 	aside := temporaryBeside(path)
 	if err := rename(path, aside); err != nil {
-		return "", fmt.Errorf("%s stays as it is: %w", path, reason(err))
+		return "", fmt.Errorf("%s stays as it is: %w", path, rootcause.Of(err))
 	}
 	if err := check(aside); err != nil {
 		return "", fmt.Errorf("another program has put a file at %s, and that is in %s now: %w", path, aside, err)

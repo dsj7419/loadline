@@ -16,6 +16,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/rootcause"
 )
 
 // linkDir, hardLink, removeName, rename and openNew are what a step calls. Tests
@@ -211,11 +212,11 @@ func tryName(path, target string) error {
 		return err
 	}
 	if err != nil {
-		return fmt.Errorf("%s stays as it is, because %s cannot be linked there: %w", path, target, reason(err))
+		return fmt.Errorf("%s stays as it is, because %s cannot be linked there: %w", path, target, rootcause.Of(err))
 	}
 	if err := removeName(temporary); err != nil {
 		return fmt.Errorf("%s stays as it is, because a second name that Loadline gave %s, %s, cannot be removed again: %w",
-			path, target, temporary, reason(err))
+			path, target, temporary, rootcause.Of(err))
 	}
 	return nil
 }
@@ -236,7 +237,7 @@ func writeNew(step Step) error {
 		return writeInPlace(step)
 	}
 	if err != nil {
-		return fmt.Errorf("write %s: %w", step.Path, reason(err))
+		return fmt.Errorf("write %s: %w", step.Path, rootcause.Of(err))
 	}
 	return nil
 }
@@ -251,7 +252,7 @@ func writeInPlace(step Step) error {
 	if err == nil {
 		return nil
 	}
-	err = fmt.Errorf("write %s: %w", step.Path, reason(err))
+	err = fmt.Errorf("write %s: %w", step.Path, rootcause.Of(err))
 	if made == nil || len(step.Content) == 0 {
 		return err
 	}
@@ -279,7 +280,7 @@ func takeBack(step Step, made fs.FileInfo) error {
 	}
 	aside := step.Path + ".unfinished-" + rand.Text()
 	if err := rename(step.Path, aside); err != nil {
-		return fmt.Errorf("what was written of it stays there: %w", reason(err))
+		return fmt.Errorf("what was written of it stays there: %w", rootcause.Of(err))
 	}
 	if !isOurs(aside) {
 		return fmt.Errorf("another program has written there, and that is in %s", aside)
@@ -311,21 +312,4 @@ func create(path string, content []byte, mode fs.FileMode) (made fs.FileInfo, er
 		err = file.Sync()
 	}
 	return made, cmp.Or(err, file.Close())
-}
-
-// reason is what the system itself answered, without the paths it was asked
-// about: one of them can be a temporary name, which says nothing to anyone.
-func reason(err error) error {
-	var link *os.LinkError
-	if errors.As(err, &link) {
-		return link.Err
-	}
-	var path *fs.PathError
-	if errors.As(err, &path) {
-		return path.Err
-	}
-	for inner := errors.Unwrap(err); inner != nil; inner = errors.Unwrap(err) {
-		err = inner
-	}
-	return err
 }
