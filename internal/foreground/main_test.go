@@ -15,9 +15,6 @@ import (
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
 
-// partEnv names the part a copy of the test binary plays, one of parts.
-const partEnv = "LOADLINE_FOREGROUND_PART"
-
 // asLauncher is the part of a process that hands over with Run, as its
 // argument, a handOff file, says, and ends with the exit code Run returns.
 const asLauncher = "launcher"
@@ -34,9 +31,7 @@ func TestMain(m *testing.M) {
 		fakeclaude.Main()
 	}
 	hermetictest.StandIn()
-	if play, found := parts[os.Getenv(partEnv)]; found {
-		os.Exit(play())
-	}
+	exetest.Play(parts)
 	sealed, err := hermetictest.Seal()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -108,17 +103,12 @@ func (h handOff) write(t *testing.T) string {
 func launcher(t *testing.T, h handOff) *exec.Cmd {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), exetest.Path(t), h.write(t)) //nolint:gosec // G204: the running test binary
-	cmd.Env = append(os.Environ(), partEnv+"="+asLauncher, noExitDelay)
+	cmd.Env = append(os.Environ(), exetest.As(t, asLauncher)...)
 	return cmd
 }
 
 // claudeEnv is the test's own environment with extra added, and with report as
 // the file the stand-in for claude reports to.
 func claudeEnv(report string, extra ...string) []string {
-	return append(append(os.Environ(), fakeclaude.ReportVar+"="+report, noExitDelay), extra...)
+	return append(append(os.Environ(), fakeclaude.ReportVar+"="+report, exetest.NoExitDelay), extra...)
 }
-
-// noExitDelay has a copy of a test binary built with the race detector exit at
-// once, where it would first wait a second for races in what still runs. The
-// tests start copies by the hundred.
-const noExitDelay = "GORACE=atexit_sleep_ms=0"

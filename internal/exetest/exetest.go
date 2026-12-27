@@ -1,4 +1,5 @@
-// Package exetest has a process of a test binary stand in for a loadline.
+// Package exetest has a process of a test binary stand in for a loadline, or for
+// another program.
 //
 // Run, Start and Serve start one that only runs, as a hook or the server runs
 // the installed binary. Windows will neither replace nor delete an executable
@@ -78,24 +79,34 @@ func Play(parts map[string]func() (exitCode int)) {
 	}
 }
 
+// NoExitDelay has a process of a test binary that is built with the race
+// detector exit at once. It would first wait a second for races in what still
+// runs, and some tests start such processes by the hundred. As includes it; a
+// stand-in for claude plays no part and needs it by itself.
+const NoExitDelay = "GORACE=atexit_sleep_ms=0"
+
 // As returns what a process of the test binary needs in its environment to play
-// part and otherwise pass for a loadline. A program that starts the process for
-// the test, such as a shell, hands it on.
+// part and to end as another program would, at once and without a word. A program
+// that starts the process for the test, such as a shell, hands it on.
 func As(t *testing.T, part string) []string {
 	t.Helper()
-	env := []string{
-		partEnv + "=" + part,
-		// Built with the race detector, a process would wait a second as it
-		// exits for races in what still runs.
-		"GORACE=atexit_sleep_ms=0",
-	}
+	env := []string{NextPart(part), NoExitDelay}
 	// Built for coverage, it would say on stderr that it has no folder for its
-	// counters.
+	// counters. go test has one for the test, and counts all it finds there. A
+	// test binary that is run by hand has none.
 	if testing.CoverMode() != "" {
-		env = append(env, "GOCOVERDIR="+t.TempDir())
+		counters := os.Getenv("GOCOVERDIR")
+		if counters == "" {
+			counters = t.TempDir()
+		}
+		env = append(env, "GOCOVERDIR="+counters)
 	}
 	return env
 }
+
+// NextPart is what a process that plays a part adds to its own environment, for
+// one that it starts to play part. The rest is in there already, from As.
+func NextPart(part string) string { return partEnv + "=" + part }
 
 // Path returns where the running test binary is.
 func Path(t *testing.T) string {
