@@ -17,15 +17,9 @@ import (
 	"github.com/dsj7419/loadline/internal/token"
 )
 
-const (
-	// restartNotice ends a successful install: a session reads its hooks,
-	// status line and environment when it starts.
-	restartNotice = "Claude Code sessions that are already running will show up fully after you restart them."
-	// tokenPlaceholder stands in for the ingest token before there is one. The
-	// token is created only when install writes the settings, never in a dry
-	// run.
-	tokenPlaceholder = "<created-on-install>" //nolint:gosec // G101: a placeholder shown instead of a token, not a credential
-)
+// restartNotice ends a successful install: a session reads its hooks,
+// status line and environment when it starts.
+const restartNotice = "Claude Code sessions that are already running will show up fully after you restart them."
 
 // runInstall wires Loadline into each settings file and puts the running
 // binary where the settings point. It shows the changes first and asks
@@ -215,7 +209,7 @@ func (p *installPlan) applyInstall(ctx context.Context, out *printer, platform c
 func (p *installPlan) handOverAndTidy(ctx context.Context, out *printer, stdio IO) error {
 	var stoppedOld bool
 	var err error
-	if p.opts.Token != tokenPlaceholder {
+	if p.opts.Token != install.TokenPlaceholder {
 		stoppedOld, err = handOver(ctx, out, handoverOptions{
 			port: p.port, token: []byte(p.opts.Token), exe: filepath.FromSlash(p.opts.Exe),
 			lockPath: p.paths.ServerLock, replaced: install.HasEdits(p.binary), cannotStart: checkHome(), spawn: spawnServer, elevated: isElevated(),
@@ -360,11 +354,11 @@ func prepareInstall(src string, paths config.Paths, trustFrom string, opts insta
 }
 
 // existingToken returns the ingest token, held to the rule the server holds
-// it to, or the placeholder when there is none yet.
+// it to, or install.TokenPlaceholder when there is none yet.
 func existingToken(path string) (string, error) {
 	tok, err := token.Read(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return tokenPlaceholder, nil
+		return install.TokenPlaceholder, nil
 	}
 	if err != nil {
 		return "", err

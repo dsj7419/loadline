@@ -34,6 +34,11 @@ type Options struct {
 	Shell Shell
 }
 
+// TokenPlaceholder is the Token to plan with when there is none to read:
+// install shows its changes before it creates one, and the doctor shows the
+// token in the settings as out of date.
+const TokenPlaceholder = "<created-on-install>" //nolint:gosec // G101: a placeholder shown instead of a token, not a credential
+
 // The actions of a Change.
 const (
 	ActionAdd    = "add"
