@@ -20,6 +20,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/dsj7419/loadline/internal/filetest"
 )
 
 // readyEnv names a file a copy creates once it runs. Its presence in the
@@ -62,6 +64,16 @@ func Hold() {
 	os.Exit(0)
 }
 
+// Path returns where the running test binary is.
+func Path(t *testing.T) string {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("find the test binary: %v", err)
+	}
+	return exe
+}
+
 // Run writes the test binary to path, creating its folder, starts the copy
 // and waits until it runs. The test's end kills that process, the one Run
 // started and no other, and waits for it to exit. Run returns the binary's
@@ -89,14 +101,7 @@ func Serve(t *testing.T, path string, port int) *Process {
 func writeCopy(t *testing.T, path string) []byte {
 	t.Helper()
 
-	testBinary, err := os.Executable()
-	if err != nil {
-		t.Fatalf("find the test binary: %v", err)
-	}
-	binary, err := os.ReadFile(testBinary) //nolint:gosec // G304: the running test binary
-	if err != nil {
-		t.Fatalf("read the test binary: %v", err)
-	}
+	binary := filetest.Read(t, Path(t))
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatalf("create the folder of %s: %v", path, err)
 	}
@@ -124,11 +129,7 @@ type Process struct {
 func Start(t *testing.T) *Process {
 	t.Helper()
 
-	testBinary, err := os.Executable()
-	if err != nil {
-		t.Fatalf("find the test binary: %v", err)
-	}
-	return start(t, testBinary)
+	return start(t, Path(t))
 }
 
 // PID is the copy's process ID.

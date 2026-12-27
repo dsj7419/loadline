@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/launch"
 )
@@ -46,7 +47,7 @@ func inspect(r *helperReport) {
 // process unless something still holds it.
 func TestSpawnDetached_KeepsNoHandleToTheProgram(t *testing.T) {
 	c := expectChild(t, false)
-	if err := launch.SpawnDetached(testBinary(t)); err != nil {
+	if err := launch.SpawnDetached(exetest.Path(t)); err != nil {
 		t.Fatalf("SpawnDetached: %v", err)
 	}
 	report := c.read(t)
@@ -125,7 +126,7 @@ func TestOpen_ABatchFileBrowserGetsTheAppWindowAloneWhateverTheProfilePath(t *te
 			// The batch file passes its arguments on to the program that
 			// reports them, as one that starts a browser passes them on.
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, tc.file), []byte("@\""+testBinary(t)+"\" %*\r\n"), 0o700); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, tc.file), []byte("@\""+exetest.Path(t)+"\" %*\r\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 
@@ -194,7 +195,7 @@ func TestCommand_RefusesABatchFileAnArgumentCmdWouldActOn(t *testing.T) {
 			name: "a firefox installed as a batch file", file: "firefox.cmd",
 			browser: func(string) launch.Browser { return launch.Browser{Pref: "firefox"} },
 			find: func(path string) func(string) (string, bool) {
-				return installedAt(map[string]string{"firefox": path})
+				return launch.InstalledAt(map[string]string{"firefox": path})
 			},
 		},
 		{

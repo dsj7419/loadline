@@ -16,6 +16,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/filetest"
 )
 
@@ -143,16 +144,7 @@ func path2base(slashPath string) string { return filepath.Base(filepath.FromSlas
 
 func testBinary(t *testing.T) []byte {
 	t.Helper()
-
-	path, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
+	return filetest.Read(t, exetest.Path(t))
 }
 
 func TestInstall_RestoresTheInstalledBinary(t *testing.T) {

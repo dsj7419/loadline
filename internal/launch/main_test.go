@@ -322,15 +322,6 @@ func waitForFile(t *testing.T, path, what string) {
 	}
 }
 
-func testBinary(t *testing.T) string {
-	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatalf("find the test binary: %v", err)
-	}
-	return exe
-}
-
 // assertInHome checks that the child runs in the user's home directory, so
 // that it holds no project directory open.
 func assertInHome(t *testing.T, report helperReport) {

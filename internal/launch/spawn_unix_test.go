@@ -9,6 +9,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/launch"
 )
 
@@ -27,7 +28,7 @@ func inspect(r *helperReport) {
 // browser is gone to it.
 func TestOpenBrowser_LeavesNoZombie(t *testing.T) {
 	c := expectChild(t, false)
-	if err := c.openBrowser(dashboardURL, launch.Browser{Pref: testBinary(t)}); err != nil {
+	if err := c.openBrowser(dashboardURL, launch.Browser{Pref: exetest.Path(t)}); err != nil {
 		t.Fatalf("OpenBrowser: %v", err)
 	}
 	report := c.read(t)

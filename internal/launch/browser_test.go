@@ -23,14 +23,6 @@ const dashboardURL = "http://127.0.0.1:1/login?code=0123abcd&next=/ a"
 // gives it to a batch file.
 const batchURL = "http://127.0.0.1:1/login?code=0123456789abcdef"
 
-// installedAt finds each browser named in paths, and no other.
-func installedAt(paths map[string]string) func(string) (string, bool) {
-	return func(name string) (string, bool) {
-		path, ok := paths[name]
-		return path, ok
-	}
-}
-
 func nothingInstalled(string) (string, bool) { return "", false }
 
 type command struct {
@@ -62,7 +54,7 @@ func assertCommand(t *testing.T, got, want command) {
 func TestCommand_BraveAppWindow(t *testing.T) {
 	brave := filepath.Join("Brave-Browser", "Application", "brave.exe")
 
-	got := commandFor(t, launch.Browser{Pref: "brave", AppWindow: true}, installedAt(map[string]string{"brave": brave}))
+	got := commandFor(t, launch.Browser{Pref: "brave", AppWindow: true}, launch.InstalledAt(map[string]string{"brave": brave}))
 
 	assertCommand(t, got, command{name: brave, args: []string{"--app=" + dashboardURL}})
 }
@@ -71,8 +63,8 @@ func TestCommand_ChromiumFamily(t *testing.T) {
 	paths := map[string]string{"brave": "/opt/brave", "chrome": "/opt/chrome", "edge": "/opt/edge"}
 	for _, pref := range []string{"brave", "chrome", "edge"} {
 		t.Run(pref, func(t *testing.T) {
-			appWindow := commandFor(t, launch.Browser{Pref: pref, AppWindow: true}, installedAt(paths))
-			tab := commandFor(t, launch.Browser{Pref: pref}, installedAt(paths))
+			appWindow := commandFor(t, launch.Browser{Pref: pref, AppWindow: true}, launch.InstalledAt(paths))
+			tab := commandFor(t, launch.Browser{Pref: pref}, launch.InstalledAt(paths))
 
 			assertCommand(t, appWindow, command{name: paths[pref], args: []string{"--app=" + dashboardURL}})
 			assertCommand(t, tab, command{name: paths[pref], args: []string{dashboardURL}})
@@ -81,7 +73,7 @@ func TestCommand_ChromiumFamily(t *testing.T) {
 }
 
 func TestCommand_FirefoxHasNoAppWindow(t *testing.T) {
-	find := installedAt(map[string]string{"firefox": "/opt/firefox"})
+	find := launch.InstalledAt(map[string]string{"firefox": "/opt/firefox"})
 
 	for _, appWindow := range []bool{true, false} {
 		got := commandFor(t, launch.Browser{Pref: "firefox", AppWindow: appWindow}, find)
@@ -144,7 +136,7 @@ func TestCommand_ChromiumMissingFallsBackToAuto(t *testing.T) {
 }
 
 func TestCommand_NamesIgnoreCase(t *testing.T) {
-	got := commandFor(t, launch.Browser{Pref: "Brave", AppWindow: true}, installedAt(map[string]string{"brave": "/opt/brave"}))
+	got := commandFor(t, launch.Browser{Pref: "Brave", AppWindow: true}, launch.InstalledAt(map[string]string{"brave": "/opt/brave"}))
 
 	assertCommand(t, got, command{name: "/opt/brave", args: []string{"--app=" + dashboardURL}})
 }
@@ -185,7 +177,7 @@ func chromiumCases(t *testing.T) ([]chromiumCase, func(string) (string, bool)) {
 		{name: "chrome", pref: "chrome", program: "/opt/chrome"},
 		{name: "edge", pref: "edge", program: "/opt/edge"},
 		{name: "by path", pref: path, program: path},
-	}, installedAt(installed)
+	}, launch.InstalledAt(installed)
 }
 
 func TestCommand_ChromiumAppWindowOpensInTheDashboardProfile(t *testing.T) {
@@ -235,7 +227,7 @@ func TestCommand_FirefoxAndTheDefaultBrowserIgnoreTheProfile(t *testing.T) {
 	}{
 		{
 			name: "firefox", pref: "firefox",
-			find: installedAt(map[string]string{"firefox": "/opt/firefox"}),
+			find: launch.InstalledAt(map[string]string{"firefox": "/opt/firefox"}),
 			want: command{name: "/opt/firefox", args: []string{dashboardURL}},
 		},
 		{name: "firefox by path", pref: firefoxPath, find: nothingInstalled, want: command{name: firefoxPath, args: []string{dashboardURL}}},

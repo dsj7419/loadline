@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
@@ -442,7 +443,7 @@ func TestRun_MissingProgramIsNotExist(t *testing.T) {
 // A program is started by a name that has one of the extensions in PATHEXT, or
 // that gets one. This one would run if it were given to Windows.
 func TestRun_AProgramWithoutAnExtensionIsNotExist(t *testing.T) {
-	contents, err := os.ReadFile(testBinary(t))
+	contents, err := os.ReadFile(exetest.Path(t))
 	if err != nil {
 		t.Fatal(err)
 	}

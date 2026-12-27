@@ -13,6 +13,7 @@ import (
 
 	"go.uber.org/goleak"
 
+	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/launch"
 )
 
@@ -21,7 +22,7 @@ func TestSpawnDetached_StartsTheProgramAndReturnsAtOnce(t *testing.T) {
 	args := []string{"serve", "--no-open", "a & b"}
 
 	started := time.Now()
-	err := launch.SpawnDetached(testBinary(t), args...)
+	err := launch.SpawnDetached(exetest.Path(t), args...)
 	took := time.Since(started)
 
 	if err != nil {
@@ -58,7 +59,7 @@ func TestSpawnDetached_KeepsNoneOfTheSpawnersStreams(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = readEnd.Close() })
-	spawner := exec.CommandContext(t.Context(), testBinary(t)) //nolint:gosec // G204: the test binary itself
+	spawner := exec.CommandContext(t.Context(), exetest.Path(t)) //nolint:gosec // G204: the test binary itself
 	spawner.Stdout, spawner.Stderr = writeEnd, writeEnd
 	if err := spawner.Start(); err != nil {
 		t.Fatalf("start the spawner: %v", err)
@@ -93,7 +94,7 @@ func TestSpawnDetached_KeepsNoneOfTheSpawnersStreams(t *testing.T) {
 }
 
 func TestSpawnDetached_FailsForAMissingProgram(t *testing.T) {
-	missing := testBinary(t) + "-missing"
+	missing := exetest.Path(t) + "-missing"
 
 	if err := launch.SpawnDetached(missing); err == nil {
 		t.Error("SpawnDetached of a missing program succeeded, want an error")
@@ -103,7 +104,7 @@ func TestSpawnDetached_FailsForAMissingProgram(t *testing.T) {
 func TestOpen_StartsTheBrowserWithTheURLAsOneArgument(t *testing.T) {
 	c := expectChild(t, false)
 
-	if err := c.open(dashboardURL, launch.Browser{Pref: testBinary(t), AppWindow: true}); err != nil {
+	if err := c.open(dashboardURL, launch.Browser{Pref: exetest.Path(t), AppWindow: true}); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
 
@@ -136,7 +137,7 @@ func TestOpen_StartsTheBrowserWithTheProfileAsOneArgument(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c := expectChild(t, false)
 
-			if err := c.open(dashboardURL, launch.Browser{Pref: testBinary(t), AppWindow: true, ProfileDir: profile}); err != nil {
+			if err := c.open(dashboardURL, launch.Browser{Pref: exetest.Path(t), AppWindow: true, ProfileDir: profile}); err != nil {
 				t.Fatalf("Open: %v", err)
 			}
 
@@ -166,7 +167,7 @@ func TestOpenBrowser_ClosesReapedOnlyOnceTheBrowserHasExited(t *testing.T) {
 	c := expectChild(t, false)
 	t.Setenv(lingerEnv, "1")
 
-	if err := c.openBrowser(dashboardURL, launch.Browser{Pref: testBinary(t)}); err != nil {
+	if err := c.openBrowser(dashboardURL, launch.Browser{Pref: exetest.Path(t)}); err != nil {
 		t.Fatalf("OpenBrowser: %v", err)
 	}
 
