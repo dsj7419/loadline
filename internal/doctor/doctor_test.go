@@ -375,6 +375,22 @@ func TestDoctor_NotWired(t *testing.T) {
 			detail:  fixed("not wired: the file does not exist; run loadline install"),
 		},
 		{
+			// A junction stands in for the linked file on Windows. Install
+			// refuses such a link, so it is not the first thing to run.
+			name: "a link that leads nowhere",
+			prepare: func(w *world, path string) {
+				gone := filepath.Join(w.dataDir, "gone")
+				linkFolder(w.t, path, gone)
+				if err := os.Remove(gone); err != nil {
+					w.t.Fatal(err)
+				}
+			},
+			detail: func(w *world) string {
+				return "not wired: the file is a link that leads nowhere (it points to " + filepath.Join(w.dataDir, "gone") +
+					"); bring that file back or remove the link, then run loadline install"
+			},
+		},
+		{
 			name:    "never installed",
 			prepare: func(w *world, path string) { w.write(path, `{"model": "opus"}`) },
 			detail: fixed("not wired: install would change hooks.SessionStart, hooks.SessionEnd, hooks.UserPromptSubmit " +
