@@ -9,11 +9,12 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
-	loginCodeBytes = 16
-	loginCodeTTL   = 60 * time.Second
+	loginCodeTTL = 60 * time.Second
 	// maxLoginCodes bounds the codes outstanding; minting another forgets
 	// the oldest.
 	maxLoginCodes = 16
@@ -42,7 +43,7 @@ type loginCode struct {
 }
 
 func (c *loginCodes) mint(now time.Time) string {
-	raw := make([]byte, loginCodeBytes)
+	raw := make([]byte, wire.LoginCodeBytes)
 	_, _ = rand.Read(raw) // never fails: crypto/rand stops the program instead
 	code := hex.EncodeToString(raw)
 

@@ -2,6 +2,7 @@ package wire_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/wire"
@@ -38,6 +39,8 @@ func TestValues_StayWhatInstalledVersionsUse(t *testing.T) {
 		{name: "ListenAddress of another port", got: wire.ListenAddress(65535), want: "127.0.0.1:65535"},
 		{name: "BaseURL", got: wire.BaseURL(8289), want: "http://127.0.0.1:8289"},
 		{name: "BaseURL of another port", got: wire.BaseURL(65535), want: "http://127.0.0.1:65535"},
+		{name: "LoginURL", got: wire.LoginURL(8289, "0123abcd"), want: "http://127.0.0.1:8289/login?code=0123abcd"},
+		{name: "LoginURL of a code that is no login code", got: wire.LoginURL(65535, "a&b=c%"), want: "http://127.0.0.1:65535/login?code=a%26b%3Dc%25"},
 	}
 	for _, tt := range tests {
 		if tt.got != tt.want {
@@ -59,5 +62,31 @@ func TestValues_StayWhatInstalledVersionsUse(t *testing.T) {
 		if !slices.Equal(tt.got, tt.want) {
 			t.Errorf("%s = %q, want %q", tt.name, tt.got, tt.want)
 		}
+	}
+}
+
+func TestIsLoginCode_TakesOnlyLowerCaseHexOfTheRightLength(t *testing.T) {
+	const code = "0123456789abcdef0123456789abcdef"
+	for name, tt := range map[string]struct {
+		code string
+		want bool
+	}{
+		"every digit":          {code: code, want: true},
+		"none":                 {code: ""},
+		"a digit too few":      {code: code[:31]},
+		"a digit too many":     {code: code + "0"},
+		"upper case":           {code: strings.ToUpper(code)},
+		"just before 0":        {code: code[:31] + "/"},
+		"just after 9":         {code: code[:31] + ":"},
+		"just before a":        {code: code[:31] + "`"},
+		"just after f":         {code: code[:31] + "g"},
+		"a letter of 2 bytes":  {code: code[:30] + "é"},
+		"a character at start": {code: "&" + code[1:]},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := wire.IsLoginCode(tt.code); got != tt.want {
+				t.Errorf("IsLoginCode(%q) = %v, want %v", tt.code, got, tt.want)
+			}
+		})
 	}
 }

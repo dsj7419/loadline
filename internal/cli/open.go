@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"os"
 	"time"
 
@@ -23,11 +22,9 @@ const (
 	serverStartWait = 3 * time.Second
 	// loginCodeTimeout bounds the request for a login code.
 	loginCodeTimeout = 5 * time.Second
-	// maxLoginCodeAnswer is far more than the server's answer, a code of 32
-	// hex digits in a small JSON object.
+	// maxLoginCodeAnswer is far more than the server's answer, a login code in
+	// a small JSON object.
 	maxLoginCodeAnswer = 1 << 10
-	// loginCodeLength is the length of a login code a Loadline server mints.
-	loginCodeLength = 32
 )
 
 // OpenOptions is what OpenDashboard needs.
@@ -125,15 +122,18 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
 	if open == nil {
 		open = launch.Open
 	}
-	loginURL := client.BaseURL + wire.LoginPath + "?code=" + url.QueryEscape(code)
-	if err := open(loginURL, browser); err != nil {
+	if err := open(wire.LoginURL(cfg.Port, code), browser); err != nil {
 		return console.Fail(stdio, fmt.Errorf("open the dashboard: %w", err))
 	}
 	return console.ExitOK
 }
 
 // loginCode asks the server on port for a login code, and takes only one of
-// the form a Loadline server mints (isLoginCode).
+// the form a Loadline server mints. Whatever answers on the port chooses the
+// code, so one of another form did not come from Loadline. Refusing it here
+// opens nothing in any browser and names the server as the cause. Launch would
+// refuse some of these URLs too, but only for a batch file, and blame the
+// browser setting.
 func loginCode(ctx context.Context, client forward.Client, port int) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, loginCodeTimeout)
 	defer cancel()
@@ -147,28 +147,9 @@ func loginCode(ctx context.Context, client forward.Client, port int) (string, er
 	if err := json.Unmarshal(body, &answer); err != nil {
 		return "", fmt.Errorf("get a login code: read the server's answer: %w", err)
 	}
-	if !isLoginCode(answer.Code) {
+	if !wire.IsLoginCode(answer.Code) {
 		return "", fmt.Errorf("get a login code: the server on port %d did not answer as Loadline does, "+
 			"so the dashboard was not opened; run loadline doctor to check the server", port)
 	}
 	return answer.Code, nil
-}
-
-// isLoginCode reports whether code has the form a Loadline server mints its
-// login codes in: 16 random bytes in lower-case hex, which a URL holds as
-// they are. Whatever answers on the port chooses the code, so one of another
-// form did not come from Loadline. Refusing it here opens nothing in any
-// browser and names the server as the cause. Launch would refuse some of
-// these URLs too, but only for a batch file, and blame the browser setting.
-func isLoginCode(code string) bool {
-	if len(code) != loginCodeLength {
-		return false
-	}
-	for _, c := range []byte(code) {
-		digit, letter := '0' <= c && c <= '9', 'a' <= c && c <= 'f'
-		if !digit && !letter {
-			return false
-		}
-	}
-	return true
 }
