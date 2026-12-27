@@ -18,6 +18,9 @@
 // The margin either way is half the shortest deadline: less than any one
 // cap applied twice over would add, and not scaled for the race detector,
 // which slows the code around a wait but not the timer that ends it.
+//
+// Code that waits on Go's own clock alone needs no margin: Waited runs it on
+// a clock that stands still while it works.
 package deadlinetest
 
 import (

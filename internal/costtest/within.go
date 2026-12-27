@@ -1,4 +1,4 @@
-package jsonedit_test
+package costtest
 
 import (
 	"fmt"
@@ -7,14 +7,19 @@ import (
 	"time"
 )
 
-// within runs f and stops the whole test binary if f has not returned by the
+// maxHeapGrowth is many times what any call that Within guards allocates, and
+// a fraction of the memory a runaway takes before anything outside the tests
+// stops it.
+const maxHeapGrowth = 512 << 20
+
+// Within runs f and stops the whole test binary if f has not returned by the
 // deadline, or if the heap grows by more than maxHeapGrowth meanwhile. A loop
 // that never ended would otherwise hold the suite until its timeout, or fill
 // memory first if it allocates as it goes, and a failing test cannot stop the
 // goroutine running it. A panic in f is raised again here, on the caller's
 // goroutine, so that the testing package names the test it failed. f must
 // not call t's methods.
-func within(deadline time.Duration, what string, f func()) {
+func Within(deadline time.Duration, what string, f func()) {
 	heap := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 	metrics.Read(heap)
 	baseline := heap[0].Value.Uint64()
@@ -49,8 +54,3 @@ func within(deadline time.Duration, what string, f func()) {
 		}
 	}
 }
-
-// maxHeapGrowth is many times what any call these tests guard allocates, and
-// a fraction of the memory a runaway takes before anything outside the tests
-// stops it.
-const maxHeapGrowth = 512 << 20

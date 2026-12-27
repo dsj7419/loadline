@@ -11,32 +11,15 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
 )
-
-// waitedIn runs f in a synctest bubble and returns how far the bubble's
-// clock moved meanwhile. That clock moves only while f waits on time, as a
-// pause between renames does, so the result is exactly the time f waited,
-// however slow the machine. Only waits on Go's own clock count: one that
-// blocks in a system call, such as a sleep the system does for it, reads as
-// no time at all.
-func waitedIn(t *testing.T, f func()) time.Duration {
-	t.Helper()
-	var waited time.Duration
-	synctest.Test(t, func(*testing.T) {
-		start := time.Now()
-		f()
-		waited = time.Since(start)
-	})
-	return waited
-}
 
 // runningCopy writes the test binary to path and runs it until the test
 // ends, as a hook or the server runs the installed loadline. It returns the
@@ -171,7 +154,7 @@ func TestSelfInstall_GivesUpOnAHoldThatOutlastsTheBudget(t *testing.T) {
 	src := writeBinary(t, "loadline v2")
 
 	var err error
-	waited := waitedIn(t, func() { _, err = install.SelfInstall(src, dataDir) })
+	waited := deadlinetest.Waited(t, func() { _, err = install.SelfInstall(src, dataDir) })
 
 	if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 		t.Errorf("err = %v, want the sharing violation", err)
@@ -412,7 +395,7 @@ func TestSelfInstall_MovesPastARunningOldAtOnce(t *testing.T) {
 	src := writeBinary(t, "loadline v2")
 
 	var err error
-	waited := waitedIn(t, func() { _, err = install.SelfInstall(src, dataDir) })
+	waited := deadlinetest.Waited(t, func() { _, err = install.SelfInstall(src, dataDir) })
 
 	if err != nil {
 		t.Fatalf("SelfInstall: %v", err)

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/costtest"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
@@ -144,7 +145,7 @@ func TestDiff(t *testing.T) {
 			// Diff takes microseconds here. One whose hunks stopped moving
 			// forward would never return, and would append hunks until
 			// memory ran out.
-			within(10*time.Second, "Diff", func() { got = jsonedit.Diff("f", []byte(tt.before), []byte(tt.after)) })
+			costtest.Within(10*time.Second, "Diff", func() { got = jsonedit.Diff("f", []byte(tt.before), []byte(tt.after)) })
 
 			if got != tt.want {
 				t.Errorf("Diff =\n%s\nwant\n%s", got, tt.want)

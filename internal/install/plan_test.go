@@ -15,6 +15,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dsj7419/loadline/internal/costtest"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
@@ -556,7 +557,7 @@ func TestPlan_SkipsAHereDocumentAGroupWouldBreak(t *testing.T) {
 
 		// Plan takes microseconds here. A search that stopped moving past
 		// each here-string it skips would never return.
-		within(10*time.Second, "Plan", func() { out, _, warnings, err = install.Plan(settings, options(shell)) })
+		costtest.Within(10*time.Second, "Plan", func() { out, _, warnings, err = install.Plan(settings, options(shell)) })
 
 		if err != nil {
 			t.Fatalf("Plan: %v", err)

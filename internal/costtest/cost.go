@@ -3,6 +3,9 @@
 // two times holds on any machine, with or without the race detector, where a
 // bound in milliseconds holds only on a machine as fast as the one it was set
 // on.
+//
+// It also stops a call that runs away, by a bound on its time and its memory
+// that is far beyond what the call takes on any machine.
 package costtest
 
 import (

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
@@ -26,7 +27,7 @@ func TestApply_NamesTheBackupOfSettingsThatChangedMeanwhile(t *testing.T) {
 	t.Cleanup(func() { _ = editor.Close() })
 
 	var backup string
-	waitedIn(t, func() {
+	deadlinetest.Waited(t, func() {
 		time.AfterFunc(150*time.Millisecond, func() {
 			_, _ = editor.WriteAt([]byte(`{"model": "nova"}`), 0)
 			_ = editor.Close()
@@ -56,7 +57,7 @@ func TestApply_NamesEverythingThatStaysBesideSettingsThatChanged(t *testing.T) {
 	t.Cleanup(func() { _ = reader.Close() })
 
 	var temp string
-	waitedIn(t, func() {
+	deadlinetest.Waited(t, func() {
 		time.AfterFunc(50*time.Millisecond, func() {
 			found, err := filepath.Glob(filepath.Join(dir, ".settings.json.loadline-*.tmp"))
 			if err != nil || len(found) != 1 {

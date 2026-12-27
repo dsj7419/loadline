@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/costtest"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
@@ -184,7 +185,7 @@ func TestApply_MakesUpToAHundredBackupsInOneSecond(t *testing.T) {
 	// Apply takes milliseconds here. A search for a free name that never
 	// ended would hold the suite until its timeout.
 	apply := func(path string) (backup string, err error) {
-		within(10*time.Second, "Apply", func() { backup, err = jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime) })
+		costtest.Within(10*time.Second, "Apply", func() { backup, err = jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime) })
 		return backup, err
 	}
 
