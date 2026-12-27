@@ -73,7 +73,7 @@ func runTokenRotate(ctx context.Context, args []string, stdio IO, platform confi
 		return fail(stdio, err)
 	}
 
-	out := &printer{w: stdio.Out}
+	out := newPrinter(stdio.Out)
 	note, err := datadir.SecureIfPresent(paths.DataDir, platform.TrustFrom)
 	if note != "" {
 		out.printf("%s\n", note)

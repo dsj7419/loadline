@@ -38,7 +38,7 @@ func TestWriteEdits_SaysWhereTheBackupOfChangedSettingsIs(t *testing.T) {
 			_, _ = editor.WriteAt([]byte(`{"model": "nova"}`), 0)
 			_ = editor.Close()
 		})
-		err = writeEdits(context.Background(), &printer{w: &said}, []settingsEdit{edit}, ifInterrupted{})
+		err = writeEdits(context.Background(), newPrinter(&said), []settingsEdit{edit}, ifInterrupted{})
 	})
 
 	if err == nil {

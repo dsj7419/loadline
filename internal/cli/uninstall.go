@@ -40,7 +40,7 @@ func runUninstall(ctx context.Context, args []string, stdio IO, platform config.
 		return fail(stdio, err)
 	}
 
-	out := &printer{w: stdio.Out}
+	out := newPrinter(stdio.Out)
 	code, proceed := review(out, stdio, edits, reviewOptions{
 		dryRun: edit.dryRun, yes: edit.yes, nothingToDo: "Nothing to remove.",
 	})

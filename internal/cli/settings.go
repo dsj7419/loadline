@@ -245,7 +245,7 @@ func review(out *printer, stdio IO, edits []settingsEdit, o reviewOptions) (int,
 	}
 
 	switch {
-	case out.err != nil:
+	case out.err() != nil:
 		// Nobody saw the changes, so they must not be made.
 		return out.exit(stdio, exitFailure), false
 	case upToDate(o.binary, edits):
@@ -301,8 +301,8 @@ func showChanges(out *printer, header string, changes []install.Change) {
 // confirm asks question and reports whether the answer was y or yes.
 func confirm(out *printer, in io.Reader, question string) (bool, error) {
 	out.printf("%s [y/N] ", question)
-	if out.err != nil {
-		return false, fmt.Errorf("write output: %w", out.err)
+	if err := out.err(); err != nil {
+		return false, fmt.Errorf("write output: %w", err)
 	}
 	line, err := bufio.NewReader(in).ReadString('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
@@ -377,18 +377,23 @@ func writeEdits(ctx context.Context, out *printer, edits []settingsEdit, says if
 // printer writes to w and keeps the first error, so a command can print
 // freely and check once.
 type printer struct {
-	w   io.Writer
-	err error
+	w       io.Writer
+	failure error
 }
 
+func newPrinter(w io.Writer) *printer { return &printer{w: w} }
+
 func (p *printer) Write(b []byte) (int, error) {
-	if p.err != nil {
-		return 0, p.err
+	if p.failure != nil {
+		return 0, p.failure
 	}
 	n, err := p.w.Write(b)
-	p.err = err
+	p.failure = err
 	return n, err
 }
+
+// err returns the first error of a write, or nil.
+func (p *printer) err() error { return p.failure }
 
 func (p *printer) printf(format string, args ...any) {
 	_, _ = fmt.Fprintf(p, format, args...)
@@ -396,8 +401,8 @@ func (p *printer) printf(format string, args ...any) {
 
 // exit returns code, or a failure when output could not be written.
 func (p *printer) exit(stdio IO, code int) int {
-	if p.err != nil {
-		return fail(stdio, fmt.Errorf("write output: %w", p.err))
+	if p.failure != nil {
+		return fail(stdio, fmt.Errorf("write output: %w", p.failure))
 	}
 	return code
 }

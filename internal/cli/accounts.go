@@ -145,7 +145,7 @@ func loadAccountMap(ctx context.Context, platform config.Platform) (accountMap, 
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return accountMap{}, err
 	}
-	m.cfg, err = loadConfig(platform.Port, m.file, home)
+	m.cfg, err = config.Load(m.file, home)
 	if err != nil {
 		return accountMap{}, fmt.Errorf("fix config.json first: %w", err)
 	}
@@ -228,7 +228,7 @@ type accountReport struct {
 }
 
 func newAccountReport(stdio IO) accountReport {
-	return accountReport{out: &printer{w: stdio.Out}, stdio: stdio}
+	return accountReport{out: newPrinter(stdio.Out), stdio: stdio}
 }
 
 func (r accountReport) line(format string, args ...any) {
@@ -311,7 +311,7 @@ func (r accountReport) exit(code int) int { return r.out.exit(r.stdio, code) }
 // agreed asks question, unless yes, and reports whether to go on. When not, it
 // returns the exit code. Nobody can agree to what could not be shown.
 func (r accountReport) agreed(ctx context.Context, question string, yes bool) (int, bool) {
-	if r.out.err != nil {
+	if r.out.err() != nil {
 		return r.exit(exitFailure), false
 	}
 	if !yes {

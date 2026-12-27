@@ -42,7 +42,7 @@ func TestTokenRotate_NamesTheFilesAWriteLeftBehind(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	r := rotation{stdio: IO{Out: &out, Err: &errOut}, out: &printer{w: &out}}
+	r := rotation{stdio: IO{Out: &out, Err: &errOut}, out: newPrinter(&out)}
 	r.report([]fileResult{{file: settings, reason: "it could not be written: " + reason}}, nil)
 
 	stderr := errOut.String()

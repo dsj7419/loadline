@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/doctor"
@@ -43,7 +44,7 @@ func runDoctor(ctx context.Context, args []string, stdio IO, platform config.Pla
 	// and the doctor only leaves out its warning about them.
 	workDir, _ := os.Getwd()
 
-	claude := claudeRunner(cfg, home)
+	claude := claudecli.NewExec(cfg, home)
 	checks = append(checks, doctor.Run(ctx, doctor.Deps{
 		SettingsFiles: files,
 		Home:          home,

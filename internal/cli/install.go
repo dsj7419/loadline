@@ -46,7 +46,7 @@ func runInstall(ctx context.Context, args []string, stdio IO, platform config.Pl
 	if err != nil {
 		return fail(stdio, err)
 	}
-	out := &printer{w: stdio.Out}
+	out := newPrinter(stdio.Out)
 	if err := checkAndRepairDataDir(out, platform, paths, edit.dryRun); err != nil {
 		return fail(stdio, err)
 	}

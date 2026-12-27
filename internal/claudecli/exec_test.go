@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
@@ -31,6 +32,23 @@ const (
 	inherited  domain.ConfigDir = `C:\x\.claude-b`
 	account    domain.ConfigDir = `C:\x\.claude-work`
 )
+
+// The server can be started by an account-B hook, and so inherit B's
+// CLAUDE_CONFIG_DIR. Claude Code's default dir still comes from the home
+// directory alone, so that polling it unsets the variable.
+func TestNewExec_DefaultDirComesFromTheHomeDirAlone(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-b"))
+
+	runner := NewExec(config.Config{ClaudePath: filepath.Join(home, "bin", "claude")}, home)
+
+	if want := config.ResolveConfigDir("", home); runner.DefaultDir != want {
+		t.Errorf("DefaultDir = %q, want %q", runner.DefaultDir, want)
+	}
+	if want := filepath.Join(home, "bin", "claude"); runner.Path != want {
+		t.Errorf("Path = %q, want the configured %q", runner.Path, want)
+	}
+}
 
 func TestExecEnv_DefaultDirUnsetsInherited(t *testing.T) {
 	base := []string{"PATH=/bin", "CLAUDE_CONFIG_DIR=" + string(inherited), "HOME=/home/x"}

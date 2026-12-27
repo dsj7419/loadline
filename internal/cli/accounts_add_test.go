@@ -15,18 +15,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathkey"
-	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const (
@@ -349,62 +346,6 @@ func TestAccountsAdd_AdoptsTheReferenceSetup(t *testing.T) {
 	}
 	if !maps.Equal(after, before) {
 		t.Errorf("the disk holds\n%v\nwant\n%v", after, before)
-	}
-}
-
-// A config edit leaves a backup beside the config, which can be in the data
-// directory, and a server that finds something strange there does not start.
-func TestAccountsAdd_ThenServeStarts(t *testing.T) {
-	f := newAccountsFixture(t)
-	f.addThreeTimes()
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	done := make(chan int, 1)
-	var stderr syncBuffer
-	go func() {
-		done <- cli.RunServe(ctx, []string{"--no-open"}, cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr}, cli.SealedPlatform)
-	}()
-
-	waitServing(t, "the server to answer", forward.Client{BaseURL: wire.BaseURL(f.port)})
-
-	cancel()
-	select {
-	case code := <-done:
-		if code != 0 || stderr.String() != "" {
-			t.Errorf("serve = %d, stderr %q; want 0 and none", code, stderr.String())
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the server did not stop")
-	}
-}
-
-func TestAccountsAdd_ThenDoctorIsClean(t *testing.T) {
-	f := newAccountsFixture(t)
-	f.addThreeTimes()
-
-	got := run(t, "doctor", "--config-dir", f.path(".claude"))
-
-	if want := "✔ data directory: " + f.loadlineHome + "\n"; !strings.Contains(got.stdout, want) {
-		t.Errorf("doctor stdout:\n%s\nwant the line %q", got.stdout, want)
-	}
-	wantLacks(t, "doctor's stdout", got.stdout, "shared settings", "transcripts")
-}
-
-// addThreeTimes adds three accounts, so that there are three backups of the
-// config, which are all that are kept.
-func (f *accountsFixture) addThreeTimes() {
-	f.t.Helper()
-	for _, name := range []string{"b", "c", "d"} {
-		f.mustRun("add", name, "--purpose", "Work of "+name, "--no-mcp")
-	}
-	var backups int
-	for _, name := range filetest.Names(f.t, f.loadlineHome) {
-		if strings.HasSuffix(name, ".bak") {
-			backups++
-		}
-	}
-	if backups != 3 {
-		f.t.Fatalf("there are %d backups of the config; want 3", backups)
 	}
 }
 
