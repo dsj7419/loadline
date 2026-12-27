@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -100,8 +99,7 @@ func (s *instance) openDashboard(ctx context.Context) {
 	if err != nil {
 		s.log.Warn("opening the dashboard in the browser's default profile", "err", err)
 	}
-	loginURL := wire.BaseURL(s.port) + wire.LoginPath + "?code=" + url.QueryEscape(s.srv.MintLoginCode())
-	if err := o.open(loginURL, browser); err != nil {
+	if err := o.open(wire.LoginURL(s.port, s.srv.MintLoginCode()), browser); err != nil {
 		s.log.Warn("open the dashboard failed", "err", err)
 		return
 	}
