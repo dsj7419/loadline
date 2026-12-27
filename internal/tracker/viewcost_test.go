@@ -3,6 +3,7 @@ package tracker_test
 import (
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
@@ -27,7 +28,7 @@ var aBillionDollars = map[domain.ConfigDir][]domain.CreditGrant{dirA: {{USD: 1e9
 // sits idle and goes on reporting the 97% its own last response carried. The
 // tracker is viewed once an hour meanwhile, and the clock left a second past
 // the end.
-func disagreeFor(tr *tracker.Tracker, clock *fakeClock, hours int) {
+func disagreeFor(tr *tracker.Tracker, clock *clocktest.Clock, hours int) {
 	for sec := 0; sec < hours*3600; sec += 5 {
 		clock.Set(at(sec))
 		tr.Apply(withWindows(statusLine(sec, s1), nil, window(100, weekResets)))
@@ -65,9 +66,9 @@ func viewing(tr *tracker.Tracker) func() {
 
 // newBenchTracker returns the tracker newSubscribedHarness does, for a
 // benchmark.
-func newBenchTracker(b *testing.B, credits map[domain.ConfigDir][]domain.CreditGrant) (*tracker.Tracker, *fakeClock) {
+func newBenchTracker(b *testing.B, credits map[domain.ConfigDir][]domain.CreditGrant) (*tracker.Tracker, *clocktest.Clock) {
 	b.Helper()
-	clock := &fakeClock{now: t0}
+	clock := clocktest.New(t0)
 	cfg := tracker.Config{Credits: credits, Alerts: defaultAlerts, Location: testZone, Ticker: &fakeTicker{}}
 	tr := tracker.New(clock.Now, cfg, &fakeRecorder{})
 	b.Cleanup(tr.Close)

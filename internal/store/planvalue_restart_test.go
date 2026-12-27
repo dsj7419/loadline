@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/tracker"
@@ -167,7 +168,7 @@ func isNearTheCost(v *tracker.ValuePerPctView) bool {
 
 // restartedFrom is a new run's tracker, restored from s and recording to a new
 // recorder.
-func restartedFrom(t *testing.T, s *store.SQLite, clock *manualClock, recording func(tracker.Recorder) tracker.Recorder) (*tracker.Tracker, *store.AsyncRecorder) {
+func restartedFrom(t *testing.T, s *store.SQLite, clock *clocktest.Clock, recording func(tracker.Recorder) tracker.Recorder) (*tracker.Tracker, *store.AsyncRecorder) {
 	t.Helper()
 	tr := newCreditsTracker(t, clock, nil, 30, nil)
 	tr.Restore(load(t, s, clock.Now().Add(-30*24*time.Hour)))
@@ -223,7 +224,7 @@ func TestTracker_ValuePerPctSurvivesRestartsAtAnyTime(t *testing.T) {
 					writes.Recorder = rec
 					return writes
 				}
-				clock := &manualClock{}
+				clock := clocktest.New(time.Time{})
 				tr := newCreditsTracker(t, clock, nil, 30, recording(rec))
 				signIn(clock, tr, 0)
 				for i := range w.sessions {
@@ -324,7 +325,7 @@ func (c cutOff) ValueBaseSet(dir domain.ConfigDir, base tracker.ValueBase) {
 // history breaks off, no count from before that is shown beside a reading from
 // after it, or measured by one.
 func TestTracker_ValuePerPctAfterAStopAtEachChange(t *testing.T) {
-	play := func(c *manualClock, tr *tracker.Tracker) {
+	play := func(c *clocktest.Clock, tr *tracker.Tracker) {
 		tr.Apply(domain.Hook{At: at(-600), Dir: dirA, Session: s1, PID: 4242, Name: "SessionStart"})
 		call(c, tr, -500, 1)
 		read(c, tr, -490, 30)
@@ -339,7 +340,7 @@ func TestTracker_ValuePerPctAfterAStopAtEachChange(t *testing.T) {
 	for ; ; stops++ {
 		s, _ := openStore(t)
 		rec, _ := newRecorder(t, s)
-		clock := &manualClock{}
+		clock := clocktest.New(time.Time{})
 		left := stops
 		first := newCreditsTracker(t, clock, nil, 30, cutOff{rec, &left})
 		signIn(clock, first, -600)
@@ -378,7 +379,7 @@ func TestTracker_ValuePerPctAfterAStopAtEachChange(t *testing.T) {
 func TestTracker_ValuePerPctStaysPrunedAfterItsWeek(t *testing.T) {
 	s, _ := openStore(t)
 	rec, _ := newRecorder(t, s)
-	clock := &manualClock{}
+	clock := clocktest.New(time.Time{})
 	tr := newCreditsTracker(t, clock, nil, 7, rec)
 	signIn(clock, tr, 0)
 	call(clock, tr, 5, 1)

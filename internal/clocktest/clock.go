@@ -1,6 +1,6 @@
 // Package clocktest is a clock for tests of code that reads the time and
 // waits on timers. Its time stands still until the test moves it, and a
-// timer runs only when the test moves the clock past the timer's deadline.
+// timer runs only when the test advances the clock past the timer's deadline.
 package clocktest
 
 import (
@@ -81,6 +81,19 @@ func (c *Clock) Advance(d time.Duration) {
 		}
 		t.f()
 	}
+}
+
+// Set makes the clock read now, earlier or later, as someone who sets a
+// computer's clock does. No timer runs, and each pending one keeps the time it
+// has left: a timer counts the time that passes, not what the clock reads.
+func (c *Clock) Set(now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	step := now.Sub(c.now)
+	for _, t := range c.timers {
+		t.at = t.at.Add(step)
+	}
+	c.now = now
 }
 
 // takeDue removes the pending timer with the earliest deadline no later than

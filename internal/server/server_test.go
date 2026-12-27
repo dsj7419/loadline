@@ -18,6 +18,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
@@ -70,23 +71,6 @@ func uiCookieValue(token []byte) string {
 }
 
 // The test doubles.
-
-type fakeClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *fakeClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *fakeClock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
-}
 
 // fakeSink records what the server feeds it and serves the view a test sets.
 type fakeSink struct {
@@ -208,7 +192,7 @@ func (f *fakeSink) unsubscribes() int {
 type harness struct {
 	srv     *server.Server
 	sink    *fakeSink
-	clock   *fakeClock
+	clock   *clocktest.Clock
 	handler http.Handler
 
 	mu    sync.Mutex
@@ -218,7 +202,7 @@ type harness struct {
 
 func newHarness(t *testing.T, opts ...func(*server.Deps)) *harness {
 	t.Helper()
-	h := &harness{sink: &fakeSink{}, clock: &fakeClock{now: t0}}
+	h := &harness{sink: &fakeSink{}, clock: clocktest.New(t0)}
 	deps := server.Deps{
 		State:   h.sink,
 		Kick:    h.kick,

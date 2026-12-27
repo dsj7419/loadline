@@ -21,6 +21,7 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/exetest"
@@ -132,23 +133,6 @@ const postWindow = 30 * time.Second
 // not about that bound.
 const probeWindow = 30 * time.Second
 
-type fakeClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *fakeClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *fakeClock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
-}
-
 // spawner records the processes the command under test starts.
 type spawner struct {
 	// delay, when set, is how long each start takes, as starting a process
@@ -181,7 +165,7 @@ type fixture struct {
 	t      *testing.T
 	paths  config.Paths
 	cfg    config.Config
-	clock  *fakeClock
+	clock  *clocktest.Clock
 	spawns *spawner
 	home   string
 	vars   map[string]string
@@ -204,7 +188,7 @@ func newFixture(t *testing.T) *fixture {
 			DBFile:     filepath.Join(dir, "data", "loadline.db"),
 		},
 		cfg:    config.Defaults(),
-		clock:  &fakeClock{now: t0},
+		clock:  clocktest.New(t0),
 		spawns: &spawner{},
 		home:   home,
 		vars: map[string]string{
