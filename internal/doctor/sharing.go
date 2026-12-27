@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 
 	"github.com/dsj7419/loadline/internal/accountsetup"
-	"github.com/dsj7419/loadline/internal/install"
 )
 
 // checkSharing warns of what goes wrong between accounts that share the default
@@ -19,7 +18,7 @@ func checkSharing(d Deps) []Check {
 	shared := filepath.Join(d.Home, ".claude", "settings.json")
 	// A file that cannot be read shares nothing, and its own check says why.
 	settings, _ := os.ReadFile(filepath.Clean(shared))
-	if warning := install.SharedCredentialsWarning(shared, install.SharedCredentials(settings)); warning != "" {
+	if warning := accountsetup.SharedCredentialsWarning(shared, accountsetup.SharedCredentials(settings)); warning != "" {
 		checks = append(checks, Check{Name: "shared settings", Status: Warn, Detail: warning})
 	}
 	for _, folder := range d.OtherAccounts {

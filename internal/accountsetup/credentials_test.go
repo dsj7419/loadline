@@ -1,10 +1,10 @@
-package install_test
+package accountsetup_test
 
 import (
 	"slices"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/accountsetup"
 )
 
 func TestSharedCredentials(t *testing.T) {
@@ -37,7 +37,7 @@ func TestSharedCredentials(t *testing.T) {
 		{"no file", "", nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := install.SharedCredentials([]byte(tt.settings)); !slices.Equal(got, tt.want) {
+			if got := accountsetup.SharedCredentials([]byte(tt.settings)); !slices.Equal(got, tt.want) {
 				t.Errorf("SharedCredentials = %q; want %q", got, tt.want)
 			}
 		})
@@ -55,7 +55,7 @@ func TestSharedCredentialsWarning(t *testing.T) {
 			"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "apiKeyHelper",
 		},
 	} {
-		if got := install.SharedCredentialsWarning("/srv/acme/settings.json", credentials); got != want {
+		if got := accountsetup.SharedCredentialsWarning("/srv/acme/settings.json", credentials); got != want {
 			t.Errorf("SharedCredentialsWarning(%q) =\n%s\nwant\n%s", credentials, got, want)
 		}
 	}

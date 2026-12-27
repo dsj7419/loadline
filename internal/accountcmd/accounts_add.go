@@ -249,7 +249,7 @@ func (a accountAddition) remark(report accountReport) {
 	// Planning has read the file, so one that cannot be read by now changed in
 	// this moment.
 	settings, _ := os.ReadFile(filepath.Clean(shared))
-	if warning := install.SharedCredentialsWarning(shared, install.SharedCredentials(settings)); warning != "" {
+	if warning := accountsetup.SharedCredentialsWarning(shared, accountsetup.SharedCredentials(settings)); warning != "" {
 		report.warn(warning)
 	}
 }
