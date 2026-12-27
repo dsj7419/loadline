@@ -61,28 +61,33 @@ func afterRefusal(holder *serverlock.Holder, port int) string {
 // --port on another port than port, and is "" when it was not: no other server
 // starts while it runs, on whatever port, and install leaves it running.
 func endServePort(holder *serverlock.Holder, port int) string {
-	if holder == nil || !holder.PortGiven || holder.Port == port {
+	if (serverctl.Handover{Port: port, Holder: holder}).Decide() != serverctl.PortChosen {
 		return ""
 	}
 	return "; " + makeWay(holder, port)
 }
 
 // installAdvice says what install does with the server on the configured port
-// that says running of itself, one of another version, while holder, if known,
-// holds the data directory. It goes by install's own rule: install takes on
-// none while the holder serves another port, any once it replaces the binary,
-// and else the one that is the holder, if it names a version that Loadline
-// could have. The last can be asked to stop, as every server that records
-// itself can, so with the token taken it is handed over. Of the others that
-// is not certain: a server of 0.1.0 cannot be asked.
+// that says running of itself, while holder, if known, holds the data
+// directory. It is for a server of another version than d.Version that is no
+// demo: serverCheck answers for the others. The holder can be asked to stop,
+// as every server that records itself can, so with the token taken it is
+// handed over. Of the others that is not certain: a server of 0.1.0 cannot be
+// asked.
 func installAdvice(d Deps, running forward.Info, holder *serverlock.Holder, took serverctl.TokenAnswer) string {
-	elsewhere := holder != nil && holder.Port != d.Port
-	recorded := holder != nil && !elsewhere && forward.VersionForm(running.Version)
-	switch {
-	case recorded && took == serverctl.TokenTaken:
-		return "run loadline install to hand the server over"
-	case recorded, !elsewhere && d.ReplacesBinary():
+	handover := serverctl.Handover{
+		Port: d.Port, Version: d.Version, Replaced: d.ReplacesBinary(),
+		Answer: forward.PortAnswer{IsLoadline: true, Server: running}, Holder: holder,
+	}
+	switch decision := handover.Decide(); decision {
+	case serverctl.StopHolder, serverctl.StopAny:
+		if decision == serverctl.StopHolder && took == serverctl.TokenTaken {
+			return "run loadline install to hand the server over"
+		}
 		return "run loadline install, which hands the server over or says what to do instead"
+	case serverctl.PortChosen, serverctl.PortServed, serverctl.NotKnownOurs:
+	case serverctl.NothingToStop, serverctl.MoveHolder, serverctl.PortForeign:
+		// None of these comes of such a server on the configured port.
 	}
 	return "loadline install leaves it running, as it may be a demo, or belong to another installation; to replace it, " +
 		afterStop("run loadline stop, which stops it or says how to end it", holder, d.Port, "the new one") +
@@ -127,19 +132,18 @@ func heldElsewhere(holder *serverlock.Holder, port int) string {
 }
 
 // makeWay says what makes way for a server on port while holder serves
-// another, and is "" when it does not. Install moves a server that a port
-// change left behind, unless that refuses the token, but not one that was
-// given its port.
+// another, and is "" when it does not. It goes by what install does once
+// nothing else has port, though install moves no server that refuses the token.
 func makeWay(holder *serverlock.Holder, port int) string {
 	held := heldElsewhere(holder, port)
-	switch {
-	case held == "":
-		return ""
-	case holder.PortGiven:
+	switch (serverctl.Handover{Port: port, Holder: holder}).Decide() {
+	case serverctl.PortChosen:
 		return held + fmt.Sprintf(", so none starts on port %d while it runs: run loadline stop --port %d", port, holder.Port)
-	default:
+	case serverctl.MoveHolder:
 		return held + fmt.Sprintf(": run loadline install, which moves it to port %d or says what to do instead", port)
+	case serverctl.NothingToStop, serverctl.StopHolder, serverctl.StopAny, serverctl.PortServed, serverctl.PortForeign, serverctl.NotKnownOurs:
 	}
+	return ""
 }
 
 // noServerCheck is the server check when nothing answers as Loadline at url,
@@ -154,8 +158,9 @@ func noServerCheck(d Deps, url string, otherProgram bool, holder *serverlock.Hol
 			"fix the config first, then run loadline doctor again", d.Port)
 	case otherProgram:
 		why = fmt.Sprintf("another program has the configured port %d, so no server can start there", d.Port)
-		if held := heldElsewhere(holder, d.Port); held != "" && !holder.PortGiven {
-			why += ", and " + held
+		handover := serverctl.Handover{Port: d.Port, Answer: forward.PortAnswer{IsOther: true}, Holder: holder}
+		if handover.Decide() == serverctl.PortForeign {
+			why += ", and " + heldElsewhere(holder, d.Port)
 		}
 		why += ": stop that program or " + otherPortHint + endServePort(holder, d.Port)
 	}

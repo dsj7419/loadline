@@ -179,52 +179,28 @@ type stopTarget struct {
 	holderPID int
 }
 
-// serverToStop returns the server that a hand-over asks to stop, or false
-// when it asks none. configured is what answers on the configured
-// port. It asks the first of these:
+// serverToStop returns the server that a hand-over asks to stop, or false when
+// it asks none, as serverctl.Handover decides. It then says why, unless no
+// server has to stop. configured is what answers on the configured port.
 //
-//   - The server that holds the history, when it was started on its
-//     configured port and that is no longer the configured one, as after the
-//     port changed in the config: no server can start beside it.
-//   - Whatever server is on the configured port, once install has replaced
-//     the binary. That may be a demo: the hooks' server needs the port.
-//   - The server on the configured port, when it names another version than
-//     the installed binary's: an earlier install left it running.
-//
-// It asks none, and says why, when no server could start in its place. That
-// is so while a server that the user started with serve --port holds the
-// history. They chose its port, often because the configured one cannot take
-// a server, and install cannot tell whether it now can. It is so too while a
-// demo, another Loadline server or another program answers on the port that
-// the history's holder would move to; another program is an error, as only
-// the user can make way then. What has that port but says nothing, and does
-// not hang up, may be a server that a hook started, which waits for the
-// history, so the holder is moved all the same. A port that nothing answers
-// on is tried first: one that the system reserves, or that a program has
-// without listening, takes no server either.
-//
-// A demo of 0.1.1 or earlier gives the same health answer as a server, but
-// holds no history, while every server since 0.1.1 holds it and records its
-// port. So a server that names another version is asked only when the
-// history's holder is recorded on its port. Any other is left alone, and the
-// user told: it may be such a demo or another installation's, though also a
-// server from 0.1.0, or one whose file system takes no lock. So is one whose
-// version is none that Loadline could have.
+// Another program on the port that the history's holder would move to is an
+// error, as only the user can make way then. A port that nothing answers on is
+// tried before that holder stops for it: one that the system reserves, or that
+// a program has without listening, takes no server either.
 func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, client forward.Client, configured forward.PortAnswer) (target stopTarget, found bool, err error) {
-	holder, recorded := historyAt(o.lockPath).Holder() //nolint:contextcheck // it asks for the lock without waiting
-	elsewhere := recorded && holder.Port != o.port
+	holder, held := historyAt(o.lockPath).Holder() //nolint:contextcheck // it asks for the lock without waiting
 	server := configured.Server
-	onPort := stopTarget{port: o.port}
-	if recorded && !elsewhere {
-		onPort.holderPID = holder.PID
+	handover := serverctl.Handover{Port: o.port, Version: Version, Replaced: o.replaced, Answer: configured}
+	if held {
+		handover.Holder = &holder
 	}
-	switch {
-	case elsewhere && holder.PortGiven:
+	switch handover.Decide() {
+	case serverctl.NothingToStop:
+	case serverctl.PortChosen:
 		out.Printf("Note: the Loadline server on port %d was started with serve --port, and was left running; "+
 			"while it runs, no server starts on the configured port %d. Stop it with loadline stop --port %d to let one start there.\n",
 			holder.Port, o.port, holder.Port)
-		return stopTarget{}, false, nil
-	case elsewhere && configured.IsLoadline:
+	case serverctl.PortServed:
 		taker := "another Loadline server, or an earlier version's demo,"
 		if server.Demo {
 			taker = "a demo"
@@ -232,11 +208,10 @@ func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, 
 		out.Printf("Note: %s has the configured port %d, so no server can start there, and the Loadline server on port %d was left running. "+
 			"To move it, run loadline stop --port %d, or, if stop says that it belongs to another installation, set another port in the config, "+
 			"then run loadline install again.\n", taker, o.port, holder.Port, o.port)
-		return stopTarget{}, false, nil
-	case elsewhere && configured.IsOther:
+	case serverctl.PortForeign:
 		return stopTarget{}, false, fmt.Errorf("another program has the configured port %d, so no server can start there, and the Loadline server on port %d was left running; "+
 			"to move it, stop that program or set another port in the config, then run loadline install again", o.port, holder.Port)
-	case elsewhere:
+	case serverctl.MoveHolder:
 		if configured.NothingMet() && ctx.Err() == nil {
 			// A hook that asks the port in the moment this takes gets no answer,
 			// as it would have a moment earlier, and starts a server. One that
@@ -252,18 +227,19 @@ func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, 
 			}
 		}
 		return stopTarget{port: holder.Port, holderPID: holder.PID}, true, nil
-	case o.replaced:
-		return onPort, true, nil
-	case !configured.IsLoadline || server.Demo || server.Version == Version:
-		return stopTarget{}, false, nil
-	case !recorded || !forward.VersionForm(server.Version):
+	case serverctl.StopHolder, serverctl.StopAny:
+		target = stopTarget{port: o.port}
+		if held {
+			target.holderPID = holder.PID
+		}
+		return target, true, nil
+	case serverctl.NotKnownOurs:
 		out.Printf("Note: the Loadline server on port %d runs %s, not %s, and was left running: it may be a demo, or belong to another installation. "+
 			"To replace it, run loadline stop, which stops it or says how to end it, and a running session starts the new one; "+
 			"if stop says that it belongs to another installation, set another port in the config, then run loadline install again.\n",
 			o.port, forward.ShownVersion(server.Version), Version)
-		return stopTarget{}, false, nil
 	}
-	return onPort, true, nil
+	return stopTarget{}, false, nil
 }
 
 // stopToHandOver asks target to stop, with the installation's token, and

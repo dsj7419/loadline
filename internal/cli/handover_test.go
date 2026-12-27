@@ -1293,6 +1293,7 @@ func TestInstall_NamesAServerThatHoldsTheHistoryButDoesNotAnswer(t *testing.T) {
 		{name: "it listens on the port before a change", listens: true},
 		{name: "nothing listens on the port before a change"},
 		{name: "it runs an earlier binary on the configured port", onPort: true},
+		{name: "it runs an earlier binary and listens on the configured port", listens: true, onPort: true},
 		{name: "there is no home directory either", homeless: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
