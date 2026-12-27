@@ -1,9 +1,9 @@
 import { isTimestamp } from '../api/guard';
-import type { SessionState, SessionView, WindowView } from '../api/types';
-import { formatDuration, formatPct, formatRelative, formatReset, formatTokens } from './format';
+import type { SessionState, SessionView } from '../api/types';
+import { formatDuration, formatPct, formatRelative, formatTokens } from './format';
 import { modelLabel } from './models';
 
-// The words the page puts to sessions and rate-limit windows.
+// The words the page puts to sessions.
 
 /** Each state's name, as the page labels it beside its icon. */
 export const stateLabels: Readonly<Record<SessionState, string>> = {
@@ -146,50 +146,4 @@ export function shareOfAccount(session: SessionView): string | null {
   }
   const pct = session.share < 0.005 ? '<1%' : `~${formatPct(session.share * 100)}`;
   return `${pct} of ${session.account}'s last hour`;
-}
-
-/** What a window gauge says under its bar. */
-export type WindowNote = {
-  readonly text: string;
-  /** The window has reached its limit, or is on pace to before it resets. */
-  readonly runsOut: boolean;
-};
-
-/** The usage, in percent, at which a window's limit is reached. */
-const limitPct = 100;
-
-/**
- * When a window resets and where its usage is heading: +2.1%/h · runs out
- * Sun 14:00 · resets Mon 09:00 for one on pace to hit its limit first, and
- * resets Fri 14:00 · +0.3%/h · on pace for 22% at reset otherwise. Without a
- * trend it gives the reset alone, and without a reset time nothing. A window
- * already at its limit reads at limit · resets Mon 09:00: it has run out, and
- * its burn rate no longer says anything.
- */
-export function windowNote(window: WindowView, now: Date): WindowNote | null {
-  const resets = window.resetsAt === null ? null : `resets ${formatReset(window.resetsAt, now)}`;
-  if (window.usedPct >= limitPct) {
-    return { text: joined(['at limit', resets]), runsOut: true };
-  }
-  const projection = window.projection;
-  if (projection === null) {
-    return resets === null ? null : { text: resets, runsOut: false };
-  }
-  const rate = projection.ratePerHour > 0 ? `+${projection.ratePerHour.toFixed(1)}%/h` : null;
-  if (projection.runsOutBeforeReset && projection.eta !== null) {
-    return { text: joined([rate, `runs out ${formatReset(projection.eta, now)}`, resets]), runsOut: true };
-  }
-  return { text: joined([resets, rate, `on pace for ${formatPct(projection.atReset)} at reset`]), runsOut: false };
-}
-
-function joined(parts: readonly (string | null)[]): string {
-  return parts.filter((part) => part !== null).join(' · ');
-}
-
-/**
- * Reports whether a window still holds at now. Once its reset time passes,
- * the usage it shows is gone, even before the server says so.
- */
-export function isCurrent(window: WindowView, now: Date): boolean {
-  return window.resetsAt === null || Date.parse(window.resetsAt) > now.getTime();
 }
