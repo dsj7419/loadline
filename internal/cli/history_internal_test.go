@@ -507,6 +507,26 @@ func TestServe_StoppedWhileItRestoresLeavesTheHistoryAsItWas(t *testing.T) {
 	}
 }
 
+// A request that does not end can use up the whole shutdown before the server
+// closes its history.
+func TestHistory_CloseWarnsOfNothingWhenAllIsWritten(t *testing.T) {
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "loadline.db"))
+	if err != nil {
+		t.Fatalf("open the history: %v", err)
+	}
+	var logged bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logged, nil))
+	h := &history{db: db, rec: store.NewAsyncRecorder(db, log), log: log}
+	ranOut, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	h.close(ranOut)
+
+	if logged.Len() != 0 {
+		t.Errorf("logged %q, want nothing", logged.String())
+	}
+}
+
 // A server that could not read its history knows nothing of what an earlier
 // run kept, and would record what it takes for new over it. It works without
 // a history instead, and leaves this one for the next server.

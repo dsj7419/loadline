@@ -152,8 +152,9 @@ func (r *AsyncRecorder) enqueue(w write) {
 }
 
 // Close stops accepting changes and waits for those queued to be written.
-// When ctx ends first, it abandons the writes and returns ctx's error once
-// they are counted as lost.
+// When ctx ends first, it abandons the writes and waits for them to end. It
+// returns ctx's error if that lost any, or if they don't end within
+// abandonWait.
 func (r *AsyncRecorder) Close(ctx context.Context) error {
 	r.mu.Lock()
 	if !r.closed {
@@ -165,13 +166,17 @@ func (r *AsyncRecorder) Close(ctx context.Context) error {
 	case <-r.done:
 		return nil
 	case <-ctx.Done():
-		r.abandon()
-		select {
-		case <-r.done:
-		case <-time.After(abandonWait):
-		}
-		return ctx.Err()
 	}
+	lostBefore := r.Errors()
+	r.abandon()
+	select {
+	case <-r.done:
+		if r.Errors() == lostBefore {
+			return nil
+		}
+	case <-time.After(abandonWait):
+	}
+	return ctx.Err()
 }
 
 // run writes the queue in batches until Close closes it and what was left
