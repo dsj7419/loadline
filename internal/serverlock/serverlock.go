@@ -38,6 +38,11 @@ var ErrHeld = errors.New("another process holds the lock")
 // lock, as some network shares do not.
 var ErrUnsupported = errors.New("the file system takes no lock")
 
+// ReleaseWithin is how long whoever needs the lock allows a server that is
+// stopping to let go of it. The lock promises nothing: how soon it is free is
+// up to that server.
+const ReleaseWithin = 10 * time.Second
+
 // retryEvery spaces the tries for a lock that is held. A server that is
 // shutting down lets go within seconds.
 const retryEvery = 50 * time.Millisecond

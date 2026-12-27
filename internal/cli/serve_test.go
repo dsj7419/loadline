@@ -2155,8 +2155,11 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 	// stopping, and there is nothing to ask it.
 	t.Run("the old one holds it past the wait", func(t *testing.T) {
 		f, first, second, clock, release, aside := begin(t)
+		if waits := clock.Pending(); waits[len(waits)-1] != 10*time.Second {
+			t.Errorf("the second server's timers run for %v, want it to wait 10 s for the lock", waits)
+		}
 
-		clock.Advance(cli.LockWait)
+		clock.Advance(serverlock.ReleaseWithin)
 
 		held := fmt.Sprintf("the Loadline server stopping on port %d (process %d) still holds the data directory; try again once it has exited",
 			f.port, os.Getpid())
@@ -2212,7 +2215,7 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 		f, first, second, clock, release, _ := begin(t)
 
 		second.cancel()
-		clock.Advance(cli.LockWait)
+		clock.Advance(serverlock.ReleaseWithin)
 
 		if code := second.returned(t); code != 0 || second.stderr.String() != "" {
 			t.Errorf("the second Serve = %d, stderr %q; want 0 and nothing", code, second.stderr.String())
@@ -2267,7 +2270,7 @@ func TestServe_StoppedAsItsWaitForTheLockRunsOutSaysNothing(t *testing.T) {
 
 	r = f.launch(onClock(clock))
 	clock.WaitForTimers(t, 2)
-	clock.Advance(cli.LockWait)
+	clock.Advance(serverlock.ReleaseWithin)
 
 	if code := r.returned(t); code != 0 || r.stdout.String() != "" || r.stderr.String() != "" {
 		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, r.stdout.String(), r.stderr.String())
@@ -2657,7 +2660,7 @@ func TestServe_OnANewlyConfiguredPortWhileTheOldPortsServerRuns(t *testing.T) {
 
 	second := f.launch(onClock(clock), func(o *cli.ServeOptions) { o.Port = freePort(t) })
 	clock.WaitForTimers(t, 2)
-	clock.Advance(cli.LockWait)
+	clock.Advance(serverlock.ReleaseWithin)
 	code := second.returned(t)
 
 	held := fmt.Sprintf("the Loadline server on port %d (process %d) holds the data directory; stop it with loadline stop --port %d",
@@ -2683,7 +2686,7 @@ func TestServe_SaysWhatEndsAHolderOfTheHistoryThatRecordedNothing(t *testing.T) 
 
 	second := f.launch(onClock(clock))
 	clock.WaitForTimers(t, 2)
-	clock.Advance(cli.LockWait)
+	clock.Advance(serverlock.ReleaseWithin)
 	code := second.returned(t)
 
 	held := "another Loadline server holds the data directory; if you changed port in the config, or started a server with serve --port, " +

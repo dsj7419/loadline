@@ -1,18 +1,23 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/clocktest"
@@ -20,6 +25,8 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 var idleT0 = time.Date(2026, time.November, 21, 18, 0, 0, 0, time.UTC)
@@ -195,4 +202,136 @@ func TestInstance_AnswersAStopRequestRepeatedWhileItStops(t *testing.T) {
 	default:
 		t.Error("the server was not asked to stop")
 	}
+}
+
+// connListener hands a server the connections sent on conns. Unlike a socket,
+// it can be waited on in a synctest bubble.
+type connListener struct {
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *connListener) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.conns:
+		return conn, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *connListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *connListener) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)} }
+
+// stuckOnceWriting is a context that holds up whoever asks when it ends, from
+// the moment the history is being written until release is closed. A write it
+// is given to holds the database's one connection as a disk that no longer
+// answers would. It has to be the only write: during another one it would be
+// held up while it asks for the connection, with the pool locked. It closes
+// stuck once it holds one up.
+type stuckOnceWriting struct {
+	context.Context
+	other          *sql.DB
+	stuck, release chan struct{}
+	once           sync.Once
+}
+
+func (c *stuckOnceWriting) Done() <-chan struct{} {
+	if c.writing() {
+		c.once.Do(func() { close(c.stuck) })
+		<-c.release
+	}
+	return c.Context.Done()
+}
+
+// writing reports whether the history is being written: only one connection
+// at a time gets to.
+func (c *stuckOnceWriting) writing() bool {
+	tx, err := c.other.BeginTx(c.Context, nil)
+	if err != nil {
+		return true
+	}
+	_ = tx.Rollback()
+	return false
+}
+
+// The next server, install and loadline stop all allow a server that stops
+// serverlock.ReleaseWithin. Serve lets go of the lock as soon as run has
+// returned, so run has to return within it even when a request that does not
+// end uses up the shutdown, and a write that does not end uses up the wait to
+// close the database.
+func TestInstance_StopsInTimeForTheNextServerWhenAllItsLimitsRunOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const port = 40001 // named in the Host header only; nothing listens
+		dir := t.TempDir()
+		paths := config.Paths{DataDir: dir, SpoolDir: filepath.Join(dir, "spool"), DBFile: filepath.Join(dir, "loadline.db")}
+		token := strings.Repeat("ab", 32)
+		ready := make(chan struct{})
+		var closing time.Time
+		o := ServeOptions{
+			Paths: paths, Home: filepath.Join(dir, "home"), NoOpen: true, Runner: noClaude{t},
+			Ready:              func(string) { close(ready) },
+			BeforeHistoryClose: func() { closing = time.Now() },
+		}
+		var logged bytes.Buffer
+		s := newInstance(t.Context(), o, config.Defaults(), nil, port, []byte(token), slog.New(slog.NewTextHandler(&logged, nil)))
+		if s.history == nil {
+			t.Fatalf("the history did not open:\n%s", logged.String())
+		}
+		listener := &connListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		returned := make(chan time.Time, 1)
+		go func() {
+			s.run(ctx, listener)
+			returned <- time.Now()
+		}()
+		<-ready
+
+		request, theirs := net.Pipe()
+		defer func() { _ = request.Close() }()
+		listener.conns <- theirs
+		if _, err := fmt.Fprintf(request, "POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\n%s: %s\r\nContent-Length: 9\r\n\r\n",
+			wire.HookPath, port, wire.TokenHeader, token); err != nil {
+			t.Fatalf("begin a request: %v", err)
+		}
+		other, err := sql.Open("sqlite", paths.DBFile+"?_txlock=immediate&_busy_timeout=0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = other.Close() }()
+		write := &stuckOnceWriting{Context: t.Context(), other: other, stuck: make(chan struct{}), release: make(chan struct{})}
+		synctest.Wait() // for the prune that the server starts with
+		if write.writing() {
+			t.Fatal("the history is being written already")
+		}
+		written := make(chan struct{})
+		go func() {
+			defer close(written)
+			_ = s.history.db.Prune(write, time.Time{}) // the database closes under it
+		}()
+		<-write.stuck
+		synctest.Wait()
+
+		stopped := time.Now()
+		stop()
+		took := (<-returned).Sub(stopped)
+
+		if shutdown := closing.Sub(stopped); shutdown != 5*time.Second || !strings.Contains(logged.String(), shutdownTimedOutMessage) {
+			t.Errorf("the shutdown took %v, want it to run out of its 5 s; the log:\n%s", shutdown, logged.String())
+		}
+		if took <= closing.Sub(stopped) {
+			t.Error("closing the database did not wait for the write")
+		}
+		if took >= serverlock.ReleaseWithin {
+			t.Errorf("the server took %v to stop, want less than the %v that others allow it", took, serverlock.ReleaseWithin)
+		}
+		close(write.release)
+		<-written
+	})
 }

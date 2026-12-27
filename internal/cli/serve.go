@@ -39,16 +39,16 @@ import (
 )
 
 const (
-	// shutdownTimeout bounds a graceful shutdown.
+	// shutdownTimeout bounds a graceful shutdown, together with the writing of
+	// the history that follows it. Closing the database after that has a limit
+	// of its own, and whoever waits for this server allows it
+	// serverlock.ReleaseWithin for all of it.
 	shutdownTimeout = 5 * time.Second
 	// drainEvery spaces the drains of the spool after the one at startup.
 	drainEvery = 10 * time.Second
 	// idleCheckEvery spaces the checks for a live session that decide when
 	// the server has been idle long enough to exit.
 	idleCheckEvery = 15 * time.Second
-	// lockWait bounds a starting server's wait for the server before it to
-	// close the history: that one's shutdown takes up to shutdownTimeout.
-	lockWait = shutdownTimeout + 5*time.Second
 
 	// shutdownTimedOutMessage is the message of the log record that says a
 	// graceful shutdown ran out of time.
@@ -140,11 +140,11 @@ func RunServe(ctx context.Context, args []string, stdio console.IO, platform con
 // when another loadline already serves the port: binding the port is what
 // keeps to one server per machine. A server that has stopped answering may
 // still be writing the history, so once it has the port, a server waits
-// for that one to close it, up to lockWait, before it opens the history
-// itself. It makes the data directory private to the user each time it
-// starts. Why it could not start goes to stderr and to its log file in the
-// data directory; what the running server has to say goes to the log alone,
-// never to stdout or stderr.
+// for that one to close it, up to serverlock.ReleaseWithin, before it opens
+// the history itself. It makes the data directory private to the user each
+// time it starts. Why it could not start goes to stderr and to its log file
+// in the data directory; what the running server has to say goes to the log
+// alone, never to stdout or stderr.
 func Serve(ctx context.Context, o ServeOptions, stdio console.IO) int {
 	failToStart := func(err error) int { return startFailed(stdio, o.Paths.DataDir, o.Platform.TrustFrom, err) }
 	cfg, err := o.Platform.Load(o.Paths.ConfigFile, o.Home)
@@ -250,15 +250,15 @@ func Serve(ctx context.Context, o ServeOptions, stdio console.IO) int {
 var acquireLock = serverlock.Acquire
 
 // lockHistory takes the lock that keeps the history to one server, waiting
-// up to lockWait for the server before to let go of it, on o's timers, or
-// until ctx ends. A lock still held after lockWait is named for a server
-// that was to serve port.
+// up to serverlock.ReleaseWithin for the server before to let go of it, on
+// o's timers, or until ctx ends. The holder of a lock still held after that
+// is named for a server that was to serve port.
 func lockHistory(ctx context.Context, o ServeOptions, port int) (*serverlock.Lock, error) {
 	var after timer.AfterFunc
 	if o.Ticker != nil {
 		after = o.Ticker.AfterFunc
 	}
-	lock, err := acquireLock(ctx, o.Paths.ServerLock, lockWait, after)
+	lock, err := acquireLock(ctx, o.Paths.ServerLock, serverlock.ReleaseWithin, after)
 	if errors.Is(err, serverlock.ErrHeld) {
 		return nil, historyHeldError(o.Paths.ServerLock, port)
 	}

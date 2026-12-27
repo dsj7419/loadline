@@ -139,9 +139,9 @@ func TestInstall_HandsARunningServerOverToTheNewBinary(t *testing.T) {
 // answer at least as long as that wait and a server's start take together,
 // and does not give up on a server that is on its way.
 func TestInstall_WaitsForTheNewServerThroughItsWaitForTheLock(t *testing.T) {
-	if got, least := cli.HandoverStartWait(), cli.LockWait+cli.ServerStartWait; got < least {
+	if got, least := cli.HandoverStartWait(), serverlock.ReleaseWithin+cli.ServerStartWait; got < least {
 		t.Errorf("install waits %v for the server it hands over to, want at least %v: the %v it may wait for the lock and the %v of a start",
-			got, least, cli.LockWait, cli.ServerStartWait)
+			got, least, serverlock.ReleaseWithin, cli.ServerStartWait)
 	}
 }
 
