@@ -288,6 +288,25 @@ func TestPoller_ErrorDoesNotMarkAbsent(t *testing.T) {
 	}
 }
 
+// A call about a folder that does not answer can outlast the context, and a
+// folder that cannot be looked at lists no session.
+func TestPoller_SkipsAPollThatComesBackAfterTheContextEnded(t *testing.T) {
+	h := newHarness(dirA)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h.list.during = func(domain.ConfigDir) { cancel() }
+
+	h.poller.Run(ctx)
+
+	h.assertCalls(t, 1)
+	if got := h.sink.applications(); len(got) != 0 {
+		t.Errorf("applied %+v, want nothing: it would report every other session gone", got)
+	}
+	if at := h.polledAt(); len(at) != 0 {
+		t.Errorf("OnPoll got %v, want nothing", at)
+	}
+}
+
 // A hook that arrives while `claude agents` runs is newer than what the
 // poll reports, so the poll is stamped with the time before it listed.
 func TestPoller_StampsEachPollWithTheTimeBeforeListing(t *testing.T) {

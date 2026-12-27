@@ -25,7 +25,7 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
-	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -141,8 +141,9 @@ func (c noClaude) Run(context.Context, domain.ConfigDir, ...string) ([]byte, err
 	return nil, errors.New("no claude here")
 }
 
-// A drain that shutdown interrupts is not a failure of the events it did
-// not reach: they stay spooled for the next server, none of them set aside.
+// A drain that shutdown interrupts, here in the first event, is not a failure
+// of the events it did not reach: they stay spooled for the next server, none
+// of them set aside. A drain that begins after the shutdown takes none either.
 func TestDrain_ShutdownLeavesTheRestSpooled(t *testing.T) {
 	dir := t.TempDir()
 	paths := config.Paths{DataDir: dir, SpoolDir: filepath.Join(dir, "spool")}
@@ -157,23 +158,33 @@ func TestDrain_ShutdownLeavesTheRestSpooled(t *testing.T) {
 		}
 	}
 	clock := clocktest.New(idleT0)
-	s := newInstance(t.Context(), ServeOptions{Paths: paths, Home: dir, Runner: noClaude{t}, Clock: clock.Now, Ticker: clock},
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var draining atomic.Bool
+	now := func() time.Time {
+		if draining.Load() { // the server dates an event as it takes it
+			cancel()
+		}
+		return clock.Now()
+	}
+	s := newInstance(t.Context(), ServeOptions{Paths: paths, Home: dir, Runner: noClaude{t}, Clock: now, Ticker: clock},
 		config.Defaults(), nil, closedPort(t), []byte(strings.Repeat("ab", 32)), slog.New(slog.DiscardHandler))
 	defer s.tracker.Close()
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
+	draining.Store(true)
 
-	s.drain(ctx)
+	for _, drain := range []string{"the drain that shutdown interrupts", "a drain that begins after it"} {
+		s.drain(ctx)
 
-	left, err := os.ReadDir(paths.SpoolDir)
-	if err != nil {
-		t.Fatalf("read spool: %v", err)
-	}
-	if len(left) != 3 {
-		t.Errorf("spool holds %d entries, want the three events left as they were", len(left))
-	}
-	if got := s.tracker.Snapshot().Sessions; len(got) != 0 {
-		t.Errorf("applied %d sessions after shutdown began, want none", len(got))
+		left, err := filepath.Glob(filepath.Join(paths.SpoolDir, "*.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(left) != 2 {
+			t.Errorf("after %s the spool holds %d events, want the two that the first had not reached", drain, len(left))
+		}
+		if got := s.tracker.Snapshot().Sessions; len(got) != 1 {
+			t.Errorf("after %s %d sessions are applied, want that of the event the first was in as shutdown began", drain, len(got))
+		}
 	}
 }
 
@@ -263,8 +274,12 @@ func (c *stuckOnceWriting) writing() bool {
 // The next server, install and loadline stop all allow a server that stops
 // serverlock.ReleaseWithin. Serve lets go of the lock as soon as run has
 // returned, so run has to return within it even when a request that does not
-// end uses up the shutdown, and a write that does not end uses up the wait to
-// close the database.
+// end uses up the shutdown, a poll that does not end the wait for the workers,
+// and a write that does not end the wait to close the database.
+//
+// One limit does not run out here: the 500 ms that the recorder allows a write
+// it has abandoned. Only a write of its own can take that long, and here the
+// database's one connection is with the other write.
 func TestInstance_StopsInTimeForTheNextServerWhenAllItsLimitsRunOut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const port = 40001 // named in the Host header only; nothing listens
@@ -273,8 +288,14 @@ func TestInstance_StopsInTimeForTheNextServerWhenAllItsLimitsRunOut(t *testing.T
 		token := strings.Repeat("ab", 32)
 		ready := make(chan struct{})
 		var closing time.Time
+		home := filepath.Join(dir, "home")
+		if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		pollHeld, releasePoll := hold(t)
+		claude := hungClaude{hang: []string{"agents"}, release: pollHeld}
 		o := ServeOptions{
-			Paths: paths, Home: filepath.Join(dir, "home"), NoOpen: true, Runner: noClaude{t},
+			Paths: paths, Home: home, NoOpen: true, Runner: claude,
 			Ready:              func(string) { close(ready) },
 			beforeHistoryClose: func() { closing = time.Now() },
 		}
@@ -284,13 +305,8 @@ func TestInstance_StopsInTimeForTheNextServerWhenAllItsLimitsRunOut(t *testing.T
 			t.Fatalf("the history did not open:\n%s", logged.String())
 		}
 		listener := &connListener{conns: make(chan net.Conn), closed: make(chan struct{})}
-		ctx, stop := context.WithCancel(t.Context())
-		defer stop()
-		returned := make(chan time.Time, 1)
-		go func() {
-			_ = s.run(ctx, listener) // it was asked to stop
-			returned <- time.Now()
-		}()
+		returned := make(chan error, 1)
+		go func() { returned <- s.run(t.Context(), listener) }()
 		<-ready
 
 		request, theirs := net.Pipe()
@@ -305,7 +321,8 @@ func TestInstance_StopsInTimeForTheNextServerWhenAllItsLimitsRunOut(t *testing.T
 			t.Fatal(err)
 		}
 		defer func() { _ = other.Close() }()
-		write := &stuckOnceWriting{Context: t.Context(), other: other, stuck: make(chan struct{}), release: make(chan struct{})}
+		writeHeld, releaseWrite := hold(t)
+		write := &stuckOnceWriting{Context: t.Context(), other: other, stuck: make(chan struct{}), release: writeHeld}
 		synctest.Wait() // for the prune that the server starts with
 		if write.writing() {
 			t.Fatal("the history is being written already")
@@ -319,19 +336,38 @@ func TestInstance_StopsInTimeForTheNextServerWhenAllItsLimitsRunOut(t *testing.T
 		synctest.Wait()
 
 		stopped := time.Now()
-		stop()
-		took := (<-returned).Sub(stopped)
+		// Not the end of its context, which would tell the workers by itself.
+		close(s.stopAsked)
+		err = awaitStop(t, returned)
+		took := time.Since(stopped)
 
+		if err != nil {
+			t.Errorf("run: %v, want nil", err)
+		}
 		if shutdown := closing.Sub(stopped); shutdown != 5*time.Second || !strings.Contains(logged.String(), shutdownTimedOutMessage) {
 			t.Errorf("the shutdown took %v, want it to run out of its 5 s; the log:\n%s", shutdown, logged.String())
+		}
+		if !strings.Contains(logged.String(), `work="listing the sessions"`) {
+			t.Errorf("the wait for the poll did not run out; the log:\n%s", logged.String())
 		}
 		if took <= closing.Sub(stopped) {
 			t.Error("closing the database did not wait for the write")
 		}
-		if took >= serverlock.ReleaseWithin {
-			t.Errorf("the server took %v to stop, want less than the %v that others allow it", took, serverlock.ReleaseWithin)
+		releasePoll()
+		synctest.Wait() // for the poll to end
+		// The next server has the lock by now, and may read the history before
+		// this process, and its write, have ended.
+		if next, err := store.Open(t.Context(), paths.DBFile); err != nil {
+			t.Errorf("open the history beside the write that hangs: %v", err)
+		} else {
+			if _, _, err := next.Load(t.Context(), time.Time{}); err != nil {
+				t.Errorf("read the history beside the write that hangs: %v", err)
+			}
+			if err := next.Close(); err != nil {
+				t.Error(err)
+			}
 		}
-		close(write.release)
+		releaseWrite()
 		<-written
 		// database/sql asks write on goroutines of its own too, and their look at
 		// the database must be over before its folder goes.

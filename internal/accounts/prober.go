@@ -100,7 +100,7 @@ func (p *Prober) Run(ctx context.Context) {
 	stop := func() bool { return false }
 	defer func() { stop() }()
 
-	for {
+	for ctx.Err() == nil {
 		wait, scheduled := p.startDue(ctx, &probes)
 		stop()
 		// A channel per timer, so that one that fires as it is stopped

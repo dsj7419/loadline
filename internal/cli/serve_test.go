@@ -2062,6 +2062,9 @@ func TestServe_StopsWhenAsked(t *testing.T) {
 		t.Errorf("the log does not say the server stopped because it was asked to:\n%s", log)
 	}
 	assertHistoryClosed(t, f.paths.DBFile)
+	if left := f.clock.Pending(); len(left) != 0 {
+		t.Errorf("the server left timers of %v behind", left)
+	}
 }
 
 // holdHistoryClose has a server say that it is about to close its history, by
@@ -2254,6 +2257,44 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 			t.Errorf("the log says the stopped server could not start:\n%s", log)
 		}
 	})
+}
+
+// A poll about a folder that does not answer can outlast the server that
+// began it. The next server has the data directory by then.
+func TestServe_ANewServerStartsWhileAPollOfTheOldOneHangs(t *testing.T) {
+	f := newServeFixture(t)
+	release := f.holdPolls()
+	first := f.start()
+	waitFor(t, "the first poll", func() bool { return f.claude.callsFor(f.defaultDir(), agentsCommand) == 1 })
+	f.hook(f.defaultDir(), "s1", "SessionStart")
+	// The clock jumps to the limit, so only the poll may still be at work.
+	f.waitArmed(24 * time.Hour) // the next prune
+	f.waitArmed(accounts.DefaultEvery)
+
+	first.cancel()
+	f.waitArmed(3 * time.Second)
+	f.clock.Advance(3 * time.Second)
+	if err := first.returned(t); err != nil {
+		t.Errorf("the first Serve: %v, want nil", err)
+	}
+	claude := newFakeClaude()
+	claude.setAgents(f.defaultDir(), `[{"sessionId":"s1","kind":"interactive","pid":4242,"status":"busy"}]`)
+	second := f.start(onClock(clocktest.New(f.clock.Now())), func(o *cli.ServeOptions) { o.Runner = claude })
+	release()
+
+	if holder, ok := serverlock.ReadHolder(f.paths.ServerLock); !ok || holder.Port != f.port {
+		t.Errorf("the lock's file names %+v (%t), want the second server, on port %d, as its holder", holder, ok, f.port)
+	}
+	waitFor(t, "the second server to list s1 at work", func() bool {
+		s, ok := sessionByID(f.snapshot(), "s1")
+		return ok && s.State == domain.StateWorking
+	})
+	second.stop(t)
+	log := f.logText()
+	// The clock may have jumped before the others, told to stop, had ended.
+	if strings.Count(log, "level=WARN") != 1 || !strings.Contains(log, `work="listing the sessions`) {
+		t.Errorf("the log does not hold one warning, of the poll that the first server gave up on:\n%s", log)
+	}
 }
 
 // A server stopped as it waits for the history's lock, as by Ctrl+C on

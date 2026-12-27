@@ -189,6 +189,9 @@ All notable changes to Loadline are recorded here. The format follows
 - On Linux and macOS, `loadline stop` and `loadline install` count a server that has exited as
   stopped even when its parent process never reaped it, as happens in a container whose first
   process reaps nothing. They used to wait out their full time and say that it still ran. (#93)
+- A server that is asked to stop no longer waits until a folder on a network drive answers. While
+  one did not, `loadline stop` and `loadline install` used to give up on the server, and no other
+  server could start until it had ended.
 - On Linux and macOS, install reports a rename that the system refuses with the binary it could not
   replace and the reason, instead of trying to move the installed binary aside. (#93)
 - On macOS and Linux, `loadline install` replaces the installed binary when it has lost its execute
