@@ -89,12 +89,11 @@ func SetHookSendTimeout(t *testing.T, timeout time.Duration) {
 	t.Cleanup(func() { hookSendTimeout = previous })
 }
 
-// TrustFoldersFrom makes install, serve and doctor take dir, with every
-// folder above it, as folders only the user can move, and returns what
-// undoes it: the check that nobody else can move the data directory aside
-// then stops below dir. Tests work in temporary folders whose permissions
-// they do not choose. It sets SealedPlatform, so a platform or options
-// copied from that earlier keep the folder they had.
+// TrustFoldersFrom makes the check of the data directory take dir, with every
+// folder above it, as folders only the user can move, and returns what undoes
+// it. Tests work in temporary folders whose permissions they do not choose. It
+// sets SealedPlatform, so a platform or options copied from that earlier keep
+// the folder they had.
 func TrustFoldersFrom(dir string) (restore func()) {
 	previous := SealedPlatform.TrustFrom
 	SealedPlatform.TrustFrom = dir
@@ -102,10 +101,12 @@ func TrustFoldersFrom(dir string) (restore func()) {
 }
 
 // SealedPlatform is the platform the suite's TestMain installs: the sealed
-// config's port, which nothing listens on, and the paths under the seal. Tests
-// pass it to a command so that one forgetting its config reaches the sealed
-// port, never a developer's own. Tests that run a command with their own home leave
-// Paths at config.DefaultPaths, which follows their LOADLINE_HOME.
+// config's port, which nothing listens on, the paths under the seal, and the
+// folder that TrustFoldersFrom set. Tests pass it to a command so that one
+// forgetting its config reaches the sealed port, never a developer's own. A test
+// that needs another port copies it and changes the port. Tests that run a
+// command with their own home leave Paths at config.DefaultPaths, which follows
+// their LOADLINE_HOME.
 var SealedPlatform config.Platform
 
 // FailAsideHousekeeping makes finding and removing the binaries earlier
