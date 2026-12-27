@@ -106,6 +106,7 @@ func TestConfirm_IsNeverAYesWhenItCannotAskOrRead(t *testing.T) {
 		want string
 	}{
 		"the question cannot be shown": {&failsAt{nth: 1}, strings.NewReader("yes\n"), "write output: the terminal is gone"},
+		"the answer cannot be read":    {io.Discard, iotest.ErrReader(errGone), "read the answer: the terminal is gone"},
 		"the answer breaks off":        {io.Discard, io.MultiReader(strings.NewReader("yes"), iotest.ErrReader(errGone)), "read the answer: the terminal is gone"},
 	} {
 		t.Run(name, func(t *testing.T) {

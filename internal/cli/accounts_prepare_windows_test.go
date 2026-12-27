@@ -99,6 +99,9 @@ func TestAccountsAdd_ReportsDroppedSpoolEventsWhenConfigIsInTheDataDir(t *testin
 	cli.SetElevated(t, false)
 	noStarts(t)
 	f := newAccountsFixture(t)
+	// The folder above the data directory is open to others. Without that, only
+	// a computer whose own temporary folder is open to others would notice that
+	// the command lost the folder it trusts.
 	f.loadlineHome = sharedHome(t)
 	spool := filepath.Join(f.loadlineHome, "spool")
 	if err := fsperm.MkdirAll(spool); err != nil {
@@ -131,6 +134,7 @@ func TestAccountsRemove_RefusesAnExposedSpoolHoldingSomethingNotLoadlines(t *tes
 	cli.SetElevated(t, false)
 	noStarts(t)
 	f := newAccountsFixture(t)
+	// As for accounts add, every computer has to notice a lost trusted folder.
 	f.loadlineHome = sharedHome(t)
 	f.mustRun("add", "ops", "--purpose", "on call", "--no-mcp")
 	spool := filepath.Join(f.loadlineHome, "spool")

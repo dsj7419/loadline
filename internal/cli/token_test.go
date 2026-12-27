@@ -408,6 +408,8 @@ func TestTokenRotate_StartsNoServerWhenElevated(t *testing.T) {
 // When no server was running, rotate stops and starts none.
 func TestTokenRotate_StartsNoServerWhenNoneWasRunning(t *testing.T) {
 	cli.SetElevated(t, false)
+	// On Windows the folder above the data directory is open to others, so that
+	// every computer notices when the command loses the folder it trusts.
 	home := sharedHome(t)
 	writeTokenFile(t, home)
 	dir := t.TempDir()
