@@ -139,8 +139,12 @@ var userProfile = func() (string, error) {
 	return profile, nil
 }
 
+// inspect is Inspect. Tests replace it: no two volumes at hand give their
+// folders the same IDs.
+var inspect = Inspect
+
 // InProfile reports whether path is the folder of the user's profile, or is
-// in it. It finds where both really are (resolved): each link on the way
+// in it. It finds where both really are (Resolved): each link on the way
 // followed and each short 8.3 name in its long form, and the part of path
 // that does not exist yet as written. So a short name cannot hide that a
 // path is in the profile, nor a junction in the profile that leads out of it
@@ -148,23 +152,19 @@ var userProfile = func() (string, error) {
 // outside. The profile's folder is told by its resolved path and its file
 // ID together (within).
 func InProfile(path string) (bool, error) {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return false, fmt.Errorf("find whether %s is in your user profile: %w", path, err)
-	}
 	profile, err := userProfile()
 	if err != nil {
 		return false, err
 	}
-	heldProfile, err := resolved(profile)
+	heldProfile, err := resolve(profile)
 	var profileFolder Entry
 	if err == nil {
-		profileFolder, err = Inspect(heldProfile)
+		profileFolder, err = inspect(heldProfile)
 	}
 	if err != nil {
 		return false, fmt.Errorf("find your user profile: %w", err)
 	}
-	held, err := resolved(abs)
+	held, err := resolve(path)
 	if err != nil {
 		return false, fmt.Errorf("find whether %s is in your user profile: %w", path, err)
 	}
@@ -174,7 +174,7 @@ func InProfile(path string) (bool, error) {
 // within reports whether path is the profile's folder or in it: whether path,
 // or one of the folders above it, is profile, letter for letter, and is
 // still the folder whose file ID is id. Both are resolved, each name as the
-// system gives it (finalPath), which spells one folder one way, so names
+// system gives it (Resolved), which spells one folder one way, so names
 // that differ in letters NTFS keeps apart, or in case in a folder set to be
 // case sensitive, never match, as a fold of the names would take them to.
 // The file ID alone is not enough either: a copy of the profile's volume
@@ -185,7 +185,7 @@ func within(path, profile string, id FileID) bool {
 	profile = filepath.Clean(profile)
 	for x := filepath.Clean(path); ; x = filepath.Dir(x) {
 		if x == profile {
-			entry, err := Inspect(x)
+			entry, err := inspect(x)
 			return err == nil && entry.ID == id
 		}
 		if filepath.Dir(x) == x {

@@ -162,6 +162,12 @@ func TestMovableAncestor_JudgesTheFoldersThatReallyHoldTheDirectory(t *testing.T
 	if want := " lets group and others rename the folders in it"; err != nil || !strings.Contains(got.Problem, " is really ") || !strings.Contains(got.Problem, want) {
 		t.Errorf("MovableAncestor = %+v, %v; want it to name the folder that really holds the directory, which%s", got, err, want)
 	}
+
+	// No folder is trusted by a relative name, here that of the target.
+	t.Chdir(shared)
+	if got, err := fsperm.MovableAncestor(filepath.Join(link, "loadline"), "real"); err != nil || got.Problem == "" {
+		t.Errorf("MovableAncestor with a relative top = %+v, %v; want a folder above it refused", got, err)
+	}
 }
 
 // A folder above the data directory that the user cannot reach, because a

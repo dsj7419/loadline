@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // An access list can hold generic rights, which Windows turns into what they
@@ -45,13 +46,13 @@ func TestFileRights_CountsGenericRightsAsWhatTheyStandFor(t *testing.T) {
 // path.
 func ownedBySID(t *testing.T, path string, sid *windows.SID) {
 	t.Helper()
-	owned, err := resolved(path)
+	owned, err := Resolved(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	previous := ownerOf
 	ownerOf = func(p string) (*windows.SID, error) {
-		if asked, err := resolved(p); err == nil && samePath(asked, owned) {
+		if asked, err := Resolved(p); err == nil && samePath(asked, owned) {
 			return sid, nil
 		}
 		return previous(p)
@@ -287,6 +288,47 @@ func TestMovableAncestor_NamesAFolderThatReallyHoldsTheDirectory(t *testing.T) {
 	if err != nil || got != want {
 		t.Errorf("MovableAncestor = %+v, %v;\nwant %+v", got, err, want)
 	}
+
+	t.Run("no folder is trusted by a relative name, here that of the target", func(t *testing.T) {
+		// Without a top, the folders above the temporary one are judged too.
+		if got, err := MovableAncestor(dir, ""); err != nil || got != want {
+			skiptest.OutsideCI(t, "a folder above %s is refused first (%+v, %v), so the test proves nothing", top, got, err)
+		}
+		t.Chdir(holder)
+
+		got, err := MovableAncestor(dir, "Local")
+
+		if err != nil || got != want {
+			t.Errorf("MovableAncestor = %+v, %v;\nwant %+v", got, err, want)
+		}
+	})
+}
+
+// filepath.Abs takes the separator off the end of a path, but on Windows not a
+// blank before it. Made absolute again, the path loses the blank too and names
+// the folder beside this one. Without the separator it loses the blank the
+// first time.
+func TestMovableAncestor_DoesNotMakeThePathAbsoluteTwice(t *testing.T) {
+	top := t.TempDir()
+	if err := Private(top); err != nil {
+		t.Fatal(err)
+	}
+	holder, beside := filepath.Join(top, "real"), filepath.Join(top, "loadline")
+	target := filepath.Join(holder, "Local")
+	for _, folder := range []string{target, beside} {
+		if err := MkdirAll(folder); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fspermtest.Grant(t, holder, fileDeleteChild, windows.NO_INHERITANCE)
+	link := `\\?\` + beside + " "
+	fspermtest.Junction(t, link, target)
+
+	got, err := MovableAncestor(link+`\`, `\\?\`+top)
+
+	if want := mustFinalPath(t, holder); err != nil || got.Folder != want {
+		t.Errorf("MovableAncestor = %+v, %v; want %s refused, which holds the junction's target", got, err, want)
+	}
 }
 
 // A junction whose name differs from the folder it leads to only in letters
@@ -415,9 +457,9 @@ func TestNoDriveLetter(t *testing.T) {
 // found by a name Loadline judges, so it is refused, in words that say why
 // and where to put it instead.
 func TestMovableAncestor_SaysWhenTheVolumeHasNoDriveLetter(t *testing.T) {
-	previous := finalPath
-	finalPath = func(path string) (string, error) { return "", fmt.Errorf("resolve %s: %w", path, ErrNoDriveLetter) }
-	t.Cleanup(func() { finalPath = previous })
+	previous := resolve
+	resolve = func(path string) (string, error) { return "", fmt.Errorf("resolve %s: %w", path, ErrNoDriveLetter) }
+	t.Cleanup(func() { resolve = previous })
 	top := t.TempDir()
 	dir := filepath.Join(top, "loadline")
 
