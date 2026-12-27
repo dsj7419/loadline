@@ -70,6 +70,16 @@ func TestSettingsFiles_TakesEachConfigDirOnceHoweverSpelled(t *testing.T) {
 				want: []string{settingsIn(acme)},
 			},
 			row{
+				name: "blank and separator at the end",
+				dirs: []string{acme + ` \`},
+				want: []string{settingsIn(acme)},
+			},
+			row{
+				name: "dots and blanks at the end",
+				dirs: []string{acme, acme + " ", acme + ".", acme + `. \`, acme + ` \. \`},
+				want: []string{settingsIn(acme)},
+			},
+			row{
 				name: "first spelling names the file",
 				dirs: []string{strings.ToUpper(acme), acme},
 				want: []string{settingsIn(strings.ToUpper(acme))},

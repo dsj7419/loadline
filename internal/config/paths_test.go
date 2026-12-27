@@ -2,9 +2,11 @@ package config_test
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -83,14 +85,67 @@ func TestDefaultPaths_LoadlineHomeIsCleaned(t *testing.T) {
 }
 
 func TestDefaultPaths_RelativeLoadlineHomeIsRejected(t *testing.T) {
-	t.Setenv("LOADLINE_HOME", filepath.Join("relative", "home"))
+	for _, home := range []string{filepath.Join("relative", "home"), "x "} {
+		t.Setenv("LOADLINE_HOME", home)
 
-	_, err := config.DefaultPaths()
-	if err == nil {
-		t.Fatal("DefaultPaths accepted a relative LOADLINE_HOME")
+		_, err := config.DefaultPaths()
+		if err == nil {
+			t.Fatalf("DefaultPaths accepted the relative LOADLINE_HOME %q", home)
+		}
+		if want := fmt.Sprintf("LOADLINE_HOME must be an absolute path, got %q", home); err.Error() != want {
+			t.Errorf("DefaultPaths = %q, want %q", err, want)
+		}
 	}
-	if !strings.Contains(err.Error(), "LOADLINE_HOME") {
-		t.Errorf("error %q does not name LOADLINE_HOME", err)
+}
+
+// Windows drops a blank at the end of a path, but keeps it before a name that
+// is joined to the path, and those are two folders.
+func TestDefaultPaths_LoadlineHomeIsTheFolderItsFilesAreIn(t *testing.T) {
+	type row struct{ name, home, want string }
+	rows := []row{
+		{"blank at the end", "/srv/acme/x ", "/srv/acme/x "},
+		{"blank and separator", "/srv/acme/x /", "/srv/acme/x "},
+		{"dots and blank", "/srv/acme/x.. ", "/srv/acme/x.. "},
+	}
+	if runtime.GOOS == "windows" {
+		rows = []row{
+			{"blank at the end", `D:\work\x `, `D:\work\x`},
+			{"dot", `D:\work\x.`, `D:\work\x`},
+			{"two dots", `D:\work\x..`, `D:\work\x`},
+			{"dot and blank", `D:\work\x. `, `D:\work\x`},
+			{"blank and dot", `D:\work\x .`, `D:\work\x`},
+			{"blank and separator", `D:\work\x \`, `D:\work\x`},
+			{"dot, blank and separator", `D:\work\x. \`, `D:\work\x`},
+			{"blank before a dot segment", `D:\work\x \. \`, `D:\work\x`},
+			{"extended-length path", `\\?\D:\work\x `, `\\?\D:\work\x`},
+			{"blank on a folder above", `D:\work \x`, `D:\work \x`},
+			{"dot and blank on a folder above", `D:\work. \x`, `D:\work. \x`},
+			{"dot on a folder above", `D:\work.\x`, `D:\work\x`},
+		}
+	}
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LOADLINE_HOME", tc.home)
+
+			paths, err := config.DefaultPaths()
+			if err != nil {
+				t.Fatalf("DefaultPaths: %v", err)
+			}
+
+			if paths.DataDir != tc.want {
+				t.Errorf("DataDir = %q, want %q", paths.DataDir, tc.want)
+			}
+			fields := reflect.ValueOf(paths)
+			for i := range fields.NumField() {
+				name, path := fields.Type().Field(i).Name, fields.Field(i).String()
+				if name != "DataDir" && filepath.Dir(path) != tc.want {
+					t.Errorf("%s = %q, want it in %q", name, path, tc.want)
+				}
+				if abs, err := filepath.Abs(path); err != nil || abs != path {
+					t.Errorf("filepath.Abs(%s) = %q, %v; want it left as it is, %q", name, abs, err, path)
+				}
+			}
+		})
 	}
 }
 
