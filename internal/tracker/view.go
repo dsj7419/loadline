@@ -288,7 +288,7 @@ func (t *Tracker) buildView(now time.Time) View {
 		Accounts:    make([]domain.Account, 0, len(dirs)),
 		Projections: make(map[domain.ConfigDir]domain.WindowProjections, len(dirs)),
 		SpendToday:  make(map[domain.ConfigDir]float64, len(dirs)),
-		Budgets:     t.cfg.Budgets,
+		Budgets:     make(map[domain.ConfigDir]float64, len(dirs)),
 		Credits:     make(map[domain.ConfigDir]domain.CreditEstimate, len(dirs)),
 	}
 	for _, dir := range dirs {
@@ -302,7 +302,7 @@ func (t *Tracker) buildView(now time.Time) View {
 		view := t.accountView(account, projections, spend, now)
 		// Usage credits are a subscription's; no other account has them.
 		if account.Auth == domain.AuthSubscription {
-			credits, show := entry.creditEstimate(t.cfg.Credits[dir], now)
+			credits, show := entry.creditEstimate(t.cfg.Accounts[dir].Credits, now)
 			if show {
 				view.Credits = creditsView(credits, t.cfg.CreditDays)
 			}
@@ -313,6 +313,7 @@ func (t *Tracker) buildView(now time.Time) View {
 		alerting.Accounts = append(alerting.Accounts, account)
 		alerting.Projections[dir] = projections
 		alerting.SpendToday[dir] = spend.spendTodayUSD
+		alerting.Budgets[dir] = t.cfg.Accounts[dir].BudgetUSD
 	}
 
 	shares := domain.Shares(t.usage.spend, now, t.cfg.ShareWindow)
@@ -341,7 +342,7 @@ func (t *Tracker) buildView(now time.Time) View {
 // was given, else its email's local part, else its directory's name.
 func (t *Tracker) label(a domain.Account) string {
 	local, _, _ := strings.Cut(a.Email, "@")
-	return cmp.Or(t.cfg.Labels[a.Dir], a.Label, local, filepath.Base(string(a.Dir)))
+	return cmp.Or(t.cfg.Accounts[a.Dir].Label, a.Label, local, filepath.Base(string(a.Dir)))
 }
 
 // accountLabel is the label of dir's account, which need not be listed yet: a
@@ -356,7 +357,7 @@ func (t *Tracker) accountLabel(dir domain.ConfigDir) string {
 // plan is the account's plan as shown: the one configured for it, else the
 // one it reported.
 func (t *Tracker) plan(a domain.Account) string {
-	return cmp.Or(t.cfg.Plans[a.Dir], a.Plan)
+	return cmp.Or(t.cfg.Accounts[a.Dir].Plan, a.Plan)
 }
 
 // shownSessions returns the sessions the view lists at now, in its order: by
@@ -387,7 +388,7 @@ func (t *Tracker) accountView(a domain.Account, p domain.WindowProjections, spen
 	return AccountView{
 		Dir:           a.Dir,
 		Label:         a.Label,
-		Purpose:       t.cfg.Purposes[a.Dir],
+		Purpose:       t.cfg.Accounts[a.Dir].Purpose,
 		Email:         a.Email,
 		Plan:          t.plan(a),
 		Auth:          a.Auth,
@@ -396,7 +397,7 @@ func (t *Tracker) accountView(a domain.Account, p domain.WindowProjections, spen
 		SpendTodayUSD: spend.spendTodayUSD,
 		SpendWeekUSD:  spend.spendWeekUSD,
 		SpendMonthUSD: spend.spendMonthUSD,
-		BudgetUSD:     t.cfg.Budgets[a.Dir],
+		BudgetUSD:     t.cfg.Accounts[a.Dir].BudgetUSD,
 		Models:        spend.today.totals(),
 		ModelsWeek:    spend.week.totals(),
 	}

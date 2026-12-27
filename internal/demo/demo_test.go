@@ -33,10 +33,7 @@ func seeded(t *testing.T, at time.Time) tracker.View {
 		t.Fatalf("build the demo project map: %v", err)
 	}
 	tr := tracker.New(func() time.Time { return at }, tracker.Config{
-		Plans:    demo.Plans(),
-		Budgets:  demo.Budgets(),
-		Credits:  demo.Credits(at),
-		Purposes: demo.Purposes(),
+		Accounts: demo.AccountConfigs(at),
 		Projects: projects,
 		Alerts:   alertConfig,
 		Location: at.Location(),
@@ -110,12 +107,12 @@ func TestScenario_Deterministic(t *testing.T) {
 func TestScenario_ShowsEveryNewField(t *testing.T) {
 	v := seeded(t, now)
 
-	purposes := demo.Purposes()
-	if len(purposes) != len(v.Accounts) {
-		t.Fatalf("the demo names %d purposes for %d accounts", len(purposes), len(v.Accounts))
+	configs := demo.AccountConfigs(now)
+	if len(configs) != len(v.Accounts) {
+		t.Fatalf("the demo names %d purposes for %d accounts", len(configs), len(v.Accounts))
 	}
 	for _, a := range v.Accounts {
-		if want := purposes[a.Dir]; a.Purpose != want || want == "" {
+		if want := configs[a.Dir].Purpose; a.Purpose != want || want == "" {
 			t.Errorf("account %s shows the purpose %q, want %q", a.Label, a.Purpose, want)
 		}
 	}
@@ -245,8 +242,14 @@ func TestScenario_PlansAreReportedOrConfigured(t *testing.T) {
 	if want := map[string]string{"Main": maxTier, "B": maxTier, "API": ""}; !maps.Equal(reported, want) {
 		t.Errorf("the scenario's accounts report the plans %v, want %v", reported, want)
 	}
-	if want := map[domain.ConfigDir]string{dirs["Main"]: "Ultra"}; !maps.Equal(demo.Plans(), want) {
-		t.Errorf("the demo's config names the plans %v, want %v", demo.Plans(), want)
+	named := make(map[domain.ConfigDir]string)
+	for dir, account := range demo.AccountConfigs(now) {
+		if account.Plan != "" {
+			named[dir] = account.Plan
+		}
+	}
+	if want := map[domain.ConfigDir]string{dirs["Main"]: "Ultra"}; !maps.Equal(named, want) {
+		t.Errorf("the demo's config names the plans %v, want %v", named, want)
 	}
 	if main := accountByLabel(t, seeded(t, now), "Main"); main.Plan != "Ultra" {
 		t.Errorf("Main shows the plan %q, want Ultra", main.Plan)

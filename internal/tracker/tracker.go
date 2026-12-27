@@ -37,13 +37,9 @@ type Clock func() time.Time
 
 // Config holds what the tracker needs to know beyond the events.
 type Config struct {
-	// Labels and Budgets are keyed by normalized config dir. A budget is in
-	// US dollars a day.
-	Labels  map[domain.ConfigDir]string
-	Budgets map[domain.ConfigDir]float64
-	// Purposes say what each account is for, in the user's words, keyed by
-	// normalized config dir.
-	Purposes map[domain.ConfigDir]string
+	// Accounts is what the config says of each account, keyed by normalized
+	// config dir.
+	Accounts map[domain.ConfigDir]domain.AccountConfig
 	// Projects says which account a project folder belongs to. The view shows
 	// that beside each session, and nothing else depends on it. Nil assigns
 	// no folder.
@@ -55,14 +51,6 @@ type Config struct {
 	// a goroutine of its own, and not again for a folder while a call for it is
 	// under way. Nil leaves it at the reported paths.
 	PhysicalPath func(path string) (string, error)
-	// Plans are the plan names the owner gave accounts, keyed by normalized
-	// config dir. The view shows one in place of the plan its account
-	// reports; everything else, the history included, keeps the reported
-	// plan.
-	Plans map[domain.ConfigDir]string
-	// Credits are the usage credits the owner recorded for each account,
-	// keyed by normalized config dir.
-	Credits map[domain.ConfigDir][]domain.CreditGrant
 	// CreditDays is how many days back credit estimates count spend. The
 	// server sets it to the days its history keeps, so a tracker restored
 	// from the history counts what one that ran on does. It is at most 30,
@@ -147,9 +135,13 @@ func New(clock Clock, cfg Config, rec Recorder) *Tracker {
 	if rec == nil {
 		rec = NopRecorder{}
 	}
-	cfg.Labels, cfg.Budgets, cfg.Plans = maps.Clone(cfg.Labels), maps.Clone(cfg.Budgets), maps.Clone(cfg.Plans)
-	cfg.Purposes = maps.Clone(cfg.Purposes)
-	cfg.Credits = cloneGrants(cfg.Credits)
+	// Views read these under the tracker's own lock, so it shares neither the
+	// map nor a slice in it with the caller.
+	cfg.Accounts = maps.Clone(cfg.Accounts)
+	for dir, account := range cfg.Accounts {
+		account.Credits = slices.Clone(account.Credits)
+		cfg.Accounts[dir] = account
+	}
 	if cfg.ShareWindow <= 0 {
 		cfg.ShareWindow = defaultShareWindow
 	}

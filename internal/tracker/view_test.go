@@ -57,11 +57,11 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 	minutes := func(m float64) time.Time { return now.Add(time.Duration(m * float64(time.Minute))) }
 	ticker := &fakeTicker{}
 	tr := tracker.New(func() time.Time { return now }, tracker.Config{
-		Labels:   map[domain.ConfigDir]string{dirA: "Main"},
-		Purposes: map[domain.ConfigDir]string{dirA: "Client work", dirB: "Open source"},
+		Accounts: map[domain.ConfigDir]domain.AccountConfig{
+			dirA: {Label: "Main", Purpose: "Client work", Credits: []domain.CreditGrant{{USD: 5, AddedAt: now.AddDate(0, 0, -3)}}},
+			dirB: {Purpose: "Open source", BudgetUSD: 5},
+		},
 		Projects: assigning(t, "//files/shared/**", dirA),
-		Budgets:  map[domain.ConfigDir]float64{dirB: 5},
-		Credits:  map[domain.ConfigDir][]domain.CreditGrant{dirA: {{USD: 5, AddedAt: now.AddDate(0, 0, -3)}}},
 		Alerts:   defaultAlerts,
 		Location: testZone,
 		Ticker:   ticker,

@@ -1130,7 +1130,8 @@ func TestServe_LabelsAndBudgetsComeFromTheConfig(t *testing.T) {
 }
 
 // The plan the config names for an account replaces the tier claude reports
-// for it, and no other account's.
+// for it, and no other account's. It is only shown: the history keeps the
+// reported tier, beside the label the config gives.
 func TestServe_PlanComesFromTheConfig(t *testing.T) {
 	f := newServeFixture(t)
 	b := f.dir(".claude-b")
@@ -1138,7 +1139,7 @@ func TestServe_PlanComesFromTheConfig(t *testing.T) {
 	const maxTier = `{"loggedIn":true,"authMethod":"claude.ai","email":"dev@example.com","subscriptionType":"max","planTier":"max_20x"}`
 	f.claude.auth[b], f.claude.auth[f.defaultDir()] = maxTier, maxTier
 	f.writeConfig(`{"accounts":[{"configDir":"~/.claude-b","label":"B","plan":"Ultra"}]}`)
-	f.start()
+	r := f.start()
 
 	waitFor(t, "both accounts probed", func() bool {
 		view := f.snapshot()
@@ -1151,6 +1152,17 @@ func TestServe_PlanComesFromTheConfig(t *testing.T) {
 		if a, _ := accountByDir(view, dir); a.Plan != want {
 			t.Errorf("account %s shows the plan %q, want %q", dir, a.Plan, want)
 		}
+	}
+
+	r.stop(t)
+	kept, _, err := f.openHistory().Load(t.Context(), time.Time{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !slices.ContainsFunc(kept.Accounts, func(a domain.Account) bool {
+		return a.Dir == b && a.Label == "B" && a.Plan == "Max 20x"
+	}) {
+		t.Errorf("the history keeps %+v, want %s labeled B on the reported Max 20x", kept.Accounts, b)
 	}
 }
 

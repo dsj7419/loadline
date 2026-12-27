@@ -234,7 +234,7 @@ func TestTracker_ARestoredWindowIsJudgedAsOfItsObservation(t *testing.T) {
 // Only the readings taken are recorded, so the spans a restart rebuilds from
 // the samples are those the tracker held.
 func TestTracker_RecordsOnlyTheReadingsItTakes(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	for sec := 0; sec < 300; sec += 5 {
 		h.clock.Set(at(sec))
 		h.tr.Apply(withWindows(statusLine(sec, s1), nil, window(100, weekResets)))
@@ -575,7 +575,7 @@ func TestTracker_AfterARestartFreshnessIsUnknownUntilTheNextResponse(t *testing.
 // credits for a restart too, and an idle session's older reading at the
 // limit opens no new one.
 func TestTracker_AResetThatKeepsItsResetTimeEndsTheStretchOnCredits(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	busy, idle := s1, s2
 	h.tr.RecordAPI(request(at(0), idle, "Opus 5.5", 0))
 	shownWeekly(h, weeklyFrom(1, idle, 100))
@@ -633,7 +633,7 @@ func onAccountB(st domain.Status) domain.Status {
 // older 97%. Neither B's responses nor the resumed process's API time say
 // anything of how fresh the old process's reading of A is.
 func TestTracker_AResumeOnAnotherAccountDoesNotFlipTheFirstAccount(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts}, dirA, dirB)
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts}, dirA, dirB)
 	moved, busyA := s1, s3
 	h.tr.RecordAPI(request(at(0), moved, "Opus 5.5", 0.1))
 	shownWeekly(h, withAPITime(weeklyFrom(1, moved, 97), 50_000))
@@ -672,7 +672,7 @@ func TestTracker_AResumeOnAnotherAccountDoesNotFlipTheFirstAccount(t *testing.T)
 // resumed one's: only the resumed process's calls, which are on B, could make
 // the old process's reading of A look fresh, and they must not.
 func TestTracker_AResumedProcesssCallsDoNotFreshenTheOldOnesReading(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts}, dirA, dirB)
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts}, dirA, dirB)
 	moved, busyA := s1, s3
 	h.tr.RecordAPI(request(at(0), moved, "Opus 5.5", 0.1))
 	shownWeekly(h, withAPITime(weeklyFrom(1, moved, 97), 500))
@@ -936,7 +936,7 @@ func TestTracker_AStartOfNoNewProcessForgetsNothing(t *testing.T) {
 // waiting were made on B and must not freshen the old process's older
 // reading of A.
 func TestTracker_AnEndedResumeLeavesItsCallsOffTheOldProcesssAccount(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts}, dirA, dirB)
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts}, dirA, dirB)
 	moved, busyA := s1, s3
 	onB := func(st domain.Status) domain.Status {
 		st.Dir = dirB

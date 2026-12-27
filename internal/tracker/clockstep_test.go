@@ -286,7 +286,7 @@ func TestTracker_ClockSetBackMovesACallNoLineHasPlaced(t *testing.T) {
 // stamped by the clock before the step. The busy session's calls after the
 // step came later, so its readings are the fresher ones.
 func TestTracker_ACallStampedBeforeTheStepDoesNotFreshenItsSessionForHours(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	busy, idle := s1, s2
 	h.clock.Set(at(7000))
 	h.tr.RecordAPI(request(at(7000), idle, "Opus 5.5", 0.1))
@@ -326,7 +326,7 @@ func TestTracker_ACallStampedBeforeTheStepDoesNotFreshenItsSessionForHours(t *te
 // as a poll stamped before it is, so it cannot keep the idle session ahead of
 // the busy one's responses after the step.
 func TestTracker_ACallStampedBeforeTheStepIsDatedAtTheStep(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	busy, idle := s1, s2
 	h.clock.Set(at(7000))
 	h.tr.RecordAPI(request(at(7000), idle, "Opus 5.5", 0.1))

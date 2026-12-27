@@ -40,30 +40,17 @@ var (
 	haiku  = model{id: "claude-haiku-5-5", name: "Haiku 5.5", tokensPerUSD: 15}
 )
 
-// Plans returns the plan name the scenario's config gives each account that
-// has one: Main reports the Max 20x tier, and its owner calls it Ultra.
-func Plans() map[domain.ConfigDir]string {
-	return map[domain.ConfigDir]string{dirMain: "Ultra"}
-}
-
-// Budgets returns the daily budget, in US dollars, of each scenario account
-// that has one.
-func Budgets() map[domain.ConfigDir]float64 {
-	return map[domain.ConfigDir]float64{dirAPI: 25}
-}
-
-// Credits returns the usage credits recorded for each scenario account that
-// has some, as of now: Main's $20, added two days before.
-func Credits(now time.Time) map[domain.ConfigDir][]domain.CreditGrant {
-	return map[domain.ConfigDir][]domain.CreditGrant{dirMain: {{USD: 20, AddedAt: now.AddDate(0, 0, -2)}}}
-}
-
-// Purposes returns what each scenario account is for, in the owner's words.
-func Purposes() map[domain.ConfigDir]string {
-	return map[domain.ConfigDir]string{
-		dirMain: "Personal projects",
-		dirB:    "Client work",
-		dirAPI:  "Batch jobs",
+// AccountConfigs returns what the scenario's config says of its accounts as of
+// now. Main reports the Max 20x tier, and its owner calls it Ultra.
+func AccountConfigs(now time.Time) map[domain.ConfigDir]domain.AccountConfig {
+	return map[domain.ConfigDir]domain.AccountConfig{
+		dirMain: {
+			Purpose: "Personal projects",
+			Plan:    "Ultra",
+			Credits: []domain.CreditGrant{{USD: 20, AddedAt: now.AddDate(0, 0, -2)}},
+		},
+		dirB:   {Purpose: "Client work"},
+		dirAPI: {Purpose: "Batch jobs", BudgetUSD: 25},
 	}
 }
 
@@ -85,8 +72,8 @@ func projectEntry(folder string, dir domain.ConfigDir) projectmap.Entry {
 // Scenario returns the scenario's accounts, session events and model calls as
 // of now, each list in time order. It is deterministic: the same now gives the
 // same scenario. Seed a tracker with SetAccount for each account, then Apply
-// each event, then RecordAPI each call. Plans, Budgets and Credits hold what
-// the scenario's config says of these accounts.
+// each event, then RecordAPI each call. AccountConfigs holds what the
+// scenario's config says of these accounts.
 //
 // Main is the subscription its config calls Ultra; it reached its weekly
 // limit 18 minutes ago, well before the week resets, and has worked on its

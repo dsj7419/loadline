@@ -156,7 +156,7 @@ func newHarness() *harness {
 	h.prober = &accounts.Prober{
 		Status:    h.auth.status,
 		Set:       h.log.record,
-		Labels:    map[domain.ConfigDir]string{dirA: "Main"},
+		Label:     func(dir domain.ConfigDir) string { return map[domain.ConfigDir]string{dirA: "Main"}[dir] },
 		Every:     every,
 		Clock:     h.clock.Now,
 		AfterFunc: h.clock.AfterFunc,

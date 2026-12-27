@@ -23,12 +23,12 @@ func TestTracker_AccountOrderIgnoresUsage(t *testing.T) {
 	}
 
 	problems := orderProblems(func(readings map[string]reading) []string {
-		cfg := tracker.Config{Location: time.UTC, Credits: map[domain.ConfigDir][]domain.CreditGrant{}}
+		cfg := tracker.Config{Location: time.UTC, Accounts: map[domain.ConfigDir]domain.AccountConfig{}}
 		state := tracker.Restored{Samples: map[domain.ConfigDir]domain.WindowSamples{}}
 		for _, name := range []string{"c", "a", "b"} {
 			dir, used := domain.ConfigDir(name), readings[name]
 			fiveHour, sevenDay := window(used.fiveHourPct, domain.FiveHourLength), window(used.weeklyPct, domain.SevenDayLength)
-			cfg.Credits[dir] = []domain.CreditGrant{{USD: used.creditsUSD, AddedAt: now.Add(-time.Hour)}}
+			cfg.Accounts[dir] = domain.AccountConfig{Credits: []domain.CreditGrant{{USD: used.creditsUSD, AddedAt: now.Add(-time.Hour)}}}
 			state.Accounts = append(state.Accounts, domain.Account{
 				Dir: dir, Auth: domain.AuthSubscription, Limits: domain.Limits{FiveHour: &fiveHour, SevenDay: &sevenDay, ObservedAt: now},
 			})

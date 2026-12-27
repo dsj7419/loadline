@@ -33,7 +33,7 @@ func onThisSystem(unix, windows string) string {
 }
 
 // mainAndB are the names the config gives dirA and dirB.
-var mainAndB = map[domain.ConfigDir]string{dirA: "Main", dirB: "B"}
+var mainAndB = map[domain.ConfigDir]domain.AccountConfig{dirA: {Label: "Main"}, dirB: {Label: "B"}}
 
 // assigning returns a map with one entry, which assigns the folders pattern
 // matches to account.
@@ -76,10 +76,10 @@ func (h *harness) assertAssigned(when string, id domain.SessionID, want assignme
 }
 
 func TestView_PurposeOnAccounts(t *testing.T) {
-	purposes := map[domain.ConfigDir]string{dirA: "Client work", dirC: "Nightly jobs"}
-	h := newHarness(t, tracker.Config{Purposes: purposes})
+	accounts := map[domain.ConfigDir]domain.AccountConfig{dirA: {Purpose: "Client work"}, dirC: {Purpose: "Nightly jobs"}}
+	h := newHarness(t, tracker.Config{Accounts: accounts})
 	// The tracker reads its config under its own lock, so it keeps a copy.
-	purposes[dirA] = "changed later"
+	accounts[dirA] = domain.AccountConfig{Purpose: "changed later"}
 	h.tr.AddAccounts([]domain.ConfigDir{dirA, dirB, dirC})
 
 	for dir, want := range map[domain.ConfigDir]string{dirA: "Client work", dirB: "", dirC: "Nightly jobs"} {
@@ -90,7 +90,7 @@ func TestView_PurposeOnAccounts(t *testing.T) {
 }
 
 func TestView_AssignmentOnSessions(t *testing.T) {
-	h := newHarness(t, tracker.Config{Labels: mainAndB, Projects: assigning(t, acme, dirA)})
+	h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: assigning(t, acme, dirA)})
 	h.tr.Apply(inFolder(statusLine(0, s1), dirA, harborAPI))
 	h.tr.Apply(inFolder(statusLine(0, s2), dirB, harborAPI))
 	h.tr.Apply(inFolder(statusLine(0, s3), dirB, elsewhere))
@@ -108,7 +108,7 @@ func TestView_AssignmentOnSessions(t *testing.T) {
 }
 
 func TestView_WithoutAProjectMapNoSessionIsAssigned(t *testing.T) {
-	h := newHarness(t, tracker.Config{Labels: mainAndB})
+	h := newHarness(t, tracker.Config{Accounts: mainAndB})
 	h.tr.Apply(inFolder(statusLine(0, s1), dirB, harborAPI))
 	h.assertAssigned("without a map", s1, assignment{})
 }
@@ -117,7 +117,7 @@ func TestView_WithoutAProjectMapNoSessionIsAssigned(t *testing.T) {
 // probe, no poll. A session's folder is assigned to it all the same, under the
 // name the config gives it, and it is not listed for that.
 func TestView_AssignedAccountNotSeenYetHasItsConfiguredName(t *testing.T) {
-	h := newHarness(t, tracker.Config{Labels: mainAndB, Projects: assigning(t, acme, dirB)})
+	h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: assigning(t, acme, dirB)})
 	h.tr.Apply(inFolder(statusLine(0, s1), dirA, harborAPI))
 
 	h.assertAssigned("before the account is seen", s1, assignment{account: "B", by: acme, mismatch: true})
@@ -143,7 +143,7 @@ func TestView_AssignedAccountIsNamedAsInTheAccountList(t *testing.T) {
 // dirA has from its email. A session runs in another account than its folder's
 // all the same.
 func TestView_AMismatchIsBetweenAccountsNotTheirNames(t *testing.T) {
-	h := newHarness(t, tracker.Config{Labels: map[domain.ConfigDir]string{dirB: "dev"}, Projects: assigning(t, acme, dirB)})
+	h := newHarness(t, tracker.Config{Accounts: map[domain.ConfigDir]domain.AccountConfig{dirB: {Label: "dev"}}, Projects: assigning(t, acme, dirB)})
 	h.tr.SetAccount(domain.Account{Dir: dirA, Email: "dev@example.com"})
 	h.tr.Apply(inFolder(statusLine(0, s1), dirA, harborAPI))
 
@@ -160,7 +160,7 @@ func TestView_AMismatchIsBetweenAccountsNotTheirNames(t *testing.T) {
 func TestView_DoesNotAskTheMapAgain(t *testing.T) {
 	const sessions = 100
 	allocations := func(projects *projectmap.Map) float64 {
-		h := newHarness(t, tracker.Config{Labels: mainAndB, Projects: projects})
+		h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: projects})
 		for i := range sessions {
 			h.tr.Apply(inFolder(statusLine(0, domain.SessionID(fmt.Sprintf("s%d", i))), dirA, harborAPI))
 		}
@@ -222,13 +222,13 @@ func TestView_AssignmentAgreesWithStart(t *testing.T) {
 		t.Run(f.name, func(t *testing.T) {
 			var atStart assignment
 			if match, found := m.Resolve(f.start); found {
-				atStart = assignment{account: mainAndB[match.Account], by: match.Path, mismatch: match.Account != dirB}
+				atStart = assignment{account: mainAndB[match.Account].Label, by: match.Path, mismatch: match.Account != dirB}
 			}
 			if atStart.account != f.want {
 				t.Fatalf("starting in %q chooses %q, want %q", f.start, atStart.account, f.want)
 			}
 			for _, reported := range f.reported {
-				h := newHarness(t, tracker.Config{Labels: mainAndB, Projects: m})
+				h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: m})
 				h.tr.Apply(inFolder(statusLine(0, s1), dirB, reported))
 				h.assertAssigned("reported as "+reported, s1, atStart)
 				if got := h.session(s1).Project; got != reported {
@@ -245,7 +245,7 @@ func TestView_AssignmentAgreesWithStart(t *testing.T) {
 // A path that is not absolute says nothing of where the session runs, and must
 // not be read as one below the folder the server was started in.
 func TestView_ARelativeFolderBelongsToNoAccount(t *testing.T) {
-	h := newHarness(t, tracker.Config{Labels: mainAndB, Projects: assigning(t, onThisSystem("/**", "?:/**"), dirA)})
+	h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: assigning(t, onThisSystem("/**", "?:/**"), dirA)})
 	h.tr.Apply(inFolder(statusLine(0, s1), dirB, "harbor-api"))
 	h.tr.Apply(inFolder(statusLine(0, s2), dirB, elsewhere))
 
@@ -256,7 +256,7 @@ func TestView_ARelativeFolderBelongsToNoAccount(t *testing.T) {
 }
 
 func TestTracker_RestoredSessionsAreAssigned(t *testing.T) {
-	h := newHarness(t, tracker.Config{Labels: mainAndB, Projects: assigning(t, acme, dirA)})
+	h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: assigning(t, acme, dirA)})
 	matched, mismatched := restoredSession(s1, domain.StateIdle, at(-60)), restoredSession(s2, domain.StateEnded, at(-60))
 	mismatched.Dir, mismatched.EndedAt = dirB, at(-60)
 	unassigned := restoredSession(s3, domain.StateIdle, at(-60))
@@ -273,7 +273,7 @@ func TestTracker_RestoredSessionsAreAssigned(t *testing.T) {
 }
 
 func TestTracker_AssignmentFollowsAResumeOnAnotherAccount(t *testing.T) {
-	h := newHarness(t, tracker.Config{Labels: mainAndB, Projects: assigning(t, acme, dirA)})
+	h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: assigning(t, acme, dirA)})
 	matched, mismatched := assignment{account: "Main", by: acme}, assignment{account: "Main", by: acme, mismatch: true}
 	resume := func(sec int, dir domain.ConfigDir) domain.Hook {
 		h := onDir(hook(sec, s1, "SessionStart"), dir)
@@ -292,7 +292,7 @@ func TestTracker_AssignmentFollowsAResumeOnAnotherAccount(t *testing.T) {
 
 func TestTracker_AssignmentFollowsAChangedProjectDir(t *testing.T) {
 	notes := onThisSystem("/srv/notes/**", "D:/work/notes/**")
-	h := newHarness(t, tracker.Config{Labels: mainAndB, Projects: projectMap(
+	h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: projectMap(
 		t,
 		projectmap.Entry{Path: acme, Pattern: acme, Account: dirA},
 		projectmap.Entry{Path: notes, Pattern: notes, Account: dirB},
@@ -324,7 +324,7 @@ func TestTracker_AssignmentFollowsAChangedProjectDir(t *testing.T) {
 // project map, if there is one, assigns to dirA. One waits for the user.
 func twoMismatchedSessions(t *testing.T, projects *projectmap.Map) *harness {
 	t.Helper()
-	h := newHarness(t, tracker.Config{Labels: mainAndB, Alerts: defaultAlerts, Projects: projects})
+	h := newHarness(t, tracker.Config{Accounts: mainAndB, Alerts: defaultAlerts, Projects: projects})
 	h.tr.AddAccounts([]domain.ConfigDir{dirA, dirB})
 	h.tr.Apply(inFolder(statusLine(0, s1), dirB, harborAPI))
 	h.tr.Apply(inFolder(statusLine(1, s2), dirB, tideTables))
@@ -379,7 +379,7 @@ func TestView_AssignmentChangesNothingElse(t *testing.T) {
 
 // The clock being set back moves a session's times and leaves its folder.
 func TestTracker_AssignmentOutlastsTheClockBeingSetBack(t *testing.T) {
-	h := newHarness(t, tracker.Config{Labels: mainAndB, Projects: assigning(t, acme, dirA)})
+	h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: assigning(t, acme, dirA)})
 	h.tr.Apply(inFolder(statusLine(0, s1), dirB, harborAPI))
 	h.clock.Set(t0.Add(-time.Hour))
 	h.assertAssigned("an hour earlier", s1, assignment{account: "Main", by: acme, mismatch: true})

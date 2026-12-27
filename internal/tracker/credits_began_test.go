@@ -13,9 +13,9 @@ const limitReachedAt = 60
 
 // crossTheWeeklyLimit plays an account that works in s2 while s1's status line
 // reports the weekly limit reached, at limitReachedAt.
-func crossTheWeeklyLimit(t *testing.T, credits map[domain.ConfigDir][]domain.CreditGrant) *harness {
+func crossTheWeeklyLimit(t *testing.T, credits map[domain.ConfigDir]domain.AccountConfig) *harness {
 	t.Helper()
-	h := newSubscribedHarness(t, tracker.Config{Credits: credits, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: credits, Alerts: defaultAlerts})
 	h.tr.Apply(statusLine(0, s2))
 	h.tr.Apply(weekly(0, 99))
 	h.tr.Apply(weekly(limitReachedAt, 100))
@@ -74,7 +74,7 @@ func assertOnCredits(t *testing.T, h *harness, want tracker.CreditsView) {
 func TestTracker_ACallUnderWayAtTheLimitIsNotOnCredits(t *testing.T) {
 	spentNothing := onPlan(0)
 	for name, tc := range map[string]struct {
-		grants map[domain.ConfigDir][]domain.CreditGrant
+		grants map[domain.ConfigDir]domain.AccountConfig
 		want   *tracker.CreditsView
 	}{
 		"nothing recorded": {},
@@ -97,7 +97,7 @@ func TestTracker_ACallBegunAfterTheLimitIsOnCredits(t *testing.T) {
 		Days: 30, OnCreditsSince: tracker.Timestamp(at(limitReachedAt)), Active: true, Source: domain.CreditSourceUnrecorded,
 	}
 	for name, tc := range map[string]struct {
-		grants map[domain.ConfigDir][]domain.CreditGrant
+		grants map[domain.ConfigDir]domain.AccountConfig
 		want   tracker.CreditsView
 	}{
 		"nothing recorded": {nil, unrecorded},
@@ -136,7 +136,7 @@ func TestTracker_OnlyTheCallBegunAfterTheLimitIsSpentFromCredits(t *testing.T) {
 // Credits paid for a call that began on them, though the window reset before
 // it ended.
 func TestTracker_ACallBegunOnCreditsIsSpentThoughItOutlastsTheSpan(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	resets := at(100)
 	h.tr.Apply(withWindows(statusLine(0, s1), nil, window(100, resets)))
 	h.tr.Apply(statusLine(0, s2))
@@ -193,7 +193,7 @@ func TestTracker_RestoredUsageCountsByItsEarliestStart(t *testing.T) {
 		"no start, in a later minute":                    {tracker.UsageRow{Minute: at(60)}, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+			h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 			row := tc.row
 			row.Dir, row.Session, row.Model, row.CostUSD, row.Requests = dirA, s1, "Opus 5.5", 2, 1
 			h.clock.Set(at(120))
@@ -220,7 +220,7 @@ func TestTracker_RestoredUsageCountsByItsEarliestStart(t *testing.T) {
 // judged against.
 func TestTracker_ClockSetBackKeepsACallUnderWayOffCredits(t *testing.T) {
 	const hour = 3600
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	h.clock.Set(at(hour))
 	h.tr.Apply(statusLine(hour, s2))
 	h.tr.Apply(weekly(hour, 100))
@@ -249,7 +249,7 @@ func TestTracker_ACallRecordedAfterTheClockIsSetBackKeepsItsSideOfTheLimit(t *te
 		"begun after the limit":  {hour + 5, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+			h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 			h.clock.Set(at(hour))
 			h.tr.Apply(statusLine(hour, s2))
 			h.tr.Apply(weekly(hour, 100))
