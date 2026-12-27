@@ -424,16 +424,6 @@ func (f *startFixture) checkAdvised(got started, code int, advice string, reason
 	}
 }
 
-// skipButInCI skips the test on a computer that cannot run it. In CI, where
-// nobody would notice that, the test fails.
-func skipButInCI(t *testing.T, format string, args ...any) {
-	t.Helper()
-	if os.Getenv("CI") == "true" {
-		t.Fatalf(format, args...)
-	}
-	t.Skipf(format, args...)
-}
-
 // claudeStandIn returns the path of the stand-in for claude that a start is
 // meant to run. All the tests share it: each copy is as big as the test binary.
 func claudeStandIn(t *testing.T) string {

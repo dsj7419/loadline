@@ -4,6 +4,8 @@ import (
 	"os"
 	"runtime"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // Symlink makes link a symbolic link to target, a file or a folder. Windows
@@ -14,8 +16,8 @@ func Symlink(tb testing.TB, link, target string) {
 	err := os.Symlink(target, link)
 	switch {
 	case err == nil:
-	case runtime.GOOS == "windows" && os.Getenv("CI") != "true":
-		tb.Skipf("cannot create symlinks here, as Windows lets only an administrator or a developer: %v", err)
+	case runtime.GOOS == "windows":
+		skiptest.OutsideCI(tb, "cannot create symlinks here, as Windows lets only an administrator or a developer: %v", err)
 	default:
 		tb.Fatal(err)
 	}

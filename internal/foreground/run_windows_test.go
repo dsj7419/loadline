@@ -14,18 +14,8 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/fakeclaude"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
-
-// skipOutsideCI skips the test for something this PC lacks. The runners of CI,
-// which sets CI=true, have it, and there a skip would pass unseen, so there the
-// test fails.
-func skipOutsideCI(t *testing.T, format string, args ...any) {
-	t.Helper()
-	if os.Getenv("CI") == "true" {
-		t.Fatalf(format, args...)
-	}
-	t.Skipf(format, args...)
-}
 
 // runClaude runs the program at path, which is or starts the stand-in for
 // claude, with args and with env added to its environment. It returns the exit
@@ -299,7 +289,7 @@ func forEachFolderWithNoDriveLetter(t *testing.T, test func(t *testing.T, dir st
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := os.Stat(tc.dir); err != nil && strings.Contains(tc.dir, "localhost") {
-				skipOutsideCI(t, "cannot open this PC's own share: %v", err)
+				skiptest.OutsideCI(t, "cannot open this PC's own share: %v", err)
 			}
 			t.Chdir(tc.dir)
 			test(t, filepath.FromSlash(tc.dir))

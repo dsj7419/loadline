@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/fakeclaude"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // requiredShellsVar lists, with commas, the shells that must be here.
@@ -84,7 +85,7 @@ func missingShell(t *testing.T, name string, err error) {
 	if name == "zsh" && runtime.GOOS != "darwin" {
 		t.Skipf("only macOS comes with zsh: %v", err)
 	}
-	skipButInCI(t, "there is no %s: %v", name, err)
+	skiptest.OutsideCI(t, "there is no %s: %v", name, err)
 }
 
 // sealShells gives the shells folders of the fixture's own for all that they

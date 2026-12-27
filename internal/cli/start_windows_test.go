@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // asHooked is the part of a loadline that sets the event that hookVar names if
@@ -85,7 +86,7 @@ var otherNames = map[string]func(t *testing.T, folder string) string{
 		}
 		path := windows.UTF16ToString(short[:n])
 		if strings.EqualFold(filepath.Base(path), filepath.Base(folder)) {
-			skipButInCI(t, "the drive gives %s no 8.3 name", folder)
+			skiptest.OutsideCI(t, "the drive gives %s no 8.3 name", folder)
 		}
 		return path
 	},
@@ -124,7 +125,7 @@ func TestStart_InAFolderOnAShare(t *testing.T) {
 	f := newStartFixture(t)
 	share := `\\localhost\` + strings.Replace(f.work, ":", "$", 1)
 	if _, err := os.Stat(share); err != nil {
-		skipButInCI(t, "this computer does not share its drives with the user: %v", err)
+		skiptest.OutsideCI(t, "this computer does not share its drives with the user: %v", err)
 	}
 	f.configure(map[string]any{"projects": []map[string]string{project(share, "Work")}})
 
