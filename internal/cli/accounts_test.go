@@ -19,6 +19,7 @@ import (
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
@@ -315,7 +316,7 @@ func (f *accountsFixture) runIn(ctx context.Context, in io.Reader, args ...strin
 	var got result
 	var stdout, stderr bytes.Buffer
 	printed := outputtest.Of(f.t, func() {
-		got.code = cli.Run(ctx, append([]string{"accounts"}, args...), cli.IO{In: in, Out: &stdout, Err: &stderr}, cli.SealedPlatform)
+		got.code = cli.Run(ctx, append([]string{"accounts"}, args...), console.IO{In: in, Out: &stdout, Err: &stderr}, cli.SealedPlatform)
 	})
 	got.stdout, got.stderr = stdout.String(), stderr.String()
 	if printed != "" {
@@ -524,7 +525,7 @@ func TestAccountsList_PutsTheMainAccountFirstWhenConfigDoesNotListIt(t *testing.
 func TestAccountsList_FailsWhenNothingCanBeShown(t *testing.T) {
 	newAccountsFixture(t)
 	var stderr bytes.Buffer
-	code := cli.Run(t.Context(), []string{"accounts", "list"}, cli.IO{Out: failingWriter{}, Err: &stderr}, cli.SealedPlatform)
+	code := cli.Run(t.Context(), []string{"accounts", "list"}, console.IO{Out: failingWriter{}, Err: &stderr}, cli.SealedPlatform)
 	if code != 1 || stderr.Len() == 0 {
 		t.Errorf("list = %d, stderr %q; want 1, and why", code, stderr.String())
 	}

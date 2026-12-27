@@ -1,4 +1,4 @@
-package cli
+package console_test
 
 import (
 	"bytes"
@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+
+	"github.com/dsj7419/loadline/internal/console"
 )
 
 var errGone = errors.New("the terminal is gone")
@@ -37,25 +39,25 @@ func TestParseFlags_SaysHowACommandEnds(t *testing.T) {
 		portSet bool
 		stderr  string
 	}{
-		"no argument":              {nil, exitOK, true, false, ""},
-		"a flag it knows":          {[]string{"--demo"}, exitOK, true, false, ""},
-		"a flag given its default": {[]string{"--port", "0"}, exitOK, true, true, ""},
-		"help":                     {[]string{"-h"}, exitOK, false, false, usage},
-		"an unknown flag":          {[]string{"--prot", "1"}, exitUsage, false, false, "flag provided but not defined: -prot\n" + usage},
-		"an extra argument":        {[]string{"now"}, exitUsage, false, false, "loadline serve: unexpected argument \"now\"\n" + usage},
+		"no argument":              {nil, console.ExitOK, true, false, ""},
+		"a flag it knows":          {[]string{"--demo"}, console.ExitOK, true, false, ""},
+		"a flag given its default": {[]string{"--port", "0"}, console.ExitOK, true, true, ""},
+		"help":                     {[]string{"-h"}, console.ExitOK, false, false, usage},
+		"an unknown flag":          {[]string{"--prot", "1"}, console.ExitUsage, false, false, "flag provided but not defined: -prot\n" + usage},
+		"an extra argument":        {[]string{"now"}, console.ExitUsage, false, false, "loadline serve: unexpected argument \"now\"\n" + usage},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var stderr bytes.Buffer
-			flags := newFlagSet("serve", IO{Err: &stderr})
+			flags := console.NewFlagSet("serve", console.IO{Err: &stderr})
 			flags.Bool("demo", false, "show made-up sessions")
 			flags.Int("port", 0, "the port to listen on")
 
-			code, goesOn := parseFlags(flags, tt.args)
+			code, goesOn := console.ParseFlags(flags, tt.args)
 
 			if code != tt.code || goesOn != tt.goesOn {
 				t.Errorf("code %d, goes on %t; want %d, %t", code, goesOn, tt.code, tt.goesOn)
 			}
-			if got := isSet(flags, "port"); got != tt.portSet {
+			if got := console.IsSet(flags, "port"); got != tt.portSet {
 				t.Errorf("port is set: %t, want %t", got, tt.portSet)
 			}
 			if got := stderr.String(); got != tt.stderr {
@@ -87,7 +89,7 @@ func TestConfirm_TakesOnlyYAndYesForYes(t *testing.T) {
 		t.Run(fmt.Sprintf("%q", answer), func(t *testing.T) {
 			var out bytes.Buffer
 
-			yes, err := confirm(newPrinter(&out), strings.NewReader(answer), "Apply these changes?")
+			yes, err := console.Confirm(console.NewPrinter(&out), strings.NewReader(answer), "Apply these changes?")
 
 			if yes != want.yes || err != nil {
 				t.Errorf("confirm = %t, %v; want %t and no error", yes, err, want.yes)
@@ -110,7 +112,7 @@ func TestConfirm_IsNeverAYesWhenItCannotAskOrRead(t *testing.T) {
 		"the answer breaks off":        {io.Discard, io.MultiReader(strings.NewReader("yes"), iotest.ErrReader(errGone)), "read the answer: the terminal is gone"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			yes, err := confirm(newPrinter(tt.out), tt.in, "Apply these changes?")
+			yes, err := console.Confirm(console.NewPrinter(tt.out), tt.in, "Apply these changes?")
 
 			if yes || err == nil || err.Error() != tt.want {
 				t.Errorf("confirm = %t, %v; want no yes and %q", yes, err, tt.want)
@@ -122,25 +124,25 @@ func TestConfirm_IsNeverAYesWhenItCannotAskOrRead(t *testing.T) {
 // Output with a gap in it would read as if it were whole.
 func TestPrinter_StopsAtTheFirstError(t *testing.T) {
 	w := &failsAt{nth: 2}
-	out := newPrinter(w)
+	out := console.NewPrinter(w)
 	var stderr bytes.Buffer
-	stdio := IO{Err: &stderr}
+	stdio := console.IO{Err: &stderr}
 
-	out.printf("one\n")
-	if code := out.exit(stdio, exitUsage); code != exitUsage || out.err() != nil || stderr.String() != "" {
-		t.Errorf("before the error: exit = %d, err %v, stderr %q; want %d and neither", code, out.err(), stderr.String(), exitUsage)
+	out.Printf("one\n")
+	if code := out.Exit(stdio, console.ExitUsage); code != console.ExitUsage || out.Err() != nil || stderr.String() != "" {
+		t.Errorf("before the error: exit = %d, err %v, stderr %q; want %d and neither", code, out.Err(), stderr.String(), console.ExitUsage)
 	}
-	out.printf("two\n")
-	out.printf("three\n")
+	out.Printf("two\n")
+	out.Printf("three\n")
 
 	if got := w.String(); got != "one\n" {
 		t.Errorf("written %q, want nothing after the error", got)
 	}
-	if err := out.err(); !errors.Is(err, errGone) {
+	if err := out.Err(); !errors.Is(err, errGone) {
 		t.Errorf("err = %v, want %v", err, errGone)
 	}
-	if code := out.exit(stdio, exitOK); code != exitFailure {
-		t.Errorf("exit = %d, want %d", code, exitFailure)
+	if code := out.Exit(stdio, console.ExitOK); code != console.ExitFailure {
+		t.Errorf("exit = %d, want %d", code, console.ExitFailure)
 	}
 	if got, want := stderr.String(), "loadline: write output: the terminal is gone\n"; got != want {
 		t.Errorf("stderr %q, want %q", got, want)

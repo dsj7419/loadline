@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/install"
 )
 
@@ -38,7 +39,7 @@ func TestWriteEdits_SaysWhereTheBackupOfChangedSettingsIs(t *testing.T) {
 			_, _ = editor.WriteAt([]byte(`{"model": "nova"}`), 0)
 			_ = editor.Close()
 		})
-		err = writeEdits(context.Background(), newPrinter(&said), []settingsEdit{edit}, ifInterrupted{})
+		err = writeEdits(context.Background(), console.NewPrinter(&said), []settingsEdit{edit}, ifInterrupted{})
 	})
 
 	if err == nil {

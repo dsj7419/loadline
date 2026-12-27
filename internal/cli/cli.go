@@ -7,24 +7,12 @@ import (
 	"io"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 )
 
 // Version is the release version. The build stamps it with
 // -ldflags "-X github.com/dsj7419/loadline/internal/cli.Version=<version>".
 var Version = "dev"
-
-// IO carries the standard streams a command reads from and writes to.
-type IO struct {
-	In  io.Reader
-	Out io.Writer
-	Err io.Writer
-}
-
-const (
-	exitOK      = 0
-	exitFailure = 1
-	exitUsage   = 2
-)
 
 const usage = `Usage: loadline <command>
 
@@ -51,10 +39,10 @@ Commands:
 // claude's, or one that says why claude did not run. Every command takes its
 // default port, the paths of Loadline's files and the folder that the check of
 // the data directory trusts from platform, which main fixes.
-func Run(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
+func Run(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	if len(args) == 0 {
 		_, _ = io.WriteString(stdio.Err, usage)
-		return exitUsage
+		return console.ExitUsage
 	}
 
 	switch args[0] {
@@ -90,26 +78,17 @@ func Run(ctx context.Context, args []string, stdio IO, platform config.Platform)
 		return runHelp(stdio)
 	default:
 		_, _ = fmt.Fprintf(stdio.Err, "loadline: unknown command %q\n\n%s", args[0], usage)
-		return exitUsage
+		return console.ExitUsage
 	}
 }
 
 // runVersionCommand prints the version. It takes no arguments.
-func runVersionCommand(args []string, stdio IO) int {
-	if code, ok := parseFlags(newFlagSet("version", stdio), args); !ok {
+func runVersionCommand(args []string, stdio console.IO) int {
+	if code, ok := console.ParseFlags(console.NewFlagSet("version", stdio), args); !ok {
 		return code
 	}
-	return printStdout(stdio, "loadline "+Version+"\n")
+	return console.PrintStdout(stdio, "loadline "+Version+"\n")
 }
 
 // runHelp prints the usage, whatever follows help on the command line.
-func runHelp(stdio IO) int { return printStdout(stdio, usage) }
-
-// printStdout writes text to stdout and maps a failed write to exit code 1.
-func printStdout(stdio IO, text string) int {
-	if _, err := io.WriteString(stdio.Out, text); err != nil {
-		_, _ = fmt.Fprintf(stdio.Err, "loadline: write output: %v\n", err)
-		return exitFailure
-	}
-	return exitOK
-}
+func runHelp(stdio console.IO) int { return console.PrintStdout(stdio, usage) }

@@ -12,6 +12,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/console"
 )
 
 // twoConfigDirs is a sandbox with two config folders, for command to edit:
@@ -105,7 +106,7 @@ func TestEditingSettings_StopsAtAnInterruptBeforeTheNextFile(t *testing.T) {
 			var stderr bytes.Buffer
 			args := []string{tc.command, "--config-dir", first, "--config-dir", second}
 
-			code := cli.Run(ctx, args, cli.IO{In: stdin, Out: stdout, Err: &stderr}, cli.SealedPlatform)
+			code := cli.Run(ctx, args, console.IO{In: stdin, Out: stdout, Err: &stderr}, cli.SealedPlatform)
 
 			if want := inWords(tc.says, first, second, port); code != 1 || stderr.String() != want {
 				t.Errorf("%s = %d, stderr:\n%s\nwant 1 and:\n%s", tc.command, code, stderr.String(), want)

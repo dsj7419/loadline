@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/clocktest"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -49,7 +50,7 @@ func TestServerToStop_TriesAPortThatNoConnectionComesAboutTo(t *testing.T) {
 			}
 			client := forward.Client{BaseURL: wire.BaseURL(port), HTTP: connectsNever(t), HealthTimeout: time.Millisecond}
 
-			target, found, err := serverToStop(t.Context(), newPrinter(io.Discard), handoverOptions{port: port, lockPath: lockPath},
+			target, found, err := serverToStop(t.Context(), console.NewPrinter(io.Discard), handoverOptions{port: port, lockPath: lockPath},
 				client, forward.PortAnswer{IsUnclear: true})
 
 			if found != tt.found || (err != nil) != tt.taken {
@@ -160,7 +161,7 @@ func startHandOver(t *testing.T, old *stoppable) *handOverRun {
 		},
 	}
 	go func() {
-		stoppedOld, err := handOver(t.Context(), newPrinter(io.Discard), o)
+		stoppedOld, err := handOver(t.Context(), console.NewPrinter(io.Discard), o)
 		h.done <- handOverResult{stoppedOld: stoppedOld, err: err}
 	}()
 	return h

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/doctor"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
@@ -113,7 +114,7 @@ func TestDoctor_ABadConfigFailsAndTheOtherChecksUseTheFallback(t *testing.T) {
 	dir := t.TempDir()
 	var stdout, stderr bytes.Buffer
 
-	code := Run(t.Context(), []string{"doctor", "--config-dir", dir}, IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, platform)
+	code := Run(t.Context(), []string{"doctor", "--config-dir", dir}, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, platform)
 
 	url := wire.BaseURL(platform.Port)
 	want := "" +
@@ -125,7 +126,7 @@ func TestDoctor_ABadConfigFailsAndTheOtherChecksUseTheFallback(t *testing.T) {
 		"✖ binary: " + filepath.FromSlash(install.InstalledPath(home)) + " does not exist; run loadline install\n" +
 		"✖ server: no Loadline server answers at " + url + "; the next Claude Code session starts it, or run loadline serve\n" +
 		"✖ feeds: cannot be checked while the server is down\n"
-	if code != exitFailure || stdout.String() != want || stderr.Len() != 0 {
-		t.Errorf("doctor = %d, stderr %q, stdout:\n%s\nwant %d and:\n%s", code, stderr.String(), stdout.String(), exitFailure, want)
+	if code != console.ExitFailure || stdout.String() != want || stderr.Len() != 0 {
+		t.Errorf("doctor = %d, stderr %q, stdout:\n%s\nwant %d and:\n%s", code, stderr.String(), stdout.String(), console.ExitFailure, want)
 	}
 }

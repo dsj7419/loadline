@@ -25,6 +25,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/greettest"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -445,7 +446,7 @@ func TestInstall_HandsTheServerOverWhenRunAgainAfterTheSettingsChanged(t *testin
 	holdHistoryUntilGone(t, home, old)
 	starts := noStarts(t)
 	var stdout, stderr bytes.Buffer
-	code := cli.Run(t.Context(), []string{"install", "--config-dir", dir}, cli.IO{
+	code := cli.Run(t.Context(), []string{"install", "--config-dir", dir}, console.IO{
 		In:  &editingAnswer{path: filepath.Join(dir, "settings.json"), settings: `{"model": "sonnet"}`},
 		Out: &stdout,
 		Err: &stderr,

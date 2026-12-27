@@ -8,6 +8,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 )
 
 // runAccountsRemove takes an account apart from the main one: it removes the
@@ -16,7 +17,7 @@ import (
 //
 // The entry goes last. While it is there, the account is one that the next run
 // can find, and that people see.
-func runAccountsRemove(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
+func runAccountsRemove(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	flags := newChangeFlags("remove", stdio)
 	name, code, ok := flags.parse(args)
 	if !ok {
@@ -97,7 +98,7 @@ func (r accountRemoval) carryOut(ctx context.Context, report accountReport, dryR
 		report.line("Nothing left to remove for account %s.", r.layout.Name)
 		report.notes(r.Notes)
 		r.sayWhatIsLeft(report)
-		return report.exit(exitOK)
+		return report.exit(console.ExitOK)
 	}
 
 	named := nameAccount(r.entry.Label, r.layout.Name, r.entry.Purpose)
@@ -113,18 +114,18 @@ func (r accountRemoval) carryOut(ctx context.Context, report accountReport, dryR
 	r.warnOfOthers(report)
 	report.conflicts(r.Conflicts)
 	if changesFolder(r.Steps, r.layout) {
-		report.out.printf(closeSessionsLine)
+		report.out.Printf(closeSessionsLine)
 	}
 	switch {
 	case dryRun:
-		report.out.printf(dryRunLine)
+		report.out.Printf(dryRunLine)
 		if len(r.Conflicts) > 0 {
-			return report.exit(exitFailure)
+			return report.exit(console.ExitFailure)
 		}
-		return report.exit(exitOK)
+		return report.exit(console.ExitOK)
 	case len(r.Steps) == 0 && !r.editsConfig():
-		report.out.printf(unchangedLine)
-		return report.exit(exitFailure)
+		report.out.Printf(unchangedLine)
+		return report.exit(console.ExitFailure)
 	}
 	if code, ok := report.agreed(ctx, "Remove these?", yes); !ok {
 		return code
@@ -148,18 +149,18 @@ func (r accountRemoval) apply(ctx context.Context, report accountReport, hasFold
 			stays = nameAccount(r.entry.Label, r.layout.Name, "") + " stays in " + r.accounts.file
 		}
 		report.say("%s until that is put right", stays)
-		return report.exit(exitFailure)
+		return report.exit(console.ExitFailure)
 	}
 	if r.listed {
 		if err := r.accounts.replace(ctx, r.edited); err != nil {
 			return report.endedBy(nil, err, "the account shares nothing any more, but is still entered in "+r.accounts.file)
 		}
-		report.out.printf(configReadLine)
+		report.out.Printf(configReadLine)
 	}
 	if hasFolder {
 		r.sayWhatIsLeft(report)
 	}
-	return report.exit(exitOK)
+	return report.exit(console.ExitOK)
 }
 
 // warnOfOthers tells of the accounts that reach something through this one's

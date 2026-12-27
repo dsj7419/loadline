@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -86,10 +87,10 @@ var errTapHelp = errors.New("help requested")
 // read, as an install by a newer version might write, must never blank the
 // status line: the tap then does what it does with none, and says on stderr
 // what was wrong once the status line has its output.
-func runTapCommand(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
+func runTapCommand(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	mode, argsErr := parseTapArgs(args)
 	if errors.Is(argsErr, errTapHelp) {
-		return printStdout(stdio, tapUsage)
+		return console.PrintStdout(stdio, tapUsage)
 	}
 	code := runTap(ctx, mode, stdio, platform)
 	if argsErr != nil {
@@ -99,7 +100,7 @@ func runTapCommand(ctx context.Context, args []string, stdio IO, platform config
 }
 
 // runTap runs the tap in mode for this process.
-func runTap(ctx context.Context, mode TapMode, stdio IO, platform config.Platform) int {
+func runTap(ctx context.Context, mode TapMode, stdio console.IO, platform config.Platform) int {
 	mode.Stderr = stdio.Err
 	// A status line whose reader has gone would otherwise end the tap at the
 	// echo, by SIGPIPE, before it forwards anything. With the signal
@@ -198,7 +199,7 @@ func RunTap(ctx context.Context, in io.Reader, out io.Writer, env Env, paths con
 		status, decoded = decodeStatusInput(head, complete)
 	}
 
-	code := exitOK
+	code := console.ExitOK
 	var writeErr error
 	switch {
 	case mode.Run != "":
@@ -212,8 +213,8 @@ func RunTap(ctx context.Context, in io.Reader, out io.Writer, env Env, paths con
 		_ = file.Close()
 	}
 	failed := readErr != nil || (writeErr != nil && !isReaderGone(writeErr))
-	if failed && code == exitOK {
-		code = exitFailure
+	if failed && code == console.ExitOK {
+		code = console.ExitFailure
 	}
 
 	if !printing {
@@ -270,7 +271,7 @@ func runStatusLine(ctx context.Context, command string, stdin io.Reader, stdout,
 	cmd.Stderr = stderr
 	err := cmd.Run()
 	if err == nil {
-		return exitOK
+		return console.ExitOK
 	}
 	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() > 0 {
 		return exitErr.ExitCode()
@@ -278,7 +279,7 @@ func runStatusLine(ctx context.Context, command string, stdin io.Reader, stdout,
 	if stderr != nil {
 		_, _ = fmt.Fprintf(stderr, "loadline tap: run the status line: %v\n", err)
 	}
-	return exitFailure
+	return console.ExitFailure
 }
 
 // forwardStatus posts the allowlisted fields of a status-line input to the

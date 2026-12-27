@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -22,7 +23,7 @@ import (
 func runStatus(t *testing.T) result {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	code := cli.RunStatus(t.Context(), cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
+	code := cli.RunStatus(t.Context(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 
@@ -222,7 +223,7 @@ func TestStatus_SaysNothingOfAServerItDidNotWaitFor(t *testing.T) {
 	cancel()
 	var stdout, stderr bytes.Buffer
 
-	code := cli.RunStatus(ctx, cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
+	code := cli.RunStatus(ctx, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
 
 	if code != 1 || !strings.Contains(stderr.String(), context.Canceled.Error()) || strings.Contains(stderr.String(), "did not answer") {
 		t.Errorf("status = %d, stderr %q; want 1, and that it was canceled alone", code, stderr.String())

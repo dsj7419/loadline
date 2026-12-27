@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -116,7 +117,7 @@ func runRealServeInBackground(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_ = cli.RunServe(ctx, []string{"--no-open"}, cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
+		_ = cli.RunServe(ctx, []string{"--no-open"}, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -865,7 +866,7 @@ func TestTokenRotate_PrintsLeftBehindFilesWhenStdoutFails(t *testing.T) {
 	writeSettings(t, dir, `{"model":"opus"}`) // foreign: rotate leaves it behind
 
 	var stderr bytes.Buffer
-	code := cli.Run(context.Background(), []string{"token", "rotate", "--config-dir", dir}, cli.IO{
+	code := cli.Run(context.Background(), []string{"token", "rotate", "--config-dir", dir}, console.IO{
 		In:  strings.NewReader(""),
 		Out: failingWriter{},
 		Err: &stderr,

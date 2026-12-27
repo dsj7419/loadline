@@ -9,6 +9,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/doctor"
 	"github.com/dsj7419/loadline/internal/forward"
@@ -21,21 +22,21 @@ import (
 // runDoctor checks the setup against the settings.json in each config dir
 // and prints a line per check. It exits 1 when any check fails, and changes
 // nothing.
-func runDoctor(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
-	flags := newFlagSet("doctor", stdio)
+func runDoctor(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
+	flags := console.NewFlagSet("doctor", stdio)
 	var dirs configDirs
 	addConfigDirFlag(flags, &dirs, "check")
-	if code, ok := parseFlags(flags, args); !ok {
+	if code, ok := console.ParseFlags(flags, args); !ok {
 		return code
 	}
 
 	paths, err := platform.Paths()
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	files, err := settingsFiles(dirs)
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	home := configHome()
 	cfg, checks := doctorConfig(platform, paths.ConfigFile, home)
@@ -126,18 +127,18 @@ func doctorConfig(platform config.Platform, path, home string) (config.Config, [
 
 // printChecks prints each check as a line marked ✔, ! or ✖ and returns 1
 // when any check failed.
-func printChecks(stdio IO, checks []doctor.Check) int {
+func printChecks(stdio console.IO, checks []doctor.Check) int {
 	var out strings.Builder
-	code := exitOK
+	code := console.ExitOK
 	for _, c := range checks {
 		if c.Status == doctor.Fail {
-			code = exitFailure
+			code = console.ExitFailure
 		}
 		// Names and details hold file paths and what claude printed.
 		_, _ = fmt.Fprintf(&out, "%s %s: %s\n", mark(c.Status), termtext.Cell(c.Name), termtext.Cell(c.Detail))
 	}
-	if printStdout(stdio, out.String()) != exitOK {
-		return exitFailure
+	if console.PrintStdout(stdio, out.String()) != console.ExitOK {
+		return console.ExitFailure
 	}
 	return code
 }

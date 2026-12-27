@@ -24,6 +24,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/hermetictest"
@@ -132,7 +133,7 @@ func interruptedAtTheDrive(answer <-chan struct{}) int {
 }
 
 func loadline(ctx context.Context, stderr io.Writer) int {
-	return cli.Run(ctx, os.Args[1:], cli.IO{In: os.Stdin, Out: os.Stdout, Err: stderr}, cli.SealedPlatform)
+	return cli.Run(ctx, os.Args[1:], console.IO{In: os.Stdin, Out: os.Stdout, Err: stderr}, cli.SealedPlatform)
 }
 
 // afterWrite calls then after each write.

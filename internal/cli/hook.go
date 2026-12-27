@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/token"
@@ -23,10 +24,10 @@ var hookSendTimeout = 300 * time.Millisecond
 const sessionStart = "SessionStart"
 
 // runHookCommand runs the hook command for this process.
-func runHookCommand(ctx context.Context, stdio IO, platform config.Platform) int {
+func runHookCommand(ctx context.Context, stdio console.IO, platform config.Platform) int {
 	paths, err := platform.Paths()
 	if err != nil {
-		return exitOK
+		return console.ExitOK
 	}
 	env := processEnv()
 	return RunHook(ctx, stdio.In, env, paths, configOrDefaults(platform, paths.ConfigFile, env.Home))
@@ -45,18 +46,18 @@ func runHookCommand(ctx context.Context, stdio IO, platform config.Platform) int
 func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg config.Config) int {
 	input, err := protocol.ReadClaudeHookInput(in)
 	if err != nil {
-		return exitOK
+		return console.ExitOK
 	}
 	payload, err := json.Marshal(input)
 	if err != nil {
-		return exitOK
+		return console.ExitOK
 	}
 	envelope, err := newEnvelope(env, protocol.KindHook, payload)
 	if err != nil {
-		return exitOK
+		return console.ExitOK
 	}
 	if _, err := protocol.HookEvent(envelope, input); err != nil {
-		return exitOK
+		return console.ExitOK
 	}
 
 	client := forward.Client{BaseURL: wire.BaseURL(cfg.Port), HealthTimeout: env.HealthTimeout}
@@ -77,7 +78,7 @@ func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg
 	tok, err := token.Ensure(paths.TokenFile)
 	if err != nil {
 		spoolCopy()
-		return exitOK
+		return console.ExitOK
 	}
 	client.Token = tok
 	ctx, cancel := context.WithTimeout(ctx, hookSendTimeout)
@@ -85,7 +86,7 @@ func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg
 	if err := client.Send(ctx, wire.HookPath, envelope); err != nil {
 		spoolCopy()
 	}
-	return exitOK
+	return console.ExitOK
 }
 
 // withoutTarget returns a copy of envelope, under the same ID and time, whose

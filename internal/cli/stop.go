@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -27,10 +28,10 @@ var serverHTTP *http.Client
 // runStopCommand asks the server on the configured port, or on --port, to
 // stop, and waits until it has. It exits 0 once the server has stopped or
 // when none runs, and 1, saying what to do, otherwise.
-func runStopCommand(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
-	flags := newFlagSet("stop", stdio)
+func runStopCommand(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
+	flags := console.NewFlagSet("stop", stdio)
 	port := flags.Int("port", 0, "stop the server on `port` (default from the Loadline config)")
-	if code, ok := parseFlags(flags, args); !ok {
+	if code, ok := console.ParseFlags(flags, args); !ok {
 		return code
 	}
 	if code, ok := checkPortFlag(flags, *port, stdio); !ok {
@@ -39,12 +40,12 @@ func runStopCommand(ctx context.Context, args []string, stdio IO, platform confi
 
 	paths, err := platform.Paths()
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	if *port == 0 {
 		cfg, err := loadServerConfig(platform, paths)
 		if err != nil {
-			return fail(stdio, err)
+			return console.Fail(stdio, err)
 		}
 		*port = cfg.Port
 	}
@@ -52,7 +53,7 @@ func runStopCommand(ctx context.Context, args []string, stdio IO, platform confi
 	// no hook holds.
 	tok, err := readOptionalToken(paths.TokenFile)
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 
 	client := forward.Client{BaseURL: wire.BaseURL(*port), Token: tok, HealthTimeout: serverHealthTimeout}
@@ -61,30 +62,30 @@ func runStopCommand(ctx context.Context, args []string, stdio IO, platform confi
 		return code
 	}
 	if outcome.Kind == serverctl.Stopped {
-		return printStdout(stdio, fmt.Sprintf("Stopped the Loadline server on port %d. A running Claude Code session starts it again within 30 seconds.\n", *port))
+		return console.PrintStdout(stdio, fmt.Sprintf("Stopped the Loadline server on port %d. A running Claude Code session starts it again within 30 seconds.\n", *port))
 	}
-	return printStdout(stdio, noServerMessage(*port, paths.ServerLock))
+	return console.PrintStdout(stdio, noServerMessage(*port, paths.ServerLock))
 }
 
 // stopOutcomeFailure handles the outcomes of a stop that are neither a clean
 // stop nor no server: it writes the reason and returns the exit code and true.
 // For Stopped and NoServer it returns false, which the caller reports in its
 // own words. rotate shares these five cases with loadline stop.
-func stopOutcomeFailure(stdio IO, port int, outcome serverctl.Outcome) (code int, handled bool) {
+func stopOutcomeFailure(stdio console.IO, port int, outcome serverctl.Outcome) (code int, handled bool) {
 	switch outcome.Kind {
 	case serverctl.Stopped, serverctl.NoServer:
 		return 0, false
 	case serverctl.CannotAsk:
 		_, _ = io.WriteString(stdio.Err, oldServerInstruction(runtime.GOOS, port))
-		return exitFailure, true
+		return console.ExitFailure, true
 	case serverctl.NotOurs:
-		return fail(stdio, leftRunningError(port)), true
+		return console.Fail(stdio, leftRunningError(port)), true
 	case serverctl.StillRunning:
-		return fail(stdio, fmt.Errorf("%w; run loadline stop again in a moment", stillRunningError(port, outcome))), true
+		return console.Fail(stdio, fmt.Errorf("%w; run loadline stop again in a moment", stillRunningError(port, outcome))), true
 	case serverctl.Unwatched:
-		return fail(stdio, unwatchedError(port, outcome.PID)), true
+		return console.Fail(stdio, unwatchedError(port, outcome.PID)), true
 	default:
-		return fail(stdio, fmt.Errorf("stop the server on port %d: %w; run loadline doctor to check the server", port, outcome.Err)), true
+		return console.Fail(stdio, fmt.Errorf("stop the server on port %d: %w; run loadline doctor to check the server", port, outcome.Err)), true
 	}
 }
 

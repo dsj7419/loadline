@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fsperm"
@@ -45,10 +46,10 @@ var takeAccountSteps = accountsetup.Apply
 // runAccounts adds, lists or removes the accounts that share the main one's
 // files. People choose between accounts by what each is for. How much of an
 // account is used has no part in any of this, and nothing here reads it.
-func runAccounts(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
+func runAccounts(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(stdio.Err, accountsUsage)
-		return exitUsage
+		return console.ExitUsage
 	}
 	switch args[0] {
 	case "add":
@@ -58,10 +59,10 @@ func runAccounts(ctx context.Context, args []string, stdio IO, platform config.P
 	case "remove":
 		return runAccountsRemove(ctx, args[1:], stdio, platform)
 	case "help", "-h", "--help":
-		return printStdout(stdio, accountsUsage)
+		return console.PrintStdout(stdio, accountsUsage)
 	default:
 		_, _ = fmt.Fprintf(stdio.Err, "loadline accounts: unknown command %q\n\n%s", args[0], accountsUsage)
-		return exitUsage
+		return console.ExitUsage
 	}
 }
 
@@ -72,8 +73,8 @@ type changeFlags struct {
 }
 
 // newChangeFlags returns the flags of loadline accounts command.
-func newChangeFlags(command string, stdio IO) changeFlags {
-	flags := newFlagSet("accounts "+command, stdio)
+func newChangeFlags(command string, stdio console.IO) changeFlags {
+	flags := console.NewFlagSet("accounts "+command, stdio)
 	flags.Usage = func() {
 		_, _ = fmt.Fprintf(stdio.Err, "Usage: loadline %s NAME [flags]\n\n", flags.Name())
 		flags.PrintDefaults()
@@ -86,16 +87,16 @@ func newChangeFlags(command string, stdio IO) changeFlags {
 }
 
 // parse reads args, the flags and the name of the account in any order. When the
-// command should not go on it returns false with the exit code, as parseFlags
-// does.
+// command should not go on it returns false with the exit code, as
+// console.ParseFlags does.
 func (f changeFlags) parse(args []string) (name string, code int, ok bool) {
 	var names []string
 	for {
 		if err := f.Parse(args); err != nil {
 			if errors.Is(err, flag.ErrHelp) {
-				return "", exitOK, false
+				return "", console.ExitOK, false
 			}
-			return "", exitUsage, false
+			return "", console.ExitUsage, false
 		}
 		if f.NArg() == 0 {
 			break
@@ -105,7 +106,7 @@ func (f changeFlags) parse(args []string) (name string, code int, ok bool) {
 	if len(names) != 1 {
 		return "", f.misused(errors.New("name one account, such as work")), false
 	}
-	return names[0], exitOK, true
+	return names[0], console.ExitOK, true
 }
 
 // misused says what is wrong with the arguments, and returns the exit code for
@@ -113,7 +114,7 @@ func (f changeFlags) parse(args []string) (name string, code int, ok bool) {
 func (f changeFlags) misused(err error) int {
 	_, _ = fmt.Fprintf(f.Output(), "loadline %s: %v\n", f.Name(), err)
 	f.Usage()
-	return exitUsage
+	return console.ExitUsage
 }
 
 // accountMap is the config as the accounts commands read it.
@@ -141,7 +142,7 @@ func loadAccountMap(ctx context.Context, platform config.Platform) (accountMap, 
 	m.content, err = jsonedit.ReadWhenFree(ctx, m.file)
 	switch {
 	case errors.Is(err, jsonedit.ErrInterrupted):
-		return accountMap{}, fmt.Errorf("%w, so %s", err, runAgain)
+		return accountMap{}, fmt.Errorf("%w, so %s", err, console.RunAgain)
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return accountMap{}, err
 	}
@@ -158,16 +159,16 @@ func loadAccountMap(ctx context.Context, platform config.Platform) (accountMap, 
 // nothing, and a config file apart from the data directory needs no securing.
 func prepareDataDirForConfig(paths config.Paths, trustFrom string, dryRun bool, report accountReport) (int, bool) {
 	if dryRun || !paths.ConfigInDataDir() {
-		return exitOK, true
+		return console.ExitOK, true
 	}
 	note, err := datadir.SecureIfPresent(paths.DataDir, trustFrom)
 	if note != "" {
-		report.out.printf("%s\n", note)
+		report.out.Printf("%s\n", note)
 	}
 	if err != nil {
 		return report.endsWith(err), false
 	}
-	return exitOK, true
+	return console.ExitOK, true
 }
 
 // replace writes edited over the config that m holds, unless an interrupt came
@@ -223,16 +224,16 @@ func isThere(path string) bool {
 // can hold names from the disk and from the config, so all of it is printed as
 // text.
 type accountReport struct {
-	out   *printer
-	stdio IO
+	out   *console.Printer
+	stdio console.IO
 }
 
-func newAccountReport(stdio IO) accountReport {
-	return accountReport{out: newPrinter(stdio.Out), stdio: stdio}
+func newAccountReport(stdio console.IO) accountReport {
+	return accountReport{out: console.NewPrinter(stdio.Out), stdio: stdio}
 }
 
 func (r accountReport) line(format string, args ...any) {
-	r.out.printf("%s\n", termtext.Cell(fmt.Sprintf(format, args...)))
+	r.out.Printf("%s\n", termtext.Cell(fmt.Sprintf(format, args...)))
 }
 
 // say prints a problem.
@@ -278,7 +279,7 @@ func (r accountReport) planned(account string) {
 // endsWith says why the command ends, and returns the exit code for that.
 func (r accountReport) endsWith(err error) int {
 	r.say("%v", err)
-	return exitFailure
+	return console.ExitFailure
 }
 
 // endedBy says how far the command got before err ended it: the steps that are
@@ -295,7 +296,7 @@ func (r accountReport) endedBy(done []accountsetup.Step, err error, state string
 		next = "Run the command again: it goes on from here."
 	}
 	r.say("%s. %s", state, next)
-	return r.exit(exitFailure)
+	return r.exit(console.ExitFailure)
 }
 
 // nothingToPutRight reports whether err only says that somebody interrupted the
@@ -306,29 +307,29 @@ func nothingToPutRight(err error) bool {
 	}, func(cause error) bool { return errors.Is(err, cause) })
 }
 
-func (r accountReport) exit(code int) int { return r.out.exit(r.stdio, code) }
+func (r accountReport) exit(code int) int { return r.out.Exit(r.stdio, code) }
 
 // agreed asks question, unless yes, and reports whether to go on. When not, it
 // returns the exit code. Nobody can agree to what could not be shown.
 func (r accountReport) agreed(ctx context.Context, question string, yes bool) (int, bool) {
-	if r.out.err() != nil {
-		return r.exit(exitFailure), false
+	if r.out.Err() != nil {
+		return r.exit(console.ExitFailure), false
 	}
 	if !yes {
-		agreed, err := confirm(r.out, r.stdio.In, question)
+		agreed, err := console.Confirm(r.out, r.stdio.In, question)
 		if err != nil {
 			return r.endsWith(err), false
 		}
 		if !agreed {
-			r.out.printf(unchangedLine)
-			return r.exit(exitFailure), false
+			r.out.Printf(unchangedLine)
+			return r.exit(console.ExitFailure), false
 		}
 	}
 	// Ctrl+C ends the context alone, not a prompt that still takes an answer.
 	if ctx.Err() != nil {
 		return r.endsWith(errors.New("interrupted; nothing was changed, so run the command again")), false
 	}
-	return exitOK, true
+	return console.ExitOK, true
 }
 
 // changesFolder reports whether one of steps is about something in the account's

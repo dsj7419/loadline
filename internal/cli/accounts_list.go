@@ -9,6 +9,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/termtext"
 )
 
@@ -26,8 +27,8 @@ var sharingWords = map[accountsetup.Sharing]string{
 
 // runAccountsList lists the accounts in the order of the config, the main one
 // first when the config does not list it.
-func runAccountsList(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
-	if code, ok := parseFlags(newFlagSet("accounts list", stdio), args); !ok {
+func runAccountsList(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
+	if code, ok := console.ParseFlags(console.NewFlagSet("accounts list", stdio), args); !ok {
 		return code
 	}
 	m, err := loadAccountMap(ctx, platform)
@@ -40,7 +41,7 @@ func runAccountsList(ctx context.Context, args []string, stdio IO, platform conf
 		accounts = slices.Concat([]config.AccountSetting{{ConfigDir: "~/.claude"}}, accounts)
 	}
 
-	out := newPrinter(stdio.Out)
+	out := console.NewPrinter(stdio.Out)
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(table, "ACCOUNT\tPURPOSE\tFOLDER\tSHARING\tPROJECTS")
 	for _, account := range accounts {
@@ -49,7 +50,7 @@ func runAccountsList(ctx context.Context, args []string, stdio IO, platform conf
 			sharingWords[accountsetup.Classify(m.home, account.Folder(m.home), accountsetup.OSFS{})], m.projectsOf(account))
 	}
 	_ = table.Flush()
-	return out.exit(stdio, exitOK)
+	return out.Exit(stdio, console.ExitOK)
 }
 
 // projectsOf returns how many entries of projects name account.

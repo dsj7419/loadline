@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/console"
 )
 
 // startFailureMessage is the message of the log record a server that could
@@ -36,7 +37,7 @@ func serveOnce(t *testing.T, o cli.ServeOptions) (code int, stderr string) {
 	ctx, cancel := context.WithTimeout(t.Context(), serveOnceBound)
 	defer cancel()
 	var stdout, errOut bytes.Buffer
-	code = cli.Serve(ctx, o, cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &errOut})
+	code = cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &errOut})
 	if ctx.Err() != nil {
 		t.Errorf("Serve = %d ran until the %s bound ended it, want it to return by itself", code, serveOnceBound)
 	}

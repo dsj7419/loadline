@@ -15,6 +15,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/foreground"
 	"github.com/dsj7419/loadline/internal/sessionenv"
 	"github.com/dsj7419/loadline/internal/startplan"
@@ -62,7 +63,7 @@ var (
 //
 // Every argument is claude's, -h too, and so are the standard streams. What
 // start itself has to say goes to stderr.
-func runStart(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
+func runStart(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	say := func(text string) { _, _ = fmt.Fprintf(stdio.Err, "loadline: %s\n", termtext.Cell(text)) }
 	code, err := startClaude(ctx, platform, args, say)
 	if err != nil {

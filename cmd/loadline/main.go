@@ -10,6 +10,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 )
 
 // defaultPort is the loopback port the dashboard and ingest endpoint listen
@@ -31,5 +32,5 @@ func run() int {
 	defer stop()
 
 	platform := config.Platform{Port: defaultPort, Paths: config.DefaultPaths, TrustFrom: trustFrom}
-	return cli.Run(ctx, os.Args[1:], cli.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}, platform)
+	return cli.Run(ctx, os.Args[1:], console.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}, platform)
 }

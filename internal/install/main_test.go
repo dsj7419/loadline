@@ -8,6 +8,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
@@ -31,7 +32,7 @@ func TestMain(m *testing.M) {
 			// it set, naming the port nothing listens on; the platform only
 			// supplies a fallback, never the default one.
 			platform := config.Platform{Paths: config.DefaultPaths}
-			os.Exit(cli.Run(context.Background(), os.Args[1:], cli.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}, platform))
+			os.Exit(cli.Run(context.Background(), os.Args[1:], console.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}, platform))
 		}
 		os.Exit(0)
 	}

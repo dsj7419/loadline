@@ -18,6 +18,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/console"
 )
 
 // refusedLabel ends the error of a refusedConfig.
@@ -118,7 +119,7 @@ func TestInstall_RefusesAConfigThatBreaksDuringThePrompt(t *testing.T) {
 	want[path] = refusedConfig(old.port)
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Run(context.Background(), []string{"install", "--config-dir", dir}, cli.IO{
+	code := cli.Run(context.Background(), []string{"install", "--config-dir", dir}, console.IO{
 		In:  &editingAnswer{path: path, settings: want[path]},
 		Out: &stdout,
 		Err: &stderr,
@@ -152,7 +153,7 @@ func TestInstall_RefusesAPortThatChangesDuringThePrompt(t *testing.T) {
 			want[path] = fmt.Sprintf(`{"port":%d}`, next)
 			var stdout, stderr bytes.Buffer
 
-			code := cli.Run(context.Background(), append([]string{"install", "--config-dir", dir}, flags...), cli.IO{
+			code := cli.Run(context.Background(), append([]string{"install", "--config-dir", dir}, flags...), console.IO{
 				In:  &editingAnswer{path: path, settings: want[path]},
 				Out: &stdout,
 				Err: &stderr,

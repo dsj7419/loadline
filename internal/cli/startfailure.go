@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/datadir"
 )
 
@@ -16,9 +17,9 @@ const startFailureMessage = "loadline could not start"
 // in dataDir, and returns 1. A server that a hook or a status line started
 // has a stderr that goes nowhere, so the log is where to find out why no
 // server answers.
-func startFailed(stdio IO, dataDir, trustFrom string, cause error) int {
+func startFailed(stdio console.IO, dataDir, trustFrom string, cause error) int {
 	logStartFailure(dataDir, trustFrom, cause)
-	return fail(stdio, cause)
+	return console.Fail(stdio, cause)
 }
 
 // logStartFailure appends one record of cause to the log in dataDir, as far

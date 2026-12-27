@@ -18,6 +18,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
@@ -302,7 +303,7 @@ func TestServe_RefusesADataDirOthersCanMoveAside(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	code := cli.Serve(ctx, f.options(), cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
+	code := cli.Serve(ctx, f.options(), console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
 
 	if code != 1 || !strings.Contains(stderr.String(), tools+" lets ") {
 		t.Errorf("Serve = %d, stderr %q; want 1 and %s named as a folder others can move aside", code, stderr.String(), tools)
@@ -400,7 +401,7 @@ func TestServe_DemoRefusesADataDirThatIsALink(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 
-	code := cli.Serve(ctx, o, cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
+	code := cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
 
 	if code != 1 || !strings.Contains(stderr.String(), data+" is a link to "+target) {
 		t.Errorf("demo Serve = %d, stderr %q; want 1 and %s refused as a link", code, stderr.String(), data)

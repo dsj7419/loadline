@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/launch"
@@ -88,7 +89,7 @@ type openResult struct {
 
 func runOpen(ctx context.Context, o cli.OpenOptions) openResult {
 	var stdout, stderr bytes.Buffer
-	code := cli.OpenDashboard(ctx, o, cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	code := cli.OpenDashboard(ctx, o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 	return openResult{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 
