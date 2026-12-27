@@ -197,30 +197,30 @@ func diagStatusOn(t *testing.T, port int, tok string) int {
 	return resp.StatusCode
 }
 
-// takeHistoryOnPortWhenFree answers on port as a fake that holds the data
-// directory, once the server that had the port lets it go, as a session's
-// server does after rotate stops the one it found. It retries the bind rather
-// than probe and release, which on Windows can leave the port briefly taken.
-// It runs on a goroutine of its own, so a failed bind is reported, not fatal.
-func takeHistoryOnPortWhenFree(t *testing.T, home string, port int) {
+// takeHistoryOnPortWhenFree holds the data directory's history as f before it
+// returns, and then has f answer on its port once the server that had the port
+// lets it go, as a session's server does after rotate stops the one it found.
+// It retries the bind rather than probe and release, which on Windows can leave
+// the port briefly taken. That runs on a goroutine of its own, so a failed bind
+// is reported, not fatal.
+func takeHistoryOnPortWhenFree(t *testing.T, home string, f *fakeLoadline) {
 	t.Helper()
-	deadline := time.Now().Add(hangBound)
-	var listener net.Listener
-	for {
-		l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-		if err == nil {
-			listener = l
-			break
+	holdHistoryUntilGone(t, home, f)
+	go func() {
+		deadline := time.Now().Add(hangBound)
+		for {
+			listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(f.port)))
+			if err == nil {
+				f.serve(listener)
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("take port %d within %v: %v", f.port, hangBound, err)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			t.Errorf("take port %d within %v: %v", port, hangBound, err)
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	f := &fakeLoadline{t: t, version: "0.1.1", port: port, token: []byte(oldHeaderToken), process: exetest.Start(t)}
-	f.serve(listener)
-	holdHistoryFor(t, home, f, serverlock.Holder{Port: port, PID: f.process.PID()})
+	}()
 }
 
 // bindWhenFree binds port once it is free, retrying since Windows can hold a
@@ -523,10 +523,9 @@ func TestTokenRotate_AServerThatTakesTheHistoryFirstIsStoppedAgain(t *testing.T)
 	// The server on the configured port; its process outlasts its answers
 	// (late), so when it is asked to stop, a session's server takes the port
 	// and the history before rotate takes the lock.
+	session := &fakeLoadline{t: t, version: "0.1.1", port: port, token: []byte(oldHeaderToken), process: exetest.Start(t)}
 	fakeAt(t, port, ours([]byte(oldHeaderToken)), late, func(f *fakeLoadline) {
-		f.onStop = func() {
-			go takeHistoryOnPortWhenFree(t, home, port)
-		}
+		f.onStop = func() { takeHistoryOnPortWhenFree(t, home, session) }
 	})
 	starts := recordStartsThatServe(t, home, port)
 
