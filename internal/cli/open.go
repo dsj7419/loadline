@@ -33,8 +33,8 @@ const (
 // OpenOptions is what OpenDashboard needs.
 type OpenOptions struct {
 	Paths config.Paths
-	// DefaultPort is the platform's port, used when the config names none.
-	DefaultPort int
+	// Platform gives the port when the config names none.
+	Platform config.Platform
 	// Home is the user's home directory, which an account's configDir in
 	// the config may start from.
 	Home string
@@ -64,7 +64,7 @@ func runOpenCommand(ctx context.Context, args []string, stdio console.IO, platfo
 	if err != nil {
 		return console.Fail(stdio, fmt.Errorf("find this program's executable: %w", err))
 	}
-	return OpenDashboard(ctx, OpenOptions{Paths: paths, DefaultPort: platform.Port, Home: configHome(), Exe: exe}, stdio)
+	return OpenDashboard(ctx, OpenOptions{Paths: paths, Platform: platform, Home: configHome(), Exe: exe}, stdio)
 }
 
 // OpenDashboard opens the dashboard in the configured browser, signed in by
@@ -75,7 +75,7 @@ func runOpenCommand(ctx context.Context, args []string, stdio console.IO, platfo
 // port but does not answer yet, and when it cannot tell whether anything has
 // it, and then starts nothing.
 func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
-	cfg, err := loadConfig(o.DefaultPort, o.Paths.ConfigFile, o.Home)
+	cfg, err := o.Platform.Load(o.Paths.ConfigFile, o.Home)
 	if err != nil {
 		return console.Fail(stdio, err)
 	}

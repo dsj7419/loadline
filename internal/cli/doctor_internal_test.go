@@ -58,7 +58,7 @@ func TestDoctorConfig_UsesAGoodFileOrTheDefaultsWithoutOne(t *testing.T) {
 		want config.Config
 	}{
 		{name: "a good file", path: writeConfig(t, `{"port": 9123}`), want: loaded},
-		{name: "no file", path: filepath.Join(t.TempDir(), "config.json"), want: sealedDefaults()},
+		{name: "no file", path: filepath.Join(t.TempDir(), "config.json"), want: SealedPlatform.Defaults()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -66,6 +66,23 @@ func TestDoctorConfig_UsesAGoodFileOrTheDefaultsWithoutOne(t *testing.T) {
 
 			if !reflect.DeepEqual(cfg, tt.want) || len(checks) != 0 {
 				t.Errorf("doctorConfig = %+v, %+v; want %+v and no check", cfg, checks, tt.want)
+			}
+		})
+	}
+}
+
+// On the sealed platform's port the tests reach a server nothing runs, never a
+// developer's own.
+func TestDoctorConfig_StaysOffTheDefaultPort(t *testing.T) {
+	for name, file := range map[string]string{
+		"no file":                    filepath.Join(t.TempDir(), "config.json"),
+		"a file without a port":      writeConfig(t, `{}`),
+		"a file that cannot be read": t.TempDir(),
+		"a refused file":             writeConfig(t, `{"accounts":[{"configDir":"~/.claude","label":"a\u200bb"}]}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, _ := doctorConfig(SealedPlatform, file, t.TempDir()); got.Port != SealedPlatform.Port {
+				t.Errorf("the doctor uses port %d, want the sealed %d", got.Port, SealedPlatform.Port)
 			}
 		})
 	}

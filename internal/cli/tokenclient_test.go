@@ -24,7 +24,7 @@ func TestStatusAndOpen_MakeNoTokenForAnotherInstallationsServer(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got := runOpen(t.Context(), cli.OpenOptions{Paths: paths, DefaultPort: cli.SealedPlatform.Port, Home: home, Exe: testExe})
+			got := runOpen(t.Context(), cli.OpenOptions{Paths: paths, Platform: cli.SealedPlatform, Home: home, Exe: testExe})
 			return got.code, got.stderr
 		},
 	} {

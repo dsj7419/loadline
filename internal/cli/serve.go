@@ -66,8 +66,9 @@ type ServeOptions struct {
 	// Home is the user's home directory, which holds Claude Code's default
 	// config dir.
 	Home string
-	// DefaultPort is the platform's port, used when the config names none.
-	DefaultPort int
+	// Platform gives the port when the config names none, and the folder that
+	// the check of the data directory trusts.
+	Platform config.Platform
 	// Port is the port to listen on. Zero means the configured one.
 	Port int
 	// NoOpen is the --no-open flag: the server does not open the dashboard
@@ -101,8 +102,6 @@ type ServeOptions struct {
 	// PhysicalPath returns the path a session's folder really has, with every
 	// link on the way followed. Nil means fsperm.FinalPath.
 	PhysicalPath func(path string) (string, error)
-	// TrustFrom is the platform's trusted folder; see config.Platform.
-	TrustFrom string
 	// BeforeHistoryClose, when set, is called as the server shuts down,
 	// just before it writes what the history still holds and closes it.
 	BeforeHistoryClose func()
@@ -131,7 +130,7 @@ func RunServe(ctx context.Context, args []string, stdio console.IO, platform con
 	if err != nil {
 		return console.Fail(stdio, fmt.Errorf("find the home directory: %w", err))
 	}
-	return Serve(ctx, ServeOptions{Paths: paths, Home: home, DefaultPort: platform.Port, Port: *port, NoOpen: *noOpen, Demo: *demoMode, TrustFrom: platform.TrustFrom}, stdio)
+	return Serve(ctx, ServeOptions{Paths: paths, Home: home, Platform: platform, Port: *port, NoOpen: *noOpen, Demo: *demoMode}, stdio)
 }
 
 // Serve runs the server until ctx ends, it is asked to stop or no session
@@ -146,8 +145,8 @@ func RunServe(ctx context.Context, args []string, stdio console.IO, platform con
 // data directory; what the running server has to say goes to the log alone,
 // never to stdout or stderr.
 func Serve(ctx context.Context, o ServeOptions, stdio console.IO) int {
-	failToStart := func(err error) int { return startFailed(stdio, o.Paths.DataDir, o.TrustFrom, err) }
-	cfg, err := loadConfig(o.DefaultPort, o.Paths.ConfigFile, o.Home)
+	failToStart := func(err error) int { return startFailed(stdio, o.Paths.DataDir, o.Platform.TrustFrom, err) }
+	cfg, err := o.Platform.Load(o.Paths.ConfigFile, o.Home)
 	if err != nil {
 		return failToStart(err)
 	}
@@ -165,7 +164,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio console.IO) int {
 	}
 	// Before the token is read, which a list of its own may keep from the
 	// user, and the log and the history are written there.
-	droppedSpoolEvents, relaxed, err := secureServedDataDir(o.Paths.DataDir, o.TrustFrom, o.Demo)
+	droppedSpoolEvents, relaxed, err := secureServedDataDir(o.Paths.DataDir, o.Platform.TrustFrom, o.Demo)
 	if err != nil {
 		return failToStart(err)
 	}

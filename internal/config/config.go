@@ -157,9 +157,10 @@ func Defaults() Config {
 // Keys the file sets override the defaults and every other key keeps its
 // default value. Of a list that is there twice, the last one counts. A file
 // with unknown keys or invalid values is an error, and so is one whose projects
-// make no map (see ProjectMap). home is the user's home directory, which an
-// account's configDir (see AccountSetting.Dir) and a project's path may start
-// from.
+// make no map (see ProjectMap). A file that names no port leaves it 0, and a
+// missing file does too: Platform.Load fills in the platform's. home is the
+// user's home directory, which an account's configDir (see AccountSetting.Dir)
+// and a project's path may start from.
 func Load(path, home string) (Config, error) {
 	data, found, err := readConfig(path)
 	if err != nil {
