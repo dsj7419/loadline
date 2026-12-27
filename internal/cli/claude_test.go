@@ -125,9 +125,7 @@ func TestServe_LogsWhyItRefusesAClaude(t *testing.T) {
 			if _, ok := sessionByID(f.snapshot(), domain.SessionID("s1")); !ok {
 				t.Error("the dashboard does not show the session a hook reported")
 			}
-			if code := r.stop(t); code != 0 {
-				t.Errorf("Serve = %d, want 0", code)
-			}
+			r.stop(t)
 			// The log quotes the text as Go does, after what the server was
 			// about to do.
 			logged := ": " + strconv.Quote(tt.want(claude))[1:]

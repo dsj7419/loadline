@@ -2,14 +2,12 @@ package cli_test
 
 import (
 	"context"
-	"io"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
-	"github.com/dsj7419/loadline/internal/console"
 )
 
 // The TestIntegration_ tests check a data directory that belongs to an
@@ -26,15 +24,15 @@ func assertRefusedByAll(t *testing.T, refusal string) (doctorLine string) {
 	t.Helper()
 
 	install := run(t, "install", "--config-dir", t.TempDir(), "--yes")
-	serveCode, serveStderr := serveWhereLoadlineHomePoints(t)
+	served := serveWhereLoadlineHomePoints(t)
 	doctor := run(t, "doctor", "--config-dir", t.TempDir())
 
 	sentence, _ := strings.CutPrefix(install.stderr, "loadline: ")
 	if install.code != 1 || !strings.HasPrefix(sentence, refusal) {
 		t.Errorf("install = %d, stderr %q; want 1 and a refusal that starts %q", install.code, install.stderr, refusal)
 	}
-	if serveCode != 1 || serveStderr != install.stderr {
-		t.Errorf("serve = %d, stderr %q; want 1 and the refusal install gave, %q", serveCode, serveStderr, install.stderr)
+	if !says(served, strings.TrimSuffix(sentence, "\n")) {
+		t.Errorf("Serve: %v, want the refusal install gave, %q", served, install.stderr)
 	}
 	doctorLine = dataDirectoryLine(doctor.stdout)
 	if want := "✖ data directory: " + sentence; doctor.code != 1 || doctorLine != want {
@@ -44,9 +42,8 @@ func assertRefusedByAll(t *testing.T, refusal string) (doctorLine string) {
 }
 
 // serveWhereLoadlineHomePoints runs the server with the paths LOADLINE_HOME
-// gives until it returns, and returns its exit code and what it wrote to
-// stderr.
-func serveWhereLoadlineHomePoints(t *testing.T) (code int, stderr string) {
+// gives until it returns, and returns why it did.
+func serveWhereLoadlineHomePoints(t *testing.T) error {
 	t.Helper()
 	paths, err := config.DefaultPaths()
 	if err != nil {
@@ -54,14 +51,11 @@ func serveWhereLoadlineHomePoints(t *testing.T) (code int, stderr string) {
 	}
 	f := newServeFixture(t)
 	f.paths = paths
-	var errOut strings.Builder
 	// Bounded, so that a server that wrongly starts gives way to the check.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	code = cli.Serve(ctx, f.options(), console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &errOut})
-
-	return code, errOut.String()
+	return cli.Serve(ctx, f.options())
 }
 
 // dataDirectoryLine returns doctor's line about the data directory, with its

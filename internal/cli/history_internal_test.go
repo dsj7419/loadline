@@ -19,7 +19,6 @@ import (
 
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
-	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -216,7 +215,7 @@ func TestServe_TakesNoEventUntilTheHistoryIsRestored(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	done := make(chan int, 1)
+	done := make(chan error, 1)
 	go func() { done <- s.run(ctx, listener) }()
 	<-held.loading
 
@@ -257,8 +256,8 @@ func TestServe_TakesNoEventUntilTheHistoryIsRestored(t *testing.T) {
 	}
 
 	cancel()
-	if code := <-done; code != console.ExitOK {
-		t.Errorf("run = %d, want %d", code, console.ExitOK)
+	if err := <-done; err != nil {
+		t.Errorf("run: %v, want nil", err)
 	}
 	db, err := store.Open(t.Context(), paths.DBFile)
 	if err != nil {
@@ -472,8 +471,8 @@ func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(fo
 	}
 	s.history.db = load
 
-	if code := s.run(ctx, listener); code != console.ExitOK {
-		t.Errorf("run = %d, want %d", code, console.ExitOK)
+	if err := s.run(ctx, listener); err != nil {
+		t.Errorf("run: %v, want nil", err)
 	}
 	outcome.log = logged.String()
 	return outcome

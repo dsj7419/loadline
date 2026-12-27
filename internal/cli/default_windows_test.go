@@ -3,7 +3,6 @@ package cli_test
 import (
 	"context"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
-	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
@@ -150,9 +148,8 @@ func TestDefaultSetup_GoesThroughWithTheTokensTemporaryNameLeftBehind(t *testing
 	// Bounded: a server that starts, as it should, runs until the time is up.
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	var stderr strings.Builder
-	if code := cli.Serve(ctx, f.options(), console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr}); code != 0 || stderr.Len() != 0 {
-		t.Errorf("a real server = %d, stderr %q; want it to start as before", code, stderr.String())
+	if err := cli.Serve(ctx, f.options()); err != nil {
+		t.Errorf("a real server: %v, want it to start as before", err)
 	}
 }
 

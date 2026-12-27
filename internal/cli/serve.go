@@ -109,6 +109,9 @@ type ServeOptions struct {
 	// BootTime returns when the machine started, which tells whether the
 	// dashboard was opened earlier this boot. Nil means launch.BootTime.
 	BootTime func() (time.Time, error)
+	// listen listens on port of the loopback interface. Nil means
+	// loopback.Listen, whose listeners don't fail on demand.
+	listen func(ctx context.Context, port int) (net.Listener, error)
 	// acquire takes the history's lock. Nil means serverlock.Acquire. No file
 	// system at hand refuses locks.
 	acquire func(ctx context.Context, path string, wait time.Duration, after timer.AfterFunc) (*serverlock.Lock, error)
@@ -147,25 +150,31 @@ func RunServe(ctx context.Context, args []string, stdio console.IO, platform con
 	if err != nil {
 		return console.Fail(stdio, fmt.Errorf("find the home directory: %w", err))
 	}
-	return Serve(ctx, ServeOptions{
+	err = Serve(ctx, ServeOptions{
 		Paths: paths, Version: Version, Home: home, Platform: platform,
 		Port: *port, NoOpen: *noOpen, Demo: *demoMode,
-	}, stdio)
+	})
+	if err != nil {
+		return console.Fail(stdio, err)
+	}
+	return console.ExitOK
 }
 
 // Serve runs the server until ctx ends, it is asked to stop or no session
-// has been live for the configured idle time, then shuts it down gracefully
-// and returns 0. It returns 1 when it cannot start, and 0 without a word
-// when another loadline already serves the port: binding the port is what
-// keeps to one server per machine. A server that has stopped answering may
-// still be writing the history, so once it has the port, a server waits
+// has been live for the configured idle time, then shuts it down gracefully.
+// It returns why the server could not start, or why it could no longer serve,
+// and nil when another loadline already serves the port: binding the port is
+// what keeps to one server per machine. A server that has stopped answering
+// may still be writing the history, so once it has the port, a server waits
 // for that one to close it, up to serverlock.ReleaseWithin, before it opens
 // the history itself. It makes the data directory private to the user each
-// time it starts. Why it could not start goes to stderr and to its log file
-// in the data directory; what the running server has to say goes to the log
-// alone, never to stdout or stderr.
-func Serve(ctx context.Context, o ServeOptions, stdio console.IO) int {
-	failToStart := func(err error) int { return startFailed(stdio, o.Paths.DataDir, o.Platform.TrustFrom, err) }
+// time it starts. It logs what it returns as well, as far as it can, and
+// whatever else the server has to say goes to its log alone.
+func Serve(ctx context.Context, o ServeOptions) error {
+	failToStart := func(err error) error {
+		logStartFailure(o.Paths.DataDir, o.Platform.TrustFrom, err)
+		return err
+	}
 	cfg, err := o.Platform.Load(o.Paths.ConfigFile, o.Home)
 	if err != nil {
 		return failToStart(err)
@@ -188,12 +197,16 @@ func Serve(ctx context.Context, o ServeOptions, stdio console.IO) int {
 	if err != nil {
 		return failToStart(err)
 	}
-	listener, err := loopback.Listen(ctx, port)
+	listen := o.listen
+	if listen == nil {
+		listen = loopback.Listen
+	}
+	listener, err := listen(ctx, port)
 	if err != nil {
 		if refusal := listenRefusal(ctx, port, o, err); refusal != nil {
 			return failToStart(refusal)
 		}
-		return console.ExitOK
+		return nil
 	}
 	// lockless is why the history goes without its lock, on a file system
 	// that takes none, and unrecorded why the lock's file does not name
@@ -211,7 +224,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio console.IO) int {
 			// Stopped while it waited: the history is the next server's,
 			// whether this one got the lock or not.
 			_ = listener.Close()
-			return console.ExitOK
+			return nil
 		case errors.Is(err, serverlock.ErrUnsupported):
 			// Servers ran there before they took the lock.
 			lockless = err
@@ -235,7 +248,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio console.IO) int {
 	logs, err := logfile.Open(filepath.Join(o.Paths.DataDir, logName), logMaxBytes, logKeep)
 	if err != nil {
 		_ = listener.Close()
-		return console.Fail(stdio, err)
+		return err
 	}
 	defer func() { _ = logs.Close() }()
 
@@ -591,8 +604,8 @@ func (s *instance) probeAccount(client claudecli.Client) func(context.Context, d
 // run serves on listener and runs the poller, prober, spool drain and idle
 // watch beside it, until ctx ends, a request asks it to stop, the server has
 // been idle long enough or the listener fails. Then it shuts everything
-// down and waits for it.
-func (s *instance) run(ctx context.Context, listener net.Listener) int {
+// down, waits for it, and returns why serving failed, if it did.
+func (s *instance) run(ctx context.Context, listener net.Listener) error {
 	s.log.Info("loadline started", "version", s.opts.Version, "port", s.port, "dataDir", s.opts.Paths.DataDir, "demo", s.opts.Demo)
 
 	// Every request's context ends with the shutdown, so an open event
@@ -647,7 +660,6 @@ func (s *instance) run(ctx context.Context, listener net.Listener) int {
 		})
 	}
 
-	code := console.ExitOK
 	var serveErr error
 	select {
 	case <-ctx.Done():
@@ -660,7 +672,6 @@ func (s *instance) run(ctx context.Context, listener net.Listener) int {
 		s.log.Info("loadline stopping", "reason", "idle", "idleFor", s.idleAfter)
 	case serveErr = <-served:
 		s.log.Error("loadline stopping", "reason", "serving failed", "err", serveErr)
-		code = console.ExitFailure
 	}
 
 	stopWork()
@@ -682,7 +693,10 @@ func (s *instance) run(ctx context.Context, listener net.Listener) int {
 	}
 	s.history.close(shutdown)
 	s.log.Info("loadline stopped")
-	return code
+	if serveErr != nil {
+		return fmt.Errorf("the server stopped, since serving on port %d failed: %w", s.port, serveErr)
+	}
+	return nil
 }
 
 // newHTTPServer returns the server for handler. Its limits bound what a

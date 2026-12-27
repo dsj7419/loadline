@@ -1,7 +1,6 @@
 package cli_test
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -105,9 +103,7 @@ func TestServe_RunsWithoutHistoryWhenTheDatabaseIsNewer(t *testing.T) {
 	if _, ok := sessionByID(f.snapshot(), "s1"); !ok {
 		t.Error("the dashboard does not show the session")
 	}
-	if code := r.stop(t); code != 0 {
-		t.Errorf("Serve = %d, want 0", code)
-	}
+	r.stop(t)
 
 	if log := f.logText(); !strings.Contains(log, "history is off") || !strings.Contains(log, "newer loadline") {
 		t.Errorf("the log does not say the history is off for a newer database:\n%s", log)
@@ -145,12 +141,9 @@ func TestServe_StoppedBeforeItOpensTheHistoryWarnsOfNothing(t *testing.T) {
 	f := newServeFixture(t)
 	o := f.options()
 	ctx := stopBeforeHistory(t, &o)
-	var stdout, stderr bytes.Buffer
-
-	code := cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
-
-	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
-		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
+	err := cli.Serve(ctx, o)
+	if err != nil {
+		t.Errorf("Serve: %v, want nil", err)
 	}
 	log := f.logText()
 	if strings.Contains(log, "level=WARN") || strings.Contains(log, "level=ERROR") {
@@ -168,12 +161,9 @@ func TestServe_StoppedAsItsDatabaseCannotBeOpenedStillWarns(t *testing.T) {
 	f.paths.DBFile += "?"
 	o := f.options()
 	ctx := stopBeforeHistory(t, &o)
-	var stdout, stderr bytes.Buffer
-
-	code := cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
-
-	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
-		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
+	err := cli.Serve(ctx, o)
+	if err != nil {
+		t.Errorf("Serve: %v, want nil", err)
 	}
 	if log := f.logText(); !strings.Contains(log, "history is off") || !strings.Contains(log, "the path holds a '?'") {
 		t.Errorf("the log does not say the history is off for a path it cannot use:\n%s", log)
@@ -185,9 +175,7 @@ func TestServe_DemoKeepsNoHistory(t *testing.T) {
 	f := newServeFixture(t)
 	r := f.start(func(o *cli.ServeOptions) { o.Demo = true })
 	f.snapshot()
-	if code := r.stop(t); code != 0 {
-		t.Errorf("Serve = %d, want 0", code)
-	}
+	r.stop(t)
 
 	if _, err := os.Stat(f.paths.DBFile); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the demo left a history database (%v), want none", err)
@@ -232,9 +220,7 @@ func TestServe_RestoresAroundARowItCannotRead(t *testing.T) {
 	if _, ok := sessionByID(v, "kept"); !ok || len(v.Sessions) != 1 {
 		t.Errorf("sessions %v, want the readable one restored", v.Sessions)
 	}
-	if code := r.stop(t); code != 0 {
-		t.Errorf("Serve = %d, want 0", code)
-	}
+	r.stop(t)
 	if log := f.logText(); strings.Count(log, "history rows skipped") != 1 || !strings.Contains(log, "accounts=0 sessions=1 others=0") {
 		t.Errorf("the log does not say once that one session was skipped:\n%s", log)
 	}
@@ -316,9 +302,7 @@ func TestServe_KeepsTheRowsItCannotRead(t *testing.T) {
 	}
 	f.clock.Advance(24 * time.Hour)
 	f.waitArmed(24 * time.Hour)
-	if code := r.stop(t); code != 0 {
-		t.Errorf("Serve = %d, want 0", code)
-	}
+	r.stop(t)
 
 	after := cli.EveryRow(t, f.paths.DBFile)
 	for _, table := range []string{"accounts", "sessions", "state_changes"} {

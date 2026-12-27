@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -18,7 +17,6 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
-	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
@@ -298,15 +296,14 @@ func TestServe_RefusesADataDirOthersCanMoveAside(t *testing.T) {
 		DBFile:     filepath.Join(data, "loadline.db"),
 		ServerLock: filepath.Join(data, "server.lock"),
 	}
-	var stderr strings.Builder
 	// Bounded, so that a server that wrongly starts gives way to the check.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	code := cli.Serve(ctx, f.options(), console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
+	err := cli.Serve(ctx, f.options())
 
-	if code != 1 || !strings.Contains(stderr.String(), tools+" lets ") {
-		t.Errorf("Serve = %d, stderr %q; want 1 and %s named as a folder others can move aside", code, stderr.String(), tools)
+	if err == nil || !strings.Contains(err.Error(), tools+" lets ") {
+		t.Errorf("Serve: %v, want %s named as a folder others can move aside", err, tools)
 	}
 	// Not even the token: whoever moves the folder aside would have it.
 	if _, err := os.Lstat(data); !errors.Is(err, fs.ErrNotExist) {
@@ -396,15 +393,14 @@ func TestServe_DemoRefusesADataDirThatIsALink(t *testing.T) {
 	}
 	o := f.options()
 	o.Demo = true
-	var stderr strings.Builder
 	// Bounded, so that a demo that wrongly starts gives way to the check.
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 
-	code := cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
+	err := cli.Serve(ctx, o)
 
-	if code != 1 || !strings.Contains(stderr.String(), data+" is a link to "+target) {
-		t.Errorf("demo Serve = %d, stderr %q; want 1 and %s refused as a link", code, stderr.String(), data)
+	if err == nil || !strings.Contains(err.Error(), data+" is a link to "+target) {
+		t.Errorf("demo Serve: %v, want %s refused as a link", err, data)
 	}
 }
 

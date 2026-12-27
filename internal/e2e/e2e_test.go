@@ -8,7 +8,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -24,7 +23,6 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
-	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/hermetictest"
@@ -176,19 +174,16 @@ func serve(t *testing.T, o cli.ServeOptions) *machine {
 	o.Ready = func(string) { close(ready) }
 	o.Platform.TrustFrom = tempRoot
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan int, 1)
-	var stderr bytes.Buffer
-	go func() {
-		done <- cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
-	}()
+	done := make(chan error, 1)
+	go func() { done <- cli.Serve(ctx, o) }()
 	var stopOnce sync.Once
 	stop := func() {
 		stopOnce.Do(func() {
 			cancel()
 			select {
-			case code := <-done:
-				if code != 0 {
-					t.Errorf("Serve = %d, want 0", code)
+			case err := <-done:
+				if err != nil {
+					t.Errorf("Serve: %v, want nil", err)
 				}
 			case <-time.After(hangBound):
 				t.Errorf("Serve did not stop within %v", hangBound)
@@ -198,8 +193,8 @@ func serve(t *testing.T, o cli.ServeOptions) *machine {
 	t.Cleanup(stop)
 	select {
 	case <-ready:
-	case code := <-done:
-		t.Fatalf("Serve returned %d before listening: %s", code, stderr.String())
+	case err := <-done:
+		t.Fatalf("Serve returned before listening: %v", err)
 	case <-time.After(hangBound):
 		t.Fatalf("Serve did not listen within %v", hangBound)
 	}
