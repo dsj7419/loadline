@@ -3,7 +3,8 @@
 // on it. The account signs in for itself there. What it shares with the main
 // account's folder, ~/.claude, it reaches through links: skills, agents,
 // commands, plugins, projects, the file history and the prompt history. Its
-// CLAUDE.md imports the main account's.
+// CLAUDE.md imports the main account's. SharedCredentials says what, in a
+// settings file that accounts share, would leave them no sign-in of their own.
 //
 // Plan and PlanRemoval look and change nothing. The first says how to set the
 // account up, and the second how to take it apart from the main one again. Apply
