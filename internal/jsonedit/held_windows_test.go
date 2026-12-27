@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/pathtest"
@@ -96,7 +97,7 @@ func TestApply_WaitsUntilTheFileIsLetGo(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "settings.json")
 			original, out := []byte(`{"model": "opus"}`), []byte(`{}`)
-			writeFile(t, path, original)
+			filetest.Write(t, path, original)
 			holder := hold(t, path, tc.access, tc.share)
 
 			var backup string
@@ -112,13 +113,13 @@ func TestApply_WaitsUntilTheFileIsLetGo(t *testing.T) {
 			if want := path + backupSuffix; backup != want {
 				t.Errorf("backup = %s, want %s", backup, want)
 			}
-			if got := readFile(t, backup); !bytes.Equal(got, original) {
+			if got := filetest.Read(t, backup); !bytes.Equal(got, original) {
 				t.Errorf("the backup holds %s, want the original settings", got)
 			}
-			if got := readFile(t, path); !bytes.Equal(got, out) {
+			if got := filetest.Read(t, path); !bytes.Equal(got, out) {
 				t.Errorf("the file holds %s, want the new settings", got)
 			}
-			if got, want := dirEntries(t, dir), []string{"settings.json", "settings.json" + backupSuffix}; !slices.Equal(got, want) {
+			if got, want := filetest.Names(t, dir), []string{"settings.json", "settings.json" + backupSuffix}; !slices.Equal(got, want) {
 				t.Errorf("dir holds %q, want %q and no temporary files", got, want)
 			}
 			longest := letGoAfter + noticedWithin
@@ -137,7 +138,7 @@ func TestApply_WaitsUntilTheFileIsLetGo(t *testing.T) {
 func TestApply_WaitsToLookAgain(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	original, out := []byte(`{"model": "opus"}`), []byte(`{}`)
-	writeFile(t, path, original)
+	filetest.Write(t, path, original)
 
 	var err error
 	waitedIn(t, func() {
@@ -156,7 +157,7 @@ func TestApply_WaitsToLookAgain(t *testing.T) {
 		t.Fatalf("Apply: %v", err)
 	}
 
-	if got := readFile(t, path); !bytes.Equal(got, out) {
+	if got := filetest.Read(t, path); !bytes.Equal(got, out) {
 		t.Errorf("the file holds %s, want the new settings", got)
 	}
 }
@@ -166,7 +167,7 @@ func TestApply_WaitsToLookAgain(t *testing.T) {
 func TestApply_AStallIsNotTimeSpentWaiting(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	original := []byte(`{"model": "opus"}`)
-	writeFile(t, path, original)
+	filetest.Write(t, path, original)
 	holder := hold(t, path, windows.GENERIC_READ, shareAll)
 
 	var err error
@@ -199,7 +200,7 @@ func TestApply_WaitsUntilTheNewFileIsLetGo(t *testing.T) {
 			path := filepath.Join(dir, "settings.json")
 			out := []byte(`{}`)
 			if original != nil {
-				writeFile(t, path, original)
+				filetest.Write(t, path, original)
 			}
 
 			var err error
@@ -219,7 +220,7 @@ func TestApply_WaitsUntilTheNewFileIsLetGo(t *testing.T) {
 				t.Fatalf("Apply: %v", err)
 			}
 
-			if got := readFile(t, path); !bytes.Equal(got, out) {
+			if got := filetest.Read(t, path); !bytes.Equal(got, out) {
 				t.Errorf("the file holds %s, want the new settings", got)
 			}
 		})
@@ -263,7 +264,7 @@ func TestApply_GivesUpOnAFileItMayNotReplace(t *testing.T) {
 			dir := pathtest.RealTempDir(t)
 			path := filepath.Join(dir, "settings.json")
 			original := []byte(`{"model": "opus"}`)
-			writeFile(t, path, original)
+			filetest.Write(t, path, original)
 			keep(t, path)
 
 			var backup string
@@ -284,10 +285,10 @@ func TestApply_GivesUpOnAFileItMayNotReplace(t *testing.T) {
 			if backup != "" {
 				t.Errorf("backup = %q, want none for a file that is as it was", backup)
 			}
-			if got := readFile(t, path); !bytes.Equal(got, original) {
+			if got := filetest.Read(t, path); !bytes.Equal(got, original) {
 				t.Errorf("the file holds %s, want it as it was", got)
 			}
-			if got := dirEntries(t, dir); !slices.Equal(got, []string{"settings.json"}) {
+			if got := filetest.Names(t, dir); !slices.Equal(got, []string{"settings.json"}) {
 				t.Errorf("dir holds %q, want no backup and no temporary file left", got)
 			}
 		})
@@ -333,7 +334,7 @@ func TestApply_StopsWhenTheFileChangesBetweenTwoTries(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "settings.json")
-			writeFile(t, path, original)
+			filetest.Write(t, path, original)
 
 			var backup string
 			var err, saveErr error
@@ -367,16 +368,16 @@ func TestApply_StopsWhenTheFileChangesBetweenTwoTries(t *testing.T) {
 			if want := path + backupSuffix; backup != want {
 				t.Errorf("backup = %q, want %q", backup, want)
 			}
-			if got := readFile(t, path+backupSuffix); !bytes.Equal(got, original) {
+			if got := filetest.Read(t, path+backupSuffix); !bytes.Equal(got, original) {
 				t.Errorf("the backup holds %s, want the original settings", got)
 			}
 			want := []string{"settings.json", "settings.json" + backupSuffix}
 			if tc.want == nil {
 				want = want[1:]
-			} else if got := readFile(t, path); !bytes.Equal(got, tc.want) {
+			} else if got := filetest.Read(t, path); !bytes.Equal(got, tc.want) {
 				t.Errorf("the file holds %q, want the other program's %q", got, tc.want)
 			}
-			if got := dirEntries(t, dir); !slices.Equal(got, want) {
+			if got := filetest.Names(t, dir); !slices.Equal(got, want) {
 				t.Errorf("dir holds %q, want %q", got, want)
 			}
 		})
@@ -388,7 +389,7 @@ func TestApply_StopsWhenTheFileChangesBetweenTwoTries(t *testing.T) {
 func TestApply_KeepsTheBackupOfAFileItCannotReadAgain(t *testing.T) {
 	path := filepath.Join(pathtest.RealTempDir(t), "settings.json")
 	original := []byte(`{"model": "opus"}`)
-	writeFile(t, path, original)
+	filetest.Write(t, path, original)
 
 	var backup string
 	var err error
@@ -418,7 +419,7 @@ func TestApply_KeepsTheBackupOfAFileItCannotReadAgain(t *testing.T) {
 	if want := path + backupSuffix; backup != want {
 		t.Fatalf("backup = %q, want %q", backup, want)
 	}
-	if got := readFile(t, backup); !bytes.Equal(got, original) {
+	if got := filetest.Read(t, backup); !bytes.Equal(got, original) {
 		t.Errorf("the backup holds %s, want the original settings", got)
 	}
 }
@@ -462,7 +463,7 @@ func TestApply_NamesABackupItCannotRemove(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(pathtest.RealTempDir(t), "settings.json")
 			original := []byte(`{"model": "opus"}`)
-			writeFile(t, path, original)
+			filetest.Write(t, path, original)
 			jsonedit.SetRename(t, func(string, string) error {
 				keep(t, path)
 				return errNoRename
@@ -492,7 +493,7 @@ func TestApply_DoesNotWaitForAReadOnlyFile(t *testing.T) {
 	dir := pathtest.RealTempDir(t)
 	path := filepath.Join(dir, "settings.json")
 	original := []byte(`{"model": "opus"}`)
-	writeFile(t, path, original)
+	filetest.Write(t, path, original)
 	if err := os.Chmod(path, 0o400); err != nil {
 		t.Fatal(err)
 	}
@@ -511,10 +512,10 @@ func TestApply_DoesNotWaitForAReadOnlyFile(t *testing.T) {
 	if backup != "" {
 		t.Errorf("backup = %q, want none for a file that is as it was", backup)
 	}
-	if got := readFile(t, path); !bytes.Equal(got, original) {
+	if got := filetest.Read(t, path); !bytes.Equal(got, original) {
 		t.Errorf("the file holds %s, want it as it was", got)
 	}
-	if got := dirEntries(t, dir); !slices.Equal(got, []string{"settings.json"}) {
+	if got := filetest.Names(t, dir); !slices.Equal(got, []string{"settings.json"}) {
 		t.Errorf("dir holds %q, want no backup and no temporary file left", got)
 	}
 	info, err := os.Stat(path)
@@ -534,7 +535,7 @@ func TestApply_LeavesAReaderTimeToWriteTheFileBack(t *testing.T) {
 		t.Run(fmt.Sprintf("after %d refused", tries), func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")
 			original, theirs := []byte(`{"model": "opus"}`), []byte(`{"model": "sonnet"}`)
-			writeFile(t, path, original)
+			filetest.Write(t, path, original)
 			reader := hold(t, path, windows.GENERIC_READ, shareAll)
 
 			var err, writeErr error
@@ -557,7 +558,7 @@ func TestApply_LeavesAReaderTimeToWriteTheFileBack(t *testing.T) {
 			if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
 				t.Errorf("Apply = %v, want ErrChangedSincePlan", err)
 			}
-			if got := readFile(t, path); !bytes.Equal(got, theirs) {
+			if got := filetest.Read(t, path); !bytes.Equal(got, theirs) {
 				t.Errorf("the file holds %s, want what the other program wrote", got)
 			}
 		})
@@ -592,7 +593,7 @@ func TestApply_AnInterruptEndsTheWait(t *testing.T) {
 			dir := pathtest.RealTempDir(t)
 			path := filepath.Join(dir, "settings.json")
 			original := []byte(`{"model": "opus"}`)
-			writeFile(t, path, original)
+			filetest.Write(t, path, original)
 
 			var backup string
 			var err error
@@ -626,10 +627,10 @@ func TestApply_AnInterruptEndsTheWait(t *testing.T) {
 			if backup != "" {
 				t.Errorf("backup = %q, want none for a file that is as it was", backup)
 			}
-			if got := readFile(t, path); !bytes.Equal(got, original) {
+			if got := filetest.Read(t, path); !bytes.Equal(got, original) {
 				t.Errorf("the file holds %s, want it as it was", got)
 			}
-			if got := dirEntries(t, dir); !slices.Equal(got, []string{"settings.json"}) {
+			if got := filetest.Names(t, dir); !slices.Equal(got, []string{"settings.json"}) {
 				t.Errorf("dir holds %q, want no backup and no temporary file left", got)
 			}
 		})
@@ -648,7 +649,7 @@ func TestApply_DoesNotStartToWaitAfterAnInterrupt(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")
 			original := []byte(`{"model": "opus"}`)
-			writeFile(t, path, original)
+			filetest.Write(t, path, original)
 			hold(t, path, windows.GENERIC_READ, share)
 			ctx, interrupt := context.WithCancel(context.Background())
 			interrupt()
@@ -675,7 +676,7 @@ func TestReadWhenFree_WaitsUntilTheFileIsLetGo(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")
 			original := []byte(`{"model": "opus"}`)
-			writeFile(t, path, original)
+			filetest.Write(t, path, original)
 			share := uint32(0)
 			if access == windows.DELETE {
 				share = shareAll
@@ -705,7 +706,7 @@ func TestReadWhenFree_WaitsUntilTheFileIsLetGo(t *testing.T) {
 func TestReadWhenFree_LeavesAReaderTimeToWriteTheFileBack(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	theirs := []byte(`{"model": "sonnet"}`)
-	writeFile(t, path, []byte(`{"model": "opus"}`))
+	filetest.Write(t, path, []byte(`{"model": "opus"}`))
 	reader := hold(t, path, windows.GENERIC_READ, 0)
 
 	var got []byte
@@ -736,7 +737,7 @@ func TestReadWhenFree_LeavesAReaderTimeToWriteTheFileBack(t *testing.T) {
 func TestReadWhenFree_WaitsForAFileMovedAsideToBeWrittenAnew(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	theirs := []byte(`{"model": "sonnet"}`)
-	writeFile(t, path, []byte(`{"model": "opus"}`))
+	filetest.Write(t, path, []byte(`{"model": "opus"}`))
 	reader := hold(t, path, windows.GENERIC_READ, 0)
 
 	var got []byte
@@ -762,7 +763,7 @@ func TestReadWhenFree_WaitsForAFileMovedAsideToBeWrittenAnew(t *testing.T) {
 func TestReadWhenFree_DoesNotWaitWhereNoProgramHoldsTheFile(t *testing.T) {
 	dir := t.TempDir()
 	free := filepath.Join(dir, "settings.json")
-	writeFile(t, free, []byte(`{}`))
+	filetest.Write(t, free, []byte(`{}`))
 	for name, path := range map[string]string{"a free file": free, "no file": filepath.Join(dir, "none.json")} {
 		waited := waitedIn(t, func() {
 			if _, err := jsonedit.ReadWhenFree(context.Background(), path); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -778,7 +779,7 @@ func TestReadWhenFree_DoesNotWaitWhereNoProgramHoldsTheFile(t *testing.T) {
 // An interrupt ends that wait for the other program's write as well.
 func TestReadWhenFree_AnInterruptEndsTheTimeItLeavesAReader(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	writeFile(t, path, []byte(`{"model": "opus"}`))
+	filetest.Write(t, path, []byte(`{"model": "opus"}`))
 	reader := hold(t, path, windows.GENERIC_READ, 0)
 
 	var err error
@@ -800,7 +801,7 @@ func TestReadWhenFree_AnInterruptEndsTheTimeItLeavesAReader(t *testing.T) {
 func TestReadWhenFree_SaysWhatToDoAboutAFileItMayNotRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	original := []byte(`{"model": "opus"}`)
-	writeFile(t, path, original)
+	filetest.Write(t, path, original)
 	hold(t, path, windows.GENERIC_READ, 0)
 	for name, read := range map[string]func() error{
 		"ReadWhenFree": func() error {
@@ -851,7 +852,7 @@ func TestApply_RemovesItsFilesOnceAScannerHasLookedAtThem(t *testing.T) {
 			name: "the file has changed",
 			fail: func(t *testing.T, path string) {
 				t.Helper()
-				writeFile(t, path, []byte(`{"model": "sonnet"}`))
+				filetest.Write(t, path, []byte(`{"model": "sonnet"}`))
 			},
 			want: []string{"settings.json", "settings.json" + backupSuffix},
 		},
@@ -860,7 +861,7 @@ func TestApply_RemovesItsFilesOnceAScannerHasLookedAtThem(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, "settings.json")
 			original := []byte(`{"model": "opus"}`)
-			writeFile(t, path, original)
+			filetest.Write(t, path, original)
 
 			var err error
 			waited := waitedIn(t, func() {
@@ -879,7 +880,7 @@ func TestApply_RemovesItsFilesOnceAScannerHasLookedAtThem(t *testing.T) {
 			if strings.Contains(err.Error(), "could not be removed") {
 				t.Errorf("Apply = %q, which names a file that is gone", err)
 			}
-			if got := dirEntries(t, dir); !slices.Equal(got, tc.want) {
+			if got := filetest.Names(t, dir); !slices.Equal(got, tc.want) {
 				t.Errorf("dir holds %q, want %q", got, tc.want)
 			}
 			if waited > cleanedWithin {
@@ -902,7 +903,7 @@ func TestApply_NamesANewFileItCannotRemove(t *testing.T) {
 			path := filepath.Join(dir, "settings.json")
 			want := []string{}
 			if original != nil {
-				writeFile(t, path, original)
+				filetest.Write(t, path, original)
 				want = append(want, "settings.json")
 			}
 
@@ -931,7 +932,7 @@ func TestApply_NamesANewFileItCannotRemove(t *testing.T) {
 				t.Errorf("backup = %q, want none for a file that is as it was", backup)
 			}
 			want = slices.Insert(want, 0, filepath.Base(temp))
-			if got := dirEntries(t, dir); !slices.Equal(got, want) {
+			if got := filetest.Names(t, dir); !slices.Equal(got, want) {
 				t.Errorf("dir holds %q, want %q", got, want)
 			}
 		})
@@ -944,7 +945,7 @@ func TestApply_NamesANewFileItMayNotOpen(t *testing.T) {
 	dir := pathtest.RealTempDir(t)
 	path := filepath.Join(dir, "settings.json")
 	original := []byte(`{"model": "opus"}`)
-	writeFile(t, path, original)
+	filetest.Write(t, path, original)
 	var temp string
 	jsonedit.SetRename(t, func(from, _ string) error {
 		temp = from
@@ -960,7 +961,7 @@ func TestApply_NamesANewFileItMayNotOpen(t *testing.T) {
 	if !errors.Is(err, errNoRename) || err.Error() != want {
 		t.Errorf("Apply = %v, want %s", err, want)
 	}
-	if got, want := dirEntries(t, dir), []string{filepath.Base(temp), "settings.json"}; !slices.Equal(got, want) {
+	if got, want := filetest.Names(t, dir), []string{filepath.Base(temp), "settings.json"}; !slices.Equal(got, want) {
 		t.Errorf("dir holds %q, want %q", got, want)
 	}
 }
@@ -971,7 +972,7 @@ func TestApply_NamesBothFilesThatStay(t *testing.T) {
 	dir := pathtest.RealTempDir(t)
 	path := filepath.Join(dir, "settings.json")
 	original := []byte(`{"model": "opus"}`)
-	writeFile(t, path, original)
+	filetest.Write(t, path, original)
 
 	var temp, backup string
 	var err error
@@ -979,7 +980,7 @@ func TestApply_NamesBothFilesThatStay(t *testing.T) {
 		jsonedit.SetBeforeRecheck(t, func() {
 			temp = onlyTemporary(t, dir)
 			hold(t, temp, windows.GENERIC_READ, windows.FILE_SHARE_READ)
-			writeFile(t, path, []byte(`{"model": "sonnet"}`))
+			filetest.Write(t, path, []byte(`{"model": "sonnet"}`))
 		})
 		backup, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 	})
@@ -1009,9 +1010,9 @@ func TestApply_NamesTheRealFileButTheGivenBackupThroughAJunction(t *testing.T) {
 	fspermtest.Junction(t, link, realDir)
 	given := filepath.Join(link, "settings.json")
 	original := []byte(`{"model": "opus"}`)
-	writeFile(t, given, original)
+	filetest.Write(t, given, original)
 	jsonedit.SetRename(t, func(string, string) error {
-		writeFile(t, given, []byte(`{"model": "sonnet"}`))
+		filetest.Write(t, given, []byte(`{"model": "sonnet"}`))
 		return errNoRename
 	})
 
@@ -1028,7 +1029,7 @@ func TestApply_NamesTheRealFileButTheGivenBackupThroughAJunction(t *testing.T) {
 	if backup != given+backupSuffix {
 		t.Errorf("backup = %q, want it named by the given path %q", backup, given+backupSuffix)
 	}
-	if got := readFile(t, backup); !bytes.Equal(got, original) {
+	if got := filetest.Read(t, backup); !bytes.Equal(got, original) {
 		t.Errorf("the backup holds %s, want the original settings", got)
 	}
 }
@@ -1047,7 +1048,7 @@ func TestApply_StopsWhenThePathLeadsElsewhere(t *testing.T) {
 			if err := os.Mkdir(dir, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			writeFile(t, filepath.Join(dir, "settings.json"), original)
+			filetest.Write(t, filepath.Join(dir, "settings.json"), original)
 		}
 		return root, before, after
 	}
@@ -1061,7 +1062,7 @@ func TestApply_StopsWhenThePathLeadsElsewhere(t *testing.T) {
 			t.Errorf("backup = %q, want %q", backup, wantBackup)
 		}
 		for _, file := range append(untouched, wantBackup) {
-			if got := readFile(t, file); !bytes.Equal(got, original) {
+			if got := filetest.Read(t, file); !bytes.Equal(got, original) {
 				t.Errorf("%s holds %s, want %s", file, got, original)
 			}
 		}
@@ -1089,7 +1090,7 @@ func TestApply_StopsWhenThePathLeadsElsewhere(t *testing.T) {
 
 		assertStopped(t, path, filepath.Join(before, "settings.json"+backupSuffix), backup, err,
 			filepath.Join(before, "settings.json"), filepath.Join(after, "settings.json"))
-		if got := dirEntries(t, before); len(got) != 2 {
+		if got := filetest.Names(t, before); len(got) != 2 {
 			t.Errorf("the first folder holds %q, want the settings and their backup", got)
 		}
 	})
@@ -1153,7 +1154,7 @@ func TestApply_CleansUpInTheFolderThatThePathLedTo(t *testing.T) {
 		t.Errorf("Apply = %v, want %s", err, want)
 	}
 	for _, dir := range []string{before, after} {
-		if got := dirEntries(t, dir); len(got) != 0 {
+		if got := filetest.Names(t, dir); len(got) != 0 {
 			t.Errorf("%s holds %q, want nothing", dir, got)
 		}
 	}
@@ -1164,14 +1165,14 @@ func TestApply_CleansUpInTheFolderThatThePathLedTo(t *testing.T) {
 func TestApply_KeepsTheBackupOfAFileThatChangesWhileItCleansUp(t *testing.T) {
 	path := filepath.Join(pathtest.RealTempDir(t), "settings.json")
 	original, theirs := []byte(`{"model": "opus"}`), []byte(`{"model": "sonnet"}`)
-	writeFile(t, path, original)
+	filetest.Write(t, path, original)
 
 	var backup string
 	var err error
 	waitedIn(t, func() {
 		jsonedit.SetRename(t, func(string, string) error {
 			releaseAfter(hold(t, path+backupSuffix, windows.GENERIC_READ, windows.FILE_SHARE_READ), scannedFor)
-			time.AfterFunc(scannedFor/2, func() { writeFile(t, path, theirs) })
+			time.AfterFunc(scannedFor/2, func() { filetest.Write(t, path, theirs) })
 			return errNoRename
 		})
 		backup, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
@@ -1184,7 +1185,7 @@ func TestApply_KeepsTheBackupOfAFileThatChangesWhileItCleansUp(t *testing.T) {
 	if backup != path+backupSuffix {
 		t.Fatalf("backup = %q, want %q", backup, path+backupSuffix)
 	}
-	if got := readFile(t, backup); !bytes.Equal(got, original) {
+	if got := filetest.Read(t, backup); !bytes.Equal(got, original) {
 		t.Errorf("the backup holds %s, want the original settings", got)
 	}
 }

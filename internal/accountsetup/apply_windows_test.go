@@ -8,6 +8,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
@@ -44,7 +45,7 @@ func TestApply_LeavesReadOnlyHistoriesReadOnly(t *testing.T) {
 	main, account := filepath.Join(l.Main, historyFile), filepath.Join(l.Folder, historyFile)
 	setReadOnly(t, main)
 	setReadOnly(t, account)
-	before := tree(t, l.Home)
+	before := filetest.Tree(t, l.Home)
 
 	applied := mustApply(t, mustPlanSteps(t, l))
 
@@ -77,14 +78,14 @@ func TestApply_LeavesAReadOnlyFolderThatIsNotEmptyReadOnly(t *testing.T) {
 	path := filepath.Join(l.Folder, "skills")
 	fileAt(t, filepath.Join(path, "desktop.ini"), "mine")
 	setReadOnly(t, path)
-	before := tree(t, l.Home)
+	before := filetest.Tree(t, l.Home)
 
 	_, err := Apply(t.Context(), []Step{{Op: RemoveEmptyDir, Path: path}})
 
 	if err == nil || !strings.Contains(err.Error(), path) {
 		t.Errorf("Apply = %v; want an error that names %s", err, path)
 	}
-	wantTree(t, l.Home, before)
+	filetest.WantTree(t, l.Home, before)
 	if !isReadOnly(t, path) {
 		t.Errorf("%s is not read-only any more", path)
 	}
@@ -110,7 +111,7 @@ func TestApply_SharesAHistoryThatAProgramHolds(t *testing.T) {
 		t.Errorf("Apply = %v", err)
 	}
 	wantShared(t, l)
-	for name := range tree(t, l.Folder) {
+	for name := range filetest.Tree(t, l.Folder) {
 		if strings.HasSuffix(name, ".tmp") {
 			t.Errorf("%s was left behind", name)
 		}

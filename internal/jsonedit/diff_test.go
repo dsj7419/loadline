@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
@@ -153,8 +154,8 @@ func TestDiff(t *testing.T) {
 }
 
 func TestDiff_IsMinimalOnGoldenFiles(t *testing.T) {
-	before := readFile(t, "../install/testdata/settings_owner.in.json")
-	after := readFile(t, "../install/testdata/settings_owner.out.json")
+	before := filetest.Read(t, "../install/testdata/settings_owner.in.json")
+	after := filetest.Read(t, "../install/testdata/settings_owner.out.json")
 
 	got := jsonedit.Diff("settings.json", before, after)
 

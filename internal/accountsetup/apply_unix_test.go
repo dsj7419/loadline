@@ -9,6 +9,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/filetest"
 )
 
 // modeOf is the mode of path, a link not followed.
@@ -24,9 +26,9 @@ func modeOf(t *testing.T, path string) fs.FileMode {
 // An account's folder holds its sign-in, and the history what was typed.
 func TestApply_LetsNobodyElseIn(t *testing.T) {
 	l := newHome(t)
-	removeAt(t, filepath.Join(l.Main, historyFile))
-	removeAt(t, filepath.Join(l.Main, "commands", "dock.md"))
-	removeAt(t, filepath.Join(l.Main, "commands"))
+	filetest.Remove(t, filepath.Join(l.Main, historyFile))
+	filetest.Remove(t, filepath.Join(l.Main, "commands", "dock.md"))
+	filetest.Remove(t, filepath.Join(l.Main, "commands"))
 
 	mustApply(t, mustPlanSteps(t, l))
 
@@ -95,7 +97,7 @@ func TestPlan_ReadsTheTargetOfALinkThatLeadsNowhereYet(t *testing.T) {
 			folderAt(t, filepath.Join(l.Home, "elsewhere", "deep"))
 			linkAt(t, filepath.Join(l.Main, "out"), filepath.Join(l.Home, "elsewhere", "deep"))
 			linkAt(t, filepath.Join(l.Home, "in"), filepath.Join(l.Main, "skills"))
-			removeAt(t, account)
+			filetest.Remove(t, account)
 			if err := os.Symlink(strings.Replace(tt.target, "HOME", l.Home, 1), account); err != nil {
 				t.Fatal(err)
 			}

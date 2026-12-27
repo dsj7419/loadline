@@ -22,6 +22,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/exetest"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -56,11 +57,7 @@ func writeTokenFile(t *testing.T, home string) {
 // readTokenFile returns the ingest token in home.
 func readTokenFile(t *testing.T, home string) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(home, "token"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
+	return string(filetest.Read(t, filepath.Join(home, "token")))
 }
 
 // is64Hex reports whether s is 64 hexadecimal digits, the form of a token.

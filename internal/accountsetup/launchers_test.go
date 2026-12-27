@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
@@ -555,7 +556,7 @@ func TestPlan_KnowsALauncherInAnotherLetterCase(t *testing.T) {
 	launchers := goldenLaunchers(t, l)
 	for _, launcher := range launchers {
 		if _, err := os.Lstat(launcher.Path); err == nil {
-			removeAt(t, launcher.Path)
+			filetest.Remove(t, launcher.Path)
 		}
 	}
 	path := filepath.Join(l.Bin, "CLAUDE-B.CMD")

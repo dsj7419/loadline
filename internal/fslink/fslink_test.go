@@ -3,11 +3,11 @@ package fslink
 import (
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
@@ -43,57 +43,6 @@ func emptyFolderAt(t *testing.T, path string) {
 	t.Helper()
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// removeAt takes path, a link or an empty folder, away by its name.
-func removeAt(t *testing.T, path string) {
-	t.Helper()
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// tree describes everything in top, no link followed: what each path is, and
-// what a file holds or where a link leads.
-func tree(t *testing.T, top string) map[string]string {
-	t.Helper()
-	found := map[string]string{}
-	files := os.DirFS(top)
-	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		path := filepath.Join(top, filepath.FromSlash(name))
-		switch {
-		case entry.IsDir():
-			found[path] = "a folder"
-		case entry.Type().IsRegular():
-			data, err := fs.ReadFile(files, name)
-			if err != nil {
-				return err
-			}
-			found[path] = "a file that holds " + string(data)
-		default:
-			target, err := fs.ReadLink(files, name)
-			if err != nil {
-				return err
-			}
-			found[path] = "a link to " + target
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return found
-}
-
-// wantTree checks that top holds what want, an earlier tree of it, says.
-func wantTree(t *testing.T, top string, want map[string]string) {
-	t.Helper()
-	if got := tree(t, top); !maps.Equal(got, want) {
-		t.Errorf("%s now holds\n%v\nwant\n%v", top, got, want)
 	}
 }
 
@@ -147,7 +96,7 @@ func TestLinkDir_RefusesAnExistingPath(t *testing.T) {
 			t.Helper()
 			emptyFolderAt(t, filepath.Join(top, "gone"))
 			mustLinkDir(t, path, filepath.Join(top, "gone"))
-			removeAt(t, filepath.Join(top, "gone"))
+			filetest.Remove(t, filepath.Join(top, "gone"))
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -155,12 +104,12 @@ func TestLinkDir_RefusesAnExistingPath(t *testing.T) {
 			target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
 			folderAt(t, target)
 			tt.make(t, top, link)
-			before := tree(t, top)
+			before := filetest.Tree(t, top)
 
 			if err := LinkDir(link, target); !errors.Is(err, fs.ErrExist) {
 				t.Errorf("LinkDir = %v; want fs.ErrExist", err)
 			}
-			wantTree(t, top, before)
+			filetest.WantTree(t, top, before)
 		})
 	}
 }
@@ -169,7 +118,7 @@ func TestLinkDir_RefusesATargetThatIsNoFolder(t *testing.T) {
 	top := t.TempDir()
 	file := filepath.Join(top, "notes.md")
 	fileAt(t, file)
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 
 	if err := LinkDir(filepath.Join(top, "skills"), filepath.Join(top, "missing")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("LinkDir to a missing folder = %v; want fs.ErrNotExist", err)
@@ -177,7 +126,7 @@ func TestLinkDir_RefusesATargetThatIsNoFolder(t *testing.T) {
 	if err := LinkDir(filepath.Join(top, "skills"), file); !errors.Is(err, errNotAFolder) {
 		t.Errorf("LinkDir to a file = %v; want errNotAFolder", err)
 	}
-	wantTree(t, top, before)
+	filetest.WantTree(t, top, before)
 }
 
 func TestTarget_OfAJunctionAndASymlink(t *testing.T) {
@@ -297,20 +246,20 @@ func TestRemoveLink_LeavesTheTarget(t *testing.T) {
 			t.Helper()
 			emptyFolderAt(t, filepath.Join(top, "gone"))
 			mustLinkDir(t, link, filepath.Join(top, "gone"))
-			removeAt(t, filepath.Join(top, "gone"))
+			filetest.Remove(t, filepath.Join(top, "gone"))
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			top := t.TempDir()
 			link := filepath.Join(top, "skills")
 			tt.make(t, top, link)
-			want := tree(t, top)
-			delete(want, link)
+			want := filetest.Tree(t, top)
+			delete(want, filepath.Base(link))
 
 			if err := RemoveLink(link); err != nil {
 				t.Errorf("RemoveLink = %v", err)
 			}
-			wantTree(t, top, want)
+			filetest.WantTree(t, top, want)
 		})
 	}
 }
@@ -326,7 +275,7 @@ func TestRemoveLink_RefusesARealFolder(t *testing.T) {
 	if err := os.Link(file, second); err != nil {
 		t.Fatal(err)
 	}
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 
 	for _, path := range []string{empty, full, file, second} {
 		if err := RemoveLink(path); !errors.Is(err, ErrNotALink) {
@@ -336,7 +285,7 @@ func TestRemoveLink_RefusesARealFolder(t *testing.T) {
 	if err := RemoveLink(filepath.Join(top, "missing")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("RemoveLink of a missing path = %v; want fs.ErrNotExist", err)
 	}
-	wantTree(t, top, before)
+	filetest.WantTree(t, top, before)
 }
 
 // A folder can take a link's name after RemoveLink looked at it. It stays,
@@ -356,9 +305,9 @@ func TestRemoveLink_LeavesAFolderThatTookTheLinksPlace(t *testing.T) {
 			mustLinkDir(t, link, target)
 			var swapped map[string]string
 			afterTheLook(t, link, func() {
-				removeAt(t, link)
+				filetest.Remove(t, link)
 				tt.make(t, link)
-				swapped = tree(t, top)
+				swapped = filetest.Tree(t, top)
 			})
 
 			if err := RemoveLink(link); err == nil {
@@ -367,7 +316,7 @@ func TestRemoveLink_LeavesAFolderThatTookTheLinksPlace(t *testing.T) {
 			if swapped == nil {
 				t.Fatal("RemoveLink never looked at the path")
 			}
-			wantTree(t, top, swapped)
+			filetest.WantTree(t, top, swapped)
 		})
 	}
 }
@@ -376,7 +325,7 @@ func TestRemoveName_LeavesTheFileUnderItsOtherName(t *testing.T) {
 	top := t.TempDir()
 	file, second := filepath.Join(top, "history.jsonl"), filepath.Join(top, "second.jsonl")
 	fileAt(t, file)
-	want := tree(t, top)
+	want := filetest.Tree(t, top)
 	if err := HardLink(second, file); err != nil {
 		t.Fatal(err)
 	}
@@ -384,7 +333,7 @@ func TestRemoveName_LeavesTheFileUnderItsOtherName(t *testing.T) {
 	if err := RemoveName(second); err != nil {
 		t.Errorf("RemoveName = %v", err)
 	}
-	wantTree(t, top, want)
+	filetest.WantTree(t, top, want)
 
 	// Which name came first makes no difference.
 	if err := HardLink(second, file); err != nil {
@@ -405,7 +354,7 @@ func TestRemoveName_RefusesTheOnlyName(t *testing.T) {
 	emptyFolderAt(t, empty)
 	folderAt(t, full)
 	mustLinkDir(t, link, full)
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 
 	for _, path := range []string{file, empty, full, link} {
 		if err := RemoveName(path); !errors.Is(err, ErrOnlyName) {
@@ -415,7 +364,7 @@ func TestRemoveName_RefusesTheOnlyName(t *testing.T) {
 	if err := RemoveName(filepath.Join(top, "missing")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("RemoveName of a missing path = %v; want fs.ErrNotExist", err)
 	}
-	wantTree(t, top, before)
+	filetest.WantTree(t, top, before)
 }
 
 // A link that is followed would cost the file it leads to one of its names.
@@ -427,12 +376,12 @@ func TestRemoveName_LeavesTheTargetOfALink(t *testing.T) {
 		t.Fatal(err)
 	}
 	fspermtest.Symlink(t, link, file)
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 
 	if err := RemoveName(link); !errors.Is(err, ErrOnlyName) {
 		t.Errorf("RemoveName = %v; want ErrOnlyName", err)
 	}
-	wantTree(t, top, before)
+	filetest.WantTree(t, top, before)
 }
 
 func TestHardLink_SameFile(t *testing.T) {
@@ -482,12 +431,12 @@ func TestHardLink_RefusesAnExistingPath(t *testing.T) {
 	target, link := filepath.Join(top, "history.jsonl"), filepath.Join(top, "second.jsonl")
 	fileAt(t, target)
 	fileAt(t, link)
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 
 	if err := HardLink(link, target); !errors.Is(err, fs.ErrExist) {
 		t.Errorf("HardLink = %v; want fs.ErrExist", err)
 	}
-	wantTree(t, top, before)
+	filetest.WantTree(t, top, before)
 }
 
 // A folder has one name, and a hard link to a link would be a second link on
@@ -497,7 +446,7 @@ func TestHardLink_RefusesATargetThatIsNoOrdinaryFile(t *testing.T) {
 	folder, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
 	folderAt(t, folder)
 	mustLinkDir(t, link, folder)
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 
 	for target, want := range map[string]error{folder: errTargetIsAFolder, link: errTargetIsALink} {
 		err := HardLink(filepath.Join(top, "second"), target)
@@ -508,14 +457,14 @@ func TestHardLink_RefusesATargetThatIsNoOrdinaryFile(t *testing.T) {
 	if err := HardLink(filepath.Join(top, "second"), filepath.Join(top, "missing")); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("HardLink to a missing file = %v; want fs.ErrNotExist", err)
 	}
-	wantTree(t, top, before)
+	filetest.WantTree(t, top, before)
 }
 
 func TestHardLink_UnsupportedIsReported(t *testing.T) {
 	top := t.TempDir()
 	target, link := filepath.Join(top, "history.jsonl"), filepath.Join(top, "second.jsonl")
 	fileAt(t, target)
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 	previous := createHardLink
 	t.Cleanup(func() { createHardLink = previous })
 
@@ -531,7 +480,7 @@ func TestHardLink_UnsupportedIsReported(t *testing.T) {
 			t.Errorf("HardLink = %v, which wraps ErrHardLinkUnsupported: %v; want %v", err, got, refusal.unsupported)
 		}
 		// No symbolic link stands in for the hard link.
-		wantTree(t, top, before)
+		filetest.WantTree(t, top, before)
 	}
 }
 
@@ -553,7 +502,7 @@ func TestEveryCall_RefusesARelativePath(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Chdir(top)
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 	folder, file := filepath.Join(top, "shared"), filepath.Join(top, "history.jsonl")
 
 	for name, call := range map[string]func() error{
@@ -576,5 +525,5 @@ func TestEveryCall_RefusesARelativePath(t *testing.T) {
 	if err := RemoveLink(""); !errors.Is(err, errRelative) {
 		t.Errorf("RemoveLink of the empty path = %v; want errRelative", err)
 	}
-	wantTree(t, top, before)
+	filetest.WantTree(t, top, before)
 }

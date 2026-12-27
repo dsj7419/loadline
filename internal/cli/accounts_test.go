@@ -19,6 +19,7 @@ import (
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
@@ -341,7 +342,7 @@ func (f *accountsFixture) mustRun(args ...string) result {
 func (f *accountsFixture) mcpCalls() []mcpCall {
 	f.t.Helper()
 	var calls []mcpCall
-	for _, name := range entries(f.t, f.calls) {
+	for _, name := range filetest.Names(f.t, f.calls) {
 		content, err := os.ReadFile(filepath.Join(f.calls, name))
 		if err != nil {
 			f.t.Fatal(err)

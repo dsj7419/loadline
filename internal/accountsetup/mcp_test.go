@@ -22,6 +22,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/outputtest"
@@ -205,7 +206,7 @@ func TestReadMCPServers_AFileThatIsGoneForAMomentIsNotMissing(t *testing.T) {
 				switch {
 				case call != open:
 				case opened == gone[0]:
-					removeAt(t, path)
+					filetest.Remove(t, path)
 				case opened == back:
 					fileAt(t, path, saved(2, ""))
 				}
@@ -236,7 +237,7 @@ func TestReadMCPServers_ABrokenLinkIsNotAMissingFile(t *testing.T) {
 			target := filepath.Join(filepath.Dir(folder), "dotfiles")
 			folderAt(t, target)
 			linkAt(t, folder, target)
-			removeAt(t, target)
+			filetest.Remove(t, target)
 			return folder
 		},
 	} {
@@ -1073,7 +1074,7 @@ func TestCopyMCPServers_HandsTheSecretsOverOnStdinAlone(t *testing.T) {
 	content := strings.Replace(string(stateFile(t)), `"harbor": {`, `"reef": { "url": "s3cret-reef" }, "dock": { "url": "s3cret-dock" }, "harbor": {`, 1)
 	fileAt(t, main, content)
 	fileAt(t, account, `{"primaryApiKey": "s3cret-b", "mcpServers": {"dock": {"url": "s3cret-dock-b"}}}`)
-	before := tree(t, l.Home)
+	before := filetest.Tree(t, l.Home)
 
 	exe, err := hermetictest.CopyAsClaude(t.TempDir())
 	if err != nil {
@@ -1136,8 +1137,8 @@ func TestCopyMCPServers_HandsTheSecretsOverOnStdinAlone(t *testing.T) {
 	if ran, err := os.ReadDir(calls); err != nil || len(ran) != 3 {
 		t.Errorf("claude was run for %d servers, %v; want three", len(ran), err)
 	}
-	wantTree(t, l.Home, before)
-	wantTree(t, temporary, map[string]string{".": "a folder"})
+	filetest.WantTree(t, l.Home, before)
+	filetest.WantTree(t, temporary, map[string]string{".": "a folder"})
 }
 
 func TestShownName_KeepsANameOfExactlyTheCap(t *testing.T) {

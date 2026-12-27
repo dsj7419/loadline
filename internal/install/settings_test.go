@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
@@ -80,7 +81,7 @@ func TestApply_SaysThatTheSettingsFileChanged(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")
 			if tc.onDisk != nil {
-				writeFile(t, path, tc.onDisk)
+				filetest.Write(t, path, tc.onDisk)
 			}
 
 			backup, err := install.Apply(t.Context(), path, tc.original, []byte(`{}`), applyTime)
@@ -96,7 +97,7 @@ func TestApply_SaysThatTheSettingsFileChanged(t *testing.T) {
 func TestApply_WritesAndReportsTheBackup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	original, out := []byte(`{"model": "opus"}`), []byte(`{}`)
-	writeFile(t, path, original)
+	filetest.Write(t, path, original)
 
 	backup, err := install.Apply(t.Context(), path, original, out, applyTime)
 	if err != nil {
@@ -106,7 +107,7 @@ func TestApply_WritesAndReportsTheBackup(t *testing.T) {
 	if want := path + ".loadline-20261121-093005.bak"; backup != want {
 		t.Errorf("backup = %s, want %s", backup, want)
 	}
-	if got := readFile(t, path); !bytes.Equal(got, out) {
+	if got := filetest.Read(t, path); !bytes.Equal(got, out) {
 		t.Errorf("the settings file holds %s, want %s", got, out)
 	}
 }
@@ -114,10 +115,10 @@ func TestApply_WritesAndReportsTheBackup(t *testing.T) {
 func TestApply_SaysThatASecondHasNoBackupNameLeft(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	original := []byte(`{"model": "opus"}`)
-	writeFile(t, path, original)
-	writeFile(t, path+".loadline-20261121-093005.bak", original)
+	filetest.Write(t, path, original)
+	filetest.Write(t, path+".loadline-20261121-093005.bak", original)
 	for n := 2; n <= 100; n++ {
-		writeFile(t, fmt.Sprintf("%s.loadline-20261121-093005-%d.bak", path, n), original)
+		filetest.Write(t, fmt.Sprintf("%s.loadline-20261121-093005-%d.bak", path, n), original)
 	}
 
 	_, err := install.Apply(t.Context(), path, original, []byte(`{}`), applyTime)

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
@@ -74,7 +75,7 @@ func TestApply_RefusesToReplaceALinkToAMissingFile(t *testing.T) {
 	if got, err := os.Readlink(link); err != nil || got != target {
 		t.Errorf("the link now points to %q (err %v), want %q", got, err, target)
 	}
-	if got := dirEntries(t, dir); !slices.Equal(got, []string{"settings.json"}) {
+	if got := filetest.Names(t, dir); !slices.Equal(got, []string{"settings.json"}) {
 		t.Errorf("the link's dir holds %q, want only the link; nothing may be written beside it", got)
 	}
 	if _, err := os.Stat(target); !errors.Is(err, fs.ErrNotExist) {

@@ -9,6 +9,7 @@ import (
 	"time"
 	_ "time/tzdata" // New York's time zone, which not every computer has.
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
@@ -103,7 +104,7 @@ func TestIsBackup_ReadsAStampInAnyTimeZone(t *testing.T) {
 	time.Local = newYork
 	t.Cleanup(func() { time.Local = previous })
 	path := filepath.Join(t.TempDir(), "config.json")
-	writeFile(t, path, []byte("0"))
+	filetest.Write(t, path, []byte("0"))
 
 	backup, err := jsonedit.Apply(t.Context(), path, []byte("0"), []byte("1"), time.Date(2026, 11, 21, 4, 30, 5, 0, newYork))
 
@@ -122,12 +123,12 @@ func TestApply_NamesItsFilesAsTheParserReadsThem(t *testing.T) {
 		t.Run(base, func(t *testing.T) {
 			dir := t.TempDir()
 			path := filepath.Join(dir, base)
-			writeFile(t, path, []byte("0"))
+			filetest.Write(t, path, []byte("0"))
 			var while []string
-			jsonedit.SetBeforeRecheck(t, func() { while = dirEntries(t, dir) })
+			jsonedit.SetBeforeRecheck(t, func() { while = filetest.Names(t, dir) })
 
 			for i, content := range []string{"1", "2", "3"} {
-				backup, err := jsonedit.Apply(t.Context(), path, readFile(t, path), []byte(content), applyTime)
+				backup, err := jsonedit.Apply(t.Context(), path, filetest.Read(t, path), []byte(content), applyTime)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -149,7 +150,7 @@ func TestApply_NamesItsFilesAsTheParserReadsThem(t *testing.T) {
 				if temporary != 1 || backups != i+1 {
 					t.Errorf("while Apply wrote, %q held %d temporary files and %d backups, want 1 and %d", while, temporary, backups, i+1)
 				}
-				if left := dirEntries(t, dir); slices.ContainsFunc(left, func(name string) bool { return jsonedit.IsTemporary(base, name) }) {
+				if left := filetest.Names(t, dir); slices.ContainsFunc(left, func(name string) bool { return jsonedit.IsTemporary(base, name) }) {
 					t.Errorf("Apply left a temporary file: %q", left)
 				}
 			}
@@ -162,7 +163,7 @@ func TestApply_NamesItsFilesAsTheParserReadsThem(t *testing.T) {
 func TestApply_KeepsAFileNamedMuchLikeALeftover(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
-	writeFile(t, path, []byte("{}"))
+	filetest.Write(t, path, []byte("{}"))
 	const folder = ".settings.json.loadline-7.tmp"
 	theirs := []string{
 		".settings.json.loadline-07.tmp", ".settings.json.loadline-7 copy.tmp", ".settings.json.loadline-notes.tmp", folder,
@@ -174,7 +175,7 @@ func TestApply_KeepsAFileNamedMuchLikeALeftover(t *testing.T) {
 				t.Fatal(err)
 			}
 		} else {
-			writeFile(t, theirPath, []byte("theirs"))
+			filetest.Write(t, theirPath, []byte("theirs"))
 		}
 		if err := os.Chtimes(theirPath, applyTime.AddDate(-1, 0, 0), applyTime.AddDate(-1, 0, 0)); err != nil {
 			t.Fatal(err)
@@ -185,7 +186,7 @@ func TestApply_KeepsAFileNamedMuchLikeALeftover(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	left := dirEntries(t, dir)
+	left := filetest.Names(t, dir)
 	for _, name := range theirs {
 		if !slices.Contains(left, name) {
 			t.Errorf("Apply removed %q, which it did not write", name)

@@ -3,7 +3,6 @@ package accountsetup
 import (
 	"errors"
 	"io/fs"
-	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
@@ -130,68 +130,15 @@ func moveTo(t *testing.T, path, to string) {
 	}
 }
 
-// removeAt takes away path, a file, a link or an empty folder.
-func removeAt(t *testing.T, path string) {
-	t.Helper()
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// tree describes everything in top, no link followed: what each path is, and
-// what a file holds or where a link leads.
-func tree(t *testing.T, top string) map[string]string {
-	t.Helper()
-	found := map[string]string{}
-	files := os.DirFS(top)
-	err := fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		switch {
-		case entry.IsDir():
-			found[name] = "a folder"
-		case entry.Type().IsRegular():
-			data, err := fs.ReadFile(files, name)
-			if err != nil {
-				return err
-			}
-			found[name] = fileOf(string(data))
-		default:
-			target, err := fs.ReadLink(files, name)
-			if err != nil {
-				return err
-			}
-			found[name] = "a link to " + target
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return found
-}
-
-// fileOf is how tree describes a file that holds content.
-func fileOf(content string) string { return "a file that holds " + content }
-
-// wantTree checks that top holds what want, an earlier tree of it, says.
-func wantTree(t *testing.T, top string, want map[string]string) {
-	t.Helper()
-	if got := tree(t, top); !maps.Equal(got, want) {
-		t.Errorf("%s now holds\n%v\nwant\n%v", top, got, want)
-	}
-}
-
 // wantFilesKept checks that every file in before, an earlier tree of top, is
 // still there with what it held. The history and the settings may have the name
 // of a backup.
 func wantFilesKept(t *testing.T, top string, before map[string]string) {
 	t.Helper()
 	backups := map[string]string{historyFile: ".unlinked-", settingsName: ".loadline-"}
-	now := tree(t, top)
+	now := filetest.Tree(t, top)
 	for name, was := range before {
-		if !strings.HasPrefix(was, fileOf("")) || now[name] == was {
+		if !strings.HasPrefix(was, filetest.FileOf("")) || now[name] == was {
 			continue
 		}
 		backup, mayMove := backups[path.Base(name)]
@@ -227,8 +174,8 @@ func wantShared(t *testing.T, l Layout) {
 func everything(t *testing.T, top string) string {
 	t.Helper()
 	var all strings.Builder
-	for _, is := range tree(t, top) {
-		if content, isFile := strings.CutPrefix(is, fileOf("")); isFile {
+	for _, is := range filetest.Tree(t, top) {
+		if content, isFile := strings.CutPrefix(is, filetest.FileOf("")); isFile {
 			all.WriteString(content + "\n")
 		}
 	}

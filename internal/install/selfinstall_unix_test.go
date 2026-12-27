@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
 )
 
@@ -72,10 +73,10 @@ func TestReplaceFile_OnUnixARefusedRenameIsAnError(t *testing.T) {
 	if len(renamed) != 1 {
 		t.Errorf("renames %q, want only the refused one", renamed)
 	}
-	if content := readFile(t, target); string(content) != "loadline v1" {
+	if content := filetest.Read(t, target); string(content) != "loadline v1" {
 		t.Errorf("target holds %q, want the previous binary untouched", content)
 	}
-	if entries := dirEntries(t, filepath.Dir(target)); !slices.Equal(entries, []string{binaryName()}) {
+	if entries := filetest.Names(t, filepath.Dir(target)); !slices.Equal(entries, []string{binaryName()}) {
 		t.Errorf("bin dir holds %q, want only the previous binary", entries)
 	}
 }

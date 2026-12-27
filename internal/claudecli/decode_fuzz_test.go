@@ -4,23 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/filetest"
 )
-
-// fuzzFixture reads a fixture for a fuzz target's seed corpus.
-func fuzzFixture(f *testing.F, name string) []byte {
-	f.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", name))
-	if err != nil {
-		f.Fatalf("read fixture: %v", err)
-	}
-	return data
-}
 
 // FuzzAgents reads whatever claude prints for `agents --json`. It gives the
 // polls or an error, never both; every poll is keyed by a session, stamped
@@ -28,7 +17,7 @@ func fuzzFixture(f *testing.F, name string) []byte {
 // storable, and there are never more than the 5000 entries Agents accepts.
 func FuzzAgents(f *testing.F) {
 	for _, seed := range [][]byte{
-		fuzzFixture(f, "agents.json"),
+		filetest.Fixture(f, "agents.json"),
 		[]byte(`[]`), []byte(`null`), []byte(``), []byte(`{"sessionId":"s"}`),
 		[]byte(`[1,"x",null,{"sessionId":"s","kind":"background","state":"done"}]`),
 		[]byte(`[{"sessionId":"s","pid":"41001","startedAt":1e30,"kind":7,"cwd":["x"]}]`),
@@ -71,7 +60,7 @@ func FuzzAgents(f *testing.F) {
 // Loadline knows.
 func FuzzAuthStatus(f *testing.F) {
 	for _, seed := range [][]byte{
-		fuzzFixture(f, "auth_status.json"),
+		filetest.Fixture(f, "auth_status.json"),
 		[]byte(`{"loggedIn":false,"authMethod":"none"}`),
 		[]byte(`{"loggedIn":true,"authMethod":"api_key","apiProvider":"bedrock"}`),
 		[]byte(`{"loggedIn":true,"authMethod":7,"email":["a"]}`),

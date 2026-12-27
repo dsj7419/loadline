@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/pathtest"
@@ -17,7 +18,7 @@ import (
 func TestApply_NamesTheBackupOfSettingsThatChangedMeanwhile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	original := []byte(`{"model": "opus"}`)
-	writeFile(t, path, original)
+	filetest.Write(t, path, original)
 	editor, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +48,7 @@ func TestApply_NamesEverythingThatStaysBesideSettingsThatChanged(t *testing.T) {
 	dir := pathtest.RealTempDir(t)
 	path := filepath.Join(dir, "settings.json")
 	original := []byte(`{"model": "opus"}`)
-	writeFile(t, path, original)
+	filetest.Write(t, path, original)
 	reader, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)

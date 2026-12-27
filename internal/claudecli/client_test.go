@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
 	"runtime"
 	"slices"
@@ -15,6 +13,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/filetest"
 )
 
 const testDir domain.ConfigDir = `C:\Users\example\.claude-work`
@@ -44,16 +43,6 @@ type fakeExitError struct{ code int }
 func (e fakeExitError) Error() string { return fmt.Sprintf("exit status %d", e.code) }
 func (e fakeExitError) ExitCode() int { return e.code }
 
-func fixture(t *testing.T, name string) []byte {
-	t.Helper()
-
-	data, err := os.ReadFile(filepath.Join("testdata", name))
-	if err != nil {
-		t.Fatalf("read fixture: %v", err)
-	}
-	return data
-}
-
 func agents(t *testing.T, out string) []domain.Poll {
 	t.Helper()
 
@@ -65,7 +54,7 @@ func agents(t *testing.T, out string) []domain.Poll {
 }
 
 func TestAgents_MapsFixture(t *testing.T) {
-	runner := &fakeRunner{out: fixture(t, "agents.json")}
+	runner := &fakeRunner{out: filetest.Fixture(t, "agents.json")}
 
 	polls, err := claudecli.Client{R: runner}.Agents(context.Background(), testDir, pollTime)
 	if err != nil {
@@ -329,7 +318,7 @@ func authStatus(t *testing.T, out string, runErr error) (claudecli.AuthStatus, e
 }
 
 func TestAuthStatus_MapsFixture(t *testing.T) {
-	status, err := authStatus(t, string(fixture(t, "auth_status.json")), nil)
+	status, err := authStatus(t, string(filetest.Fixture(t, "auth_status.json")), nil)
 	if err != nil {
 		t.Fatalf("AuthStatus: %v", err)
 	}

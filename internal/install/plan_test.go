@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
@@ -36,40 +36,6 @@ var shells = []install.Shell{install.ShellBash, install.ShellPowerShell}
 
 func options(shell install.Shell) install.Options {
 	return install.Options{Exe: goldenExe, Port: goldenPort, Token: goldenToken, Shell: shell}
-}
-
-func readFile(t *testing.T, path string) []byte {
-	t.Helper()
-
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	return data
-}
-
-func writeFile(t *testing.T, path string, data []byte) {
-	t.Helper()
-
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
-}
-
-// dirEntries lists the names in dir, sorted.
-func dirEntries(t *testing.T, dir string) []string {
-	t.Helper()
-
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("read dir %s: %v", dir, err)
-	}
-	names := make([]string, 0, len(entries))
-	for _, e := range entries {
-		names = append(names, e.Name())
-	}
-	slices.Sort(names)
-	return names
 }
 
 // goldenInputs returns the input fixtures, each of which has a matching
@@ -125,9 +91,9 @@ func editing(changes []install.Change) []install.Change {
 func TestPlan_Golden(t *testing.T) {
 	for _, input := range goldenInputs(t) {
 		t.Run(filepath.Base(input), func(t *testing.T) {
-			want := readFile(t, goldenOutput(input))
+			want := filetest.Read(t, goldenOutput(input))
 
-			got, _, _ := plan(t, readFile(t, input), options(install.ShellBash))
+			got, _, _ := plan(t, filetest.Read(t, input), options(install.ShellBash))
 
 			if !bytes.Equal(got, want) {
 				t.Errorf("Plan output differs from %s:\n%s", goldenOutput(input), jsonedit.Diff("want", want, got))
@@ -137,7 +103,7 @@ func TestPlan_Golden(t *testing.T) {
 }
 
 func TestPlan_ReportsEachChange(t *testing.T) {
-	_, changes, warnings := plan(t, readFile(t, "testdata/settings_owner.in.json"), options(install.ShellBash))
+	_, changes, warnings := plan(t, filetest.Read(t, "testdata/settings_owner.in.json"), options(install.ShellBash))
 
 	want := []install.Change{
 		{Path: "hooks.SessionStart", Action: install.ActionAdd},
@@ -208,7 +174,7 @@ func TestPlan_Idempotent(t *testing.T) {
 	for _, input := range goldenInputs(t) {
 		for _, shell := range shells {
 			t.Run(filepath.Base(input), func(t *testing.T) {
-				once, _, _ := plan(t, readFile(t, input), options(shell))
+				once, _, _ := plan(t, filetest.Read(t, input), options(shell))
 
 				twice, changes, _ := plan(t, once, options(shell))
 
@@ -227,7 +193,7 @@ func TestPlan_Idempotent(t *testing.T) {
 }
 
 func TestPlan_DifferentExeUpdatesInPlace(t *testing.T) {
-	original := readFile(t, "testdata/settings_owner.in.json")
+	original := filetest.Read(t, "testdata/settings_owner.in.json")
 	installed, _, _ := plan(t, original, options(install.ShellBash))
 	moved := options(install.ShellBash)
 	moved.Exe = otherExe
@@ -255,7 +221,7 @@ func TestPlan_DifferentExeUpdatesInPlace(t *testing.T) {
 }
 
 func TestHookExes(t *testing.T) {
-	owner := readFile(t, "testdata/settings_owner.in.json")
+	owner := filetest.Read(t, "testdata/settings_owner.in.json")
 	installed, _, _ := plan(t, owner, options(install.ShellBash))
 	// One hook run by another binary, as a half-finished move would leave it.
 	mixed := []byte(`{"hooks": {
@@ -290,7 +256,7 @@ func TestHookExes(t *testing.T) {
 }
 
 func TestPlan_NewPortAndTokenUpdateOnlyTheirKeys(t *testing.T) {
-	installed, _, _ := plan(t, readFile(t, "testdata/settings_owner.in.json"), options(install.ShellBash))
+	installed, _, _ := plan(t, filetest.Read(t, "testdata/settings_owner.in.json"), options(install.ShellBash))
 	changed := options(install.ShellBash)
 	changed.Port = 9123
 	changed.Token = otherToken
@@ -317,7 +283,7 @@ func TestPlan_NewPortAndTokenUpdateOnlyTheirKeys(t *testing.T) {
 }
 
 func TestPlan_ExePathWithSpaces(t *testing.T) {
-	original := readFile(t, "testdata/settings_owner.in.json")
+	original := filetest.Read(t, "testdata/settings_owner.in.json")
 	tests := []struct {
 		shell install.Shell
 		want  string
@@ -795,7 +761,7 @@ func TestPlan_SkipsUserOTel(t *testing.T) {
 	}{
 		{
 			name:     "an OpenTelemetry collector of the user's own",
-			settings: string(readFile(t, "testdata/settings_user_otel.in.json")),
+			settings: string(filetest.Read(t, "testdata/settings_user_otel.in.json")),
 			keys:     []string{"CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_METRICS_EXPORTER", "OTEL_EXPORTER_OTLP_ENDPOINT"},
 		},
 		{
@@ -864,7 +830,7 @@ func TestPlan_ManagesOwnOTelNextToOtherKeys(t *testing.T) {
 
 func TestPlan_NeverEnablesContentLogging(t *testing.T) {
 	for _, input := range goldenInputs(t) {
-		out, _, _ := plan(t, readFile(t, input), options(install.ShellBash))
+		out, _, _ := plan(t, filetest.Read(t, input), options(install.ShellBash))
 
 		if bytes.Contains(out, []byte("OTEL_LOG_")) {
 			t.Errorf("%s: output sets an OTEL_LOG_* key", input)
@@ -873,10 +839,10 @@ func TestPlan_NeverEnablesContentLogging(t *testing.T) {
 }
 
 func TestPlan_PreservesCRLFAndBOM(t *testing.T) {
-	lf := readFile(t, "testdata/settings_owner.in.json")
+	lf := filetest.Read(t, "testdata/settings_owner.in.json")
 	crlf := bytes.ReplaceAll(lf, []byte("\n"), []byte("\r\n"))
 	tests := map[string][]byte{
-		"fixture with CRLF, a BOM and tabs": readFile(t, "testdata/settings_crlf_bom.in.json"),
+		"fixture with CRLF, a BOM and tabs": filetest.Read(t, "testdata/settings_crlf_bom.in.json"),
 		"CRLF without a BOM":                crlf,
 		"BOM with LF":                       append([]byte(utf8BOM), lf...),
 	}

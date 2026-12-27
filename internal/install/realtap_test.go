@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/install"
 )
@@ -50,7 +51,7 @@ func TestBashForm_RealTapBeforeOriginalsThatNeverRead(t *testing.T) {
 	loadlineHome := t.TempDir()
 	configFile := filepath.Join(loadlineHome, "config.json")
 	hermetictest.WriteConfig(t, configFile, `{}`, hermetictest.ClosedPort(t))
-	config := string(readFile(t, configFile))
+	config := string(filetest.Read(t, configFile))
 	env := append(standInHome(t, shells), helperEnv+"=loadline", "LOADLINE_HOME="+loadlineHome)
 	input := largeStatusInput(t)
 	pipefail := make(map[string]bool, len(shells))
@@ -78,7 +79,7 @@ func TestBashForm_RealTapBeforeOriginalsThatNeverRead(t *testing.T) {
 			}
 		}
 	}
-	if names := entries(t, loadlineHome); !slices.Equal(names, []string{"config.json"}) || string(readFile(t, configFile)) != config {
+	if names := filetest.Names(t, loadlineHome); !slices.Equal(names, []string{"config.json"}) || string(filetest.Read(t, configFile)) != config {
 		t.Errorf("the tap left %q in its Loadline home, want it to pass its input through and leave its config as it was", names)
 	}
 }
@@ -91,7 +92,7 @@ func largeStatusInput(t *testing.T) string {
 
 	payload := `{"model":{"id":"opus"},"padding":"` + strings.Repeat("x", 256<<10) + `"}` + "\n"
 	path := filepath.Join(t.TempDir(), "status.json")
-	writeFile(t, path, []byte(payload))
+	filetest.Write(t, path, []byte(payload))
 	return path
 }
 
@@ -114,19 +115,4 @@ func hasPipefail(t *testing.T, shell string, env []string) bool {
 	t.Helper()
 
 	return runInShell(t, env, strings.NewReader(""), shell, "-o", "pipefail", "-c", "true").code == 0
-}
-
-// entries lists the names in dir.
-func entries(t *testing.T, dir string) []string {
-	t.Helper()
-
-	list, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := make([]string, 0, len(list))
-	for _, e := range list {
-		names = append(names, e.Name())
-	}
-	return names
 }

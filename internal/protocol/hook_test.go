@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -14,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/protocol"
 )
 
@@ -26,16 +26,6 @@ const (
 var allowlistedHookKeys = []string{
 	"session_id", "hook_event_name", "source", "reason", "notification_type",
 	"tool_name", "agent_id", "agent_type", "permission_mode", "cwd", "tool_target",
-}
-
-func fixture(tb testing.TB, name string) []byte {
-	tb.Helper()
-
-	data, err := os.ReadFile(filepath.Join("testdata", name))
-	if err != nil {
-		tb.Fatalf("read fixture: %v", err)
-	}
-	return data
 }
 
 func readHook(t *testing.T, data []byte) protocol.HookInput {
@@ -59,7 +49,7 @@ func marshal(t *testing.T, v any) string {
 }
 
 func TestReadHookInput_DropsContent(t *testing.T) {
-	data := fixture(t, "hook_posttooluse.json")
+	data := filetest.Fixture(t, "hook_posttooluse.json")
 	for _, key := range []string{"tool_input", "tool_response"} {
 		if !strings.Contains(string(data), `"`+key+`"`) {
 			t.Fatalf("fixture has no %s; the test would prove nothing", key)
@@ -89,7 +79,7 @@ func TestReadHookInput_DropsContent(t *testing.T) {
 }
 
 func TestReadHookInput_UserPromptDropsPrompt(t *testing.T) {
-	data := fixture(t, "hook_userpromptsubmit.json")
+	data := filetest.Fixture(t, "hook_userpromptsubmit.json")
 	if !strings.Contains(string(data), `"prompt"`) {
 		t.Fatal("fixture has no prompt; the test would prove nothing")
 	}
@@ -147,7 +137,7 @@ func TestReadHookInput_KeepsOnlyAllowlistedFields(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.fixture, func(t *testing.T) {
-			in := readHook(t, fixture(t, tt.fixture))
+			in := readHook(t, filetest.Fixture(t, tt.fixture))
 
 			if in != tt.want {
 				t.Errorf("ReadHookInput() = %+v, want %+v", in, tt.want)
@@ -182,7 +172,7 @@ func TestReadHookInput_NoFixtureContentSurvives(t *testing.T) {
 	}
 	for _, path := range fixtures {
 		t.Run(filepath.Base(path), func(t *testing.T) {
-			out := marshal(t, readHook(t, fixture(t, filepath.Base(path))))
+			out := marshal(t, readHook(t, filetest.Fixture(t, filepath.Base(path))))
 
 			if strings.Contains(out, leakMarker) || strings.Contains(out, "transcript") {
 				t.Errorf("content survived decoding: %s", out)
@@ -417,7 +407,7 @@ func FuzzReadHookInput(f *testing.F) {
 		"hook_posttooluse.json", "hook_userpromptsubmit.json", "hook_sessionstart.json",
 		"hook_notification.json", "hook_stopfailure.json", "hook_subagentstart.json",
 	} {
-		f.Add(fixture(f, name))
+		f.Add(filetest.Fixture(f, name))
 	}
 	f.Add([]byte(`{}`))
 	f.Add([]byte(`null`))
@@ -490,7 +480,7 @@ func TestHookEvent_FromFixture(t *testing.T) {
 	env := validEnvelope(t)
 	env.PID = 0
 
-	got, err := protocol.HookEvent(env, readHook(t, fixture(t, "hook_sessionend.json")))
+	got, err := protocol.HookEvent(env, readHook(t, filetest.Fixture(t, "hook_sessionend.json")))
 	if err != nil {
 		t.Fatalf("HookEvent: %v", err)
 	}

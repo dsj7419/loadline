@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/filetest"
 )
 
 func TestClassify(t *testing.T) {
@@ -15,7 +17,7 @@ func TestClassify(t *testing.T) {
 			t.Helper()
 			setUp(t, l)
 			path := filepath.Join(l.Folder, name)
-			removeAt(t, path)
+			filetest.Remove(t, path)
 			change(t, path)
 			return l.Folder
 		}
@@ -86,12 +88,12 @@ func TestClassify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			l := newHome(t)
 			folder := tt.make(t, l)
-			before := tree(t, l.Home)
+			before := filetest.Tree(t, l.Home)
 
 			if got := Classify(l.Home, folder, OSFS{}); got != tt.want {
 				t.Errorf("Classify = %d; want %d", got, tt.want)
 			}
-			wantTree(t, l.Home, before)
+			filetest.WantTree(t, l.Home, before)
 		})
 	}
 }

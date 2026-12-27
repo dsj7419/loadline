@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/protocol"
 )
 
@@ -39,7 +40,7 @@ func statusEvent(t *testing.T, payload string) domain.Status {
 }
 
 func TestDecodeStatus_UltraFixture(t *testing.T) {
-	in := decodeStatus(t, fixture(t, "status_ultra.json"))
+	in := decodeStatus(t, filetest.Fixture(t, "status_ultra.json"))
 
 	if in.RateLimits == nil || in.RateLimits.SevenDay == nil {
 		t.Fatalf("RateLimits = %+v, want a seven_day window", in.RateLimits)
@@ -240,7 +241,7 @@ func TestStatusInput_RemarshalKeepsAbsentFieldsAbsent(t *testing.T) {
 	})
 
 	t.Run("ultra fixture", func(t *testing.T) {
-		out := marshal(t, decodeStatus(t, fixture(t, "status_ultra.json")))
+		out := marshal(t, decodeStatus(t, filetest.Fixture(t, "status_ultra.json")))
 
 		for _, dropped := range []string{
 			"five_hour", "transcript", "scratchpad", "prompt_id", "output_style", "thinking", "repo",
@@ -253,7 +254,7 @@ func TestStatusInput_RemarshalKeepsAbsentFieldsAbsent(t *testing.T) {
 	})
 
 	t.Run("round trip", func(t *testing.T) {
-		first := decodeStatus(t, fixture(t, "status_ultra.json"))
+		first := decodeStatus(t, filetest.Fixture(t, "status_ultra.json"))
 
 		second := decodeStatus(t, []byte(marshal(t, first)))
 
@@ -276,7 +277,7 @@ func TestStatusInput_RemarshalKeepsAbsentFieldsAbsent(t *testing.T) {
 func TestStatusEvent_UltraFixture(t *testing.T) {
 	env := validEnvelope(t)
 	env.Kind = protocol.KindStatus
-	in := decodeStatus(t, fixture(t, "status_ultra.json"))
+	in := decodeStatus(t, filetest.Fixture(t, "status_ultra.json"))
 
 	got, err := protocol.StatusEvent(env, in)
 	if err != nil {
@@ -584,7 +585,7 @@ func TestStatusEvent_EveryResetTimeCanBeStored(t *testing.T) {
 }
 
 func FuzzDecodeStatus(f *testing.F) {
-	f.Add(fixture(f, "status_ultra.json"))
+	f.Add(filetest.Fixture(f, "status_ultra.json"))
 	f.Add([]byte(`{}`))
 	f.Add([]byte(`null`))
 	f.Add([]byte(`{"context_window":{"used_percentage":null},"rate_limits":{"five_hour":{"used_percentage":1e400}}}`))

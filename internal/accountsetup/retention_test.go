@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/filetest"
 )
 
 // noSettings stands for a settings file that is not there.
@@ -198,7 +200,7 @@ func TestApply_LinksNoTranscriptsBeforeTheAccountKeepsThemLongEnough(t *testing.
 			l := newHome(t)
 			setUp(t, l)
 			useAccount(t, l)
-			removeAt(t, filepath.Join(l.Folder, "projects"))
+			filetest.Remove(t, filepath.Join(l.Folder, "projects"))
 			return l
 		}, 2},
 	} {
@@ -206,7 +208,7 @@ func TestApply_LinksNoTranscriptsBeforeTheAccountKeepsThemLongEnough(t *testing.
 			t.Run(fmt.Sprintf("%s, stopped after %d steps", name, done), func(t *testing.T) {
 				l := tt.make(t)
 				fileAt(t, filepath.Join(l.Main, settingsName), `{"cleanupPeriodDays": 365}`)
-				before := tree(t, l.Home)
+				before := filetest.Tree(t, l.Home)
 				steps := mustPlanSteps(t, l)
 				if len(steps) != tt.steps {
 					t.Fatalf("the steps are %q; want %d", lines(steps), tt.steps)
@@ -215,7 +217,7 @@ func TestApply_LinksNoTranscriptsBeforeTheAccountKeepsThemLongEnough(t *testing.
 				mustApply(t, steps[:done])
 
 				own := filepath.Join(l.Folder, settingsName)
-				isKept := keepsAYear.MatchString(tree(t, l.Home)[".claude-b/"+settingsName])
+				isKept := keepsAYear.MatchString(filetest.Tree(t, l.Home)[".claude-b/"+settingsName])
 				for _, dir := range []string{"projects", "file-history"} {
 					account := filepath.Join(l.Folder, dir)
 					was := strings.HasPrefix(before[".claude-b/"+dir], "a link")
@@ -228,7 +230,7 @@ func TestApply_LinksNoTranscriptsBeforeTheAccountKeepsThemLongEnough(t *testing.
 				mustApply(t, mustPlanSteps(t, l))
 				wantFilesKept(t, l.Home, before)
 				wantShared(t, l)
-				if got := tree(t, l.Folder)[settingsName]; !keepsAYear.MatchString(got) {
+				if got := filetest.Tree(t, l.Folder)[settingsName]; !keepsAYear.MatchString(got) {
 					t.Errorf("in the end %s is %q; want 365 days in it", own, got)
 				}
 				if setup := mustPlan(t, l); !reflect.DeepEqual(setup, Setup{}) {
@@ -262,12 +264,12 @@ func TestApply_SetsTheDaysAndNothingElseOfTheSettings(t *testing.T) {
 
 			applied := mustApply(t, []Step{{Op: KeepDays, Path: path, Content: []byte(wanted)}})
 
-			got := tree(t, top)
-			if got[settingsName] != fileOf(tt.want) {
-				t.Errorf("the settings are %q; want %q", got[settingsName], fileOf(tt.want))
+			got := filetest.Tree(t, top)
+			if got[settingsName] != filetest.FileOf(tt.want) {
+				t.Errorf("the settings are %q; want %q", got[settingsName], filetest.FileOf(tt.want))
 			}
 			backup := applied.Steps[0].Target
-			if (backup != "") != tt.written || tt.written && got[filepath.Base(backup)] != fileOf(tt.was) {
+			if (backup != "") != tt.written || tt.written && got[filepath.Base(backup)] != filetest.FileOf(tt.was) {
 				t.Errorf("the backup is %q, in\n%v\nwant one of the first file: %v", backup, got, tt.written)
 			}
 			if want := map[bool]int{true: 3, false: 2}[tt.written]; len(got) != want {
@@ -282,14 +284,14 @@ func TestApply_LeavesSettingsThatAreBrokenByNow(t *testing.T) {
 		top := t.TempDir()
 		path := filepath.Join(top, settingsName)
 		fileAt(t, path, settings)
-		before := tree(t, top)
+		before := filetest.Tree(t, top)
 
 		applied, err := Apply(t.Context(), []Step{{Op: KeepDays, Path: path, Content: []byte("365")}})
 
 		if err == nil || !strings.Contains(err.Error(), path) || strings.Contains(err.Error(), "s3cret") || len(applied.Steps) != 0 {
 			t.Errorf("with %s, Apply = %+v, %v; want no step, and an error that names %s", settings, applied, err, path)
 		}
-		wantTree(t, top, before)
+		filetest.WantTree(t, top, before)
 	}
 }
 
@@ -320,7 +322,7 @@ func TestApply_LinksNoTranscriptsThatTheAccountWouldDeleteTooEarly(t *testing.T)
 				folderAt(t, filepath.Join(l.Main, name))
 				for path, settings := range map[string]string{filepath.Join(l.Main, settingsName): tt.shared, filepath.Join(l.Folder, settingsName): tt.own} {
 					if settings == noSettings {
-						removeAt(t, filepath.Join(l.Main, settingsName))
+						filetest.Remove(t, filepath.Join(l.Main, settingsName))
 						continue
 					}
 					fileAt(t, path, settings)

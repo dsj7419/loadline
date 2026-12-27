@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
@@ -38,7 +39,7 @@ func TestParse_NamesAKeyGivenTwice(t *testing.T) {
 
 func TestApply_NamesTheFileThatChanged(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	writeFile(t, path, []byte(`{"port": 2}`))
+	filetest.Write(t, path, []byte(`{"port": 2}`))
 
 	_, err := jsonedit.Apply(t.Context(), path, []byte(`{"port": 1}`), []byte(`{}`), applyTime)
 

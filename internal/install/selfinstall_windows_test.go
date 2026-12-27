@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/exetest"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
 )
 
@@ -57,20 +58,20 @@ func TestSelfInstall_RenamesARunningTargetAside(t *testing.T) {
 	target := filepath.Join(dataDir, "bin", "loadline.exe")
 	old := target + ".old"
 	running := runningCopy(t, target)
-	writeFile(t, old, []byte("a previous upgrade's leftover"))
+	filetest.Write(t, old, []byte("a previous upgrade's leftover"))
 
 	got := selfInstall(t, writeBinary(t, "loadline v2"), dataDir)
 
 	if got != filepath.ToSlash(target) {
 		t.Errorf("SelfInstall = %s, want %s", got, filepath.ToSlash(target))
 	}
-	if content := readFile(t, target); string(content) != "loadline v2" {
+	if content := filetest.Read(t, target); string(content) != "loadline v2" {
 		t.Errorf("target holds %d bytes, want the new binary", len(content))
 	}
-	if aside := readFile(t, old); !bytes.Equal(aside, running) {
+	if aside := filetest.Read(t, old); !bytes.Equal(aside, running) {
 		t.Errorf("%s holds %d bytes, want the running binary in place of the leftover", old, len(aside))
 	}
-	if entries := dirEntries(t, filepath.Dir(target)); len(entries) != 2 {
+	if entries := filetest.Names(t, filepath.Dir(target)); len(entries) != 2 {
 		t.Errorf("bin dir holds %q, want the binary and its .old", entries)
 	}
 }
@@ -82,20 +83,20 @@ func TestSelfInstall_FindsAnotherNameWhenTheOldBinaryRunsToo(t *testing.T) {
 	target := filepath.Join(dataDir, "bin", "loadline.exe")
 	runningCopy(t, target+".old")
 	running := runningCopy(t, target)
-	writeFile(t, target+".old-1", []byte("taken"))
+	filetest.Write(t, target+".old-1", []byte("taken"))
 
 	got := selfInstall(t, writeBinary(t, "loadline v3"), dataDir)
 
 	if got != filepath.ToSlash(target) {
 		t.Errorf("SelfInstall = %s, want %s", got, filepath.ToSlash(target))
 	}
-	if content := readFile(t, target); string(content) != "loadline v3" {
+	if content := filetest.Read(t, target); string(content) != "loadline v3" {
 		t.Errorf("target holds %d bytes, want the new binary", len(content))
 	}
-	if aside := readFile(t, target+".old-2"); !bytes.Equal(aside, running) {
+	if aside := filetest.Read(t, target+".old-2"); !bytes.Equal(aside, running) {
 		t.Errorf("%s.old-2 holds %d bytes, want the running binary", target, len(aside))
 	}
-	if taken := readFile(t, target+".old-1"); string(taken) != "taken" {
+	if taken := filetest.Read(t, target+".old-1"); string(taken) != "taken" {
 		t.Error("SelfInstall replaced a name that was already taken")
 	}
 }
@@ -145,10 +146,10 @@ func TestSelfInstall_WaitsOutABriefHoldOnTheRunningBinary(t *testing.T) {
 			if got != filepath.ToSlash(target) {
 				t.Errorf("SelfInstall = %s, want %s", got, filepath.ToSlash(target))
 			}
-			if content := readFile(t, target); string(content) != "loadline v2" {
+			if content := filetest.Read(t, target); string(content) != "loadline v2" {
 				t.Errorf("target holds %q, want the new binary", content)
 			}
-			if aside := readFile(t, target+".old"); string(aside) != "loadline v1" {
+			if aside := filetest.Read(t, target+".old"); string(aside) != "loadline v1" {
 				t.Errorf(".old holds %q, want the previous binary", aside)
 			}
 			if held.holds != 0 {
@@ -179,10 +180,10 @@ func TestSelfInstall_GivesUpOnAHoldThatOutlastsTheBudget(t *testing.T) {
 	if waited <= budget/2 || waited > budget {
 		t.Errorf("SelfInstall waited %v before it gave up, want most of its %v budget and no more", waited, budget)
 	}
-	if content := readFile(t, target); string(content) != "loadline v1" {
+	if content := filetest.Read(t, target); string(content) != "loadline v1" {
 		t.Errorf("target holds %q, want the previous binary untouched", content)
 	}
-	if entries := dirEntries(t, filepath.Dir(target)); !slices.Equal(entries, []string{"loadline.exe"}) {
+	if entries := filetest.Names(t, filepath.Dir(target)); !slices.Equal(entries, []string{"loadline.exe"}) {
 		t.Errorf("bin dir holds %q, want only the previous binary", entries)
 	}
 }
@@ -225,10 +226,10 @@ func TestSelfInstall_PutsThePreviousBinaryBackWhenTheNewOneCannotMoveIn(t *testi
 		t.Fatalf("err = %v, want the disk-full error", err)
 	}
 
-	if content := readFile(t, target); string(content) != "loadline v1" {
+	if content := filetest.Read(t, target); string(content) != "loadline v1" {
 		t.Errorf("target holds %q, want the previous binary back in place", content)
 	}
-	if entries := dirEntries(t, filepath.Dir(target)); !slices.Equal(entries, []string{"loadline.exe"}) {
+	if entries := filetest.Names(t, filepath.Dir(target)); !slices.Equal(entries, []string{"loadline.exe"}) {
 		t.Errorf("bin dir holds %q, want only the previous binary", entries)
 	}
 }
@@ -277,7 +278,7 @@ func TestSelfInstall_FirstInstallWaitsOutABriefHoldOnTheNewCopy(t *testing.T) {
 			if _, err := install.SelfInstall(writeBinary(t, "loadline v1"), dataDir); err != nil {
 				t.Fatalf("SelfInstall gave up after %d rename(s) on a brief hold: %v", scripted.attempts[target], err)
 			}
-			if content := readFile(t, target); string(content) != "loadline v1" {
+			if content := filetest.Read(t, target); string(content) != "loadline v1" {
 				t.Errorf("target holds %q, want the new binary", content)
 			}
 		})
@@ -306,7 +307,7 @@ func TestSelfInstall_WaitsOutAccessDeniedOnAFreshName(t *testing.T) {
 				held:    map[string][]syscall.Errno{target + tt.heldAt: slices.Clone(denied)},
 			}
 			if tt.oldRunning {
-				writeFile(t, target+".old", []byte("an older binary that still runs"))
+				filetest.Write(t, target+".old", []byte("an older binary that still runs"))
 				scripted.running[target+".old"] = true
 			}
 			install.SetRename(t, scripted.rename)
@@ -314,10 +315,10 @@ func TestSelfInstall_WaitsOutAccessDeniedOnAFreshName(t *testing.T) {
 			if _, err := install.SelfInstall(writeBinary(t, "loadline v2"), dataDir); err != nil {
 				t.Fatalf("SelfInstall gave up on access denied at a fresh name: %v", err)
 			}
-			if content := readFile(t, target); string(content) != "loadline v2" {
+			if content := filetest.Read(t, target); string(content) != "loadline v2" {
 				t.Errorf("target holds %q, want the new binary", content)
 			}
-			if aside := readFile(t, target+tt.wantAside); string(aside) != "loadline v1" {
+			if aside := filetest.Read(t, target+tt.wantAside); string(aside) != "loadline v1" {
 				t.Errorf("%s holds %q, want the previous binary", tt.wantAside, aside)
 			}
 			if left := scripted.held[target+tt.heldAt]; len(left) != 0 {
@@ -336,9 +337,9 @@ func TestSelfInstall_TriesAHundredNamesForTheRunningBinary(t *testing.T) {
 			dataDir := t.TempDir()
 			selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
 			target := filepath.Join(dataDir, "bin", "loadline.exe")
-			writeFile(t, target+".old", []byte("an older binary that still runs"))
+			filetest.Write(t, target+".old", []byte("an older binary that still runs"))
 			for n := 1; n <= taken; n++ {
-				writeFile(t, fmt.Sprintf("%s.old-%d", target, n), []byte("taken"))
+				filetest.Write(t, fmt.Sprintf("%s.old-%d", target, n), []byte("taken"))
 			}
 			install.SetRename(t, (&refusals{running: map[string]bool{target: true, target + ".old": true}}).rename)
 
@@ -348,7 +349,7 @@ func TestSelfInstall_TriesAHundredNamesForTheRunningBinary(t *testing.T) {
 				if err == nil || !strings.Contains(err.Error(), ".old-1 to -100 are taken") {
 					t.Errorf("err = %v, want it to say .old-1 to -100 are taken", err)
 				}
-				if content := readFile(t, target); string(content) != "loadline v1" {
+				if content := filetest.Read(t, target); string(content) != "loadline v1" {
 					t.Errorf("target holds %q, want the previous binary left in place", content)
 				}
 				return
@@ -356,10 +357,10 @@ func TestSelfInstall_TriesAHundredNamesForTheRunningBinary(t *testing.T) {
 			if err != nil {
 				t.Fatalf("SelfInstall: %v", err)
 			}
-			if aside := readFile(t, target+".old-100"); string(aside) != "loadline v1" {
+			if aside := filetest.Read(t, target+".old-100"); string(aside) != "loadline v1" {
 				t.Errorf(".old-100 holds %q, want the previous binary", aside)
 			}
-			if content := readFile(t, target); string(content) != "loadline v2" {
+			if content := filetest.Read(t, target); string(content) != "loadline v2" {
 				t.Errorf("target holds %q, want the new binary", content)
 			}
 		})
@@ -404,7 +405,7 @@ func TestSelfInstall_MovesPastARunningOldAtOnce(t *testing.T) {
 	dataDir := t.TempDir()
 	selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
 	target := filepath.Join(dataDir, "bin", "loadline.exe")
-	writeFile(t, target+".old", []byte("an older binary that still runs"))
+	filetest.Write(t, target+".old", []byte("an older binary that still runs"))
 	scripted := &refusals{running: map[string]bool{target: true, target + ".old": true}}
 	install.SetRename(t, scripted.rename)
 	install.SetRenameBudget(t, 2*time.Second)
@@ -422,7 +423,7 @@ func TestSelfInstall_MovesPastARunningOldAtOnce(t *testing.T) {
 	if n := scripted.attempts[target+".old"]; n != 1 {
 		t.Errorf("tried .old %d times, want once", n)
 	}
-	if aside := readFile(t, target+".old-1"); string(aside) != "loadline v1" {
+	if aside := filetest.Read(t, target+".old-1"); string(aside) != "loadline v1" {
 		t.Errorf(".old-1 holds %q, want the previous binary", aside)
 	}
 }
@@ -454,7 +455,7 @@ func TestSelfInstall_SaysWhereThePreviousBinaryIsWhenPuttingItBackFails(t *testi
 	if err == nil || !strings.Contains(err.Error(), aside) {
 		t.Errorf("err = %v, want it to say the previous binary is at %s", err, aside)
 	}
-	if content := readFile(t, aside); string(content) != "loadline v1" {
+	if content := filetest.Read(t, aside); string(content) != "loadline v1" {
 		t.Errorf("%s holds %q, want the previous binary", aside, content)
 	}
 }
@@ -466,14 +467,14 @@ func TestRemoveAside_KeepsABinaryThatIsRunning(t *testing.T) {
 	dataDir := t.TempDir()
 	target := filepath.Join(dataDir, "bin", "loadline.exe")
 	running := runningCopy(t, target+".old")
-	writeFile(t, target+".old-1", []byte("a binary nothing runs"))
+	filetest.Write(t, target+".old-1", []byte("a binary nothing runs"))
 
 	removed, err := install.RemoveAside(dataDir)
 
 	if err != nil || !slices.Equal(removed, []string{target + ".old-1"}) {
 		t.Errorf("RemoveAside = %q, %v; want only %s.old-1 and no error for the binary that runs", removed, err, target)
 	}
-	if aside := readFile(t, target+".old"); !bytes.Equal(aside, running) {
+	if aside := filetest.Read(t, target+".old"); !bytes.Equal(aside, running) {
 		t.Errorf("%s.old holds %d bytes, want the running binary kept", target, len(aside))
 	}
 }
@@ -493,7 +494,7 @@ func TestRemoveAside_LeavesAHeldBinaryForLater(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			writeFile(t, target+".old", []byte("a held binary"))
+			filetest.Write(t, target+".old", []byte("a held binary"))
 			install.SetRemove(t, func(path string) error {
 				return &fs.PathError{Op: "remove", Path: path, Err: errno}
 			})

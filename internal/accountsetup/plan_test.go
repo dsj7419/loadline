@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
@@ -116,7 +117,7 @@ func TestPlan_AcceptsALinkSpelledDifferently(t *testing.T) {
 			setUp(t, l)
 			between := filepath.Join(l.Home, "between")
 			linkAt(t, between, filepath.Join(l.Main, "skills"))
-			removeAt(t, filepath.Join(l.Folder, "skills"))
+			filetest.Remove(t, filepath.Join(l.Folder, "skills"))
 			linkAt(t, filepath.Join(l.Folder, "skills"), between)
 			return l
 		}},
@@ -126,7 +127,7 @@ func TestPlan_AcceptsALinkSpelledDifferently(t *testing.T) {
 			kept := filepath.Join(l.Home, "dotfiles", "skills")
 			moveTo(t, filepath.Join(l.Main, "skills"), kept)
 			linkAt(t, filepath.Join(l.Main, "skills"), kept)
-			removeAt(t, filepath.Join(l.Folder, "skills"))
+			filetest.Remove(t, filepath.Join(l.Folder, "skills"))
 			linkAt(t, filepath.Join(l.Folder, "skills"), kept)
 			return l
 		}},
@@ -148,8 +149,8 @@ func TestPlan_AcceptsALinkToAFolderThatIsStillToBeMade(t *testing.T) {
 	alias := filepath.Join(filepath.Dir(l.Home), "alias")
 	linkAt(t, alias, l.Home)
 	missing := filepath.Join("plugins", "config.json")
-	removeAt(t, filepath.Join(l.Main, missing))
-	removeAt(t, filepath.Join(l.Main, "plugins"))
+	filetest.Remove(t, filepath.Join(l.Main, missing))
+	filetest.Remove(t, filepath.Join(l.Main, "plugins"))
 
 	for name, layout := range map[string]Layout{"the name it was linked by": l, "another name of the home directory": layoutIn(alias)} {
 		want := Setup{Steps: []Step{{Op: MakeDir, Path: filepath.Join(layout.Main, "plugins"), Mode: 0o700}}}
@@ -183,7 +184,7 @@ func TestPlan_RepairsAnEmptyFolderWhereALinkBelongs(t *testing.T) {
 	l := newHome(t)
 	setUp(t, l)
 	main, account := filepath.Join(l.Main, "agents"), filepath.Join(l.Folder, "agents")
-	removeAt(t, account)
+	filetest.Remove(t, account)
 	folderAt(t, account)
 
 	setup := mustPlan(t, l)
@@ -209,7 +210,7 @@ func TestPlan_RefusesWhatItDidNotMake(t *testing.T) {
 		{"a folder with files", func(t *testing.T, l Layout) (string, string) {
 			t.Helper()
 			account := filepath.Join(l.Folder, "skills")
-			removeAt(t, account)
+			filetest.Remove(t, account)
 			fileAt(t, filepath.Join(account, "winch", "SKILL.md"), "mine")
 			fileAt(t, filepath.Join(account, "anchor.md"), "mine")
 			return account, "already exists and is not a link to " + filepath.Join(l.Main, "skills") +
@@ -218,7 +219,7 @@ func TestPlan_RefusesWhatItDidNotMake(t *testing.T) {
 		{"a folder with nothing but the system's own file", func(t *testing.T, l Layout) (string, string) {
 			t.Helper()
 			account := filepath.Join(l.Folder, "agents")
-			removeAt(t, account)
+			filetest.Remove(t, account)
 			fileAt(t, filepath.Join(account, ".DS_Store"), "mine")
 			return account, "already exists and is not a link to " + filepath.Join(l.Main, "agents") +
 				": it is a folder that holds .DS_Store. Move it aside and re-run."
@@ -226,14 +227,14 @@ func TestPlan_RefusesWhatItDidNotMake(t *testing.T) {
 		{"a file", func(t *testing.T, l Layout) (string, string) {
 			t.Helper()
 			account := filepath.Join(l.Folder, "commands")
-			removeAt(t, account)
+			filetest.Remove(t, account)
 			fileAt(t, account, "mine")
 			return account, "already exists and is not a link to " + filepath.Join(l.Main, "commands") + ". Move it aside and re-run."
 		}},
 		{"a link elsewhere", func(t *testing.T, l Layout) (string, string) {
 			t.Helper()
 			account, other := filepath.Join(l.Folder, "plugins"), filepath.Join(l.Home, "other")
-			removeAt(t, account)
+			filetest.Remove(t, account)
 			folderAt(t, other)
 			linkAt(t, account, other)
 			return account, "already exists and is not a link to " + filepath.Join(l.Main, "plugins") + ". Move it aside and re-run."
@@ -241,17 +242,17 @@ func TestPlan_RefusesWhatItDidNotMake(t *testing.T) {
 		{"a link that leads nowhere", func(t *testing.T, l Layout) (string, string) {
 			t.Helper()
 			account, other := filepath.Join(l.Folder, "projects"), filepath.Join(l.Home, "other")
-			removeAt(t, account)
+			filetest.Remove(t, account)
 			folderAt(t, other)
 			linkAt(t, account, other)
-			removeAt(t, other)
+			filetest.Remove(t, other)
 			return account, "cannot be followed to " + filepath.Join(l.Main, "projects") + " (REASON). Move it aside and re-run."
 		}},
 		{"a link to something else that the main folder lacks, as it does the right one", func(t *testing.T, l Layout) (string, string) {
 			t.Helper()
 			account := filepath.Join(l.Folder, "projects")
 			moveTo(t, filepath.Join(l.Main, "projects"), filepath.Join(l.Home, "projects"))
-			removeAt(t, account)
+			filetest.Remove(t, account)
 			deadLinkAt(t, account, filepath.Join(l.Main, "gone"))
 			return account, "cannot be followed to " + filepath.Join(l.Main, "projects") + " (REASON). Move it aside and re-run."
 		}},
@@ -261,7 +262,7 @@ func TestPlan_RefusesWhatItDidNotMake(t *testing.T) {
 			moveTo(t, main, filepath.Join(l.Home, "skills"))
 			folderAt(t, other)
 			linkAt(t, main, other)
-			removeAt(t, other)
+			filetest.Remove(t, other)
 			return main, "is a link to " + other + ", which cannot be found. Bring that back or remove the link, and re-run."
 		}},
 		{"a file in the main folder", func(t *testing.T, l Layout) (string, string) {
@@ -326,9 +327,9 @@ func TestPlan_RefusesWhatItDidNotMake(t *testing.T) {
 			l := newHome(t)
 			setUp(t, l)
 			// Something is left to do, which must not be done.
-			removeAt(t, filepath.Join(l.Folder, memoryFile))
+			filetest.Remove(t, filepath.Join(l.Folder, memoryFile))
 			path, problem := tt.make(t, l)
-			before := tree(t, l.Home)
+			before := filetest.Tree(t, l.Home)
 
 			setup := mustPlan(t, l)
 
@@ -339,7 +340,7 @@ func TestPlan_RefusesWhatItDidNotMake(t *testing.T) {
 			if setup.Steps != nil {
 				t.Errorf("Steps = %v; want none", lines(setup.Steps))
 			}
-			wantTree(t, l.Home, before)
+			filetest.WantTree(t, l.Home, before)
 		})
 	}
 }
@@ -544,7 +545,7 @@ func TestPlan_LinksToTheUsersOwnLinkByItsName(t *testing.T) {
 
 	wantShared(t, l)
 	fileAt(t, filepath.Join(l.Folder, "skills", "written.md"), "a skill")
-	if got := tree(t, kept)["written.md"]; got != fileOf("a skill") {
+	if got := filetest.Tree(t, kept)["written.md"]; got != filetest.FileOf("a skill") {
 		t.Errorf("written through both links, the user's folder holds %q; want the file", got)
 	}
 }
@@ -556,7 +557,7 @@ func TestPlan_LeavesAFolderThatTheMainAccountLinksTo(t *testing.T) {
 	l := newHome(t)
 	setUp(t, l)
 	main, account := filepath.Join(l.Main, "agents"), filepath.Join(l.Folder, "agents")
-	removeAt(t, account)
+	filetest.Remove(t, account)
 	moveTo(t, main, filepath.Join(l.Home, "agents"))
 	folderAt(t, account)
 	linkAt(t, main, account)
@@ -975,20 +976,20 @@ func TestPlan_ChangesNothing(t *testing.T) {
 			folderAt(t, filepath.Join(l.Folder, "skills"))
 			fileAt(t, filepath.Join(l.Folder, historyFile), "mine")
 			fileAt(t, filepath.Join(l.Folder, memoryFile), "mine")
-			removeAt(t, filepath.Join(l.Main, "agents", "pilot.md"))
-			removeAt(t, filepath.Join(l.Main, "agents"))
+			filetest.Remove(t, filepath.Join(l.Main, "agents", "pilot.md"))
+			filetest.Remove(t, filepath.Join(l.Main, "agents"))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newHome(t)
 			make(t, l)
-			before := tree(t, l.Home)
+			before := filetest.Tree(t, l.Home)
 
 			first := mustPlan(t, l)
 			if len(first.Steps) == 0 {
 				t.Errorf("Plan = %+v; want steps", first)
 			}
-			wantTree(t, l.Home, before)
+			filetest.WantTree(t, l.Home, before)
 			if second := mustPlan(t, l); !reflect.DeepEqual(second, first) {
 				t.Errorf("planned again: %+v; want the same, %+v", second, first)
 			}
@@ -1076,7 +1077,7 @@ func TestOSFS_FollowsEveryLink(t *testing.T) {
 			t.Errorf("Follow(%s) = %+v, %v; want the folder, %+v", path, got, err, want)
 		}
 	}
-	removeAt(t, folder)
+	filetest.Remove(t, folder)
 	if _, err := (OSFS{}).Follow(second); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Follow of a link that leads nowhere = %v; want fs.ErrNotExist", err)
 	}
@@ -1093,15 +1094,15 @@ func TestPlan_AcceptsALinkWrittenInAnotherCase(t *testing.T) {
 	l := newHome(t)
 	setUp(t, l)
 	account := filepath.Join(l.Folder, "skills")
-	removeAt(t, account)
+	filetest.Remove(t, account)
 	linkAt(t, account, strings.ToUpper(filepath.Join(l.Main, "skills")))
 	if setup := mustPlan(t, l); !reflect.DeepEqual(setup, Setup{}) {
 		t.Errorf("Plan = %+v; want nothing", setup)
 	}
 
-	removeAt(t, filepath.Join(l.Main, "skills", "moor", "SKILL.md"))
-	removeAt(t, filepath.Join(l.Main, "skills", "moor"))
-	removeAt(t, filepath.Join(l.Main, "skills"))
+	filetest.Remove(t, filepath.Join(l.Main, "skills", "moor", "SKILL.md"))
+	filetest.Remove(t, filepath.Join(l.Main, "skills", "moor"))
+	filetest.Remove(t, filepath.Join(l.Main, "skills"))
 	want := Setup{Steps: []Step{{Op: MakeDir, Path: filepath.Join(l.Main, "skills"), Mode: 0o700}}}
 	if setup := mustPlan(t, l); !reflect.DeepEqual(setup, want) {
 		t.Errorf("with nothing there yet, Plan = %+v; want %+v", setup, want)

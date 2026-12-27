@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/filetest"
 )
 
 var hardLinkRefusals = []hardLinkRefusal{
@@ -36,10 +38,10 @@ func TestRemoveLink_RefusesALinkNamedWithATrailingSlash(t *testing.T) {
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
 	emptyFolderAt(t, target)
 	mustLinkDir(t, link, target)
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 
 	if err := RemoveLink(link + "/"); !errors.Is(err, ErrNotALink) {
 		t.Errorf("RemoveLink = %v; want ErrNotALink", err)
 	}
-	wantTree(t, top, before)
+	filetest.WantTree(t, top, before)
 }
