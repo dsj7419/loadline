@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // openOnly lets its trustee open a folder and read its attributes and its
@@ -26,7 +27,7 @@ const openOnly = "0x120080"
 // removed.
 func lockedDataDir(t *testing.T, sddl string, more ...string) (dir, top string) {
 	t.Helper()
-	top = privateTop(t)
+	top = pathtest.PrivateTop(t)
 	dir = filepath.Join(top, "loadline")
 	if err := secured(dir, top); err != nil {
 		t.Fatal(err)
@@ -37,15 +38,6 @@ func lockedDataDir(t *testing.T, sddl string, more ...string) (dir, top string) 
 	fspermtest.SetAccessListAsIs(t, dir, sddl)
 	t.Cleanup(func() { _ = fsperm.PassDown(dir) })
 	return dir, top
-}
-
-// denyListing is an access list that gives the user full control of the data
-// directory, as Private does, but denies everyone the right to list it,
-// which no entry Loadline adds overrides.
-func denyListing(t *testing.T) string {
-	t.Helper()
-	user := fspermtest.UserSID(t)
-	return "D:P(D;;CC;;;WD)(A;OICI;FA;;;" + user + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 }
 
 // wordsTakeOver and pasteTakeOver are the two forms fsperm.TakeOverAdvice
@@ -146,7 +138,7 @@ func TestSecure_TakesBackADataDirectoryThatKeepsItsOwnerOut(t *testing.T) {
 // taking it off would let in everyone else it keeps out, so the data
 // directory is refused, and its list is left exactly as it was.
 func TestSecure_RefusesADataDirectoryADenyEntryKeepsLocked(t *testing.T) {
-	dir, top := lockedDataDir(t, denyListing(t))
+	dir, top := lockedDataDir(t, fspermtest.DenyListing(t))
 	before := fspermtest.Descriptor(t, dir)
 
 	err := secured(dir, top)
@@ -155,7 +147,7 @@ func TestSecure_RefusesADataDirectoryADenyEntryKeepsLocked(t *testing.T) {
 		t.Errorf("Secure = %v, want %q", err, want)
 	}
 	if after := fspermtest.Descriptor(t, dir); !bytes.Equal(after, before) {
-		t.Errorf("Secure left the list of %s as %s; want it as it was, %s", dir, fspermtest.AccessList(t, dir), denyListing(t))
+		t.Errorf("Secure left the list of %s as %s; want it as it was, %s", dir, fspermtest.AccessList(t, dir), fspermtest.DenyListing(t))
 	}
 }
 
@@ -171,7 +163,7 @@ func TestSecure_AdvisesRotatingTheTokenWhenAResetWouldWidenAccess(t *testing.T) 
 		rotate string
 	}{
 		"below a folder that lets others in": {driveRoot, rotateTokenAdvice},
-		"below a private folder":             {privateTop, ""},
+		"below a private folder":             {pathtest.PrivateTop, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			top := tt.top(t)
@@ -180,7 +172,7 @@ func TestSecure_AdvisesRotatingTheTokenWhenAResetWouldWidenAccess(t *testing.T) 
 				t.Fatal(err)
 			}
 			writeFile(t, filepath.Join(dir, "token"))
-			fspermtest.SetAccessList(t, dir, denyListing(t))
+			fspermtest.SetAccessList(t, dir, fspermtest.DenyListing(t))
 			t.Cleanup(func() { _ = fsperm.PassDown(dir) })
 
 			err := secured(dir, top)
@@ -232,7 +224,7 @@ func TestSecure_RefusesADataDirectoryADenialLocksAndItsOwnerCannotChange(t *test
 // directory from being made private is said of the directory.
 func TestSecure_RefusesAModifyOnlyDataDirectoryAtTheDirectory(t *testing.T) {
 	user := fspermtest.UserSID(t)
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	dir := filepath.Join(top, "loadline")
 	if err := secured(dir, top); err != nil {
 		t.Fatal(err)
@@ -275,7 +267,7 @@ func TestCheck_SaysWhetherInstallCanTakeBackALockedDataDirectory(t *testing.T) {
 	}{
 		"a list that gives nothing":  {list: "D:P"},
 		"open but not list":          {list: "D:P(A;;" + openOnly + ";;;" + user + ")"},
-		"listing denied to everyone": {list: denyListing(t), says: keptOut},
+		"listing denied to everyone": {list: fspermtest.DenyListing(t), says: keptOut},
 		"owner rights withheld":      {list: "D:P(A;;0x1200a9;;;OW)", says: cannotMakePrivate},
 	} {
 		t.Run(name, func(t *testing.T) {

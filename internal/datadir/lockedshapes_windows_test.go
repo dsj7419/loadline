@@ -21,6 +21,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // passOnly lets its trustee pass through a folder and look at the folder
@@ -42,7 +43,7 @@ const (
 // does.
 func lockedWhereUnlisted(t *testing.T, sddl string) (dir, top string) {
 	t.Helper()
-	top = privateTop(t)
+	top = pathtest.PrivateTop(t)
 	holder := filepath.Join(top, "holder")
 	dir = filepath.Join(holder, "loadline")
 	if err := secured(dir, top); err != nil {
@@ -195,7 +196,7 @@ func TestCheck_SaysWhatToDoForALockedDataDirectoryInAFolderTheyCannotList(t *tes
 		says func(t *testing.T, dir string) string
 	}{
 		"install lets them back in":        {"D:P", func(_ *testing.T, dir string) string { return takenBack(dir) }},
-		"a denial keeps them out":          {denyListing(t), keptOut},
+		"a denial keeps them out":          {fspermtest.DenyListing(t), keptOut},
 		"reading its attributes is denied": {"D:P(D;;LO;;;WD)(A;OICI;FA;;;" + user + ")", keptOut},
 		"its owner may not change the list": {ownerReadsList, func(t *testing.T, dir string) string {
 			t.Helper()
@@ -220,7 +221,7 @@ func TestCheck_SaysWhatToDoForALockedDataDirectoryInAFolderTheyCannotList(t *tes
 // to targetList, where either is not "".
 func lockedJunction(t *testing.T, linkList, targetList string) (link, target, top string) {
 	t.Helper()
-	top = privateTop(t)
+	top = pathtest.PrivateTop(t)
 	target = filepath.Join(top, "real")
 	if err := secured(target, top); err != nil {
 		t.Fatal(err)
@@ -711,7 +712,7 @@ func TestSecure_GivesNoCommandsThatWouldNotPutAFileRight(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			top := privateTop(t)
+			top := pathtest.PrivateTop(t)
 			home := filepath.Join(top, tt.home)
 			if err := secured(home, top); err != nil {
 				t.Fatal(err)
@@ -812,12 +813,12 @@ func TestSecure_GoesOnOnceAnAdministratorRanTheCommandsOfItsRefusal(t *testing.T
 	fixtures := map[string]func(t *testing.T) fixture{
 		"a data directory that a denial locks": func(t *testing.T) fixture {
 			t.Helper()
-			dir, top := lockedDataDir(t, denyListing(t))
+			dir, top := lockedDataDir(t, fspermtest.DenyListing(t))
 			return fixture{dir, top, filepath.Join(dir, "token"), false}
 		},
 		"the same, in a folder they cannot list": func(t *testing.T) fixture {
 			t.Helper()
-			dir, top := lockedWhereUnlisted(t, denyListing(t))
+			dir, top := lockedWhereUnlisted(t, fspermtest.DenyListing(t))
 			return fixture{dir, top, filepath.Join(dir, "token"), false}
 		},
 	}

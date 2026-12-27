@@ -9,18 +9,8 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
-
-// folderID is how a folder is told apart from the one that stood there before:
-// a remake gives it a new identity.
-func folderID(t *testing.T, path string) fsperm.FileID {
-	t.Helper()
-	entry, err := fsperm.Inspect(path)
-	if err != nil {
-		t.Fatalf("inspect %s: %v", path, err)
-	}
-	return entry.ID
-}
 
 // lockOut gives dir an empty access list, which its files inherit, below a
 // parent the user may pass through but not list: os.Stat of dir answers
@@ -84,14 +74,14 @@ func TestAccountsAdd_PreparesAnExposedDataDirectoryBeforeWritingConfig(t *testin
 	if others := fspermtest.Others(t, exposed, fspermtest.Any); len(others) == 0 {
 		t.Fatal("the data directory admits nobody else; the test proves nothing")
 	}
-	before := folderID(t, exposed)
+	before := pathtest.FolderID(t, exposed)
 
 	got := f.run("", "add", "ops", "--purpose", "on call", "--no-mcp", "--yes")
 
 	if got.code != 0 {
 		t.Fatalf("accounts add = %d\n%s\n%s", got.code, got.stdout, got.stderr)
 	}
-	if folderID(t, exposed) == before {
+	if pathtest.FolderID(t, exposed) == before {
 		t.Error("accounts add secured the exposed data directory in place; want it made anew, as install does")
 	}
 	if others := fspermtest.Others(t, exposed, fspermtest.Any); len(others) != 0 {

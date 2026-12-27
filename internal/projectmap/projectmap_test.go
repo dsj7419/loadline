@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 const (
@@ -20,8 +21,8 @@ const (
 // abs puts a path that begins with one slash on drive D: on Windows, where it
 // is not absolute without a drive, and returns every other path as it is.
 func abs(path string) string {
-	if runtime.GOOS == "windows" && strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") {
-		return "D:" + path
+	if strings.HasPrefix(path, "/") && !strings.HasPrefix(path, "//") {
+		return pathtest.Rooted(path)
 	}
 	return path
 }

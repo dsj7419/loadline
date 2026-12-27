@@ -12,6 +12,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/projectmap"
 )
 
@@ -177,12 +178,14 @@ func TestConfig_ProjectMapOfAHomeThatIsALink(t *testing.T) {
 // as without a link.
 func TestConfig_ProjectMapWithoutTheRealHome(t *testing.T) {
 	// The path that comes with the error must not count.
-	config.SetFinalPath(t, func(string) (string, error) { return rooted("/srv"), errors.New("the network path was not found") })
+	config.SetFinalPath(t, func(string) (string, error) {
+		return pathtest.Rooted("/srv"), errors.New("the network path was not found")
+	})
 
 	projects := mustMap(t, projectsOf(config.ProjectSetting{Path: "~/work", Account: "Work"}), home)
 
 	assertAssignedBy(t, projects, filepath.Join(home, "work", "harbor-api"), "~/work")
-	assertAssignedBy(t, projects, filepath.FromSlash(rooted("/srv/work")), "")
+	assertAssignedBy(t, projects, filepath.FromSlash(pathtest.Rooted("/srv/work")), "")
 }
 
 // Every hook loads the config, and the home directory can be on a slow drive.

@@ -12,17 +12,9 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/projectmap"
 )
-
-// rooted puts a path that begins with a slash on drive D: on Windows, where
-// it is not absolute without a drive.
-func rooted(path string) string {
-	if runtime.GOOS == "windows" {
-		return "D:" + path
-	}
-	return path
-}
 
 // project returns one entry of the config's projects.
 func project(t *testing.T, path, account string) string {
@@ -43,13 +35,13 @@ func withProjects(projects ...string) string {
 func TestLoad_Projects(t *testing.T) {
 	type row struct{ name, path, account string }
 	rows := []row{
-		{"an absolute path", rooted("/work/harbor-api"), "Main"},
-		{"wildcards", rooted("/work/*/api-?/**"), "Main"},
+		{"an absolute path", pathtest.Rooted("/work/harbor-api"), "Main"},
+		{"wildcards", pathtest.Rooted("/work/*/api-?/**"), "Main"},
 		{"a folder in the home directory", "~/code/work/**", "Work"},
 		{"the home directory", "~/", "Main"},
-		{"a label in another case", rooted("/work/**"), "wORK"},
-		{"a name that begins with a dot", rooted("/work/.config"), "Main"},
-		{"a dot and a blank within a name", rooted("/work/acme. inc"), "Main"},
+		{"a label in another case", pathtest.Rooted("/work/**"), "wORK"},
+		{"a name that begins with a dot", pathtest.Rooted("/work/.config"), "Main"},
+		{"a dot and a blank within a name", pathtest.Rooted("/work/acme. inc"), "Main"},
 	}
 	if runtime.GOOS == "windows" {
 		rows = append(
@@ -101,25 +93,25 @@ func TestLoad_ProjectsRefused(t *testing.T) {
 	rows := []row{
 		{"no path", "", "Main", "path must not be empty"},
 		{"a blank path", " \t", "Main", "path must not be empty"},
-		{"a . segment", rooted("/work/./api"), "Main", "path: the pattern has a . or .. segment"},
-		{"a .. segment", rooted("/work/../api"), "Main", "path: the pattern has a . or .. segment"},
+		{"a . segment", pathtest.Rooted("/work/./api"), "Main", "path: the pattern has a . or .. segment"},
+		{"a .. segment", pathtest.Rooted("/work/../api"), "Main", "path: the pattern has a . or .. segment"},
 		{"a .. segment after the home directory", "~/../work", "Main", "path: the pattern has a . or .. segment"},
-		{"** in a segment", rooted("/work/api**"), "Main", "path: the pattern has ** beside other characters in a segment"},
-		{"a control character", rooted("/work/a\x1bb"), "Main", "path: the pattern holds a control character"},
-		{"a duplicate", rooted("/first/**"), "Work", "path: the pattern matches the same folders as an earlier one"},
-		{"a long path", rooted("/" + strings.Repeat("a", 1024)), "Main", "path: the pattern is longer than 1024 characters"},
-		{"no account", rooted("/work"), "", "account must not be empty"},
-		{"a blank account", rooted("/work"), " \t", "account must not be empty"},
+		{"** in a segment", pathtest.Rooted("/work/api**"), "Main", "path: the pattern has ** beside other characters in a segment"},
+		{"a control character", pathtest.Rooted("/work/a\x1bb"), "Main", "path: the pattern holds a control character"},
+		{"a duplicate", pathtest.Rooted("/first/**"), "Work", "path: the pattern matches the same folders as an earlier one"},
+		{"a long path", pathtest.Rooted("/" + strings.Repeat("a", 1024)), "Main", "path: the pattern is longer than 1024 characters"},
+		{"no account", pathtest.Rooted("/work"), "", "account must not be empty"},
+		{"a blank account", pathtest.Rooted("/work"), " \t", "account must not be empty"},
 		{
-			"an unknown label", rooted("/work"), "Nope",
+			"an unknown label", pathtest.Rooted("/work"), "Nope",
 			`account "Nope" names no account; the accounts with labels are "Main", "Work", "Twin", "twin"`,
 		},
 		{
-			"an ambiguous label", rooted("/work"), "Twin",
+			"an ambiguous label", pathtest.Rooted("/work"), "Twin",
 			`account "Twin" names more than one account: accounts[2] "Twin", accounts[3] "twin"`,
 		},
 	}
-	relative := []string{"work/**", "./work", "../work", "**", "~", "~example/work", "~work", " " + rooted("/work")}
+	relative := []string{"work/**", "./work", "../work", "**", "~", "~example/work", "~work", " " + pathtest.Rooted("/work")}
 	if runtime.GOOS == "windows" {
 		relative = append(relative, "/work/**", `\work`, "D:work", "D:")
 		for _, refused := range []struct{ path, name, reason string }{
@@ -174,7 +166,7 @@ func TestLoad_ProjectsRefused(t *testing.T) {
 	}
 	for _, tt := range rows {
 		t.Run(tt.name, func(t *testing.T) {
-			path := writeConfig(t, withProjects(project(t, rooted("/first"), "Main"), project(t, tt.path, tt.account)))
+			path := writeConfig(t, withProjects(project(t, pathtest.Rooted("/first"), "Main"), project(t, tt.path, tt.account)))
 
 			cfg, err := config.Load(path, home)
 
@@ -272,12 +264,12 @@ func TestConfig_ProjectMapResolves(t *testing.T) {
 	cfg := mustLoad(t, withProjects(
 		project(t, "~/code/**", "main"),
 		project(t, "~/code/work/**", " Work"),
-		project(t, rooted("/srv/acme"), "Work"),
+		project(t, pathtest.Rooted("/srv/acme"), "Work"),
 	))
 	mainAccount, work := cfg.Accounts[0].Dir(home), cfg.Accounts[1].Dir(home)
 	inCode := projectmap.Match{Path: "~/code/**", Account: mainAccount}
 	inWork := projectmap.Match{Path: "~/code/work/**", Account: work}
-	inAcme := projectmap.Match{Path: rooted("/srv/acme"), Account: work}
+	inAcme := projectmap.Match{Path: pathtest.Rooted("/srv/acme"), Account: work}
 
 	// The home directory is put in front of the pattern as text, however it
 	// is spelled.
@@ -287,12 +279,12 @@ func TestConfig_ProjectMapResolves(t *testing.T) {
 			t.Fatalf("ProjectMap(%q): %v", spelled, err)
 		}
 		for dir, want := range map[string]projectmap.Match{
-			filepath.Join(home, "code"):                inCode,
-			filepath.Join(home, "code", "tool", "src"): inCode,
-			filepath.Join(home, "code", "work", "api"): inWork,
-			filepath.FromSlash(rooted("/srv/acme/x")):  inAcme,
-			filepath.Join(home, "notes"):               {},
-			filepath.FromSlash(rooted("/srv")):         {},
+			filepath.Join(home, "code"):                        inCode,
+			filepath.Join(home, "code", "tool", "src"):         inCode,
+			filepath.Join(home, "code", "work", "api"):         inWork,
+			filepath.FromSlash(pathtest.Rooted("/srv/acme/x")): inAcme,
+			filepath.Join(home, "notes"):                       {},
+			filepath.FromSlash(pathtest.Rooted("/srv")):        {},
 		} {
 			got, found := projects.Resolve(dir)
 			if got != want || found != (want != projectmap.Match{}) {
@@ -307,7 +299,7 @@ func TestConfig_ProjectMapOfNoProjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ProjectMap: %v", err)
 	}
-	if match, found := projects.Resolve(rooted("/work")); found {
+	if match, found := projects.Resolve(pathtest.Rooted("/work")); found {
 		t.Errorf("Resolve = %+v, want no match", match)
 	}
 }
@@ -492,7 +484,7 @@ func TestAccountSetting_FolderHasTheKeyOfDir(t *testing.T) {
 		}
 		endings, next = append(endings, longer...), longer
 	}
-	for _, dir := range []string{"~/.claude-b", abs(".Claude-Work"), rooted("/a"), "~/a..", rooted("/NUL"), `~\x`} {
+	for _, dir := range []string{"~/.claude-b", abs(".Claude-Work"), pathtest.Rooted("/a"), "~/a..", pathtest.Rooted("/NUL"), `~\x`} {
 		for _, ending := range endings {
 			account := config.AccountSetting{ConfigDir: dir + ending}
 

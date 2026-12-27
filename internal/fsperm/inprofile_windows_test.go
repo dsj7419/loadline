@@ -25,23 +25,6 @@ func profileAt(t *testing.T, profile string) {
 	t.Cleanup(func() { userProfile = previous })
 }
 
-// shortName returns the 8.3 short name of long, an existing folder, joined
-// to the folder that holds it, or long itself on a volume that makes no
-// short names.
-func shortName(t *testing.T, long string) string {
-	t.Helper()
-	name, err := windows.UTF16PtrFromString(long)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var buf [windows.MAX_LONG_PATH]uint16
-	n, err := windows.GetShortPathName(name, &buf[0], windows.MAX_LONG_PATH)
-	if err != nil || n >= windows.MAX_LONG_PATH {
-		t.Fatalf("GetShortPathName(%s): %d, %v", long, n, err)
-	}
-	return filepath.Join(filepath.Dir(long), filepath.Base(windows.UTF16ToString(buf[:n])))
-}
-
 func TestInProfile(t *testing.T) {
 	root := t.TempDir()
 	profile := filepath.Join(root, "a profile with a long name")
@@ -53,7 +36,7 @@ func TestInProfile(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	short := shortName(t, profile)
+	short := fspermtest.ShortName(t, profile)
 	fspermtest.Junction(t, filepath.Join(profile, "leads out"), outside)
 	fspermtest.Junction(t, filepath.Join(outside, "leads in"), local)
 
@@ -173,7 +156,7 @@ func TestInProfile_TakesEverySpellingWindowsTakesForTheSameFolders(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	short := shortName(t, profile)
+	short := fspermtest.ShortName(t, profile)
 
 	for _, tt := range []struct {
 		name, profile, path string
@@ -265,7 +248,7 @@ func TestResolved(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	short := shortName(t, long)
+	short := fspermtest.ShortName(t, long)
 	fspermtest.Junction(t, filepath.Join(root, "link"), target)
 	heldRoot := mustFinalPath(t, root)
 

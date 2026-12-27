@@ -290,3 +290,23 @@ func sidBytes(sid *windows.SID) []byte {
 	//nolint:gosec // G103: a SID is GetLengthSid bytes long
 	return append([]byte(nil), unsafe.Slice((*byte)(unsafe.Pointer(sid)), windows.GetLengthSid(sid))...)
 }
+
+// DenyListing is an access list that gives the user full control of a
+// folder, as Private does, but denies everyone the right to list it, which
+// no allow entry overrides.
+func DenyListing(t *testing.T) string {
+	t.Helper()
+	user := UserSID(t)
+	return "D:P(D;;CC;;;WD)(A;OICI;FA;;;" + user + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+}
+
+// WellKnown returns the SID of one of the accounts and groups that every
+// Windows has.
+func WellKnown(t *testing.T, kind windows.WELL_KNOWN_SID_TYPE) *windows.SID {
+	t.Helper()
+	sid, err := windows.CreateWellKnownSid(kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sid
+}

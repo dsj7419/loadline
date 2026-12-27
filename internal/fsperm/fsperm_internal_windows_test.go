@@ -59,21 +59,12 @@ func ownedBySID(t *testing.T, path string, sid *windows.SID) {
 	t.Cleanup(func() { ownerOf = previous })
 }
 
-func wellKnown(t *testing.T, kind windows.WELL_KNOWN_SID_TYPE) *windows.SID {
-	t.Helper()
-	sid, err := windows.CreateWellKnownSid(kind)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sid
-}
-
 // The owner of a folder may always change its permissions, and so give
 // themselves the right to delete or rename it, or what it holds. A data
 // directory, or a folder above it, owned by anyone but the user, SYSTEM,
 // Administrators or TrustedInstaller is refused.
 func TestMovableAncestor_RefusesAFolderThatBelongsToSomeoneElse(t *testing.T) {
-	users := wellKnown(t, windows.WinAuthenticatedUserSid)
+	users := fspermtest.WellKnown(t, windows.WinAuthenticatedUserSid)
 	for _, where := range []string{"the data directory", "the folder that holds it", "a folder further up"} {
 		t.Run(where, func(t *testing.T) {
 			top := t.TempDir()
@@ -239,8 +230,8 @@ func TestMovableAncestor_TakesTheOwnersThatMayTakeAnyFolderAnyway(t *testing.T) 
 		t.Fatal(err)
 	}
 	for name, owner := range map[string]*windows.SID{
-		"SYSTEM":           wellKnown(t, windows.WinLocalSystemSid),
-		"Administrators":   wellKnown(t, windows.WinBuiltinAdministratorsSid),
+		"SYSTEM":           fspermtest.WellKnown(t, windows.WinLocalSystemSid),
+		"Administrators":   fspermtest.WellKnown(t, windows.WinBuiltinAdministratorsSid),
 		"TrustedInstaller": trustedInstaller,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -281,7 +272,7 @@ func TestMovableAncestor_NamesAFolderThatReallyHoldsTheDirectory(t *testing.T) {
 	local := filepath.Join(profile, "Local")
 	fspermtest.Junction(t, local, target)
 	dir := filepath.Join(local, "loadline")
-	users := wellKnown(t, windows.WinAuthenticatedUserSid)
+	users := fspermtest.WellKnown(t, windows.WinAuthenticatedUserSid)
 	ownedBySID(t, holder, users)
 
 	got, err := MovableAncestor(dir, top)
@@ -352,8 +343,8 @@ func TestOwnerName_NamesTheOwnersLoadlineTrustsToo(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, owner := range map[string]*windows.SID{
-		"SYSTEM":           wellKnown(t, windows.WinLocalSystemSid),
-		"Administrators":   wellKnown(t, windows.WinBuiltinAdministratorsSid),
+		"SYSTEM":           fspermtest.WellKnown(t, windows.WinLocalSystemSid),
+		"Administrators":   fspermtest.WellKnown(t, windows.WinBuiltinAdministratorsSid),
 		"TrustedInstaller": trustedInstaller,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -374,7 +365,7 @@ func TestMovableAncestor_DoesNotJudgeTheOwnerOfTheFolderItTrusts(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(top, "loadline")
-	ownedBySID(t, top, wellKnown(t, windows.WinAuthenticatedUserSid))
+	ownedBySID(t, top, fspermtest.WellKnown(t, windows.WinAuthenticatedUserSid))
 
 	if got, err := MovableAncestor(dir, top); err != nil || got != (Movable{}) {
 		t.Errorf("MovableAncestor = %+v, %v; want none", got, err)
@@ -458,15 +449,15 @@ func TestOwnerOf_ReadsTheRealOwner(t *testing.T) {
 	if err := os.WriteFile(mine, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	users := wellKnown(t, windows.WinBuiltinUsersSid)
+	users := fspermtest.WellKnown(t, windows.WinBuiltinUsersSid)
 	if err := windows.SetNamedSecurityInfo(mine, windows.SE_FILE_OBJECT, windows.GROUP_SECURITY_INFORMATION, nil, users, nil, nil); err != nil {
 		t.Fatalf("give %s another group: %v", mine, err)
 	}
 
 	for path, owners := range map[string][]*windows.SID{
 		os.Getenv("SystemRoot"):           {trustedInstaller},
-		filepath.Dir(os.Getenv("PUBLIC")): {wellKnown(t, windows.WinLocalSystemSid)},
-		mine:                              {user.User.Sid, wellKnown(t, windows.WinBuiltinAdministratorsSid)},
+		filepath.Dir(os.Getenv("PUBLIC")): {fspermtest.WellKnown(t, windows.WinLocalSystemSid)},
+		mine:                              {user.User.Sid, fspermtest.WellKnown(t, windows.WinBuiltinAdministratorsSid)},
 	} {
 		got, err := ownerOf(path)
 		if err != nil || !slices.ContainsFunc(owners, got.Equals) {

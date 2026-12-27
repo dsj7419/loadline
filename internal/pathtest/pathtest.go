@@ -1,12 +1,13 @@
-// Package pathtest resolves a directory to its real path for tests that build
-// an expected path or message from it. It wraps filepath.EvalSymlinks and
-// fsperm.FinalPath, so it imports fsperm; it is kept apart from fspermtest for
-// that reason, as fsperm's own tests import fspermtest and importing fsperm
-// from there would form a cycle.
+// Package pathtest gives tests the paths and folders that take fsperm to work
+// out: a directory's real path, a private folder to build in, a folder's
+// identity on disk, and the platform's spelling of an absolute path. It is
+// kept apart from fspermtest because fsperm's own tests import that one, and
+// importing fsperm from there would form a cycle.
 package pathtest
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
@@ -37,4 +38,37 @@ func RealDir(tb testing.TB, dir string) string {
 func RealTempDir(tb testing.TB) string {
 	tb.Helper()
 	return RealDir(tb, tb.TempDir())
+}
+
+// PrivateTop returns a temporary folder made private, which the tests take,
+// with every folder above it, for one nobody else can move aside, so that
+// only what they build below it is judged, and not what the machine's own
+// temporary folder passes down.
+func PrivateTop(t *testing.T) string {
+	t.Helper()
+	top := t.TempDir()
+	if err := fsperm.Private(top); err != nil {
+		t.Fatal(err)
+	}
+	return top
+}
+
+// FolderID is path's identity on disk, which changes when a folder is removed
+// and created again but not when its list is put right in place.
+func FolderID(t *testing.T, path string) fsperm.FileID {
+	t.Helper()
+	entry, err := fsperm.Inspect(path)
+	if err != nil {
+		t.Fatalf("inspect %s: %v", path, err)
+	}
+	return entry.ID
+}
+
+// Rooted puts a path that begins with a slash on drive D: on Windows, where
+// it is not absolute without a drive.
+func Rooted(path string) string {
+	if runtime.GOOS == "windows" {
+		return "D:" + path
+	}
+	return path
 }

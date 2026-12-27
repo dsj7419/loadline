@@ -10,6 +10,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // chromiumNetworkSandbox is the capability SID that Chromium's network
@@ -121,7 +122,7 @@ func TestPrepareBrowserProfile_MakesItPrivate(t *testing.T) {
 // profile's is from the moment Loadline makes it, so what the browser keeps
 // there is never rewritten, however much it holds.
 func TestSecure_PassesNothingDownIntoTheBrowserProfile(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	home := filepath.Join(top, "loadline")
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
@@ -188,7 +189,7 @@ func TestMake_RefusesABrowserProfileItDidNotMakePrivate(t *testing.T) {
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			top := privateTop(t)
+			top := pathtest.PrivateTop(t)
 			home := filepath.Join(top, "loadline")
 			if tt.open {
 				if err := os.Mkdir(home, 0o700); err != nil {
