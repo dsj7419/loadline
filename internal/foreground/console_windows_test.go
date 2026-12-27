@@ -159,7 +159,7 @@ func (s consoleScript) run() (consoleResult, error) {
 	}
 
 	launcher := exec.CommandContext(context.Background(), os.Args[0], s.HandOff) //nolint:gosec // G204: the running test binary
-	launcher.Env = append(os.Environ(), partEnv+"="+asLauncher, noExitDelay)
+	launcher.Env = append(os.Environ(), exetest.NextPart(asLauncher))
 	launcher.Stderr = os.Stderr
 	if s.OwnGroup {
 		launcher.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP}
@@ -245,7 +245,7 @@ func inConsole(t *testing.T, path string, script consoleScript) (consoleResult, 
 		t.Fatal(err)
 	}
 	driver := exec.CommandContext(context.Background(), exetest.Path(t)) //nolint:gosec // G204: the running test binary
-	driver.Env = append(os.Environ(), partEnv+"="+asDriver, noExitDelay)
+	driver.Env = partOf(t, asDriver)
 
 	stdout, stderr, err := runInNewConsole(t, driver, input.Bytes(), driverLimit(script))
 	if err != nil {
@@ -375,8 +375,7 @@ func TestRun_StartsNoNewConsoleOrGroup(t *testing.T) {
 // executable is tried here, since cmd.exe does not handle it, and the exit code
 // of a batch file is then that of cmd.exe.
 func TestRun_OutlivesTheClosingOfTheConsole(t *testing.T) {
-	cmd := launcher(t, handOff{Path: exetest.Path(t), Env: append(os.Environ(), partEnv+"="+asCloser, noExitDelay)})
-	cmd.Env = append(cmd.Env, partEnv+"="+asWaitingLauncher)
+	cmd := launcherAs(t, asWaitingLauncher, handOff{Path: exetest.Path(t), Env: partOf(t, asCloser)})
 
 	runLauncherInNewConsole(t, cmd)
 }
@@ -387,8 +386,7 @@ func TestRun_OutlivesTheClosingOfTheConsole(t *testing.T) {
 func TestRun_AnEventAfterTheProgramLeavesTheExitCode(t *testing.T) {
 	for name, event := range map[string]uint32{"Ctrl+C": windows.CTRL_C_EVENT, "the closing of the console": windows.CTRL_CLOSE_EVENT} {
 		t.Run(name, func(t *testing.T) {
-			cmd := launcher(t, handOff{Path: exetest.Path(t), Env: append(os.Environ(), partEnv+"="+asEnder, noExitDelay)})
-			cmd.Env = append(cmd.Env, partEnv+"="+asLateLauncher, fmt.Sprintf("%s=%d", eventVar, event))
+			cmd := launcherAs(t, asLateLauncher, handOff{Path: exetest.Path(t), Env: partOf(t, asEnder)}, fmt.Sprintf("%s=%d", eventVar, event))
 
 			runLauncherInNewConsole(t, cmd)
 		})
@@ -398,8 +396,7 @@ func TestRun_AnEventAfterTheProgramLeavesTheExitCode(t *testing.T) {
 // The event can come as late as when the launcher is ending. Nothing in a
 // process can handle one by then.
 func TestExit_TheClosingOfTheConsoleComesTooLate(t *testing.T) {
-	cmd := launcher(t, handOff{Path: exetest.Path(t), Env: append(os.Environ(), partEnv+"="+asLeaver, noExitDelay)})
-	cmd.Env = append(cmd.Env, partEnv+"="+asSlowLauncher)
+	cmd := launcherAs(t, asSlowLauncher, handOff{Path: exetest.Path(t), Env: partOf(t, asLeaver)})
 
 	runLauncherInNewConsole(t, cmd)
 }
@@ -509,7 +506,7 @@ func launchAndEndSlowly() int {
 // leaveCloser starts a program that closes the console later, and ends.
 func leaveCloser() int {
 	closer := exec.CommandContext(context.Background(), os.Args[0]) //nolint:gosec // G204: the running test binary
-	closer.Env = append(os.Environ(), partEnv+"="+asLateCloser)
+	closer.Env = append(os.Environ(), exetest.NextPart(asLateCloser))
 	closer.Stderr = os.Stderr
 	if err := closer.Start(); err != nil {
 		fmt.Fprint(os.Stderr, err)

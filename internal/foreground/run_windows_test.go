@@ -452,7 +452,7 @@ func TestRun_AProgramWithoutAnExtensionIsNotExist(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	code, err := Run(path, nil, partOf(asEnder))
+	code, err := Run(path, nil, partOf(t, asEnder))
 
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Run gave exit code %d and %v, want an error that wraps fs.ErrNotExist", code, err)

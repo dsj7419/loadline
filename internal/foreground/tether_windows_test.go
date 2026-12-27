@@ -126,7 +126,7 @@ func startWorker() int {
 		}
 	}
 	worker := exec.Command(os.Args[0]) //nolint:gosec,noctx // G204: the running test binary, which outlives this process
-	worker.Env = append(os.Environ(), partEnv+"="+asWorker)
+	worker.Env = append(os.Environ(), exetest.NextPart(asWorker))
 	worker.Stdin, worker.Stdout, worker.Stderr = os.Stdin, os.Stdout, os.Stderr
 	worker.SysProcAttr = &syscall.SysProcAttr{CreationFlags: uint32(flags)}
 	if err := worker.Start(); err != nil {
@@ -197,8 +197,18 @@ func byName(a, b string) int {
 }
 
 // partOf is the environment in which a copy of the test binary plays part.
-func partOf(part string, extra ...string) []string {
-	return append(append(os.Environ(), partEnv+"="+part, noExitDelay), extra...)
+func partOf(t *testing.T, part string, extra ...string) []string {
+	t.Helper()
+	return append(append(os.Environ(), exetest.As(t, part)...), extra...)
+}
+
+// launcherAs is launcher for a launcher of the given part, with extra added to
+// its environment.
+func launcherAs(t *testing.T, part string, h handOff, extra ...string) *exec.Cmd {
+	t.Helper()
+	cmd := launcher(t, h)
+	cmd.Env = partOf(t, part, extra...)
+	return cmd
 }
 
 // scene is a launcher that has started a program, and the worker that this is
@@ -219,19 +229,18 @@ type scene struct {
 // runs. All of the processes end with the test.
 func play(t *testing.T, part string, h handOff) *scene {
 	t.Helper()
-	s := begin(t, h, partEnv+"="+part)
+	s := begin(t, part, h)
 	if _, err := fmt.Fscanln(s.output, &s.worker, &s.parent); err != nil {
 		t.Fatalf("read which processes run: %v; they said %q", err, s.said(t))
 	}
 	return s
 }
 
-// begin has a launcher with env added to its environment run h, as play does,
-// and does not wait for a worker.
-func begin(t *testing.T, h handOff, env ...string) *scene {
+// begin is play, with env added to the launcher's environment, but does not wait
+// for a worker.
+func begin(t *testing.T, part string, h handOff, env ...string) *scene {
 	t.Helper()
-	s := &scene{launcher: launcher(t, h), errors: filepath.Join(t.TempDir(), "errors")}
-	s.launcher.Env = append(s.launcher.Env, env...)
+	s := &scene{launcher: launcherAs(t, part, h, env...), errors: filepath.Join(t.TempDir(), "errors")}
 	theirInput, input := pipe(t)
 	output, theirOutput := pipe(t)
 	theirErrors, err := os.Create(s.errors)
@@ -311,7 +320,7 @@ func TestRun_TheProgramEndsWhenTheLauncherIsKilled(t *testing.T) {
 	path := exetest.Path(t)
 	for name, path := range map[string]string{"with its extension": path, "without its extension": strings.TrimSuffix(path, ".exe")} {
 		t.Run(name, func(t *testing.T) {
-			s := play(t, asWaitingLauncher, handOff{Path: path, Env: partOf(asWorker)})
+			s := play(t, asWaitingLauncher, handOff{Path: path, Env: partOf(t, asWorker)})
 
 			if !s.killLauncher(t, s.worker) {
 				t.Error("the program works on after its launcher was killed")
@@ -335,7 +344,7 @@ var startedByTheProgram = []struct {
 // started for the user. It goes on as it does without a launcher.
 func TestRun_WhatTheProgramStartedGoesOn(t *testing.T) {
 	for _, tc := range startedByTheProgram {
-		env := partOf(asStarter, fmt.Sprintf("%s=%d", workerFlagsVar, tc.flags))
+		env := partOf(t, asStarter, fmt.Sprintf("%s=%d", workerFlagsVar, tc.flags))
 		t.Run(tc.name+", after the program has ended", func(t *testing.T) {
 			checkGoesOnAfterTheEnd(t, env)
 		})
@@ -358,7 +367,7 @@ func TestRun_WhatTheProgramStartedGoesOn(t *testing.T) {
 func TestRun_WhatAProgramInAJobOfItsOwnStartedGoesOn(t *testing.T) {
 	for _, tc := range startedByTheProgram {
 		t.Run(tc.name, func(t *testing.T) {
-			checkGoesOnAfterTheEnd(t, partOf(asStarter, fmt.Sprintf("%s=%d", workerFlagsVar, tc.flags), ownJobVar+"=1"))
+			checkGoesOnAfterTheEnd(t, partOf(t, asStarter, fmt.Sprintf("%s=%d", workerFlagsVar, tc.flags), ownJobVar+"=1"))
 		})
 	}
 }
@@ -389,7 +398,7 @@ func TestRun_TheProgramEndsWithALauncherThatLacksAStream(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "sleeper")
-			s := begin(t, handOff{Path: exetest.Path(t), Env: partOf(asSleeper, sleeperVar+"="+file)}, partEnv+"="+asStreamless, missingVar+"="+tc.missing)
+			s := begin(t, asStreamless, handOff{Path: exetest.Path(t), Env: partOf(t, asSleeper, sleeperVar+"="+file)}, missingVar+"="+tc.missing)
 			if err := waitWhileRunning(file, nil); err != nil {
 				t.Fatalf("%v; the launcher said %q", err, s.said(t))
 			}
@@ -416,7 +425,7 @@ func TestRun_TheProgramEndsWithALauncherThatLacksAStream(t *testing.T) {
 func TestRun_OnlyCmdEndsWhenTheLauncherOfABatchFileIsKilled(t *testing.T) {
 	shim := filepath.Join(t.TempDir(), "claude.cmd")
 	writeShim(t, shim, exetest.Path(t))
-	s := play(t, asWaitingLauncher, handOff{Path: shim, Env: partOf(asWorker)})
+	s := play(t, asWaitingLauncher, handOff{Path: shim, Env: partOf(t, asWorker)})
 
 	if !s.killLauncher(t, s.parent) {
 		t.Fatal("cmd.exe runs on after its launcher was killed")
@@ -430,7 +439,7 @@ func TestRun_OnlyCmdEndsWhenTheLauncherOfABatchFileIsKilled(t *testing.T) {
 // Windows can refuse another within it. The program then runs all the same,
 // though it does not end with its launcher.
 func TestRun_TheProgramRunsWhereNoJobObjectCanBeNested(t *testing.T) {
-	s := play(t, asNestedLauncher, handOff{Path: exetest.Path(t), Env: partOf(asWorker)})
+	s := play(t, asNestedLauncher, handOff{Path: exetest.Path(t), Env: partOf(t, asWorker)})
 
 	if !s.goesOn(t) {
 		t.Error("the program did not work to its end")
@@ -447,7 +456,7 @@ func TestRun_TheProgramRunsWhereNoJobObjectCanBeNested(t *testing.T) {
 // If the launcher were not after the program, its end would cut short the time
 // that the program has to finish.
 func TestRun_TheLauncherIsShutDownAfterTheProgram(t *testing.T) {
-	program, err := Run(exetest.Path(t), nil, partOf(asShutdownLevel))
+	program, err := Run(exetest.Path(t), nil, partOf(t, asShutdownLevel))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -461,7 +470,7 @@ func TestRun_TheLauncherIsShutDownAfterTheProgram(t *testing.T) {
 
 // Windows takes an environment for sorted.
 func TestRun_TheEnvironmentIsSorted(t *testing.T) {
-	code, err := Run(exetest.Path(t), nil, partOf(asSorted, "b_example=1", "Z_EXAMPLE=1", "A_EXAMPLE=1", "a_example_2=1"))
+	code, err := Run(exetest.Path(t), nil, partOf(t, asSorted, "b_example=1", "Z_EXAMPLE=1", "A_EXAMPLE=1", "a_example_2=1"))
 
 	if err != nil || code != programExit {
 		t.Errorf("Run gave exit code %d and %v, want %d, for a sorted environment", code, err, programExit)
@@ -536,8 +545,8 @@ func TestRun_TheProgramInheritsNothingButTheStreams(t *testing.T) {
 			if err := windows.SetHandleInformation(handle, windows.HANDLE_FLAG_INHERIT, windows.HANDLE_FLAG_INHERIT); err != nil {
 				t.Fatal(err)
 			}
-			cmd := launcher(t, handOff{Path: exetest.Path(t), Env: partOf(asWriter, fmt.Sprintf("%s=%d", handleVar, handle))})
-			cmd.Env = append(cmd.Env, partEnv+"="+asStreamless, missingVar+"="+missing)
+			program := handOff{Path: exetest.Path(t), Env: partOf(t, asWriter, fmt.Sprintf("%s=%d", handleVar, handle))}
+			cmd := launcherAs(t, asStreamless, program, missingVar+"="+missing)
 			cmd.SysProcAttr = &syscall.SysProcAttr{AdditionalInheritedHandles: []syscall.Handle{syscall.Handle(handle)}}
 
 			out, err := cmd.CombinedOutput()
