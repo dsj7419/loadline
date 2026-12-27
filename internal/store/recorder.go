@@ -24,6 +24,9 @@ const (
 	batchEvery = 250 * time.Millisecond
 	// failureLogEvery spaces the warnings about writes that fail.
 	failureLogEvery = time.Minute
+	// abandonWait is how long Close waits for the writes it abandoned to end.
+	// They end at once, unless the disk itself no longer answers.
+	abandonWait = 500 * time.Millisecond
 )
 
 // write is one change to the history, written inside a batch's transaction.
@@ -149,7 +152,8 @@ func (r *AsyncRecorder) enqueue(w write) {
 }
 
 // Close stops accepting changes and waits for those queued to be written.
-// When ctx ends first, it abandons the writes and returns ctx's error.
+// When ctx ends first, it abandons the writes and returns ctx's error once
+// they are counted as lost.
 func (r *AsyncRecorder) Close(ctx context.Context) error {
 	r.mu.Lock()
 	if !r.closed {
@@ -162,6 +166,10 @@ func (r *AsyncRecorder) Close(ctx context.Context) error {
 		return nil
 	case <-ctx.Done():
 		r.abandon()
+		select {
+		case <-r.done:
+		case <-time.After(abandonWait):
+		}
 		return ctx.Err()
 	}
 }
