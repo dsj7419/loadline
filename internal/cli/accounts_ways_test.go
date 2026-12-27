@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/accountsetup"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
 // atQuestion does change while the question waits, and then answers y.
@@ -46,7 +47,7 @@ func (f *accountsFixture) link(names ...string) {
 	f.t.Helper()
 	for i := len(names) - 1; i > 0; i-- {
 		f.folder(filepath.Dir(filepath.FromSlash(names[i-1])))
-		linkFolder(f.t, f.path(names[i-1]), f.path(names[i]))
+		fspermtest.LinkFolder(f.t, f.path(names[i-1]), f.path(names[i]))
 	}
 }
 

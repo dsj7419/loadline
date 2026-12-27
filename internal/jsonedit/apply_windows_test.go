@@ -60,7 +60,7 @@ func TestApply_WritesThroughAJunctionAbove(t *testing.T) {
 				}
 				written = filepath.Join(dotfiles, "settings.json")
 				writeFile(t, written, original)
-				symlink(t, written, settings)
+				fspermtest.Symlink(t, settings, written)
 			} else {
 				writeFile(t, settings, original)
 			}

@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/token"
 )
@@ -111,7 +112,7 @@ func TestSameConfigDir(t *testing.T) {
 	top := t.TempDir()
 	usual, work, gone := makeFolder(t, top, ".claude"), makeFolder(t, top, ".claude-work"), filepath.Join(top, "gone")
 	linked := filepath.Join(top, "linked")
-	linkTo(t, linked, usual)
+	fspermtest.LinkFolder(t, linked, usual)
 	key := func(path string) domain.ConfigDir { return config.ResolveConfigDir(path, top) }
 
 	for _, tc := range []struct {

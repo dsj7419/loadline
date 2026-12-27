@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
 // accountsIn returns a config of one account for each folder, with the labels
@@ -27,7 +28,7 @@ func accountsIn(t *testing.T, folders ...string) string {
 func linkedFolder(t *testing.T, name string) (home, link string) {
 	t.Helper()
 	home, link = t.TempDir(), filepath.Join(t.TempDir(), "link")
-	linkTo(t, link, makeFolder(t, home, name))
+	fspermtest.LinkFolder(t, link, makeFolder(t, home, name))
 	return home, link
 }
 
@@ -80,7 +81,7 @@ func TestEditAccounts_ErrorsSayThatTwoPathsAreOneFolder(t *testing.T) {
 func TestEditAccounts_TakeTheEntryWithTheSameKeyFirst(t *testing.T) {
 	top := t.TempDir()
 	folder, link := makeFolder(t, top, "folder"), filepath.Join(top, "link")
-	linkTo(t, link, folder)
+	fspermtest.LinkFolder(t, link, folder)
 	entry := func(folder, rest string) string { return `{"configDir":` + q(t, folder) + `,` + rest + `}` }
 	list := func(entries ...string) string { return `{"accounts":[` + strings.Join(entries, ",") + `]}` }
 	linked, meant, updated := entry(link, `"label":"Link"`), entry(folder, `"label":"B"`), entry(folder, `"label":"B","purpose":"Clients"`)
@@ -102,8 +103,8 @@ func TestEditAccounts_TakeTheEntryWithTheSameKeyFirst(t *testing.T) {
 func TestEditAccounts_RefuseToGuessAmongLinks(t *testing.T) {
 	top := t.TempDir()
 	folder, first, second := makeFolder(t, top, "folder"), filepath.Join(top, "first"), filepath.Join(top, "second")
-	linkTo(t, first, folder)
-	linkTo(t, second, folder)
+	fspermtest.LinkFolder(t, first, folder)
+	fspermtest.LinkFolder(t, second, folder)
 	contents := accountsIn(t, first, makeFolder(t, top, "other"), second)
 	want := fmt.Sprintf("several accounts lead to the folder %q: accounts[0] %q, accounts[2] %q; "+
 		"only one entry in accounts can stand for a folder, so take out the others", dirOf(folder), first, second)
@@ -137,7 +138,7 @@ func TestEditAccounts_KnowAFolderThatIsGoneByItsKey(t *testing.T) {
 // the one that the edits then change.
 func TestConfig_AccountAt(t *testing.T) {
 	home, link := linkedFolder(t, ".claude-b")
-	linkTo(t, filepath.Join(home, ".claude-c"), makeFolder(t, home, "c"))
+	fspermtest.LinkFolder(t, filepath.Join(home, ".claude-c"), makeFolder(t, home, "c"))
 	contents := `{"accounts":[{"configDir":"~/.claude","label":"Main"},{"configDir":"~/.claude-b","label":"B","purpose":"Old"},` +
 		`{"configDir":"~/c","label":"C"},{"configDir":"~/.claude-c","label":"Link"},{"configDir":"~/.claude-gone"}]}`
 	cfg := loadAt(t, home, contents)
@@ -216,7 +217,7 @@ const mainAccount = `{"configDir":"~/.claude","label":"Main","purpose":"Own proj
 // account's, doesn't mean the default account.
 func TestEditAccounts_RefuseAFolderThatLeadsToTheDefaultAccount(t *testing.T) {
 	home := t.TempDir()
-	linkTo(t, filepath.Join(home, ".claude-b"), makeFolder(t, home, ".claude"))
+	fspermtest.LinkFolder(t, filepath.Join(home, ".claude-b"), makeFolder(t, home, ".claude"))
 	key := config.AccountSetting{ConfigDir: "~/.claude-b"}.Dir(home)
 	for name, contents := range map[string]string{
 		"it is listed":                   `{"accounts":[` + mainAccount + `]}`,
@@ -257,7 +258,7 @@ func TestRemoveAccount_NeverTakesOutTheDefaultAccount(t *testing.T) {
 func TestEditAccounts_TheDefaultAccountsFolderIsALink(t *testing.T) {
 	home := t.TempDir()
 	elsewhere := makeFolder(t, t.TempDir(), "dotfiles", "claude")
-	linkTo(t, filepath.Join(home, ".claude"), elsewhere)
+	fspermtest.LinkFolder(t, filepath.Join(home, ".claude"), elsewhere)
 	before := `{"accounts":[{"configDir":` + q(t, elsewhere) + `,"label":"Main"}]}`
 
 	out, change, err := config.AddAccount([]byte(before), config.AccountSetting{ConfigDir: "~/.claude", Label: "Main", Purpose: "Own projects"}, home)

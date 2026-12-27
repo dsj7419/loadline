@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/pathtest"
 )
@@ -55,23 +56,6 @@ func dirEntries(t *testing.T, dir string) []string {
 	}
 	slices.Sort(names)
 	return names
-}
-
-// symlink makes link a symbolic link to target. Where the user may make
-// none, as on Windows without the privilege, the test is skipped, except in
-// CI (which sets CI=true), whose runners may make them: a skip there would
-// pass unseen.
-func symlink(t *testing.T, target, link string) {
-	t.Helper()
-
-	err := os.Symlink(target, link)
-	switch {
-	case err == nil:
-	case os.Getenv("CI") == "true":
-		t.Fatalf("cannot create symlinks in CI: %v", err)
-	default:
-		t.Skipf("cannot create symlinks here: %v", err)
-	}
 }
 
 func TestApply_BackupAndAtomicRename(t *testing.T) {
@@ -305,7 +289,7 @@ func TestApply_WritesThroughASymlink(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "settings.json")
 	original := []byte(`{"model": "opus"}`)
 	writeFile(t, target, original)
-	symlink(t, target, link)
+	fspermtest.Symlink(t, link, target)
 
 	if _, err := jsonedit.Apply(t.Context(), link, original, []byte(`{}`), applyTime); err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -379,7 +363,7 @@ func TestApply_WritesAFileTheSystemCannotPlace(t *testing.T) {
 			if tc.linkedFile {
 				written = filepath.Join(t.TempDir(), "settings.json")
 				writeFile(t, written, original)
-				symlink(t, written, path)
+				fspermtest.Symlink(t, path, written)
 			} else {
 				writeFile(t, path, original)
 			}
@@ -624,7 +608,7 @@ func TestApply_AFailedEditRemovesNoFileThatHasItsBackupsName(t *testing.T) {
 				}
 				switch {
 				case tc.link:
-					symlink(t, filepath.Join(dir, "moved.json"), path+backupSuffix)
+					fspermtest.Symlink(t, path+backupSuffix, filepath.Join(dir, "moved.json"))
 				case tc.theirs != nil:
 					writeFile(t, path+backupSuffix, tc.theirs)
 				}

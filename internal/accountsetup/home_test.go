@@ -121,21 +121,6 @@ func linkAt(t *testing.T, path, target string) {
 	}
 }
 
-// symlinkAt makes path a symbolic link to target. Where the user may make none,
-// as on Windows without the privilege, the test is skipped, except in CI,
-// whose runners may make them: a skip there would pass unseen.
-func symlinkAt(t *testing.T, path, target string) {
-	t.Helper()
-	err := os.Symlink(target, path)
-	switch {
-	case err == nil:
-	case os.Getenv("CI") == "true":
-		t.Fatalf("cannot create symlinks in CI: %v", err)
-	default:
-		t.Skipf("cannot create symlinks here, as Windows lets only an administrator or a developer: %v", err)
-	}
-}
-
 // moveTo gives path the name to instead.
 func moveTo(t *testing.T, path, to string) {
 	t.Helper()

@@ -12,14 +12,6 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 )
 
-// linkFolder makes link a symbolic link to target.
-func linkFolder(t *testing.T, link, target string) {
-	t.Helper()
-	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // lookPrivate gives path, a file, mode 0700, which fsperm.DirPrivate reads
 // alone.
 func lookPrivate(t *testing.T, path string) {

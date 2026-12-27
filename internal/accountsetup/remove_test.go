@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
 // sharingHome is a home with an account that shares everything and has been
@@ -436,7 +437,7 @@ func TestPlanRemoval_TakesOutAHistoryThatIsALinkToTheMainOne(t *testing.T) {
 	l := sharingHome(t)
 	path, main := filepath.Join(l.Folder, historyFile), filepath.Join(l.Main, historyFile)
 	removeAt(t, path)
-	symlinkAt(t, path, main)
+	fspermtest.Symlink(t, path, main)
 	before := tree(t, l.Home)
 
 	removal := mustPlanRemoval(t, l)

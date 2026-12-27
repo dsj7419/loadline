@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
 // usedAccount is newAccountsFixture with an account b that has been used: it has
@@ -290,11 +291,11 @@ func TestAccountsRemove_KeepsAConfigThatChangedMeanwhile(t *testing.T) {
 // be deleted.
 func TestAccountsRemove_InvitesNobodyToDeleteWhatIsStillConnected(t *testing.T) {
 	f := usedAccount(t)
-	linkFolder(t, f.path(".claude-b/notes"), f.path(".claude/projects/harbor-api"))
+	fspermtest.LinkFolder(t, f.path(".claude-b/notes"), f.path(".claude/projects/harbor-api"))
 	if err := os.Mkdir(f.path(".claude-b/mine"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	linkFolder(t, f.path(".claude/theirs"), f.path(".claude-b/mine"))
+	fspermtest.LinkFolder(t, f.path(".claude/theirs"), f.path(".claude-b/mine"))
 
 	got := f.run("", "remove", "b", "--yes")
 
@@ -410,7 +411,7 @@ func TestAccountsRemove_WithoutAFolder(t *testing.T) {
 
 func TestAccountsRemove_NeverTheMainAccount(t *testing.T) {
 	f := newAccountsFixture(t)
-	linkFolder(t, f.path(".claude-b"), f.path(".claude"))
+	fspermtest.LinkFolder(t, f.path(".claude-b"), f.path(".claude"))
 	f.configure(`{}`)
 	before := f.tree()
 	got := f.run("y\n", "remove", "b", "--yes")

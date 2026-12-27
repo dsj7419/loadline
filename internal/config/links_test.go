@@ -11,6 +11,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/projectmap"
 )
 
@@ -29,7 +30,7 @@ func makeFolder(t *testing.T, top string, names ...string) string {
 func brokenLink(t *testing.T, link string) {
 	t.Helper()
 	target := makeFolder(t, t.TempDir(), "dotfiles")
-	linkTo(t, link, target)
+	fspermtest.LinkFolder(t, link, target)
 	if err := os.Remove(target); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +69,7 @@ func TestLoad_ABrokenLinkIsNotAMissingFile(t *testing.T) {
 func TestLoad_NoConfigGivesTheDefaults(t *testing.T) {
 	top := t.TempDir()
 	linked := filepath.Join(top, "linked")
-	linkTo(t, linked, makeFolder(t, top, "folder"))
+	fspermtest.LinkFolder(t, linked, makeFolder(t, top, "folder"))
 	for name, folder := range map[string]string{
 		"in a folder that is there":           filepath.Join(top, "folder"),
 		"in a folder that was never made":     filepath.Join(top, "absent"),
@@ -97,7 +98,7 @@ func TestLoad_ReadsAConfigThroughALink(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(folder, "config.json"), []byte(`{"port":9000}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	linkTo(t, linked, folder)
+	fspermtest.LinkFolder(t, linked, folder)
 
 	cfg, err := config.Load(filepath.Join(linked, "config.json"), home)
 	if err != nil || cfg.Port != 9000 {
@@ -114,7 +115,7 @@ func linkedHome(t *testing.T) (linked, physical string) {
 		t.Fatal(err)
 	}
 	linked, physical = filepath.Join(top, "home"), makeFolder(t, top, "var", "home")
-	linkTo(t, linked, physical)
+	fspermtest.LinkFolder(t, linked, physical)
 	return linked, physical
 }
 
