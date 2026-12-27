@@ -62,10 +62,10 @@ func (h History) HeldFor(port int) bool {
 
 // HeldSincePortChange reports whether the server that holds the history's
 // lock took the port the config named when it started, and port, which it
-// names now, is another.
+// names now, is another. What has port makes no difference.
 func (h History) HeldSincePortChange(port int) bool {
 	holder, recorded := h.Holder()
-	return recorded && holder.Port != port && !holder.PortGiven
+	return recorded && Handover{Port: port, Holder: &holder}.Decide() == MoveHolder
 }
 
 // Recorded returns the server that recorded itself in the lock's file, while
