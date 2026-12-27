@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
@@ -127,14 +127,16 @@ func serveUsage(t *testing.T, f *startFixture, week map[string]float64) *usageSe
 	}
 	now := time.Now()
 	accounts := map[domain.ConfigDir]domain.AccountConfig{}
+	history := store.NewAsyncRecorder(db, slog.New(slog.DiscardHandler))
 	for folder, used := range week {
 		dir := config.ResolveConfigDir(filepath.Join(f.home, folder), f.home)
 		accounts[dir] = domain.AccountConfig{Label: map[string]string{".claude-work": "Work", ".claude-team": "Team"}[folder]}
 		limits := domain.Limits{SevenDay: &domain.Window{UsedPct: used, ResetsAt: now.Add(72 * time.Hour)}, ObservedAt: now}
-		cli.Record(t, db, func(r tracker.Recorder) {
-			r.AccountChanged(domain.Account{Dir: dir, Limits: limits}, nil)
-			r.LimitSampled(dir, limits)
-		})
+		history.AccountChanged(domain.Account{Dir: dir, Limits: limits}, nil)
+		history.LimitSampled(dir, limits)
+	}
+	if err := history.Close(t.Context()); err != nil || history.Errors() > 0 {
+		t.Fatalf("write the history: %v, %d writes failed", err, history.Errors())
 	}
 	// The server shows what it reads back from the history, as after a restart.
 	restored, _, err := db.Load(t.Context(), now.Add(-24*time.Hour))
@@ -153,7 +155,11 @@ func serveUsage(t *testing.T, f *startFixture, week map[string]float64) *usageSe
 		t.Fatal(err)
 	}
 	listening := httptest.NewUnstartedServer(nil)
-	f.port = portOf(t, listening.Listener.Addr())
+	addr, ok := listening.Listener.Addr().(*net.TCPAddr)
+	if !ok {
+		t.Fatalf("the server listens on %v, want a TCP address", listening.Listener.Addr())
+	}
+	f.port = addr.Port
 	listening.Config.Handler = server.New(server.Deps{State: state, Token: token, Port: f.port}).Handler()
 	listening.Config.ConnState = func(_ net.Conn, state http.ConnState) {
 		if state == http.StateNew {

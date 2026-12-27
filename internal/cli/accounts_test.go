@@ -125,6 +125,7 @@ type accountsFixture struct {
 	t                         *testing.T
 	home, loadlineHome, calls string
 	port                      int
+	platform                  config.Platform
 }
 
 // secretText is in every secret of the fixture.
@@ -138,7 +139,7 @@ func newAccountsFixture(t *testing.T) *accountsFixture {
 	}
 	f := &accountsFixture{
 		t: t, home: filepath.Join(root, "home"), loadlineHome: filepath.Join(root, "loadline"), calls: filepath.Join(root, "calls"),
-		port: hermetictest.ClosedPort(t),
+		port: hermetictest.ClosedPort(t), platform: cli.SealedPlatform,
 	}
 	for _, folder := range []string{f.loadlineHome, f.calls, f.bin(), filepath.Join(f.home, ".claude", "projects", "harbor-api")} {
 		if err := os.MkdirAll(folder, 0o700); err != nil {
@@ -316,7 +317,7 @@ func (f *accountsFixture) runIn(ctx context.Context, in io.Reader, args ...strin
 	var got result
 	var stdout, stderr bytes.Buffer
 	printed := outputtest.Of(f.t, func() {
-		got.code = cli.Run(ctx, append([]string{"accounts"}, args...), console.IO{In: in, Out: &stdout, Err: &stderr}, cli.SealedPlatform)
+		got.code = cli.Run(ctx, append([]string{"accounts"}, args...), console.IO{In: in, Out: &stdout, Err: &stderr}, f.platform)
 	})
 	got.stdout, got.stderr = stdout.String(), stderr.String()
 	if printed != "" {

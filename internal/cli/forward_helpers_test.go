@@ -26,7 +26,6 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
-	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
@@ -40,13 +39,9 @@ import (
 // loadline waits until its test ends it. Otherwise every server a test
 // starts must be gone, goroutines and all, by the end of the run.
 //
-// The tests work below a private temporary folder of their own. The
-// system's may let other accounts in, as it does on some machines, and
-// install, serve and doctor refuse a data directory below such a folder.
-//
 // The run is sealed: claude on PATH is a stand-in that fails the run, and
-// the home directory, Claude Code's config dir and Loadline's files are in
-// that folder, with a config naming a port nothing listens on. Every command
+// the home directory, Claude Code's config dir and Loadline's files are
+// temporary, with a config naming a port nothing listens on. Every command
 // takes that port where it would take the default one, as with a config that is
 // missing or cannot be loaded. A test that loses its fake claude or its port, as
 // a mutant of the code under test can make it, then reaches neither the user's
@@ -61,12 +56,13 @@ func TestMain(m *testing.M) {
 	}
 	playMCPClaude()
 	hermetictest.StandIn()
-	playStartPart()
+	exetest.Play(startParts)
+	exetest.Play(parts)
 	exetest.Hold()
 	if len(os.Args) > 1 && os.Args[1] == "serve" {
 		os.Exit(0)
 	}
-	root, err := privateTempRoot()
+	root, err := hermetictest.PrivateTemp("loadline-cli-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -92,29 +88,9 @@ func TestMain(m *testing.M) {
 // sealed it, with the user's own home, where the go command has its caches.
 var unsealedEnv []string
 
-// privateTempRoot creates a temporary folder that admits only the user,
-// SYSTEM and Administrators, and makes it the one every later temporary
-// folder of the run is created in. It returns the folder's real path: the system's
-// can be behind a link or have a short name, the commands name some folders by
-// their real path, and TrustFoldersFrom goes by how a path is written.
-func privateTempRoot() (string, error) {
-	root, err := os.MkdirTemp("", "loadline-cli-")
-	if err != nil {
-		return "", err
-	}
-	if root, err = fsperm.FinalPath(root); err != nil {
-		return "", err
-	}
-	if err := fsperm.Private(root); err != nil {
-		return "", err
-	}
-	for _, name := range []string{"TMP", "TEMP", "TMPDIR"} {
-		if err := os.Setenv(name, root); err != nil {
-			return "", err
-		}
-	}
-	return root, nil
-}
+// parts are what a process of this test binary can play for exetest.As, besides
+// startParts.
+var parts = map[string]func() (exitCode int){}
 
 // canary is planted in every content field of the test payloads. It must
 // never leave the process.

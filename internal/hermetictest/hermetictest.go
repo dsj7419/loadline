@@ -40,6 +40,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
 const (
@@ -59,6 +60,39 @@ const (
 
 // claudePath is the stand-in Seal made, for tests to name in a config.
 var claudePath string
+
+// PrivateTemp makes a temporary folder, named after pattern as by os.MkdirTemp,
+// that admits only the user, SYSTEM and Administrators, and has every later one
+// of the run made in it, so TestMain calls it before Seal. The system's own lets
+// other accounts in on some computers: they could read what the tests write, and
+// Loadline refuses a data directory below such a folder.
+//
+// It returns the folder's real path. The system's can be behind a link or have
+// a short name, while Loadline names some folders by their real path and
+// compares the one it is told to trust as it is written.
+func PrivateTemp(pattern string) (root string, err error) {
+	dir, err := os.MkdirTemp("", pattern)
+	if err != nil {
+		return "", fmt.Errorf("make the private temporary folder: %w", err)
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(dir)
+		}
+	}()
+	if root, err = fsperm.FinalPath(dir); err != nil {
+		return "", err
+	}
+	if err := fsperm.Private(root); err != nil {
+		return "", err
+	}
+	for _, name := range []string{"TMP", "TEMP", "TMPDIR"} {
+		if err := os.Setenv(name, root); err != nil {
+			return "", fmt.Errorf("set %s: %w", name, err)
+		}
+	}
+	return root, nil
+}
 
 // StandIn returns at once, unless this process is the stand-in for claude
 // that Seal puts first on PATH, a copy of the test binary under claude's

@@ -6,33 +6,32 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
-// lockOut gives dir an empty access list, which its files inherit, below a
-// parent the user may pass through but not list: os.Stat of dir answers
-// "access denied", and so does reading a file in it. Both folders are the
-// user's again when the test ends, so that they can be swept.
-func lockOut(t *testing.T, dir string) {
-	t.Helper()
-	// 0x1200a0 lets the user pass through the folder and read its own
-	// attributes, but not list what it holds.
-	parent := filepath.Dir(dir)
-	fspermtest.SetAccessList(t, dir, "D:P")
-	fspermtest.SetAccessListAsIs(t, parent, "D:P(A;;0x1200a0;;;"+fspermtest.UserSID(t)+")")
-	t.Cleanup(func() { _ = fsperm.PrivateHere(dir) })
-	t.Cleanup(func() { _ = fsperm.PrivateHere(parent) })
+// moveBelowASharedFolder gives f a new data directory, with a config alone, in a
+// folder that every signed-in user may change, and that folder as the one to
+// trust. Without it, only a computer whose own temporary folder is open to
+// others would notice that a command lost the folder it trusts.
+func (f *accountsFixture) moveBelowASharedFolder() {
+	f.t.Helper()
+	shared := f.t.TempDir()
+	fspermtest.Permissive(f.t, shared)
+	f.platform.TrustFrom = shared
+	f.loadlineHome = filepath.Join(shared, "loadline")
+	if err := os.Mkdir(f.loadlineHome, 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	f.t.Setenv("LOADLINE_HOME", f.loadlineHome)
+	f.configure(`{}`)
 }
 
 // The config of a locked data directory cannot be read before the user is let
 // back in, so accounts add and accounts remove prepare the directory first, as
 // install does.
 func TestAccounts_PrepareALockedDataDirectoryBeforeReadingItsConfig(t *testing.T) {
-	cli.SetElevated(t, false)
-	noStarts(t)
 	f := newAccountsFixture(t)
 	for _, tt := range []struct {
 		args   []string
@@ -41,7 +40,7 @@ func TestAccounts_PrepareALockedDataDirectoryBeforeReadingItsConfig(t *testing.T
 		{[]string{"add", "ops", "--purpose", "on call", "--no-mcp", "--yes"}, true},
 		{[]string{"remove", "ops", "--yes"}, false},
 	} {
-		lockOut(t, f.loadlineHome)
+		fspermtest.LockOut(t, f.loadlineHome)
 
 		got := f.run("", tt.args...)
 
@@ -62,8 +61,6 @@ func TestAccounts_PrepareALockedDataDirectoryBeforeReadingItsConfig(t *testing.T
 // as install does, so that a handle opened on the exposed folder leads to one
 // that is gone, not to the folder that now holds the config.
 func TestAccountsAdd_PreparesAnExposedDataDirectoryBeforeWritingConfig(t *testing.T) {
-	cli.SetElevated(t, false)
-	noStarts(t)
 	f := newAccountsFixture(t)
 	exposed := filepath.Join(filepath.Dir(f.loadlineHome), "exposed")
 	if err := fsperm.MkdirAll(exposed); err != nil {
@@ -96,13 +93,8 @@ func TestAccountsAdd_PreparesAnExposedDataDirectoryBeforeWritingConfig(t *testin
 // makes it anew and says how many events that dropped, as install does, since
 // a file name there does not show who wrote one.
 func TestAccountsAdd_ReportsDroppedSpoolEventsWhenConfigIsInTheDataDir(t *testing.T) {
-	cli.SetElevated(t, false)
-	noStarts(t)
 	f := newAccountsFixture(t)
-	// The folder above the data directory is open to others. Without that, only
-	// a computer whose own temporary folder is open to others would notice that
-	// the command lost the folder it trusts.
-	f.loadlineHome = sharedHome(t)
+	f.moveBelowASharedFolder()
 	spool := filepath.Join(f.loadlineHome, "spool")
 	if err := fsperm.MkdirAll(spool); err != nil {
 		t.Fatal(err)
@@ -131,11 +123,8 @@ func TestAccountsAdd_ReportsDroppedSpoolEventsWhenConfigIsInTheDataDir(t *testin
 // here a spool others could write to that holds a file that is not Loadline's,
 // which making the spool anew would take away.
 func TestAccountsRemove_RefusesAnExposedSpoolHoldingSomethingNotLoadlines(t *testing.T) {
-	cli.SetElevated(t, false)
-	noStarts(t)
 	f := newAccountsFixture(t)
-	// As for accounts add, every computer has to notice a lost trusted folder.
-	f.loadlineHome = sharedHome(t)
+	f.moveBelowASharedFolder()
 	f.mustRun("add", "ops", "--purpose", "on call", "--no-mcp")
 	spool := filepath.Join(f.loadlineHome, "spool")
 	if err := fsperm.MkdirAll(spool); err != nil {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
@@ -98,7 +99,7 @@ func (f *startFixture) claudeThatStarts(dir, calls string) string {
 		"[ \"$WITHIN\" = xxxxxxxxxxxx ] && exit 99\n"+
 		"export WITHIN=\"${WITHIN}x\"\n"+
 		"echo \"[$CLAUDE_CONFIG_DIR]\" >>'"+calls+"'\n"+
-		"export "+startPartVar+"="+asLoadline+"\n"+
+		"export '"+strings.Join(exetest.As(f.t, asLoadline), "' '")+"'\n"+
 		"exec '"+exe+"' start \"$@\"\n")
 	return path
 }

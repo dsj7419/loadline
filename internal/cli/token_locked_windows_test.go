@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
 // A locked data directory — one os.Stat answers "access denied" for, not
@@ -18,7 +19,7 @@ func TestTokenRotate_SecuresALockedDataDirectoryBeforeReadingIt(t *testing.T) {
 	writeSettings(t, dir, headerSettings())
 	writeConfigPort(t, home, freePort(t))
 	noStarts(t)
-	lockOut(t, home)
+	fspermtest.LockOut(t, home)
 
 	got := run(t, "token", "rotate", "--config-dir", dir)
 

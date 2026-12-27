@@ -25,17 +25,15 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
 
 const (
-	// startPartVar names the part, one of startParts, that another process of
-	// the test binary plays in place of running the tests.
-	startPartVar = "LOADLINE_TEST_PART"
-	// startPortVar is the port that process takes where a command would take
-	// the default one.
+	// startPortVar is the port that a process which plays one of startParts
+	// takes where a command would take the default one.
 	startPortVar = "LOADLINE_TEST_PORT"
 	physicalVar  = "LOADLINE_TEST_PHYSICAL"
 	typedVar     = "LOADLINE_TEST_TYPED"
@@ -74,8 +72,8 @@ const (
 // errLost is why a loadline does not find a path of its folder.
 var errLost = errors.New("made-up fault of the drive")
 
-// startParts are the parts a process of the test binary can play besides that
-// of claude. Each returns the exit code.
+// startParts are the parts that a process on a startFixture's computer can play,
+// besides that of claude. Each returns the exit code.
 var startParts = map[string]func() int{
 	asLoadline: func() int { return loadline(context.Background(), os.Stderr) },
 	asInterrupted: func() int {
@@ -133,7 +131,13 @@ func interruptedAtTheDrive(answer <-chan struct{}) int {
 }
 
 func loadline(ctx context.Context, stderr io.Writer) int {
-	return cli.Run(ctx, os.Args[1:], console.IO{In: os.Stdin, Out: os.Stdout, Err: stderr}, cli.SealedPlatform)
+	port, err := strconv.Atoi(os.Getenv(startPortVar))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "read %s: %v\n", startPortVar, err)
+		return 1
+	}
+	platform := config.Platform{Port: port, Paths: config.DefaultPaths}
+	return cli.Run(ctx, os.Args[1:], console.IO{In: os.Stdin, Out: os.Stdout, Err: stderr}, platform)
 }
 
 // afterWrite calls then after each write.
@@ -145,22 +149,6 @@ type afterWrite struct {
 func (w afterWrite) Write(p []byte) (int, error) {
 	defer w.then()
 	return w.Writer.Write(p)
-}
-
-// playStartPart returns at once, unless a test started this process to play a
-// part. Then it plays it and ends the process.
-func playStartPart() {
-	play, found := startParts[os.Getenv(startPartVar)]
-	if !found {
-		return
-	}
-	port, err := strconv.Atoi(os.Getenv(startPortVar))
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "read %s: %v\n", startPortVar, err)
-		os.Exit(1)
-	}
-	cli.SealedPlatform = config.Platform{Port: port, Paths: config.DefaultPaths}
-	os.Exit(play())
 }
 
 // startFixture is a computer with three accounts, Main, Work and Team, and a
@@ -198,9 +186,6 @@ func newStartFixture(t *testing.T) *startFixture {
 		"HOME": f.home, "USERPROFILE": f.home, "LOADLINE_HOME": f.loadlineHome,
 		"TMP": temp, "TEMP": temp, "TMPDIR": temp,
 		"PATH": filepath.Dir(claudeStandIn(t)),
-		// Built with the race detector, a process would wait a second as it
-		// exits for races in what still runs.
-		"GORACE": "atexit_sleep_ms=0",
 	}
 	f.configure(nil)
 	return f
@@ -319,19 +304,13 @@ func (f *startFixture) run(cmd *exec.Cmd, part, dir string) started {
 	f.t.Helper()
 	reports := f.t.TempDir()
 	env := map[string]string{
-		startPartVar: part, startPortVar: strconv.Itoa(f.port),
-		fakeclaude.ReportVar: filepath.Join(reports, "report"),
+		startPortVar: strconv.Itoa(f.port), fakeclaude.ReportVar: filepath.Join(reports, "report"),
 	}
 	if runtime.GOOS != "windows" {
 		env["PWD"] = dir
 	}
-	// Under -cover the test binary is coverage-instrumented, so the re-exec
-	// child needs GOCOVERDIR or it warns to stderr, which the strict assertion
-	// (every line begins "loadline: ") would reject.
-	if testing.CoverMode() != "" {
-		env["GOCOVERDIR"] = f.t.TempDir()
-	}
 	maps.Copy(env, f.env)
+	cmd.Env = append(cmd.Env, exetest.As(f.t, part)...)
 	for name, value := range env {
 		cmd.Env = append(cmd.Env, name+"="+value)
 	}
