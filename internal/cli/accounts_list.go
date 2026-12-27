@@ -40,7 +40,7 @@ func runAccountsList(ctx context.Context, args []string, stdio IO, platform conf
 		accounts = slices.Concat([]config.AccountSetting{{ConfigDir: "~/.claude"}}, accounts)
 	}
 
-	out := &printer{w: stdio.Out}
+	out := newPrinter(stdio.Out)
 	table := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(table, "ACCOUNT\tPURPOSE\tFOLDER\tSHARING\tPROJECTS")
 	for _, account := range accounts {

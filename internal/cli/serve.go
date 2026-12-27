@@ -452,7 +452,7 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, project
 
 	runner := o.Runner
 	if runner == nil {
-		runner = claudeRunner(cfg, o.Home)
+		runner = claudecli.NewExec(cfg, o.Home)
 	}
 	client := claudecli.Client{R: runner}
 	s.dropped = newDroppedDirs()

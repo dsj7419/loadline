@@ -99,6 +99,7 @@ func TestAccountsAdd_ReportsDroppedSpoolEventsWhenConfigIsInTheDataDir(t *testin
 	cli.SetElevated(t, false)
 	noStarts(t)
 	f := newAccountsFixture(t)
+	f.loadlineHome = sharedHome(t)
 	spool := filepath.Join(f.loadlineHome, "spool")
 	if err := fsperm.MkdirAll(spool); err != nil {
 		t.Fatal(err)
@@ -130,6 +131,7 @@ func TestAccountsRemove_RefusesAnExposedSpoolHoldingSomethingNotLoadlines(t *tes
 	cli.SetElevated(t, false)
 	noStarts(t)
 	f := newAccountsFixture(t)
+	f.loadlineHome = sharedHome(t)
 	f.mustRun("add", "ops", "--purpose", "on call", "--no-mcp")
 	spool := filepath.Join(f.loadlineHome, "spool")
 	if err := fsperm.MkdirAll(spool); err != nil {

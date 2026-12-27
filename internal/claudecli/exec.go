@@ -67,6 +67,14 @@ type Exec struct {
 	waitDelay time.Duration
 }
 
+// NewExec runs the claude binary the config names. Claude Code's default
+// config dir comes from the home directory alone: the server may have been
+// started by another account's hook, and inherited that account's
+// CLAUDE_CONFIG_DIR, which polling the default dir must clear.
+func NewExec(cfg config.Config, home string) Exec {
+	return Exec{Path: cfg.ClaudePath, DefaultDir: config.ResolveConfigDir("", home)}
+}
+
 // Run runs claude with args for the account in dir and returns what it wrote
 // to stdout. The child's stdin is empty, and its stderr is quoted, cut short,
 // in the error. Its environment is Loadline's own, as ExecEnv narrows it.

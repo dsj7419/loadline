@@ -87,7 +87,7 @@ func Run(ctx context.Context, args []string, stdio IO, platform config.Platform)
 	case "version":
 		return runVersionCommand(args[1:], stdio)
 	case "help", "-h", "--help":
-		return printStdout(stdio, usage)
+		return runHelp(stdio)
 	default:
 		_, _ = fmt.Fprintf(stdio.Err, "loadline: unknown command %q\n\n%s", args[0], usage)
 		return exitUsage
@@ -101,6 +101,9 @@ func runVersionCommand(args []string, stdio IO) int {
 	}
 	return printStdout(stdio, "loadline "+Version+"\n")
 }
+
+// runHelp prints the usage, whatever follows help on the command line.
+func runHelp(stdio IO) int { return printStdout(stdio, usage) }
 
 // printStdout writes text to stdout and maps a failed write to exit code 1.
 func printStdout(stdio IO, text string) int {

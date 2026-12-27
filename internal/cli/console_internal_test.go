@@ -1,0 +1,147 @@
+package cli
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"testing"
+	"testing/iotest"
+)
+
+var errGone = errors.New("the terminal is gone")
+
+// failsAt fails one write, the nth, and takes those before and after it.
+type failsAt struct {
+	bytes.Buffer
+	nth int
+}
+
+func (w *failsAt) Write(p []byte) (int, error) {
+	w.nth--
+	if w.nth == 0 {
+		return 0, errGone
+	}
+	return w.Buffer.Write(p)
+}
+
+func TestParseFlags_SaysHowACommandEnds(t *testing.T) {
+	const usage = "Usage: loadline serve [flags]\n\n" +
+		"  -demo\n    \tshow made-up sessions\n" +
+		"  -port int\n    \tthe port to listen on\n"
+	for name, tt := range map[string]struct {
+		args    []string
+		code    int
+		goesOn  bool
+		portSet bool
+		stderr  string
+	}{
+		"no argument":              {nil, exitOK, true, false, ""},
+		"a flag it knows":          {[]string{"--demo"}, exitOK, true, false, ""},
+		"a flag given its default": {[]string{"--port", "0"}, exitOK, true, true, ""},
+		"help":                     {[]string{"-h"}, exitOK, false, false, usage},
+		"an unknown flag":          {[]string{"--prot", "1"}, exitUsage, false, false, "flag provided but not defined: -prot\n" + usage},
+		"an extra argument":        {[]string{"now"}, exitUsage, false, false, "loadline serve: unexpected argument \"now\"\n" + usage},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			flags := newFlagSet("serve", IO{Err: &stderr})
+			flags.Bool("demo", false, "show made-up sessions")
+			flags.Int("port", 0, "the port to listen on")
+
+			code, goesOn := parseFlags(flags, tt.args)
+
+			if code != tt.code || goesOn != tt.goesOn {
+				t.Errorf("code %d, goes on %t; want %d, %t", code, goesOn, tt.code, tt.goesOn)
+			}
+			if got := isSet(flags, "port"); got != tt.portSet {
+				t.Errorf("port is set: %t, want %t", got, tt.portSet)
+			}
+			if got := stderr.String(); got != tt.stderr {
+				t.Errorf("stderr:\n%s\nwant:\n%s", got, tt.stderr)
+			}
+		})
+	}
+}
+
+func TestConfirm_TakesOnlyYAndYesForYes(t *testing.T) {
+	const asked = "Apply these changes? [y/N] "
+	for answer, want := range map[string]struct {
+		yes  bool
+		said string
+	}{
+		"y\n":           {true, asked},
+		"Y\n":           {true, asked},
+		"yes\n":         {true, asked},
+		"YeS\r\n":       {true, asked},
+		" \tyes \n":     {true, asked},
+		"y":             {true, asked + "\n"},
+		"":              {false, asked + "\n"},
+		"\n":            {false, asked},
+		"n\n":           {false, asked},
+		"ye\n":          {false, asked},
+		"yep\n":         {false, asked},
+		"yes, but no\n": {false, asked},
+	} {
+		t.Run(fmt.Sprintf("%q", answer), func(t *testing.T) {
+			var out bytes.Buffer
+
+			yes, err := confirm(newPrinter(&out), strings.NewReader(answer), "Apply these changes?")
+
+			if yes != want.yes || err != nil {
+				t.Errorf("confirm = %t, %v; want %t and no error", yes, err, want.yes)
+			}
+			if got := out.String(); got != want.said {
+				t.Errorf("stdout %q, want %q", got, want.said)
+			}
+		})
+	}
+}
+
+func TestConfirm_IsNeverAYesWhenItCannotAskOrRead(t *testing.T) {
+	for name, tt := range map[string]struct {
+		out  io.Writer
+		in   io.Reader
+		want string
+	}{
+		"the question cannot be shown": {&failsAt{nth: 1}, strings.NewReader("yes\n"), "write output: the terminal is gone"},
+		"the answer breaks off":        {io.Discard, io.MultiReader(strings.NewReader("yes"), iotest.ErrReader(errGone)), "read the answer: the terminal is gone"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			yes, err := confirm(newPrinter(tt.out), tt.in, "Apply these changes?")
+
+			if yes || err == nil || err.Error() != tt.want {
+				t.Errorf("confirm = %t, %v; want no yes and %q", yes, err, tt.want)
+			}
+		})
+	}
+}
+
+// Output with a gap in it would read as if it were whole.
+func TestPrinter_StopsAtTheFirstError(t *testing.T) {
+	w := &failsAt{nth: 2}
+	out := newPrinter(w)
+	var stderr bytes.Buffer
+	stdio := IO{Err: &stderr}
+
+	out.printf("one\n")
+	if code := out.exit(stdio, exitUsage); code != exitUsage || out.err() != nil || stderr.String() != "" {
+		t.Errorf("before the error: exit = %d, err %v, stderr %q; want %d and neither", code, out.err(), stderr.String(), exitUsage)
+	}
+	out.printf("two\n")
+	out.printf("three\n")
+
+	if got := w.String(); got != "one\n" {
+		t.Errorf("written %q, want nothing after the error", got)
+	}
+	if err := out.err(); !errors.Is(err, errGone) {
+		t.Errorf("err = %v, want %v", err, errGone)
+	}
+	if code := out.exit(stdio, exitOK); code != exitFailure {
+		t.Errorf("exit = %d, want %d", code, exitFailure)
+	}
+	if got, want := stderr.String(), "loadline: write output: the terminal is gone\n"; got != want {
+		t.Errorf("stderr %q, want %q", got, want)
+	}
+}

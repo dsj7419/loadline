@@ -93,7 +93,7 @@ func runAccountsAdd(ctx context.Context, args []string, stdio IO, platform confi
 		return report.endsWith(err)
 	}
 	bin := ""
-	if isFile(nativeClaude(m.home)) {
+	if hasNativeClaude(m.home) {
 		bin = nativeBin(m.home)
 	}
 	layout, err := m.layout(name, bin)
@@ -120,13 +120,14 @@ func runAccountsAdd(ctx context.Context, args []string, stdio IO, platform confi
 	return addition.carryOut(ctx, report, *flags.dryRun, *flags.yes)
 }
 
-// nativeClaude is the claude that the launchers start.
-func nativeClaude(home string) string {
+// hasNativeClaude reports whether the claude that the launchers start is there.
+func hasNativeClaude(home string) bool {
 	name := "claude"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	return filepath.Join(nativeBin(home), name)
+	info, err := os.Stat(filepath.Join(nativeBin(home), name))
+	return err == nil && !info.IsDir()
 }
 
 // entry returns the account as the config is to have it. Of what the flags leave

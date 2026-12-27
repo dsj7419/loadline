@@ -408,11 +408,10 @@ func TestTokenRotate_StartsNoServerWhenElevated(t *testing.T) {
 // When no server was running, rotate stops and starts none.
 func TestTokenRotate_StartsNoServerWhenNoneWasRunning(t *testing.T) {
 	cli.SetElevated(t, false)
-	home := stopHome(t)
+	home := sharedHome(t)
 	writeTokenFile(t, home)
 	dir := t.TempDir()
 	writeSettings(t, dir, headerSettings())
-	writeConfigPort(t, home, freePort(t))
 	noStarts(t)
 
 	got := run(t, "token", "rotate", "--config-dir", dir)

@@ -154,6 +154,14 @@ func (c mcpCopy) carryOut(ctx context.Context, report accountReport, m accountMa
 	return exitFailure
 }
 
+// mcpClaude is claudecli.NewExec for adding MCP servers, which claude has more
+// time for.
+func mcpClaude(cfg config.Config, home string) claudecli.Exec {
+	claude := claudecli.NewExec(cfg, home)
+	claude.Timeout = claudecli.MCPAddTimeout
+	return claude
+}
+
 // sayMissing says of each server in missing what claude made of it, and what can
 // help.
 func sayMissing(report accountReport, m accountMap, missing, copied []string, refusals []*claudecli.MCPAddError) {
