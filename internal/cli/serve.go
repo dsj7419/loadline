@@ -25,6 +25,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/logfile"
+	"github.com/dsj7419/loadline/internal/loopback"
 	"github.com/dsj7419/loadline/internal/poll"
 	"github.com/dsj7419/loadline/internal/projectmap"
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -168,7 +169,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio console.IO) int {
 	if err != nil {
 		return failToStart(err)
 	}
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", wire.ListenAddress(port))
+	listener, err := loopback.Listen(ctx, port)
 	if err != nil {
 		if refusal := listenRefusal(ctx, port, o, err); refusal != nil {
 			return failToStart(refusal)
@@ -340,9 +341,9 @@ func listenRefusal(ctx context.Context, port int, o ServeOptions, err error) err
 	// answered tells of client's health check below.
 	ctx, answered := forward.NoteAnswer(ctx)
 	switch {
-	case isAccessDenied(err):
-		return fmt.Errorf("port %d %s; pass --port to use another", port, accessDeniedReason)
-	case !isAddrInUse(err):
+	case loopback.Denied(err):
+		return fmt.Errorf("port %d %s; pass --port to use another", port, loopback.DeniedReason)
+	case !loopback.InUse(err):
 		return fmt.Errorf("listen on port %d: %w", port, err)
 	case o.Demo:
 		return fmt.Errorf("port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere", port)

@@ -3,12 +3,12 @@ package cli
 import (
 	"context"
 	"fmt"
-	"net"
 	"runtime"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/loopback"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/timer"
@@ -238,7 +238,11 @@ func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, 
 			"to move it, stop that program or set another port in the config, then run loadline install again", o.port, holder.Port)
 	case elsewhere:
 		if configured.NothingMet() && ctx.Err() == nil {
-			if refusal := tryPort(ctx, o.port); refusal != nil {
+			// A hook that asks the port in the moment this takes gets no answer,
+			// as it would have a moment earlier, and starts a server. One that
+			// starts just then finds the port taken and leaves quietly
+			// (listenRefusal), as the history is still held.
+			if refusal := loopback.Try(ctx, o.port); refusal != nil {
 				// A server that a hook has started since may have the port.
 				configured = client.AskPort(ctx)
 				if configured.NothingMet() {
@@ -383,29 +387,15 @@ func startAdvice(ctx context.Context, client forward.Client, o handoverOptions) 
 	return fmt.Sprintf("another program has the configured port %d: stop that program or set another port in the config, then run loadline install again", o.port)
 }
 
-// tryPort reports why no server could listen on port, or nil when one could.
-// It listens there for a moment itself, on the loopback address alone, as a
-// server does. A hook that asks the port in that moment gets no answer, as it
-// would have a moment earlier, and starts a server. One that starts just then
-// finds the port taken and leaves quietly (listenRefusal), as the history is
-// still held.
-func tryPort(ctx context.Context, port int) error {
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", wire.ListenAddress(port))
-	if err != nil {
-		return err
-	}
-	return listener.Close()
-}
-
 // noServerThereError says that the configured port takes no server, though
 // nothing answers there, for the reason err gives, and that the server on
 // holderPort was left running for it.
 func noServerThereError(port, holderPort int, err error) error {
 	why := fmt.Sprintf("the configured port %d cannot be used (%v)", port, err)
 	switch {
-	case isAccessDenied(err):
-		why = fmt.Sprintf("the configured port %d %s", port, accessDeniedReason)
-	case isAddrInUse(err):
+	case loopback.Denied(err):
+		why = fmt.Sprintf("the configured port %d %s", port, loopback.DeniedReason)
+	case loopback.InUse(err):
 		why = fmt.Sprintf("another program has the configured port %d", port)
 	}
 	return fmt.Errorf("%s, so no server can start there, and the Loadline server on port %d was left running; "+

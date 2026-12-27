@@ -113,8 +113,8 @@ jobs:
       - name: Test
         # The race detector needs cgo, so a runner without a C compiler fails
         # here rather than testing without it. GitHub sets CI=true, which also
-        # runs the Windows test that binds a wildcard address, skipped on
-        # developer machines for the firewall prompt it raises.
+        # runs the Windows tests that bind a wildcard address, skipped on
+        # developer machines for the firewall prompt they can raise.
         env:
           CGO_ENABLED: "1"
         run: go test -race -timeout 20m ./...

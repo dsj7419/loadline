@@ -18,6 +18,7 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/loopback"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -88,7 +89,7 @@ func TestNoServerThereError_SaysWhyThePortTakesNoServer(t *testing.T) {
 		err  error
 		want string
 	}{
-		"reserved":     {err: accessDeniedListenError(18290), want: "the configured port 18290 " + accessDeniedReason + rest},
+		"reserved":     {err: accessDeniedListenError(18290), want: "the configured port 18290 " + loopback.DeniedReason + rest},
 		"another case": {err: errors.New("no buffer space"), want: "the configured port 18290 cannot be used (no buffer space)" + rest},
 	} {
 		t.Run(name, func(t *testing.T) {
