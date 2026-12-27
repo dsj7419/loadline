@@ -22,10 +22,10 @@
 //     accountcmd, which is checked as any other package. The tests check that
 //     cli.Run sends exactly those commands there and hands them nothing of
 //     package cli, and that nothing else in that package calls them. Only
-//     package cli may lead to accountcmd, and cmd/loadline through it: any
-//     other package could choose an account by usage and start claude there. A
-//     new command has to be put in one of two lists. cmd/loadline may use only
-//     Run of package cli.
+//     package cli may lead to accountcmd, and cmd/loadline through it: another
+//     package that may reach usage could choose an account by it and start
+//     claude there. A new command has to be put in one of two lists.
+//     cmd/loadline may use only Run of package cli.
 //   - The wording. No text a user reads, in the product or its documents,
 //     matches a phrase in testdata/phrases.txt. That is every string in Go and
 //     in a stylesheet, everything but comments and class attributes in
