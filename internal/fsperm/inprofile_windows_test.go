@@ -198,7 +198,7 @@ func TestInProfile_TakesEverySpellingWindowsTakesForTheSameFolders(t *testing.T)
 // left attached is, has the same serial number and the same numbers, so the
 // copy of the profile's folder there has the profile's ID. It is another
 // folder all the same, at another path, and nothing in it is in the profile.
-// No such volume is at hand, so the read of the ID stands in for one: the
+// No such volume is at hand, so the look at a folder stands in for one: the
 // copy's folder answers with the ID of the profile's.
 func TestInProfile_TellsTheProfileFromItsCopyOnAClonedVolume(t *testing.T) {
 	root := t.TempDir()
@@ -216,15 +216,15 @@ func TestInProfile_TellsTheProfileFromItsCopyOnAClonedVolume(t *testing.T) {
 	}
 	heldCopy := mustFinalPath(t, copied)
 	asked := false
-	previous := readFileID
-	readFileID = func(handle windows.Handle) (FileID, error) {
-		if name, err := finalPathName(handle, volumeNameDOS); err == nil && dosPath(name) == heldCopy {
-			asked = true
-			return profileFolder.ID, nil
+	previous := inspect
+	inspect = func(path string) (Entry, error) {
+		entry, err := previous(path)
+		if final, finalErr := FinalPath(path); err == nil && finalErr == nil && final == heldCopy {
+			asked, entry.ID = true, profileFolder.ID
 		}
-		return previous(handle)
+		return entry, err
 	}
-	t.Cleanup(func() { readFileID = previous })
+	t.Cleanup(func() { inspect = previous })
 	profileAt(t, profile)
 
 	in, err := InProfile(data)
@@ -232,8 +232,31 @@ func TestInProfile_TellsTheProfileFromItsCopyOnAClonedVolume(t *testing.T) {
 	if err != nil || in {
 		t.Errorf("InProfile(%s), with the profile at %s = %t, %v; want false: it is in a copy of the profile, at another path", data, profile, in, err)
 	}
-	if entry, err := Inspect(copied); err != nil || entry.ID != profileFolder.ID || !asked {
+	if entry, err := inspect(copied); err != nil || entry.ID != profileFolder.ID || !asked {
 		t.Errorf("the copy of the profile reads with ID %v (%v), the profile's is %v, so the test proves nothing", entry.ID, err, profileFolder.ID)
+	}
+}
+
+// Another volume can take the profile's drive letter between two looks, and
+// the folder at the profile's path is then another one, with an ID of its own.
+func TestInProfile_TellsTheProfileFromAnotherFolderThatTookItsPath(t *testing.T) {
+	profile := t.TempDir()
+	profileAt(t, profile)
+	looks := 0
+	previous := inspect
+	inspect = func(path string) (Entry, error) {
+		entry, err := previous(path)
+		if looks++; looks > 1 {
+			entry.ID = FullFileID(0x5eed, [16]byte{1})
+		}
+		return entry, err
+	}
+	t.Cleanup(func() { inspect = previous })
+
+	in, err := InProfile(filepath.Join(profile, "loadline"))
+
+	if err != nil || in || looks != 2 {
+		t.Errorf("InProfile = %t, %v, after %d looks at the profile's path; want false after 2", in, err, looks)
 	}
 }
 
@@ -262,6 +285,7 @@ func TestResolved(t *testing.T) {
 			want: filepath.Join(heldRoot, "a folder with a long name", "loadline"),
 		},
 		{name: "a path not made yet, through a junction", path: filepath.Join(root, "link", "loadline"), want: filepath.Join(heldRoot, "target", "loadline")},
+		{name: "a path not made yet, with a separator at its end", path: filepath.Join(root, "loadline") + `\`, want: filepath.Join(heldRoot, "loadline")},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.short && short == long {

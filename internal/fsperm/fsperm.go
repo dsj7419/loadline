@@ -186,6 +186,10 @@ type Movable struct {
 	Owner Owner
 }
 
+// resolve is Resolved. Tests replace it: no file system at hand fails to say
+// where a path leads, and few computers have a volume without a drive letter.
+var resolve = Resolved
+
 // MovableAncestor looks at dir and the folders above it that already exist,
 // up to the volume root, or when top is set, up to top, which it trusts with
 // every folder above it. It returns the nearest one that is not safe, which
@@ -206,16 +210,26 @@ type Movable struct {
 // letter that subst made, puts dir among the folders that hold the link's
 // target, which dir's own names do not show. So the folders that really
 // hold dir are judged too, as the system resolves them, against top
-// resolved the same way.
+// resolved the same way. A top that filepath.Abs would change is not trusted.
 func MovableAncestor(dir, top string) (Movable, error) {
+	given := dir
 	dir, err := filepath.Abs(dir)
 	if err != nil {
 		return Movable{}, fmt.Errorf("check the folders above %s: %w", dir, err)
 	}
+	// Made absolute, a relative top could name one of the folders that hold
+	// dir, and the check would stop there.
+	if abs, err := filepath.Abs(top); err != nil || abs != top {
+		top = ""
+	}
 	if found, err := movableChain(dir, top); err != nil || found.Problem != "" {
 		return found, err
 	}
-	held, err := resolved(dir)
+	// resolve passes over a folder that cannot be looked at, as over one not
+	// made yet. That is safe here: movableChain has just refused such a folder
+	// above dir. It takes the path as given, since making dir absolute again
+	// could change it: Windows takes blanks and dots off its end.
+	held, err := resolve(given)
 	if err != nil {
 		return Movable{}, unresolved(dir, err)
 	}
@@ -224,7 +238,7 @@ func MovableAncestor(dir, top string) (Movable, error) {
 	}
 	heldTop := top
 	if top != "" {
-		if heldTop, err = resolved(top); err != nil {
+		if heldTop, err = resolve(top); err != nil {
 			return Movable{}, unresolved(top, err)
 		}
 	}
@@ -392,30 +406,17 @@ func exists(path string) (bool, error) {
 func FinalPath(path string) (string, error) { return finalPath(path) }
 
 // Resolved returns path, made absolute, as the system resolves it: every
-// link in it followed and, on Windows, each short 8.3 name in its long form,
-// as far as path exists, and the rest of it as written. It names the folder
-// that InProfile judges, and that a command given path would act on.
+// link in it followed and, on Windows, each short 8.3 name in its long form
+// (FinalPath), as far as path exists, and the rest of it as written. What
+// cannot be looked at counts as not existing. The error does not name path
+// when it cannot be made absolute.
 func Resolved(path string) (string, error) {
 	abs, err := filepath.Abs(path)
-	if err == nil {
-		abs, err = resolved(abs)
-	}
 	if err != nil {
-		return "", fmt.Errorf("resolve %s: %w", path, err)
+		return "", err
 	}
-	return abs, nil
-}
-
-// resolved returns path with every link in it followed (finalPath), as far
-// as path exists, and the rest of it as written. The rest does not exist
-// yet, and Loadline creates it private.
-func resolved(path string) (string, error) {
 	var rest []string
-	for existing := path; ; existing = filepath.Dir(existing) {
-		// A path that cannot be looked at is resolved against the first folder
-		// above it that can, as one not made yet is: MovableAncestor judges the
-		// chain first and refuses such a folder above the data directory before
-		// this runs.
+	for existing := abs; ; existing = filepath.Dir(existing) {
 		if there, _ := exists(existing); there {
 			final, err := finalPath(existing)
 			if err != nil {
@@ -424,7 +425,7 @@ func resolved(path string) (string, error) {
 			return filepath.Join(append([]string{final}, rest...)...), nil
 		}
 		if filepath.Dir(existing) == existing {
-			return path, nil
+			return abs, nil
 		}
 		rest = append([]string{filepath.Base(existing)}, rest...)
 	}

@@ -12,9 +12,9 @@ import (
 // on a file system that cannot say where a path leads, install and the
 // server refuse it, and say what to do.
 func TestMovableAncestor_SaysWhatToDoWhenThePathCannotBeResolved(t *testing.T) {
-	previous := finalPath
-	finalPath = func(string) (string, error) { return "", errors.New("the file system cannot say") }
-	t.Cleanup(func() { finalPath = previous })
+	previous := resolve
+	resolve = func(string) (string, error) { return "", errors.New("the file system cannot say") }
+	t.Cleanup(func() { resolve = previous })
 	top := t.TempDir()
 
 	_, err := MovableAncestor(filepath.Join(top, "loadline"), top)
@@ -22,6 +22,22 @@ func TestMovableAncestor_SaysWhatToDoWhenThePathCannotBeResolved(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "the file system cannot say") ||
 		!strings.HasSuffix(err.Error(), "set LOADLINE_HOME to a folder in your user profile") {
 		t.Errorf("MovableAncestor = %v; want the reason and the advice", err)
+	}
+}
+
+// A path given back as it was written, because the file system cannot say where
+// it leads, would have the checks judge the wrong folders. Their messages name
+// the path, so the reason comes without it.
+func TestResolved_GivesTheReasonWhenTheFileSystemCannotSay(t *testing.T) {
+	path := t.TempDir()
+	previous := finalPath
+	finalPath = func(string) (string, error) { return "", errors.New("the file system cannot say") }
+	t.Cleanup(func() { finalPath = previous })
+
+	got, err := Resolved(path)
+
+	if got != "" || err == nil || err.Error() != "the file system cannot say" {
+		t.Errorf("Resolved = %q, %v; want the reason alone", got, err)
 	}
 }
 
