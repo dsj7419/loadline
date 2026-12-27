@@ -50,21 +50,9 @@ func assertSyncedBy(t *testing.T, step, msg, dir, root, provider string) {
 	if ok {
 		named, ok = strings.CutSuffix(named, rest)
 	}
-	if !ok || !sameFolder(t, named, root) {
+	if !ok || !fspermtest.SameFolder(t, named, root) {
 		t.Errorf("%s = %q; want %q, then a name of %s, then %q", step, msg, dir+" is in ", root, rest)
 	}
-}
-
-// sameFolder reports whether got names the folder want names, however each
-// is written.
-func sameFolder(t *testing.T, got, want string) bool {
-	t.Helper()
-	wantInfo, err := os.Stat(want)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gotInfo, err := os.Stat(got)
-	return err == nil && os.SameFile(gotInfo, wantInfo)
 }
 
 func errorText(err error) string {

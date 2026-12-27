@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
@@ -20,7 +21,7 @@ func TestApply_KeepsTheOwnersOwnPermissions(t *testing.T) {
 		dir := t.TempDir()
 		path := filepath.Join(dir, "settings.json")
 		original := []byte(`{"model": "opus"}`)
-		writeFile(t, path, original)
+		filetest.Write(t, path, original)
 		if err := os.Chmod(path, mode); err != nil {
 			t.Fatal(err)
 		}

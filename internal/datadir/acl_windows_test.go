@@ -47,7 +47,7 @@ func TestSecure_TakesOffAnObjectEntryThatAdmitsOthers(t *testing.T) {
 				t.Fatalf("Secure: %v", err)
 			}
 
-			if got := fspermtest.AccessList(t, path); got.Names(wellKnown(t, windows.WinAuthenticatedUserSid)) {
+			if got := fspermtest.AccessList(t, path); got.Names(fspermtest.WellKnown(t, windows.WinAuthenticatedUserSid)) {
 				t.Errorf("after Secure, %s still admits Authenticated Users: %s", path, got)
 			}
 		})
@@ -128,15 +128,6 @@ func TestSecure_TakesOffACreatorGroupEntryOnTheSpool(t *testing.T) {
 	if others := fspermtest.Others(t, event, fspermtest.Any); len(others) != 0 {
 		t.Errorf("the event a hook spooled after Secure admits %v: %s", others, fspermtest.AccessList(t, event))
 	}
-}
-
-func wellKnown(t *testing.T, kind windows.WELL_KNOWN_SID_TYPE) *windows.SID {
-	t.Helper()
-	sid, err := windows.CreateWellKnownSid(kind)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return sid
 }
 
 // Whatever was given to one of Loadline's files or folders explicitly, a

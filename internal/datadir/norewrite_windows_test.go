@@ -21,6 +21,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/logfile"
+	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/token"
@@ -31,7 +32,7 @@ import (
 // as undecodable, a log that has rotated, and a history opened and closed.
 func usedHome(t *testing.T) (home, top string) {
 	t.Helper()
-	top = privateTop(t)
+	top = pathtest.PrivateTop(t)
 	home = filepath.Join(top, "loadline")
 	if _, err := token.Ensure(filepath.Join(home, "token")); err != nil {
 		t.Fatal(err)

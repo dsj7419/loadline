@@ -8,6 +8,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/filetest"
 )
 
 // shHomeName names a home directory with what a shell could act on in a path.
@@ -29,9 +31,9 @@ func TestLaunchers_UnixModeExecutable(t *testing.T) {
 	t.Cleanup(func() { syscall.Umask(previous) })
 	l := installedIn(t, filepath.Join(t.TempDir(), "home"), "work")
 	path := filepath.Join(l.Bin, "claude-work")
-	if got, found := tree(t, l.Bin)["claude-work"]; !found {
+	if got, found := filetest.Tree(t, l.Bin)["claude-work"]; !found {
 		t.Fatalf("there is no %s", path)
-	} else if want := fileOf(launcherFile(t, "claude-work-unix.golden")); got != want {
+	} else if want := filetest.FileOf(launcherFile(t, "claude-work-unix.golden")); got != want {
 		t.Errorf("%s is %s; want %s", path, got, want)
 	}
 	if got := modeOf(t, path); got != 0o755 {

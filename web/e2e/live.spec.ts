@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { SessionView, View } from '../src/api/types';
-import { sessionOf, viewOf } from '../test/fixtures';
+import type { SessionView } from '../src/api/types';
+import { sessionOf, viewWith } from '../test/fixtures';
 import { startScriptedServer, type ScriptedServer } from './scripted';
 
 // Three sessions, started an hour apart: the page lists the newest first.
@@ -9,12 +9,6 @@ const startHours: Readonly<Record<string, number>> = { s1: 10, s2: 11, s3: 12 };
 function session(id: string, fields: Record<string, unknown> = {}): SessionView {
   const hour = String(startHours[id] ?? 9).padStart(2, '0');
   return sessionOf({ id, name: id, state: 'working', startedAt: `2026-11-21T${hour}:00:00Z`, ...fields });
-}
-
-// The server lists sessions in its own order, which moves with every status
-// line, and a test lists them in whatever order it likes.
-function viewWith(...sessions: SessionView[]): View {
-  return viewOf({ sessions });
 }
 
 let server: ScriptedServer;

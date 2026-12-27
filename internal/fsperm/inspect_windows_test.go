@@ -12,6 +12,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // passOnly lets its trustee pass through a folder and look at the folder
@@ -25,7 +26,7 @@ const passOnly = "0x1200a0"
 // removed again when the test ends.
 func inAFolderTheUserMayNotList(t *testing.T, name, sddl string, plant func(path string)) (path string, was fsperm.Entry) {
 	t.Helper()
-	holder := filepath.Join(privateTop(t), "holder")
+	holder := filepath.Join(pathtest.PrivateTop(t), "holder")
 	if err := fsperm.MkdirAll(holder); err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func TestInspectAsOwner_IsRefusedAPathThatGivesItsOwnerNothing(t *testing.T) {
 // right it asks for, so that a refusal can tell such a file from one that is
 // there and keeps the user out.
 func TestInspect_IsRefusedAFileThatIsBeingDeleted(t *testing.T) {
-	path := filepath.Join(privateTop(t), "token")
+	path := filepath.Join(pathtest.PrivateTop(t), "token")
 	plainEntry(t, path, false)
 	release := fspermtest.DeletePending(t, path)
 

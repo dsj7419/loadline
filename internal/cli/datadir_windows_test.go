@@ -18,6 +18,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
@@ -253,7 +254,7 @@ func TestInstall_RefusesADataDirOthersCanMoveAside(t *testing.T) {
 	if _, err := os.Stat(home); !os.IsNotExist(err) {
 		t.Errorf("install created %s although it refused it", home)
 	}
-	if names := entries(t, dir); len(names) != 0 {
+	if names := filetest.Names(t, dir); len(names) != 0 {
 		t.Errorf("install wrote %q to the config dir although it refused", names)
 	}
 }

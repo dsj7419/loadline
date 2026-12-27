@@ -9,6 +9,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
@@ -59,10 +60,10 @@ func TestApply_WritesThroughAJunctionAbove(t *testing.T) {
 					t.Fatal(err)
 				}
 				written = filepath.Join(dotfiles, "settings.json")
-				writeFile(t, written, original)
+				filetest.Write(t, written, original)
 				fspermtest.Symlink(t, settings, written)
 			} else {
-				writeFile(t, settings, original)
+				filetest.Write(t, settings, original)
 			}
 			path := filepath.Join(root, "home", ".claude", "settings.json")
 
@@ -74,19 +75,19 @@ func TestApply_WritesThroughAJunctionAbove(t *testing.T) {
 			if want := path + backupSuffix; backup != want {
 				t.Errorf("backup = %s, want %s", backup, want)
 			}
-			if got := readFile(t, written); !bytes.Equal(got, out) {
+			if got := filetest.Read(t, written); !bytes.Equal(got, out) {
 				t.Errorf("%s holds %s, want the new settings", written, got)
 			}
-			if got := readFile(t, backup); !bytes.Equal(got, original) {
+			if got := filetest.Read(t, backup); !bytes.Equal(got, original) {
 				t.Errorf("the backup holds %s, want the original settings", got)
 			}
-			if got, want := dirEntries(t, configDir), []string{"settings.json", "settings.json" + backupSuffix}; !slices.Equal(got, want) {
+			if got, want := filetest.Names(t, configDir), []string{"settings.json", "settings.json" + backupSuffix}; !slices.Equal(got, want) {
 				t.Errorf("the config folder holds %q, want %q and no temporary files", got, want)
 			}
 			if !tc.linkedFile {
 				return
 			}
-			if got := dirEntries(t, dotfiles); !slices.Equal(got, []string{"settings.json"}) {
+			if got := filetest.Names(t, dotfiles); !slices.Equal(got, []string{"settings.json"}) {
 				t.Errorf("the link target's folder holds %q, want only settings.json", got)
 			}
 			info, err := os.Lstat(settings)
@@ -114,7 +115,7 @@ func TestApply_GivesTheSystemsReasonWhenNeitherWayResolves(t *testing.T) {
 	link := filepath.Join(root, ".claude")
 	fspermtest.Junction(t, link, configDir)
 	original := []byte(`{"model": "opus"}`)
-	writeFile(t, filepath.Join(configDir, "settings.json"), original)
+	filetest.Write(t, filepath.Join(configDir, "settings.json"), original)
 	path := filepath.Join(link, "settings.json")
 	systemsReason := fmt.Errorf("resolve %s: %w", path, fsperm.ErrNoDriveLetter)
 	jsonedit.SetFinalPath(t, func(string) (string, error) { return "", systemsReason })
@@ -124,10 +125,10 @@ func TestApply_GivesTheSystemsReasonWhenNeitherWayResolves(t *testing.T) {
 	if backup != "" || !errors.Is(err, fsperm.ErrNoDriveLetter) || err.Error() != systemsReason.Error() {
 		t.Errorf("Apply = %q, %v; want no backup and the error %q", backup, err, systemsReason)
 	}
-	if got := readFile(t, filepath.Join(configDir, "settings.json")); !bytes.Equal(got, original) {
+	if got := filetest.Read(t, filepath.Join(configDir, "settings.json")); !bytes.Equal(got, original) {
 		t.Errorf("the settings file holds %s, want it untouched", got)
 	}
-	if got := dirEntries(t, configDir); !slices.Equal(got, []string{"settings.json"}) {
+	if got := filetest.Names(t, configDir); !slices.Equal(got, []string{"settings.json"}) {
 		t.Errorf("the config folder holds %q, want only settings.json", got)
 	}
 }

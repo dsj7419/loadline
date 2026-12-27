@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // The right to change a folder's permissions (WRITE_DAC) or take it over
@@ -26,7 +27,7 @@ func TestVerify_RefusesAFolderAboveOthersCanTakeOver(t *testing.T) {
 	} {
 		for _, depth := range []string{"the folder that holds it", "a folder further up"} {
 			t.Run(name+", on "+depth, func(t *testing.T) {
-				top := privateTop(t)
+				top := pathtest.PrivateTop(t)
 				tools := filepath.Join(top, "tools")
 				home := filepath.Join(tools, "loadline")
 				if depth == "a folder further up" {
@@ -61,7 +62,7 @@ func TestVerify_RefusesAFolderAboveOthersCanTakeOver(t *testing.T) {
 // folder of their own there, which the junction, and every hook, then leads
 // into.
 func TestVerify_ChecksTheFoldersThatReallyHoldTheDataDirectory(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	holder := filepath.Join(top, "real")
 	if err := os.Mkdir(holder, 0o700); err != nil {
 		t.Fatal(err)

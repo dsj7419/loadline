@@ -9,6 +9,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
@@ -25,7 +26,7 @@ func revert(t *testing.T, settings []byte, exe string) ([]byte, []install.Change
 
 func TestRevert_RoundTrip(t *testing.T) {
 	for _, input := range goldenInputs(t) {
-		original := readFile(t, input)
+		original := filetest.Read(t, input)
 		for _, shell := range shells {
 			for _, exe := range []string{goldenExe, spacedExe, otherExe} {
 				t.Run(filepath.Base(input)+" "+exe, func(t *testing.T) {
@@ -52,9 +53,9 @@ func TestRevert_RoundTrip(t *testing.T) {
 func TestRevert_GoldenOutputs(t *testing.T) {
 	for _, input := range goldenInputs(t) {
 		t.Run(filepath.Base(input), func(t *testing.T) {
-			want := readFile(t, input)
+			want := filetest.Read(t, input)
 
-			got, changes := revert(t, readFile(t, goldenOutput(input)), goldenExe)
+			got, changes := revert(t, filetest.Read(t, goldenOutput(input)), goldenExe)
 
 			if !bytes.Equal(got, want) {
 				t.Errorf("Revert of %s differs from %s:\n%s", goldenOutput(input), input, jsonedit.Diff("want", want, got))
@@ -71,7 +72,7 @@ func TestRevert_GoldenOutputs(t *testing.T) {
 func TestRevert_NothingToRemove(t *testing.T) {
 	for _, input := range goldenInputs(t) {
 		t.Run(filepath.Base(input), func(t *testing.T) {
-			original := readFile(t, input)
+			original := filetest.Read(t, input)
 
 			got, changes := revert(t, original, goldenExe)
 

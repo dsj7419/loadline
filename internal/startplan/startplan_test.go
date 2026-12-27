@@ -13,29 +13,21 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/startplan"
 )
 
-// rooted puts a path that begins with a slash on drive D: on Windows, where
-// it is not absolute without a drive.
-func rooted(path string) string {
-	if runtime.GOOS == "windows" {
-		return "D:" + path
-	}
-	return path
-}
-
 var (
-	home           = rooted("/home/example")
+	home           = pathtest.Rooted("/home/example")
 	workFolder     = filepath.Join(home, ".claude-Work")
 	teamFolder     = filepath.Join(home, ".claude-team")
 	sharedSettings = filepath.Join(home, ".claude", "settings.json")
 
 	// Folders of each account's projects, and one of none.
-	mainProject = rooted("/srv/notes")
-	workProject = rooted("/srv/acme/harbor-api")
-	teamProject = rooted("/srv/example/site")
-	noProject   = rooted("/srv/scratch")
+	mainProject = pathtest.Rooted("/srv/notes")
+	workProject = pathtest.Rooted("/srv/acme/harbor-api")
+	teamProject = pathtest.Rooted("/srv/example/site")
+	noProject   = pathtest.Rooted("/srv/scratch")
 )
 
 func accountMap() config.Config {
@@ -46,9 +38,9 @@ func accountMap() config.Config {
 		{ConfigDir: "~/.claude-team", Label: "Team"},
 	}
 	cfg.Projects = []config.ProjectSetting{
-		{Path: rooted("/srv/notes/**"), Account: "Main"},
-		{Path: rooted("/srv/acme/**"), Account: "Work"},
-		{Path: rooted("/srv/example/**"), Account: "Team"},
+		{Path: pathtest.Rooted("/srv/notes/**"), Account: "Main"},
+		{Path: pathtest.Rooted("/srv/acme/**"), Account: "Work"},
+		{Path: pathtest.Rooted("/srv/example/**"), Account: "Team"},
 	}
 	return cfg
 }
@@ -141,7 +133,7 @@ func TestMake_NoMatchRunsPlainClaude(t *testing.T) {
 		workDirs []string
 		cfg      config.Config
 	}{
-		{"a folder of no project", []string{noProject, rooted("/srv/link")}, accountMap()},
+		{"a folder of no project", []string{noProject, pathtest.Rooted("/srv/link")}, accountMap()},
 		{"no folder", nil, accountMap()},
 		{"no absolute folder, in one of a project", []string{"", ".", "harbor-api"}, mapsHere},
 		{"no config", []string{workProject}, config.Defaults()},
@@ -191,7 +183,7 @@ func TestMake_MappedAccountGetsItsFolderAndTheSharedSettings(t *testing.T) {
 // Claude Code uses the default config dir when nothing names another, so its
 // account needs neither the variable nor the settings file, which is its own.
 func TestMake_DefaultAccountClearsTheConfigDir(t *testing.T) {
-	spellings := []string{"~/.claude", filepath.Join(home, ".claude"), rooted("/home/example/x/../.claude/")}
+	spellings := []string{"~/.claude", filepath.Join(home, ".claude"), pathtest.Rooted("/home/example/x/../.claude/")}
 	if runtime.GOOS == "windows" {
 		spellings = append(spellings, `d:\HOME\example\.Claude`)
 	}

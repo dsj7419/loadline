@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // installThenRotate is how the message for a file in the data directory that
@@ -30,20 +31,8 @@ const installThenRotate = "; run loadline install, then loadline token rotate wi
 // signed-in user modify what is created below it.
 func driveRoot(t *testing.T) string {
 	t.Helper()
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	fspermtest.Permissive(t, top)
-	return top
-}
-
-// privateTop returns a temporary folder made private, which the tests take,
-// with every folder above it, for one nobody else can move aside, so that
-// only what they build below it is judged.
-func privateTop(t *testing.T) string {
-	t.Helper()
-	top := t.TempDir()
-	if err := fsperm.Private(top); err != nil {
-		t.Fatal(err)
-	}
 	return top
 }
 
@@ -151,7 +140,7 @@ func TestCheck_APrivateDataDirectoryPasses(t *testing.T) {
 // A missing data directory that install would make, below folders nobody
 // else can move aside, is an error.
 func TestCheck_AMissingDataDirectoryIsAnError(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 
 	got, err := datadir.Check(filepath.Join(top, "tools", "loadline"), top)
 
@@ -397,7 +386,7 @@ func TestSecure_PutsRightAFileAnotherProcessIsWritingWithoutStoppingIt(t *testin
 // has judged everything else, and the data directory passes its new list
 // down.
 func TestSecure_PassesTheListDownToAFileBegunBeforeTheDirectoryWasPrivate(t *testing.T) {
-	dir, parent := openDataDir(t, privateTop(t))
+	dir, parent := openDataDir(t, pathtest.PrivateTop(t))
 	path := filepath.Join(dir, ".token-1234")
 	beganUnderTwoNames(t, path)
 	if others := fspermtest.Others(t, path, fspermtest.Any); len(others) == 0 {
@@ -426,7 +415,7 @@ func TestSecure_PassesTheListDownToAFileBegunBeforeTheDirectoryWasPrivate(t *tes
 // down reaches any more, and the spool's, whose folder the walk puts right
 // too.
 func TestSecure_RepairsATemporaryFileLeftFromBeforeARefusedRun(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	dir := filepath.Join(top, "loadline")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -609,7 +598,7 @@ func TestSecure_LeavesATemporaryFileBeingDeleted(t *testing.T) {
 			continue
 		}
 		t.Run(filepath.Base(name), func(t *testing.T) {
-			dir, parent := openDataDir(t, privateTop(t))
+			dir, parent := openDataDir(t, pathtest.PrivateTop(t))
 			for _, folder := range []string{"bin", "spool"} {
 				if err := os.Mkdir(filepath.Join(dir, folder), 0o700); err != nil {
 					t.Fatal(err)
@@ -808,7 +797,7 @@ func TestMake_LeavesASystemNamedFolderOfOtherFilesAlone(t *testing.T) {
 // One that is a junction into another folder leads nothing Secure does
 // there.
 func TestSecure_DoesNotFollowASystemNamedJunction(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	home := filepath.Join(top, "loadline")
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)

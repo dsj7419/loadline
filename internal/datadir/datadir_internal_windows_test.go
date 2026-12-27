@@ -161,23 +161,6 @@ func TestMovable_TakesBackOnlyTheDataDirectoryWhenTakeownCouldLeaveIt(t *testing
 	}
 }
 
-// shortNameOf returns the 8.3 short name of long, an existing folder, joined
-// to the folder that holds it, or long itself on a volume that makes no
-// short names.
-func shortNameOf(t *testing.T, long string) string {
-	t.Helper()
-	name, err := windows.UTF16PtrFromString(long)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var buf [windows.MAX_LONG_PATH]uint16
-	n, err := windows.GetShortPathName(name, &buf[0], windows.MAX_LONG_PATH)
-	if err != nil || n >= windows.MAX_LONG_PATH {
-		t.Fatalf("GetShortPathName(%s): %d, %v", long, n, err)
-	}
-	return filepath.Join(filepath.Dir(long), filepath.Base(windows.UTF16ToString(buf[:n])))
-}
-
 // The profile is asked about the folder where it really is, and the command
 // takes back that folder, whatever junction or short name the data
 // directory's path holds: the folder the profile was asked about is the one
@@ -190,7 +173,7 @@ func TestOwnerProblem_OffersTheFolderWhereItReallyIs(t *testing.T) {
 	}
 	link := filepath.Join(top, "link")
 	fspermtest.Junction(t, link, target)
-	short := shortNameOf(t, target)
+	short := fspermtest.ShortName(t, target)
 	for _, tt := range []struct{ name, given string }{
 		{"through a junction", link},
 		{"by a short name", short},

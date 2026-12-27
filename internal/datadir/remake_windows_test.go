@@ -13,18 +13,8 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
-
-// folderID is path's identity on disk, which changes when a folder is removed
-// and created again but not when its list is put right in place.
-func folderID(t *testing.T, path string) fsperm.FileID {
-	t.Helper()
-	entry, err := fsperm.Inspect(path)
-	if err != nil {
-		t.Fatalf("inspect %s: %v", path, err)
-	}
-	return entry.ID
-}
 
 // holdOpen keeps a handle to path open for the rest of the test, without
 // letting it be deleted, so that a folder that is path, or that holds it,
@@ -59,14 +49,14 @@ func exposedEmpty(t *testing.T, parent, name string) string {
 }
 
 func TestMake_RemakesAnEmptyDataDirectoryOthersCouldWriteTo(t *testing.T) {
-	dir := exposedEmpty(t, privateTop(t), "loadline")
-	was := folderID(t, dir)
+	dir := exposedEmpty(t, pathtest.PrivateTop(t), "loadline")
+	was := pathtest.FolderID(t, dir)
 
 	if err := datadir.Make(dir); err != nil {
 		t.Fatalf("Make(%s): %v", dir, err)
 	}
 
-	if now := folderID(t, dir); now == was {
+	if now := pathtest.FolderID(t, dir); now == was {
 		t.Errorf("%s was secured in place, want it made anew so a handle opened before leads nowhere", dir)
 	}
 	if others := fspermtest.Others(t, dir, fspermtest.Any); len(others) > 0 || !fspermtest.Protected(t, dir) {
@@ -75,13 +65,13 @@ func TestMake_RemakesAnEmptyDataDirectoryOthersCouldWriteTo(t *testing.T) {
 }
 
 func TestMake_RemakesAnEmptyBinAndSpoolOthersCouldWriteTo(t *testing.T) {
-	dir := filepath.Join(privateTop(t), "loadline")
+	dir := filepath.Join(pathtest.PrivateTop(t), "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
 		t.Fatal(err)
 	}
 	bin := exposedEmpty(t, dir, "bin")
 	spool := exposedEmpty(t, dir, "spool")
-	wasBin, wasSpool := folderID(t, bin), folderID(t, spool)
+	wasBin, wasSpool := pathtest.FolderID(t, bin), pathtest.FolderID(t, spool)
 
 	if err := datadir.Make(dir); err != nil {
 		t.Fatalf("Make(%s): %v", dir, err)
@@ -91,7 +81,7 @@ func TestMake_RemakesAnEmptyBinAndSpoolOthersCouldWriteTo(t *testing.T) {
 		path string
 		was  fsperm.FileID
 	}{"bin": {bin, wasBin}, "spool": {spool, wasSpool}} {
-		if now := folderID(t, folder.path); now == folder.was {
+		if now := pathtest.FolderID(t, folder.path); now == folder.was {
 			t.Errorf("%s was secured in place, want it made anew", name)
 		}
 		if others := fspermtest.Others(t, folder.path, fspermtest.Any); len(others) > 0 {
@@ -105,20 +95,20 @@ func TestMake_RepairsInPlaceADataDirectoryAlreadyLoadlines(t *testing.T) {
 	// gained other entries since. Others could write to it, but it is not
 	// empty, so it is put right where it is and loses nothing: a handle opened
 	// before could still reach it, which SECURITY.md says a restart ends.
-	dir := filepath.Join(privateTop(t), "loadline")
+	dir := filepath.Join(pathtest.PrivateTop(t), "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
 		t.Fatal(err)
 	}
 	token := filepath.Join(dir, "token")
 	writeFile(t, token)
 	fspermtest.Permissive(t, dir)
-	was := folderID(t, dir)
+	was := pathtest.FolderID(t, dir)
 
 	if err := datadir.Make(dir); err != nil {
 		t.Fatalf("Make(%s): %v", dir, err)
 	}
 
-	if now := folderID(t, dir); now != was {
+	if now := pathtest.FolderID(t, dir); now != was {
 		t.Errorf("%s was made anew, want a data directory that is already Loadline's put right in place", dir)
 	}
 	if data, err := os.ReadFile(token); err != nil || len(data) != 64 {
@@ -133,7 +123,7 @@ func TestMake_RepairsInPlaceAnOldStyleListThatLetsNobodyElseIn(t *testing.T) {
 	// A list that only looks different but lets nobody else in, as 0.1.0 wrote
 	// (the private entries in another order), is put right in place and loses
 	// nothing: it is not remade, since nobody else could ever reach it.
-	dir := filepath.Join(privateTop(t), "loadline")
+	dir := filepath.Join(pathtest.PrivateTop(t), "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -141,13 +131,13 @@ func TestMake_RepairsInPlaceAnOldStyleListThatLetsNobodyElseIn(t *testing.T) {
 	writeFile(t, token)
 	user := fspermtest.UserSID(t)
 	fspermtest.SetAccessListAsIs(t, dir, "D:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)(A;OICI;FA;;;"+user+")")
-	was := folderID(t, dir)
+	was := pathtest.FolderID(t, dir)
 
 	if err := datadir.Make(dir); err != nil {
 		t.Fatalf("Make(%s): %v", dir, err)
 	}
 
-	if now := folderID(t, dir); now != was {
+	if now := pathtest.FolderID(t, dir); now != was {
 		t.Errorf("%s was made anew, want a harmless list put right in place", dir)
 	}
 	if data, err := os.ReadFile(token); err != nil || len(data) != 64 {
@@ -159,9 +149,9 @@ func TestMake_RepairsInPlaceAnOldStyleListThatLetsNobodyElseIn(t *testing.T) {
 }
 
 func TestMake_RefusesAnEmptyFolderOthersCouldWriteToThatCannotBeRemoved(t *testing.T) {
-	dir := exposedEmpty(t, privateTop(t), "loadline")
+	dir := exposedEmpty(t, pathtest.PrivateTop(t), "loadline")
 	holdOpen(t, dir)
-	was := folderID(t, dir)
+	was := pathtest.FolderID(t, dir)
 
 	err := datadir.Make(dir)
 
@@ -173,7 +163,7 @@ func TestMake_RefusesAnEmptyFolderOthersCouldWriteToThatCannotBeRemoved(t *testi
 			t.Errorf("Make refusal = %q, want it to mention %q", err, want)
 		}
 	}
-	if now := folderID(t, dir); now != was {
+	if now := pathtest.FolderID(t, dir); now != was {
 		t.Errorf("%s was replaced, want nothing changed when it could not be removed", dir)
 	}
 	if others := fspermtest.Others(t, dir, fspermtest.Any); len(others) == 0 {
@@ -186,7 +176,7 @@ var eventFiles = []string{"1-0000000a.json", "2-0000000b.json", "30-000000cd.jso
 
 func exposedSpoolOfEvents(t *testing.T) (top, dir, spool string) {
 	t.Helper()
-	top = privateTop(t)
+	top = pathtest.PrivateTop(t)
 	dir = filepath.Join(top, "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
 		t.Fatal(err)
@@ -204,7 +194,7 @@ func exposedSpoolOfEvents(t *testing.T) (top, dir, spool string) {
 
 func TestSecure_RemakesASpoolOfOnlyEventsOthersCouldWriteTo(t *testing.T) {
 	top, dir, spool := exposedSpoolOfEvents(t)
-	was := folderID(t, spool)
+	was := pathtest.FolderID(t, spool)
 
 	dropped, err := datadir.Secure(dir, top)
 	if err != nil {
@@ -213,7 +203,7 @@ func TestSecure_RemakesASpoolOfOnlyEventsOthersCouldWriteTo(t *testing.T) {
 	if dropped != len(eventFiles) {
 		t.Errorf("Secure dropped %d events, want %d", dropped, len(eventFiles))
 	}
-	if now := folderID(t, spool); now == was {
+	if now := pathtest.FolderID(t, spool); now == was {
 		t.Errorf("%s was secured in place, want it made anew so waiting events are dropped", spool)
 	}
 	left, err := os.ReadDir(spool)
@@ -230,13 +220,13 @@ func TestSecure_RefusesASpoolThatHoldsAFileWithAnotherName(t *testing.T) {
 	// the user's own, so the spool is refused and nothing is deleted, rather
 	// than made anew.
 	top, dir, spool := exposedSpoolOfEvents(t)
-	elsewhere := filepath.Join(privateTop(t), "notes.json")
+	elsewhere := filepath.Join(pathtest.PrivateTop(t), "notes.json")
 	writeFile(t, elsewhere)
 	linked := filepath.Join(spool, "notes.json")
 	if err := os.Link(elsewhere, linked); err != nil {
 		t.Fatalf("hard link into the spool: %v", err)
 	}
-	was := folderID(t, spool)
+	was := pathtest.FolderID(t, spool)
 
 	_, err := datadir.Secure(dir, top)
 
@@ -246,7 +236,7 @@ func TestSecure_RefusesASpoolThatHoldsAFileWithAnotherName(t *testing.T) {
 	if !strings.Contains(err.Error(), "another name") {
 		t.Errorf("refusal = %q, want it to name the hard link", err)
 	}
-	if now := folderID(t, spool); now != was {
+	if now := pathtest.FolderID(t, spool); now != was {
 		t.Errorf("%s was made anew, want it left where it is when it holds a file with another name", spool)
 	}
 	if _, err := os.Lstat(linked); err != nil {
@@ -265,7 +255,7 @@ func TestSecure_RemakesASpoolThatAlsoHoldsItsBadFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(bad, "9-000000ff.json"))
-	was := folderID(t, spool)
+	was := pathtest.FolderID(t, spool)
 
 	dropped, err := datadir.Secure(dir, top)
 	if err != nil {
@@ -274,7 +264,7 @@ func TestSecure_RemakesASpoolThatAlsoHoldsItsBadFolder(t *testing.T) {
 	if dropped != len(eventFiles) {
 		t.Errorf("Secure dropped %d events, want %d waiting events (the bad folder's are not counted)", dropped, len(eventFiles))
 	}
-	if now := folderID(t, spool); now == was {
+	if now := pathtest.FolderID(t, spool); now == was {
 		t.Errorf("%s was secured in place, want it made anew with its bad folder", spool)
 	}
 	left, err := os.ReadDir(spool)
@@ -284,7 +274,7 @@ func TestSecure_RemakesASpoolThatAlsoHoldsItsBadFolder(t *testing.T) {
 }
 
 func TestSecure_KeepsEveryEventInASpoolNobodyElseCanWriteTo(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	dir := filepath.Join(top, "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
 		t.Fatal(err)
@@ -296,7 +286,7 @@ func TestSecure_KeepsEveryEventInASpoolNobodyElseCanWriteTo(t *testing.T) {
 	for _, name := range eventFiles {
 		writeFile(t, filepath.Join(spool, name))
 	}
-	was := folderID(t, spool)
+	was := pathtest.FolderID(t, spool)
 
 	dropped, err := datadir.Secure(dir, top)
 	if err != nil {
@@ -305,7 +295,7 @@ func TestSecure_KeepsEveryEventInASpoolNobodyElseCanWriteTo(t *testing.T) {
 	if dropped != 0 {
 		t.Errorf("Secure dropped %d events from a private spool, want 0", dropped)
 	}
-	if now := folderID(t, spool); now != was {
+	if now := pathtest.FolderID(t, spool); now != was {
 		t.Errorf("%s was made anew, want a spool nobody else can write to left in place", spool)
 	}
 	for _, name := range eventFiles {
@@ -332,7 +322,7 @@ func exposedButUnlistable(t *testing.T, path string) {
 // token so it has a file in it and is repaired in place rather than made anew.
 func loadlineDir(t *testing.T) string {
 	t.Helper()
-	dir := filepath.Join(privateTop(t), "loadline")
+	dir := filepath.Join(pathtest.PrivateTop(t), "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +337,7 @@ func TestSecure_RefusesASpoolThatHoldsANonLoadlineFile(t *testing.T) {
 	top, dir, spool := exposedSpoolOfEvents(t)
 	note := filepath.Join(spool, "notes.txt")
 	writeFile(t, note)
-	was := folderID(t, spool)
+	was := pathtest.FolderID(t, spool)
 
 	_, err := datadir.Secure(dir, top)
 	if err == nil {
@@ -356,7 +346,7 @@ func TestSecure_RefusesASpoolThatHoldsANonLoadlineFile(t *testing.T) {
 	if !strings.Contains(err.Error(), "notes.txt") || !strings.Contains(err.Error(), "not Loadline's") {
 		t.Errorf("refusal = %q, want it to name notes.txt as not Loadline's", err)
 	}
-	if now := folderID(t, spool); now != was {
+	if now := pathtest.FolderID(t, spool); now != was {
 		t.Errorf("%s was made anew, want it left where it is", spool)
 	}
 	if _, err := os.Stat(note); err != nil {
@@ -380,7 +370,7 @@ func TestSecure_RefusesASpoolWhoseBadFolderHoldsANonEvent(t *testing.T) {
 	}
 	note := filepath.Join(bad, "notes.txt")
 	writeFile(t, note)
-	was := folderID(t, spool)
+	was := pathtest.FolderID(t, spool)
 
 	_, err := datadir.Secure(dir, top)
 	if err == nil {
@@ -389,7 +379,7 @@ func TestSecure_RefusesASpoolWhoseBadFolderHoldsANonEvent(t *testing.T) {
 	if !strings.Contains(err.Error(), "notes.txt") || !strings.Contains(err.Error(), "not Loadline's") {
 		t.Errorf("refusal = %q, want it to name the bad folder's notes.txt as not Loadline's", err)
 	}
-	if now := folderID(t, spool); now != was {
+	if now := pathtest.FolderID(t, spool); now != was {
 		t.Errorf("%s was made anew, want it left where it is", spool)
 	}
 	if _, err := os.Stat(note); err != nil {
@@ -403,7 +393,7 @@ func TestSecure_RemakesASpoolThatHoldsAPutTemporaryFile(t *testing.T) {
 	// that holds one beside its events is still made anew.
 	top, dir, spool := exposedSpoolOfEvents(t)
 	writeFile(t, filepath.Join(spool, ".put-0a1b2c3d.tmp"))
-	was := folderID(t, spool)
+	was := pathtest.FolderID(t, spool)
 
 	dropped, err := datadir.Secure(dir, top)
 	if err != nil {
@@ -412,7 +402,7 @@ func TestSecure_RemakesASpoolThatHoldsAPutTemporaryFile(t *testing.T) {
 	if dropped != len(eventFiles) {
 		t.Errorf("Secure dropped %d, want %d (the put temporary is not counted)", dropped, len(eventFiles))
 	}
-	if now := folderID(t, spool); now == was {
+	if now := pathtest.FolderID(t, spool); now == was {
 		t.Errorf("%s was secured in place, want it made anew", spool)
 	}
 	left, err := os.ReadDir(spool)

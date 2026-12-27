@@ -21,6 +21,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
@@ -397,7 +398,7 @@ func (f *accountsFixture) addThreeTimes() {
 		f.mustRun("add", name, "--purpose", "Work of "+name, "--no-mcp")
 	}
 	var backups int
-	for _, name := range entries(f.t, f.loadlineHome) {
+	for _, name := range filetest.Names(f.t, f.loadlineHome) {
 		if strings.HasSuffix(name, ".bak") {
 			backups++
 		}
@@ -541,7 +542,7 @@ func TestAccountsAdd_NoNativeClaudeSkipsLaunchers(t *testing.T) {
 			"or set LOADLINE_ACCOUNT to its label and run loadline start.\n",
 		"ready    "+f.path(".claude-b")+". Next: run loadline start with the environment variable LOADLINE_ACCOUNT set to \"B\", and sign in with this account's email.\n")
 	wantLacks(t, "stdout", got.stdout, "'claude-b'")
-	if names := entries(t, f.bin()); len(names) > 0 {
+	if names := filetest.Names(t, f.bin()); len(names) > 0 {
 		t.Errorf("~/.local/bin holds %q; want nothing", names)
 	}
 	f.wantServersAdded("dock", "harbor")
@@ -587,7 +588,7 @@ func TestAccountsAdd_KeepsAHistoryOfTheAccountsOwn(t *testing.T) {
 		t.Errorf("add = %d; want 0", got.code)
 	}
 	var history, settings string
-	for _, name := range entries(t, f.path(".claude-b")) {
+	for _, name := range filetest.Names(t, f.path(".claude-b")) {
 		if strings.HasPrefix(name, "history.jsonl.unlinked-") {
 			history = name
 		}

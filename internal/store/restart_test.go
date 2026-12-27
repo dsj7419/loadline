@@ -6,34 +6,16 @@ import (
 	"math"
 	"reflect"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
 const days = 86400
-
-// manualClock is a clock the test sets.
-type manualClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *manualClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *manualClock) Set(now time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = now
-}
 
 // heldTicker never runs what it is given: the tests take each view they read.
 type heldTicker struct{}
@@ -45,7 +27,7 @@ type creditsRun struct {
 	grants []domain.CreditGrant
 	// play drives the tracker, from the account's sign-in to just before
 	// the restart.
-	play func(c *manualClock, tr *tracker.Tracker)
+	play func(c *clocktest.Clock, tr *tracker.Tracker)
 	// check holds the tracker that never restarted, under a thirty-day
 	// retention, to what the scenario says it reports, so that two trackers
 	// wrong alike cannot pass.
@@ -54,7 +36,7 @@ type creditsRun struct {
 
 // newCreditsTracker is a tracker as the server sets one up for a history
 // that keeps retentionDays.
-func newCreditsTracker(t *testing.T, c *manualClock, grants []domain.CreditGrant, retentionDays int, rec tracker.Recorder) *tracker.Tracker {
+func newCreditsTracker(t *testing.T, c *clocktest.Clock, grants []domain.CreditGrant, retentionDays int, rec tracker.Recorder) *tracker.Tracker {
 	t.Helper()
 	tr := tracker.New(c.Now, tracker.Config{
 		Credits:    map[domain.ConfigDir][]domain.CreditGrant{dirA: grants},
@@ -69,7 +51,7 @@ func newCreditsTracker(t *testing.T, c *manualClock, grants []domain.CreditGrant
 
 // signIn starts the scenario at sec with dirA signed in to a subscription,
 // the only kind of account that has usage credits.
-func signIn(c *manualClock, tr *tracker.Tracker, sec int) {
+func signIn(c *clocktest.Clock, tr *tracker.Tracker, sec int) {
 	c.Set(at(sec))
 	tr.SetAccount(domain.Account{Dir: dirA, Auth: domain.AuthSubscription})
 }
@@ -113,7 +95,7 @@ func creditsState(t *testing.T, v tracker.View) (credits *tracker.CreditsView, p
 var creditsRuns = map[string]creditsRun{
 	"a span opened before the days kept holds a call made within them": {
 		grants: []domain.CreditGrant{{USD: 20, AddedAt: at(-40 * days)}},
-		play: func(c *manualClock, tr *tracker.Tracker) {
+		play: func(c *clocktest.Clock, tr *tracker.Tracker) {
 			signIn(c, tr, -31*days)
 			tr.Apply(limitsLine(-31*days, &domain.Window{UsedPct: 100, ResetsAt: at(-24 * days)}))
 			c.Set(at(-29 * days))
@@ -132,7 +114,7 @@ var creditsRuns = map[string]creditsRun{
 	},
 	"a long stretch at a limit with no known reset keeps its start": {
 		grants: []domain.CreditGrant{{USD: 100, AddedAt: at(-40 * days)}},
-		play: func(c *manualClock, tr *tracker.Tracker) {
+		play: func(c *clocktest.Clock, tr *tracker.Tracker) {
 			signIn(c, tr, -31*days)
 			for d := -31; d <= 0; d++ {
 				c.Set(at(d * days))
@@ -162,7 +144,7 @@ func restart(t *testing.T, run creditsRun, retentionDays int, prune func(t *test
 	t.Helper()
 	s, _ := openStore(t)
 	rec, _ := newRecorder(t, s)
-	clock := &manualClock{}
+	clock := clocktest.New(time.Time{})
 	live := newCreditsTracker(t, clock, run.grants, retentionDays, rec)
 	run.play(clock, live)
 	closeRecorder(t, rec)
@@ -237,7 +219,7 @@ const limitReachedAt = -110
 // after the limit. It has no credits recorded.
 func atTheLimitWithOneCall(beganSec, endedSec int, check func(t *testing.T, credits *tracker.CreditsView)) creditsRun {
 	return creditsRun{
-		play: func(c *manualClock, tr *tracker.Tracker) {
+		play: func(c *clocktest.Clock, tr *tracker.Tracker) {
 			signIn(c, tr, -600)
 			tr.Apply(limitsLine(-600, &domain.Window{UsedPct: 99, ResetsAt: at(5 * days)}))
 			c.Set(at(limitReachedAt))
@@ -308,7 +290,7 @@ func TestTracker_ACallBegunAfterTheLimitStaysOnCreditsAfterARestart(t *testing.T
 // the tracker shows at the end.
 func run(t *testing.T, s *store.SQLite, sec int, play func(tr *tracker.Tracker)) tracker.View {
 	t.Helper()
-	clock := &manualClock{}
+	clock := clocktest.New(time.Time{})
 	clock.Set(at(sec))
 	restored, _, err := s.Load(t.Context(), at(sec-30*days))
 	must(t, err)
@@ -854,19 +836,19 @@ func TestRestart_KeepsTheLastActivityOfALostSession(t *testing.T) {
 // weekValue is one stretch of dirA's week, as a tracker sees it, and the value
 // per percent it shows at the end.
 type weekValue struct {
-	play  func(c *manualClock, tr *tracker.Tracker)
+	play  func(c *clocktest.Clock, tr *tracker.Tracker)
 	usd   float64
 	since time.Time
 }
 
 // call has the tracker hear, at sec, of a call that ends then.
-func call(c *manualClock, tr *tracker.Tracker, sec int, costUSD float64) {
+func call(c *clocktest.Clock, tr *tracker.Tracker, sec int, costUSD float64) {
 	c.Set(at(sec))
 	tr.RecordAPI(callAt(sec, costUSD))
 }
 
 // longCall is call for one that took durationSec.
-func longCall(c *manualClock, tr *tracker.Tracker, sec, durationSec int, costUSD float64) {
+func longCall(c *clocktest.Clock, tr *tracker.Tracker, sec, durationSec int, costUSD float64) {
 	r := callAt(sec, costUSD)
 	r.DurationMS = int64(durationSec) * 1000
 	c.Set(at(sec))
@@ -874,7 +856,7 @@ func longCall(c *manualClock, tr *tracker.Tracker, sec, durationSec int, costUSD
 }
 
 // read has a status line at sec report the weekly window at pct.
-func read(c *manualClock, tr *tracker.Tracker, sec int, pct float64) {
+func read(c *clocktest.Clock, tr *tracker.Tracker, sec int, pct float64) {
 	c.Set(at(sec))
 	tr.Apply(limitsLine(sec, &domain.Window{UsedPct: pct, ResetsAt: at(5 * days)}))
 }
@@ -885,7 +867,7 @@ func read(c *manualClock, tr *tracker.Tracker, sec int, pct float64) {
 // first.
 var weekValues = map[string]weekValue{
 	"calls in other minutes than the first reading": {
-		play: func(c *manualClock, tr *tracker.Tracker) {
+		play: func(c *clocktest.Clock, tr *tracker.Tracker) {
 			call(c, tr, -200, 5)
 			read(c, tr, -90, 30)
 			call(c, tr, -20, 3)
@@ -894,7 +876,7 @@ var weekValues = map[string]weekValue{
 		usd: 0.2, since: at(-90),
 	},
 	"calls in the first reading's minute, before and after it": {
-		play: func(c *manualClock, tr *tracker.Tracker) {
+		play: func(c *clocktest.Clock, tr *tracker.Tracker) {
 			call(c, tr, -95, 1)
 			read(c, tr, -90, 30)
 			call(c, tr, -80, 2)
@@ -904,7 +886,7 @@ var weekValues = map[string]weekValue{
 		usd: 0.2, since: at(-90),
 	},
 	"a call from before the first reading, heard of after it": {
-		play: func(c *manualClock, tr *tracker.Tracker) {
+		play: func(c *clocktest.Clock, tr *tracker.Tracker) {
 			call(c, tr, -100, 1)
 			read(c, tr, -90, 30)
 			c.Set(at(-85))
@@ -915,7 +897,7 @@ var weekValues = map[string]weekValue{
 		usd: 0.2, since: at(-90),
 	},
 	"calls in one minute, begun before the limit and after it": {
-		play: func(c *manualClock, tr *tracker.Tracker) {
+		play: func(c *clocktest.Clock, tr *tracker.Tracker) {
 			call(c, tr, -100, 1)
 			read(c, tr, -90, 30)
 			call(c, tr, -55, 0)
@@ -948,7 +930,7 @@ func assertValueSurvivesARestart(t *testing.T, week weekValue, recording func(tr
 	t.Helper()
 	s, _ := openStore(t)
 	rec, _ := newRecorder(t, s)
-	clock := &manualClock{}
+	clock := clocktest.New(time.Time{})
 	live := newCreditsTracker(t, clock, nil, 30, recording(rec))
 	signIn(clock, live, -600)
 	week.play(clock, live)
@@ -993,7 +975,7 @@ func TestTracker_ValuePerPctSurvivesARestart(t *testing.T) {
 // of the hour before it stay where they were, which is now after the reading.
 func TestTracker_ValuePerPctAfterAClockStepAndARestart(t *testing.T) {
 	// anHourBack plays an hour's work up to 45%, and then the step.
-	anHourBack := func(c *manualClock, tr *tracker.Tracker) {
+	anHourBack := func(c *clocktest.Clock, tr *tracker.Tracker) {
 		tr.Apply(domain.Hook{At: at(-600), Dir: dirA, Session: s1, PID: 4242, Name: "SessionStart"})
 		call(c, tr, 1800, 6)
 		call(c, tr, 3500, 1)
@@ -1006,7 +988,7 @@ func TestTracker_ValuePerPctAfterAClockStepAndARestart(t *testing.T) {
 	for name, week := range map[string]weekValue{
 		"nothing since the step": {play: anHourBack, usd: 0.2, since: at(-70)},
 		"a call since the step": {
-			play: func(c *manualClock, tr *tracker.Tracker) {
+			play: func(c *clocktest.Clock, tr *tracker.Tracker) {
 				anHourBack(c, tr)
 				call(c, tr, 20, 2)
 				read(c, tr, 30, 55)
@@ -1033,7 +1015,7 @@ func (f forgetful) UsageRecorded(dir domain.ConfigDir, r domain.APIRequest, coun
 
 func TestTracker_ValuePerPctMakesGoodADroppedWrite(t *testing.T) {
 	assertValueSurvivesARestart(t, weekValue{
-		play: func(c *manualClock, tr *tracker.Tracker) {
+		play: func(c *clocktest.Clock, tr *tracker.Tracker) {
 			call(c, tr, -100, 1)
 			read(c, tr, -90, 30)
 			call(c, tr, -60, 2.5)

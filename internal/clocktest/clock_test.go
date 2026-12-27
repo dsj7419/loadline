@@ -154,3 +154,29 @@ func TestClock_JustArmedListsOnlyTimersWithAllTheirTimeToRun(t *testing.T) {
 		t.Errorf("Pending = %v, want %v", got, want)
 	}
 }
+
+// A computer's clock may be set back, as a time sync does, or forward. A timer
+// counts the time that passes, whatever the clock reads.
+func TestClock_SetLeavesPendingTimersTheTimeTheyHadLeft(t *testing.T) {
+	for name, step := range map[string]time.Duration{"back": -time.Hour, "forward": time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			c := clocktest.New(t0)
+			var r recorder
+			c.AfterFunc(10*time.Second, r.note("10s"))
+			c.Advance(4 * time.Second)
+
+			c.Set(t0.Add(step))
+
+			if got, want := c.Now(), t0.Add(step); !got.Equal(want) {
+				t.Errorf("Now after Set = %v, want %v", got, want)
+			}
+			if got, want := c.Pending(), []time.Duration{6 * time.Second}; !slices.Equal(got, want) || len(r.got()) != 0 {
+				t.Fatalf("pending %v, ran %v; want %v and none run", got, r.got(), want)
+			}
+			c.Advance(6 * time.Second)
+			if got, want := r.got(), []string{"10s"}; !slices.Equal(got, want) {
+				t.Errorf("ran %v once its time had passed, want %v", got, want)
+			}
+		})
+	}
+}

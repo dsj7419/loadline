@@ -18,6 +18,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/token"
 )
 
@@ -46,7 +47,7 @@ func elsewhere(t *testing.T, top string) (project, doc string) {
 // which they may read, and a check that its access list is as it was.
 func sharedFile(t *testing.T) (path string, unchanged func(*testing.T)) {
 	t.Helper()
-	_, doc := elsewhere(t, privateTop(t))
+	_, doc := elsewhere(t, pathtest.PrivateTop(t))
 	before := fspermtest.AccessList(t, doc)
 	return doc, func(t *testing.T) {
 		t.Helper()
@@ -76,7 +77,7 @@ func openDataDir(t *testing.T, top string) (dir, parent string) {
 func TestSecure_RefusesAJunctionNamedLikeAFileBeingWritten(t *testing.T) {
 	for _, name := range append([]string{configBackup}, inFlight...) {
 		t.Run(filepath.Base(name), func(t *testing.T) {
-			top := privateTop(t)
+			top := pathtest.PrivateTop(t)
 			project, doc := elsewhere(t, top)
 			dir, parent := openDataDir(t, top)
 			link := filepath.Join(dir, name)
@@ -103,7 +104,7 @@ func TestSecure_RefusesAJunctionNamedLikeAFileBeingWritten(t *testing.T) {
 
 // The same on the path every hook takes when there is no token yet.
 func TestMake_RefusesAJunctionNamedLikeAFileBeingWritten(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	project, doc := elsewhere(t, top)
 	dir, _ := openDataDir(t, top)
 	link := filepath.Join(dir, ".token-1234")
@@ -174,7 +175,7 @@ func setListOfLink(t *testing.T, path, sddl string) {
 // Windows reads for its name. One above the data directory that every
 // signed-in user may delete is a folder above it that others can move aside.
 func TestVerify_RefusesAJunctionAboveThatOthersCanDelete(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	target := filepath.Join(top, "safe")
 	if err := fsperm.MkdirAll(target); err != nil {
 		t.Fatal(err)
@@ -195,7 +196,7 @@ func TestVerify_RefusesAJunctionAboveThatOthersCanDelete(t *testing.T) {
 // a second drive, which lets every signed-in user modify what it holds.
 func linkedHome(t *testing.T) (top, home, target string) {
 	t.Helper()
-	top = privateTop(t)
+	top = pathtest.PrivateTop(t)
 	drive := filepath.Join(top, "drive")
 	if err := fsperm.MkdirAll(drive); err != nil {
 		t.Fatal(err)
@@ -392,7 +393,7 @@ func TestSecure_LeavesAFileOutsideTheDataDirectoryAsItIs(t *testing.T) {
 // and been passed on to the file with a second name hidden there, before the
 // walk could see it. Secure passes it down only once the walk is through.
 func TestSecure_LeavesAFileOutsideAsItIsWhenTheDataDirectoryIsNotPrivateYet(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	_, doc := elsewhere(t, top)
 	dir, parent := openDataDir(t, top)
 	spool := filepath.Join(dir, "spool")
@@ -468,7 +469,7 @@ func TestSecure_RefusesANameElsewhereHiddenBesideALeftoverTemporaryName(t *testi
 // down, so a file another process began there before it was private, with a
 // second name beside it, keeps what it had. Nothing outside changes.
 func TestSecure_RepairsWhatItHasJudgedEvenWhenItRefuses(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	_, doc := elsewhere(t, top)
 	dir, parent := openDataDir(t, top)
 	bin := filepath.Join(dir, "bin")

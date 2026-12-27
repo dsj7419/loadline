@@ -16,6 +16,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
@@ -397,7 +398,7 @@ func TestExposure_NamesCreatorGroupButNotCreatorOwner(t *testing.T) {
 func TestMovableAncestor_CountsEveryKindOfAllowEntry(t *testing.T) {
 	for name, kind := range map[string]byte{"plain": 0, "object": fspermtest.Object, "compound": fspermtest.Compound} {
 		t.Run(name, func(t *testing.T) {
-			top := privateTop(t)
+			top := pathtest.PrivateTop(t)
 			tools := filepath.Join(top, "tools")
 			if err := os.Mkdir(tools, 0o700); err != nil {
 				t.Fatal(err)
@@ -647,21 +648,8 @@ func TestMkdirAll_AFileInTheWayFails(t *testing.T) {
 	}
 }
 
-// The tests below take the temporary folder they build in, with every folder
-// above it, for a drive root. They make it private first, so that what the
-// machine's own temporary folder passes down, which may let other accounts
-// in, is no test's subject.
-func privateTop(t *testing.T) string {
-	t.Helper()
-	top := t.TempDir()
-	if err := fsperm.Private(top); err != nil {
-		t.Fatal(err)
-	}
-	return top
-}
-
 func TestMovableAncestor_NamesTheNearestFolderOthersCanDeleteOrRename(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	fspermtest.Permissive(t, top)
 	tools := filepath.Join(top, "tools")
 	if err := os.Mkdir(tools, 0o700); err != nil {
@@ -680,7 +668,7 @@ func TestMovableAncestor_NamesTheNearestFolderOthersCanDeleteOrRename(t *testing
 }
 
 func TestMovableAncestor_DeletingWhatAFolderHoldsCounts(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	shared := filepath.Join(top, "shared")
 	if err := os.Mkdir(shared, 0o700); err != nil {
 		t.Fatal(err)
@@ -695,7 +683,7 @@ func TestMovableAncestor_DeletingWhatAFolderHoldsCounts(t *testing.T) {
 }
 
 func TestMovableAncestor_FullControlCounts(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	tools := filepath.Join(top, "tools")
 	if err := os.Mkdir(tools, 0o700); err != nil {
 		t.Fatal(err)
@@ -712,7 +700,7 @@ func TestMovableAncestor_FullControlCounts(t *testing.T) {
 // An entry that only children inherit, such as a drive root's for
 // Authenticated Users, grants nothing on the folder itself.
 func TestMovableAncestor_AnEntryForChildrenOnlyDoesNotCount(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	root := filepath.Join(top, "root")
 	if err := os.Mkdir(root, 0o700); err != nil {
 		t.Fatal(err)
@@ -727,7 +715,7 @@ func TestMovableAncestor_AnEntryForChildrenOnlyDoesNotCount(t *testing.T) {
 }
 
 func TestMovableAncestor_FoldersLoadlineCreatesPass(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	fspermtest.Permissive(t, top)
 	home := filepath.Join(top, "tools", "loadline")
 	if err := fsperm.MkdirAll(home); err != nil {
@@ -766,7 +754,7 @@ func TestMovableAncestor_TheDefaultDataDirectoryPasses(t *testing.T) {
 // too, so the elevated CI runner finds the same, not a right the test says
 // this account lacks.
 func TestMovableAncestor_RefusesAFolderTheUserCannotLookAt(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	holder := filepath.Join(top, "dropbox")
 	open := filepath.Join(holder, "shared")
 	dir := filepath.Join(open, "loadline")
@@ -823,7 +811,7 @@ func TestMovableAncestor_RefusesAFolderWhoseNameIsNotValid(t *testing.T) {
 const fileDeleteChild = 0x40
 
 func TestClearExplicit_LeavesOnlyWhatThePrivateFolderPassesDown(t *testing.T) {
-	dir := privateTop(t)
+	dir := pathtest.PrivateTop(t)
 	file := filepath.Join(dir, "token")
 	write(t, file)
 	fspermtest.Grant(t, file, fspermtest.Read, windows.NO_INHERITANCE)
@@ -1050,18 +1038,6 @@ func syncRootIn(t *testing.T, parent string) string {
 	return root
 }
 
-// sameFolder reports whether got names the folder want names, however each
-// is written.
-func sameFolder(t *testing.T, got, want string) bool {
-	t.Helper()
-	wantInfo, err := os.Stat(want)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gotInfo, err := os.Stat(got)
-	return err == nil && os.SameFile(gotInfo, wantInfo)
-}
-
 // Windows says a path is in a sync root by where it is, not by anything the
 // cloud service did to it: the root itself, a folder made there that the
 // service never turned into a placeholder, and a path not made yet there,
@@ -1075,7 +1051,7 @@ func TestSyncRoot_AnswersForAFolderTheEngineHasNotConverted(t *testing.T) {
 	for _, path := range []string{root, plain, filepath.Join(plain, "not", "made", "yet")} {
 		got, provider, under, err := fsperm.SyncRoot(path)
 
-		if err != nil || !under || provider != testProvider || !sameFolder(t, got, root) {
+		if err != nil || !under || provider != testProvider || !fspermtest.SameFolder(t, got, root) {
 			t.Errorf("SyncRoot(%s) = %q, %q, %t, %v; want under %s, of %s", path, got, provider, under, err, root, testProvider)
 		}
 	}
@@ -1115,7 +1091,7 @@ func TestSyncRoot_AnswersForWhereALinkLeads(t *testing.T) {
 		got, provider, under, err := fsperm.SyncRoot(path)
 
 		switch {
-		case wantUnder && (err != nil || !under || provider != testProvider || !sameFolder(t, got, root)):
+		case wantUnder && (err != nil || !under || provider != testProvider || !fspermtest.SameFolder(t, got, root)):
 			t.Errorf("SyncRoot(%s) = %q, %q, %t, %v; want under %s, of %s", path, got, provider, under, err, root, testProvider)
 		case !wantUnder && (under || got != "" || provider != ""):
 			t.Errorf("SyncRoot(%s) = %q, %q, %t, %v; want not under", path, got, provider, under, err)
@@ -1203,7 +1179,7 @@ func TestPassDown_PassesTheListDownEvenWhenTheFolderHasItAlready(t *testing.T) {
 // removed.
 func lockedFolder(t *testing.T, sddl string) string {
 	t.Helper()
-	dir := filepath.Join(privateTop(t), "loadline")
+	dir := filepath.Join(pathtest.PrivateTop(t), "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -1215,15 +1191,6 @@ func lockedFolder(t *testing.T, sddl string) string {
 // openOnly lets its trustee open a folder and read its attributes and its
 // access list, but not list what it holds.
 const openOnly = "0x120080"
-
-// denyListing is an access list that gives the user full control of a
-// folder, as Private does, but denies everyone the right to list it, which
-// no allow entry overrides.
-func denyListing(t *testing.T) string {
-	t.Helper()
-	user := fspermtest.UserSID(t)
-	return "D:P(D;;CC;;;WD)(A;OICI;FA;;;" + user + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
-}
 
 // listEntry is the entry RegainList adds: one for the user alone, on the
 // folder itself and passed on to nothing, that lets them open the folder as
@@ -1252,7 +1219,7 @@ func TestListable_TellsWhetherTheUserMayListAFolder(t *testing.T) {
 		"read and list only":         {list: "D:P(A;;0x1200a9;;;" + user + ")", want: true},
 		"a list that gives nothing":  {list: "D:P"},
 		"open but not list":          {list: "D:P(A;;" + openOnly + ";;;" + user + ")"},
-		"listing denied to everyone": {list: denyListing(t)},
+		"listing denied to everyone": {list: fspermtest.DenyListing(t)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := lockedFolder(t, tt.list)
@@ -1278,7 +1245,7 @@ func TestCanChangeList_TellsWhetherTheUserMayChangeAFoldersList(t *testing.T) {
 	}{
 		"a list that gives nothing":                 {list: "D:P", want: true},
 		"open but not list":                         {list: "D:P(A;;" + openOnly + ";;;" + user + ")", want: true},
-		"listing denied to everyone":                {list: denyListing(t), want: true},
+		"listing denied to everyone":                {list: fspermtest.DenyListing(t), want: true},
 		"owner rights withheld, reading left to it": {list: "D:P(A;;0x1200a9;;;OW)"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1403,7 +1370,7 @@ func TestRegainList_PutsBackTheListWhenADenialKeepsTheUserOut(t *testing.T) {
 	for name, store := range map[string]func(t *testing.T, dir string){
 		"as Windows writes it": func(t *testing.T, dir string) {
 			t.Helper()
-			fspermtest.SetAccessListAsIs(t, dir, denyListing(t))
+			fspermtest.SetAccessListAsIs(t, dir, fspermtest.DenyListing(t))
 		},
 		"inheriting and worked out": func(t *testing.T, dir string) {
 			t.Helper()
@@ -1463,7 +1430,7 @@ func TestRegainList_LeavesAFolderTheUserMayNotChange(t *testing.T) {
 }
 
 func TestRegainList_ChangesNothingInAFolderTheUserMayList(t *testing.T) {
-	dir := filepath.Join(privateTop(t), "loadline")
+	dir := filepath.Join(pathtest.PrivateTop(t), "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -1493,7 +1460,7 @@ func TestListableOnceRegained_TellsWhetherTheEntryWouldLetTheUserIn(t *testing.T
 		"a list that gives nothing":        {list: "D:P", want: true},
 		"open but not list":                {list: "D:P(A;;" + openOnly + ";;;" + fspermtest.UserSID(t) + ")", want: true},
 		"a denial for guests":              {list: "D:P(D;;FA;;;BG)", want: true},
-		"listing denied to everyone":       {list: denyListing(t)},
+		"listing denied to everyone":       {list: fspermtest.DenyListing(t)},
 		"listing denied, then inherited":   {list: "D:AI(D;;CC;;;WD)(A;ID;FA;;;SY)"},
 		"a denial for everyone, inherited": {list: "D:AI(A;ID;FA;;;SY)(D;ID;CC;;;WD)", want: true},
 		"deny read-attributes to everyone, nothing else": {

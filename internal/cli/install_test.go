@@ -16,6 +16,8 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/exetest"
+	"github.com/dsj7419/loadline/internal/filetest"
 )
 
 const (
@@ -88,26 +90,7 @@ func writeSettings(t *testing.T, dir, settings string) {
 
 func readSettings(t *testing.T, dir string) string {
 	t.Helper()
-
-	data, err := os.ReadFile(filepath.Join(dir, "settings.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-func entries(t *testing.T, dir string) []string {
-	t.Helper()
-
-	list, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := make([]string, 0, len(list))
-	for _, e := range list {
-		names = append(names, e.Name())
-	}
-	return names
+	return string(filetest.Read(t, filepath.Join(dir, "settings.json")))
 }
 
 func installedExe(home string) string {
@@ -149,10 +132,10 @@ func TestInstall_DryRunWritesNothing(t *testing.T) {
 	if readSettings(t, dir) != ownerSettings {
 		t.Error("a dry run changed settings.json")
 	}
-	if names := entries(t, dir); !slices.Equal(names, []string{"settings.json"}) {
+	if names := filetest.Names(t, dir); !slices.Equal(names, []string{"settings.json"}) {
 		t.Errorf("config dir holds %q after a dry run, want only settings.json", names)
 	}
-	if names := entries(t, home); !slices.Equal(names, []string{"config.json"}) {
+	if names := filetest.Names(t, home); !slices.Equal(names, []string{"config.json"}) {
 		t.Errorf("a dry run wrote %q to the Loadline home, want nothing beside the config (no binary, no token)", names)
 	}
 }
@@ -161,16 +144,7 @@ func path2base(slashPath string) string { return filepath.Base(filepath.FromSlas
 
 func testBinary(t *testing.T) []byte {
 	t.Helper()
-
-	path, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return data
+	return filetest.Read(t, exetest.Path(t))
 }
 
 func TestInstall_RestoresTheInstalledBinary(t *testing.T) {
@@ -211,7 +185,7 @@ func TestInstall_RestoresTheInstalledBinary(t *testing.T) {
 			if got := readSettings(t, dir); got != settings {
 				t.Error("restoring the binary changed settings.json, which was already wired")
 			}
-			if names := entries(t, dir); len(names) != 2 {
+			if names := filetest.Names(t, dir); len(names) != 2 {
 				t.Errorf("config dir holds %q, want no backup for an unchanged settings file", names)
 			}
 		})
@@ -235,7 +209,7 @@ func TestInstall_RejectsAMalformedToken(t *testing.T) {
 	if readSettings(t, dir) != ownerSettings {
 		t.Error("settings changed although the token is unusable")
 	}
-	if names := entries(t, home); !slices.Equal(names, []string{"config.json", "token"}) {
+	if names := filetest.Names(t, home); !slices.Equal(names, []string{"config.json", "token"}) {
 		t.Errorf("Loadline home holds %q, want only the config and the untouched token file", names)
 	}
 }
@@ -310,7 +284,7 @@ func TestInstall_YesInstallsAndUninstallRestores(t *testing.T) {
 	if strings.Contains(installed.stdout+installed.stderr, string(token)) {
 		t.Errorf("the output reveals the token:\n%s", installed.stdout)
 	}
-	if names := entries(t, dir); len(names) != 2 {
+	if names := filetest.Names(t, dir); len(names) != 2 {
 		t.Errorf("config dir holds %q, want settings.json and one backup", names)
 	}
 
@@ -319,7 +293,7 @@ func TestInstall_YesInstallsAndUninstallRestores(t *testing.T) {
 	if again.code != 0 || !strings.Contains(again.stdout, "Already installed.") {
 		t.Errorf("second install: code %d, stdout:\n%s", again.code, again.stdout)
 	}
-	if names := entries(t, dir); len(names) != 2 {
+	if names := filetest.Names(t, dir); len(names) != 2 {
 		t.Errorf("config dir holds %q after a no-op install, want no new backup", names)
 	}
 
@@ -359,7 +333,7 @@ func TestInstall_AsksBeforeWriting(t *testing.T) {
 			if readSettings(t, dir) != ownerSettings {
 				t.Error("settings changed without a yes")
 			}
-			if names := entries(t, home); !slices.Equal(names, []string{"config.json"}) {
+			if names := filetest.Names(t, home); !slices.Equal(names, []string{"config.json"}) {
 				t.Errorf("Loadline home holds %q without a yes, want nothing beside the config", names)
 			}
 		})
@@ -423,7 +397,7 @@ func TestInstall_RefusesWhenSettingsChangeDuringThePrompt(t *testing.T) {
 	if got := readSettings(t, dir); got != edited {
 		t.Errorf("settings = %s, want the other edit kept", got)
 	}
-	if names := entries(t, dir); !slices.Equal(names, []string{"settings.json"}) {
+	if names := filetest.Names(t, dir); !slices.Equal(names, []string{"settings.json"}) {
 		t.Errorf("config dir holds %q, want no backup from a refused write", names)
 	}
 }
@@ -443,7 +417,7 @@ func TestInstall_RefusesInvalidJSON(t *testing.T) {
 	if readSettings(t, dir) != `{"model": ` {
 		t.Error("an invalid settings file was rewritten")
 	}
-	if names := entries(t, home); !slices.Equal(names, []string{"config.json"}) {
+	if names := filetest.Names(t, home); !slices.Equal(names, []string{"config.json"}) {
 		t.Errorf("Loadline home holds %q after a refusal, want nothing beside the config", names)
 	}
 }
@@ -460,7 +434,7 @@ func TestInstall_CreatesMissingSettings(t *testing.T) {
 	if !gjson.Valid(settings) || !gjson.Get(settings, "hooks.SessionStart").Exists() {
 		t.Errorf("created settings lack the hooks:\n%s", settings)
 	}
-	if names := entries(t, dir); !slices.Equal(names, []string{"settings.json"}) {
+	if names := filetest.Names(t, dir); !slices.Equal(names, []string{"settings.json"}) {
 		t.Errorf("config dir holds %q, want only the new settings.json", names)
 	}
 }
@@ -474,7 +448,7 @@ func TestInstall_RefusesMissingConfigDir(t *testing.T) {
 	if got.code != 1 || !strings.Contains(got.stderr, missing) {
 		t.Errorf("code %d, stderr %q, want a failure naming %s", got.code, got.stderr, missing)
 	}
-	if names := entries(t, home); !slices.Equal(names, []string{"config.json"}) {
+	if names := filetest.Names(t, home); !slices.Equal(names, []string{"config.json"}) {
 		t.Errorf("Loadline home holds %q after a refusal, want nothing beside the config", names)
 	}
 }
@@ -599,7 +573,7 @@ func TestUninstall_MissingSettingsHasNothingToRemove(t *testing.T) {
 	if got.code != 0 || !strings.Contains(got.stdout, "Nothing to remove.") {
 		t.Errorf("code %d, stdout:\n%s", got.code, got.stdout)
 	}
-	if names := entries(t, dir); len(names) != 0 {
+	if names := filetest.Names(t, dir); len(names) != 0 {
 		t.Errorf("uninstall created %q", names)
 	}
 }
@@ -739,7 +713,7 @@ func TestInstall_RefusesALoadlineHomeThatHoldsOtherThings(t *testing.T) {
 	if settings := readSettings(t, dir); settings != ownerSettings {
 		t.Errorf("install changed the settings although it refused:\n%s", settings)
 	}
-	if names := entries(t, home); !slices.Equal(names, []string{"config.json", "notes.txt"}) {
+	if names := filetest.Names(t, home); !slices.Equal(names, []string{"config.json", "notes.txt"}) {
 		t.Errorf("LOADLINE_HOME holds %q after the refusal, want only the config and notes.txt", names)
 	}
 }

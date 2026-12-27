@@ -98,6 +98,12 @@ export function viewOf(fields: Fields<View> = {}): View {
   return view;
 }
 
+// A view of these sessions in this order. The server lists them in its own,
+// which moves with every status line.
+export function viewWith(...sessions: SessionView[]): View {
+  return viewOf({ sessions });
+}
+
 export function sessionOf(fields: Fields<SessionView> = {}): SessionView {
   return only(viewOf({ sessions: [{ ...sessionDefaults, ...fields }] }).sessions);
 }

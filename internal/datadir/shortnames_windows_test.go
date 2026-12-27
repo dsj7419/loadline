@@ -16,6 +16,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // shortAlias makes a folder with a long name in parent and returns the
@@ -45,7 +46,7 @@ func shortAlias(t *testing.T, parent string) (alias, long string) {
 
 // A short name is no link: nothing about one is refused.
 func TestSecure_TakesADataDirectoryGivenThroughAShortName(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	alias, _ := shortAlias(t, top)
 	home := filepath.Join(alias, "loadline")
 
@@ -64,7 +65,7 @@ func TestSecure_TakesADataDirectoryGivenThroughAShortName(t *testing.T) {
 // A folder above that others can empty, given by its short name, is found
 // by the names the user gave, and named by them.
 func TestVerify_FindsAFolderAboveGivenByItsShortName(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	alias, _ := shortAlias(t, top)
 	fspermtest.Grant(t, alias, 0x40 /* FILE_DELETE_CHILD */, windows.NO_INHERITANCE)
 	home := filepath.Join(alias, "loadline")
@@ -81,7 +82,7 @@ func TestVerify_FindsAFolderAboveGivenByItsShortName(t *testing.T) {
 // configured, short name and all, and then, after "is really", where it is
 // on disk, with the long name the short one stands for.
 func TestSecure_ReportsWhereADataDirectoryGivenThroughAShortNameReallyIs(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	alias, long := shortAlias(t, top)
 	holder := filepath.Join(alias, "real")
 	if err := os.Mkdir(holder, 0o700); err != nil {
@@ -126,7 +127,7 @@ func TestSecure_ReportsWhereADataDirectoryGivenThroughAShortNameReallyIs(t *test
 // A link among Loadline's files below a short name is found, and named as
 // the data directory was given.
 func TestSecure_RefusesALinkInADataDirectoryGivenThroughAShortName(t *testing.T) {
-	top := privateTop(t)
+	top := pathtest.PrivateTop(t)
 	alias, _ := shortAlias(t, top)
 	home := filepath.Join(alias, "loadline")
 	theirs := filepath.Join(top, "theirs")

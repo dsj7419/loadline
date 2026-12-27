@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/deadlinetest"
+	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
@@ -243,7 +244,7 @@ func inConsole(t *testing.T, path string, script consoleScript) (consoleResult, 
 	if err := gob.NewEncoder(&input).Encode(script); err != nil {
 		t.Fatal(err)
 	}
-	driver := exec.CommandContext(context.Background(), testBinary(t)) //nolint:gosec // G204: the running test binary
+	driver := exec.CommandContext(context.Background(), exetest.Path(t)) //nolint:gosec // G204: the running test binary
 	driver.Env = append(os.Environ(), partEnv+"="+asDriver, noExitDelay)
 
 	stdout, stderr, err := runInNewConsole(t, driver, input.Bytes(), driverLimit(script))
@@ -374,7 +375,7 @@ func TestRun_StartsNoNewConsoleOrGroup(t *testing.T) {
 // executable is tried here, since cmd.exe does not handle it, and the exit code
 // of a batch file is then that of cmd.exe.
 func TestRun_OutlivesTheClosingOfTheConsole(t *testing.T) {
-	cmd := launcher(t, handOff{Path: testBinary(t), Env: append(os.Environ(), partEnv+"="+asCloser, noExitDelay)})
+	cmd := launcher(t, handOff{Path: exetest.Path(t), Env: append(os.Environ(), partEnv+"="+asCloser, noExitDelay)})
 	cmd.Env = append(cmd.Env, partEnv+"="+asWaitingLauncher)
 
 	runLauncherInNewConsole(t, cmd)
@@ -386,7 +387,7 @@ func TestRun_OutlivesTheClosingOfTheConsole(t *testing.T) {
 func TestRun_AnEventAfterTheProgramLeavesTheExitCode(t *testing.T) {
 	for name, event := range map[string]uint32{"Ctrl+C": windows.CTRL_C_EVENT, "the closing of the console": windows.CTRL_CLOSE_EVENT} {
 		t.Run(name, func(t *testing.T) {
-			cmd := launcher(t, handOff{Path: testBinary(t), Env: append(os.Environ(), partEnv+"="+asEnder, noExitDelay)})
+			cmd := launcher(t, handOff{Path: exetest.Path(t), Env: append(os.Environ(), partEnv+"="+asEnder, noExitDelay)})
 			cmd.Env = append(cmd.Env, partEnv+"="+asLateLauncher, fmt.Sprintf("%s=%d", eventVar, event))
 
 			runLauncherInNewConsole(t, cmd)
@@ -397,7 +398,7 @@ func TestRun_AnEventAfterTheProgramLeavesTheExitCode(t *testing.T) {
 // The event can come as late as when the launcher is ending. Nothing in a
 // process can handle one by then.
 func TestExit_TheClosingOfTheConsoleComesTooLate(t *testing.T) {
-	cmd := launcher(t, handOff{Path: testBinary(t), Env: append(os.Environ(), partEnv+"="+asLeaver, noExitDelay)})
+	cmd := launcher(t, handOff{Path: exetest.Path(t), Env: append(os.Environ(), partEnv+"="+asLeaver, noExitDelay)})
 	cmd.Env = append(cmd.Env, partEnv+"="+asSlowLauncher)
 
 	runLauncherInNewConsole(t, cmd)

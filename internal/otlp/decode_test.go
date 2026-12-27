@@ -7,13 +7,12 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/otlp"
 )
 
@@ -28,16 +27,6 @@ const (
 // fixtureAt is the event.timestamp of the api_request record in
 // testdata/api_request.json.
 var fixtureAt = time.Date(2026, time.November, 21, 22, 23, 17, 642_000_000, time.UTC)
-
-func fixture(tb testing.TB, name string) []byte {
-	tb.Helper()
-
-	data, err := os.ReadFile(filepath.Join("testdata", name))
-	if err != nil {
-		tb.Fatalf("read fixture: %v", err)
-	}
-	return data
-}
 
 // Attribute builders. Each returns one OTLP KeyValue as JSON, in the value
 // shapes Claude Code's exporter produces.
@@ -128,7 +117,7 @@ func decodeOne(t *testing.T, body string) domain.APIRequest {
 }
 
 func TestDecodeLogs_RealFixture(t *testing.T) {
-	got, err := otlp.DecodeLogs(bytes.NewReader(fixture(t, "api_request.json")), bodyLimit)
+	got, err := otlp.DecodeLogs(bytes.NewReader(filetest.Fixture(t, "api_request.json")), bodyLimit)
 	if err != nil {
 		t.Fatalf("DecodeLogs: %v", err)
 	}
@@ -778,7 +767,7 @@ type errReader struct{ err error }
 func (r errReader) Read([]byte) (int, error) { return 0, r.err }
 
 func FuzzDecodeLogs(f *testing.F) {
-	f.Add(fixture(f, "api_request.json"))
+	f.Add(filetest.Fixture(f, "api_request.json"))
 	f.Add([]byte(`{}`))
 	f.Add([]byte(`null`))
 	f.Add([]byte(export(attrs(strAttr("session.id", "s")), apiRequest(intStrAttr("input_tokens", 5), costAttr(1.5)))))

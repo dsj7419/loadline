@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
@@ -64,8 +65,8 @@ func TestApply_WaitsForSettingsThatAProgramHasOpen(t *testing.T) {
 				if interrupted && took > 300*time.Millisecond {
 					t.Errorf("Apply ended after %v; want it to end soon after the interrupt at 150 ms", took)
 				}
-				if got := tree(t, filepath.Dir(path))[settingsName]; got != fileOf(want) {
-					t.Errorf("the settings are %q; want %q", got, fileOf(want))
+				if got := filetest.Tree(t, filepath.Dir(path))[settingsName]; got != filetest.FileOf(want) {
+					t.Errorf("the settings are %q; want %q", got, filetest.FileOf(want))
 				}
 			})
 		}

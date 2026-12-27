@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
@@ -74,18 +75,18 @@ func detached(l Layout, home map[string]string) map[string]string {
 
 func TestPlanRemoval_TakesOutTheLinksAndTheLaunchersAlone(t *testing.T) {
 	l := sharingHome(t)
-	before := tree(t, l.Home)
+	before := filetest.Tree(t, l.Home)
 
 	removal := mustPlanRemoval(t, l)
 
 	if want := (Removal{Steps: removalSteps(l)}); !reflect.DeepEqual(removal, want) {
 		t.Fatalf("PlanRemoval = %+v; want %+v", removal, want)
 	}
-	wantTree(t, l.Home, before)
+	filetest.WantTree(t, l.Home, before)
 	if applied := mustApply(t, removal.Steps); !reflect.DeepEqual(applied, Applied{Steps: removal.Steps}) {
 		t.Errorf("Apply = %+v; want every step", applied)
 	}
-	wantTree(t, l.Home, detached(l, before))
+	filetest.WantTree(t, l.Home, detached(l, before))
 	if again := mustPlanRemoval(t, l); !reflect.DeepEqual(again, Removal{}) {
 		t.Errorf("planned again: %+v; want nothing", again)
 	}
@@ -101,18 +102,18 @@ func TestPlanRemoval_GoesOnFromAnyStep(t *testing.T) {
 	for done := range steps + 1 {
 		t.Run(fmt.Sprintf("stopped after %d steps", done), func(t *testing.T) {
 			l := sharingHome(t)
-			before := tree(t, l.Home)
+			before := filetest.Tree(t, l.Home)
 			mustApply(t, firstSteps(t, mustPlanRemoval(t, l).Steps, done))
 
 			mustApply(t, mustPlanRemoval(t, l).Steps)
 
-			wantTree(t, l.Home, detached(l, before))
+			filetest.WantTree(t, l.Home, detached(l, before))
 
 			l = sharingHome(t)
-			before = tree(t, l.Home)
+			before = filetest.Tree(t, l.Home)
 			mustApply(t, firstSteps(t, mustPlanRemoval(t, l).Steps, done))
 			mustApply(t, mustPlanSteps(t, l))
-			wantTree(t, l.Home, before)
+			filetest.WantTree(t, l.Home, before)
 			wantShared(t, l)
 		})
 	}
@@ -129,7 +130,7 @@ func TestPlanRemoval_FinishesAStepThatStoppedHalfway(t *testing.T) {
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			l := sharingHome(t)
-			before := tree(t, l.Home)
+			before := filetest.Tree(t, l.Home)
 			replace(t, &rename, func(from, to string) error {
 				err := os.Rename(from, to)
 				if filepath.Base(from) == name {
@@ -141,7 +142,7 @@ func TestPlanRemoval_FinishesAStepThatStoppedHalfway(t *testing.T) {
 			if _, err := Apply(t.Context(), mustPlanRemoval(t, l).Steps); !errors.Is(err, stopped) {
 				t.Fatalf("Apply = %v; want that it stopped", err)
 			}
-			halfway := tree(t, l.Home)
+			halfway := filetest.Tree(t, l.Home)
 			for path := range detached(l, before) {
 				if halfway[path] != before[path] {
 					t.Errorf("%s was %q and is %q now", path, before[path], halfway[path])
@@ -150,7 +151,7 @@ func TestPlanRemoval_FinishesAStepThatStoppedHalfway(t *testing.T) {
 
 			rename = os.Rename
 			mustApply(t, mustPlanRemoval(t, l).Steps)
-			wantTree(t, l.Home, detached(l, before))
+			filetest.WantTree(t, l.Home, detached(l, before))
 		})
 	}
 }
@@ -161,7 +162,7 @@ func TestPlanRemoval_FinishesAStepThatStoppedHalfway(t *testing.T) {
 // moment. Anything else that is called so is left alone.
 func TestPlanRemoval_TakesOutWhatAnotherRunLeft(t *testing.T) {
 	l := sharingHome(t)
-	want := detached(l, tree(t, l.Home))
+	want := detached(l, filetest.Tree(t, l.Home))
 	launcher := Launchers(l)[0]
 	for _, name := range []string{".history.jsonl.loadline-A.tmp", backupPrefix + "20260102-030405-A"} {
 		if err := os.Link(filepath.Join(l.Main, historyFile), filepath.Join(l.Folder, name)); err != nil {
@@ -180,7 +181,7 @@ func TestPlanRemoval_TakesOutWhatAnotherRunLeft(t *testing.T) {
 	for path, content := range mine {
 		fileAt(t, path, content)
 		name, _ := filepath.Rel(l.Home, path)
-		want[filepath.ToSlash(name)] = fileOf(content)
+		want[filepath.ToSlash(name)] = filetest.FileOf(content)
 	}
 	if err := os.Link(filepath.Join(l.Main, historyFile), filepath.Join(l.Folder, "my-prompts.jsonl")); err != nil {
 		t.Fatal(err)
@@ -195,7 +196,7 @@ func TestPlanRemoval_TakesOutWhatAnotherRunLeft(t *testing.T) {
 
 	mustApply(t, mustPlanRemoval(t, l).Steps)
 
-	wantTree(t, l.Home, want)
+	filetest.WantTree(t, l.Home, want)
 }
 
 // In each of these homes something stands where a link belongs, and it stays. It
@@ -231,7 +232,7 @@ func TestPlanRemoval_LeavesWhatIsNoLinkToTheMainAccount(t *testing.T) {
 			t.Helper()
 			folderAt(t, filepath.Join(l.Home, "other"))
 			linkAt(t, account, filepath.Join(l.Home, "other"))
-			removeAt(t, filepath.Join(l.Home, "other"))
+			filetest.Remove(t, filepath.Join(l.Home, "other"))
 		}, "is a link that does not lead to MAIN, so Loadline leaves it. Move it aside and re-run."},
 		{"the folder that the main account's leads to", func(t *testing.T, _ Layout, account, main string) {
 			t.Helper()
@@ -243,9 +244,9 @@ func TestPlanRemoval_LeavesWhatIsNoLinkToTheMainAccount(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			l := sharingHome(t)
 			account, main := filepath.Join(l.Folder, "skills"), filepath.Join(l.Main, "skills")
-			removeAt(t, account)
+			filetest.Remove(t, account)
 			tt.make(t, l, account, main)
-			before := tree(t, l.Home)
+			before := filetest.Tree(t, l.Home)
 
 			removal := mustPlanRemoval(t, l)
 
@@ -263,7 +264,7 @@ func TestPlanRemoval_LeavesWhatIsNoLinkToTheMainAccount(t *testing.T) {
 					kept[path] = was
 				}
 			}
-			wantTree(t, l.Home, kept)
+			filetest.WantTree(t, l.Home, kept)
 		})
 	}
 }
@@ -273,7 +274,7 @@ func TestPlanRemoval_LeavesWhatIsNoLinkToTheMainAccount(t *testing.T) {
 func TestPlanRemoval_LeavesAnEmptyFolderWithAWarning(t *testing.T) {
 	l := sharingHome(t)
 	account := filepath.Join(l.Folder, "projects")
-	removeAt(t, account)
+	filetest.Remove(t, account)
 	folderAt(t, account)
 
 	removal := mustPlanRemoval(t, l)
@@ -404,7 +405,7 @@ func TestPlanRemoval_LeavesAHistoryOfTheAccountsOwn(t *testing.T) {
 		},
 		"the same prompts in another file": func(t *testing.T, l Layout, path string) {
 			t.Helper()
-			fileAt(t, path, strings.TrimPrefix(tree(t, l.Main)[historyFile], fileOf("")))
+			fileAt(t, path, strings.TrimPrefix(filetest.Tree(t, l.Main)[historyFile], filetest.FileOf("")))
 		},
 		"a folder": func(t *testing.T, _ Layout, path string) { t.Helper(); folderAt(t, path) },
 		"none":     func(*testing.T, Layout, string) {},
@@ -416,9 +417,9 @@ func TestPlanRemoval_LeavesAHistoryOfTheAccountsOwn(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := sharingHome(t)
 			path := filepath.Join(l.Folder, historyFile)
-			removeAt(t, path)
+			filetest.Remove(t, path)
 			make(t, l, path)
-			is := tree(t, l.Folder)[historyFile]
+			is := filetest.Tree(t, l.Folder)[historyFile]
 
 			removal := mustPlanRemoval(t, l)
 
@@ -426,7 +427,7 @@ func TestPlanRemoval_LeavesAHistoryOfTheAccountsOwn(t *testing.T) {
 				t.Errorf("PlanRemoval = %+v; want nothing about the history", removal)
 			}
 			mustApply(t, removal.Steps)
-			if got := tree(t, l.Folder)[historyFile]; got != is {
+			if got := filetest.Tree(t, l.Folder)[historyFile]; got != is {
 				t.Errorf("the history is %q now; want %q", got, is)
 			}
 		})
@@ -436,9 +437,9 @@ func TestPlanRemoval_LeavesAHistoryOfTheAccountsOwn(t *testing.T) {
 func TestPlanRemoval_TakesOutAHistoryThatIsALinkToTheMainOne(t *testing.T) {
 	l := sharingHome(t)
 	path, main := filepath.Join(l.Folder, historyFile), filepath.Join(l.Main, historyFile)
-	removeAt(t, path)
+	filetest.Remove(t, path)
 	fspermtest.Symlink(t, path, main)
-	before := tree(t, l.Home)
+	before := filetest.Tree(t, l.Home)
 
 	removal := mustPlanRemoval(t, l)
 
@@ -446,7 +447,7 @@ func TestPlanRemoval_TakesOutAHistoryThatIsALinkToTheMainOne(t *testing.T) {
 		t.Errorf("PlanRemoval = %+v; want %+v", removal.Steps, want)
 	}
 	mustApply(t, removal.Steps)
-	wantTree(t, l.Home, detached(l, before))
+	filetest.WantTree(t, l.Home, detached(l, before))
 }
 
 func TestPlanRemoval_LeavesAHistoryThatIsALinkElsewhere(t *testing.T) {
@@ -631,26 +632,26 @@ func TestApply_LooksAgainBeforeItRemoves(t *testing.T) {
 	}{
 		{"a folder with files took the link's place", RemoveLink, func(t *testing.T, _ Layout, path string) {
 			t.Helper()
-			removeAt(t, path)
+			filetest.Remove(t, path)
 			fileAt(t, filepath.Join(path, "SKILL.md"), "mine")
 		}},
 		{"an empty folder took the link's place", RemoveLink, func(t *testing.T, _ Layout, path string) {
 			t.Helper()
-			removeAt(t, path)
+			filetest.Remove(t, path)
 			folderAt(t, path)
 		}},
 		{"a file took the link's place", RemoveLink, func(t *testing.T, _ Layout, path string) {
 			t.Helper()
-			removeAt(t, path)
+			filetest.Remove(t, path)
 			fileAt(t, path, "mine")
 		}},
 		{"the link leads elsewhere", RemoveLink, func(t *testing.T, l Layout, path string) {
 			t.Helper()
-			removeAt(t, path)
+			filetest.Remove(t, path)
 			folderAt(t, filepath.Join(l.Home, "other"))
 			linkAt(t, path, filepath.Join(l.Home, "other"))
 		}},
-		{"the link is gone", RemoveLink, func(t *testing.T, _ Layout, path string) { t.Helper(); removeAt(t, path) }},
+		{"the link is gone", RemoveLink, func(t *testing.T, _ Layout, path string) { t.Helper(); filetest.Remove(t, path) }},
 		{"the main account goes through it", RemoveLink, func(t *testing.T, l Layout, path string) {
 			t.Helper()
 			linkAt(t, filepath.Join(l.Main, "mine"), path)
@@ -665,11 +666,11 @@ func TestApply_LooksAgainBeforeItRemoves(t *testing.T) {
 		}},
 		{"the main account's history is gone", RemoveName, func(t *testing.T, l Layout, _ string) {
 			t.Helper()
-			removeAt(t, filepath.Join(l.Main, historyFile))
+			filetest.Remove(t, filepath.Join(l.Main, historyFile))
 		}},
 		{"a folder took the history's place", RemoveName, func(t *testing.T, _ Layout, path string) {
 			t.Helper()
-			removeAt(t, path)
+			filetest.Remove(t, path)
 			folderAt(t, path)
 		}},
 		{"the launcher was edited", RemoveFile, func(t *testing.T, _ Layout, path string) {
@@ -682,7 +683,7 @@ func TestApply_LooksAgainBeforeItRemoves(t *testing.T) {
 		}},
 		{"a folder took the launcher's place", RemoveFile, func(t *testing.T, _ Layout, path string) {
 			t.Helper()
-			removeAt(t, path)
+			filetest.Remove(t, path)
 			fileAt(t, filepath.Join(path, "mine"), "mine")
 		}},
 	} {
@@ -695,14 +696,14 @@ func TestApply_LooksAgainBeforeItRemoves(t *testing.T) {
 			}
 			step := steps[at]
 			tt.change(t, l, step.Path)
-			before := tree(t, l.Home)
+			before := filetest.Tree(t, l.Home)
 
 			applied, err := Apply(t.Context(), []Step{step})
 
 			if err == nil || !strings.Contains(err.Error(), step.Path) || len(applied.Steps) != 0 {
 				t.Errorf("Apply = %+v, %v; want no step, and an error that names %s", applied, err, step.Path)
 			}
-			wantTree(t, l.Home, before)
+			filetest.WantTree(t, l.Home, before)
 		})
 	}
 }
@@ -726,14 +727,14 @@ func TestApply_RemovesNothingFromAFolderThatIsNotTheAccounts(t *testing.T) {
 				l := sharingHome(t)
 				steps := slices.DeleteFunc(mustPlanRemoval(t, l).Steps, func(step Step) bool { return step.Op != op })
 				take(t, l)
-				before := tree(t, l.Home)
+				before := filetest.Tree(t, l.Home)
 
 				applied, err := Apply(t.Context(), steps)
 
 				if len(steps) == 0 || err == nil || !strings.HasPrefix(err.Error(), l.Folder+" ") || len(applied.Steps) != 0 {
 					t.Errorf("Apply = %+v, %v; want no step, and an error about %s", applied, err, l.Folder)
 				}
-				wantTree(t, l.Home, before)
+				filetest.WantTree(t, l.Home, before)
 			})
 		}
 	}
@@ -755,8 +756,8 @@ func TestApply_TakesALauncherOfSeveralNamesByItsNameAlone(t *testing.T) {
 
 	mustApply(t, steps)
 
-	is := tree(t, l.Home)
-	if taken != 1 || is["mine"] != fileOf(string(steps[0].Content)) || is[".local/bin/"+filepath.Base(steps[0].Path)] != "" {
+	is := filetest.Tree(t, l.Home)
+	if taken != 1 || is["mine"] != filetest.FileOf(string(steps[0].Content)) || is[".local/bin/"+filepath.Base(steps[0].Path)] != "" {
 		t.Errorf("RemoveName was called %d times, and the home is\n%v\nwant once, and the other name alone", taken, is)
 	}
 }
@@ -773,7 +774,7 @@ func TestApply_KeepsAFileThatCameAtTheLastMoment(t *testing.T) {
 				t.Fatalf("PlanRemoval has no such step: %q", lines(steps))
 			}
 			step := steps[at]
-			main := tree(t, l.Main)
+			main := filetest.Tree(t, l.Main)
 			replace(t, &rename, func(from, to string) error {
 				replaceBy(t, from, "mine")
 				return os.Rename(from, to)
@@ -785,10 +786,10 @@ func TestApply_KeepsAFileThatCameAtTheLastMoment(t *testing.T) {
 				t.Fatalf("Apply = %+v, %v; want no step, and an error", applied, err)
 			}
 			name := regexp.MustCompile(regexp.QuoteMeta("."+filepath.Base(step.Path)) + `\.loadline-[A-Z2-7]{26}\.tmp`).FindString(err.Error())
-			if got := tree(t, filepath.Dir(step.Path))[name]; name == "" || got != fileOf("mine") {
+			if got := filetest.Tree(t, filepath.Dir(step.Path))[name]; name == "" || got != filetest.FileOf("mine") {
 				t.Errorf("the error is %q, and the file it names is %q; want the other program's", err, got)
 			}
-			wantTree(t, l.Main, main)
+			filetest.WantTree(t, l.Main, main)
 		})
 	}
 }
@@ -798,7 +799,7 @@ func TestApply_KeepsAFileThatCameAtTheLastMoment(t *testing.T) {
 func TestApply_KeepsTheOnlyNameOfAHistory(t *testing.T) {
 	l := sharingHome(t)
 	steps := about(mustPlanRemoval(t, l).Steps, l.Folder, historyFile)
-	prompts := tree(t, l.Main)[historyFile]
+	prompts := filetest.Tree(t, l.Main)[historyFile]
 	replace(t, &removeName, func(path string) error {
 		replaceBy(t, filepath.Join(l.Main, historyFile), "other prompts")
 		return fslink.RemoveName(path)
@@ -810,11 +811,11 @@ func TestApply_KeepsTheOnlyNameOfAHistory(t *testing.T) {
 		t.Errorf("Apply = %v; want fslink.ErrOnlyName", err)
 	}
 	kept := false
-	for name, is := range tree(t, l.Folder) {
+	for name, is := range filetest.Tree(t, l.Folder) {
 		kept = kept || is == prompts && err != nil && strings.Contains(err.Error(), name)
 	}
 	if !kept {
-		t.Errorf("Apply = %v; want it to name the file that has the earlier prompts, in\n%v", err, tree(t, l.Folder))
+		t.Errorf("Apply = %v; want it to name the file that has the earlier prompts, in\n%v", err, filetest.Tree(t, l.Folder))
 	}
 }
 
@@ -841,7 +842,7 @@ func TestTies(t *testing.T) {
 			t.Helper()
 			folderAt(t, filepath.Join(l.Main, "gone"))
 			linkAt(t, filepath.Join(l.Folder, "gone"), filepath.Join(l.Main, "gone"))
-			removeAt(t, filepath.Join(l.Main, "gone"))
+			filetest.Remove(t, filepath.Join(l.Main, "gone"))
 		}, []string{"FOLDER/gone leads to MAIN/gone"}},
 		{"a link from the main folder", func(t *testing.T, l Layout) {
 			t.Helper()
@@ -875,7 +876,7 @@ func TestTies(t *testing.T) {
 		}, nil},
 		{"one file with a name in both", func(t *testing.T, l Layout) {
 			t.Helper()
-			removeAt(t, filepath.Join(l.Folder, settingsName))
+			filetest.Remove(t, filepath.Join(l.Folder, settingsName))
 			if err := os.Link(filepath.Join(l.Main, settingsName), filepath.Join(l.Folder, settingsName)); err != nil {
 				t.Fatal(err)
 			}
@@ -891,7 +892,7 @@ func TestTies(t *testing.T) {
 			l := sharingHome(t)
 			mustApply(t, mustPlanRemoval(t, l).Steps)
 			// Not the folder's own links, or the test proves nothing.
-			if len(removalSteps(l)) == 0 || strings.Contains(tree(t, l.Folder)["skills"], "link") {
+			if len(removalSteps(l)) == 0 || strings.Contains(filetest.Tree(t, l.Folder)["skills"], "link") {
 				t.Fatal("the links are still there")
 			}
 			tt.make(t, l)
@@ -923,8 +924,8 @@ func TestTies_NamesTheFoldersThatItDoesNotSearch(t *testing.T) {
 	linkAt(t, filepath.Join(l.Main, "skills", "gone"), gone)
 	linkAt(t, filepath.Join(l.Main, "skills", "again"), filepath.Join(l.Main, "skills", "one"))
 	linkAt(t, filepath.Join(l.Folder, "mine"), elsewhere)
-	removeAt(t, gone)
-	removeAt(t, filepath.Dir(gone))
+	filetest.Remove(t, gone)
+	filetest.Remove(t, filepath.Dir(gone))
 
 	got, err := Ties(l, nil, OSFS{})
 

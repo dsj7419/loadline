@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
@@ -55,11 +56,11 @@ func TestCommands_GoOnBesideABackupOfTheConfigFile(t *testing.T) {
 		t.Fatalf("install = %d, stderr %q", got.code, got.stderr)
 	}
 	f.start()
-	waitFor(t, "the server to take the hook's event", func() bool { return len(entries(t, paths.SpoolDir)) == 0 })
+	waitFor(t, "the server to take the hook's event", func() bool { return len(filetest.Names(t, paths.SpoolDir)) == 0 })
 	if got, want := run(t, "doctor", "--config-dir", dir), "✔ data directory: "+paths.DataDir+"\n"; !strings.Contains(got.stdout, want) {
 		t.Errorf("doctor printed\n%s\nwant %q in it", got.stdout, want)
 	}
-	if left := entries(t, paths.DataDir); !slices.Contains(left, filepath.Base(backup)) {
+	if left := filetest.Names(t, paths.DataDir); !slices.Contains(left, filepath.Base(backup)) {
 		t.Errorf("the data directory holds %q, want the backup %s left there", left, filepath.Base(backup))
 	}
 }

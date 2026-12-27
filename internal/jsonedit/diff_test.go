@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/costtest"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
@@ -143,7 +145,7 @@ func TestDiff(t *testing.T) {
 			// Diff takes microseconds here. One whose hunks stopped moving
 			// forward would never return, and would append hunks until
 			// memory ran out.
-			within(10*time.Second, "Diff", func() { got = jsonedit.Diff("f", []byte(tt.before), []byte(tt.after)) })
+			costtest.Within(10*time.Second, "Diff", func() { got = jsonedit.Diff("f", []byte(tt.before), []byte(tt.after)) })
 
 			if got != tt.want {
 				t.Errorf("Diff =\n%s\nwant\n%s", got, tt.want)
@@ -153,8 +155,8 @@ func TestDiff(t *testing.T) {
 }
 
 func TestDiff_IsMinimalOnGoldenFiles(t *testing.T) {
-	before := readFile(t, "../install/testdata/settings_owner.in.json")
-	after := readFile(t, "../install/testdata/settings_owner.out.json")
+	before := filetest.Read(t, "../install/testdata/settings_owner.in.json")
+	after := filetest.Read(t, "../install/testdata/settings_owner.out.json")
 
 	got := jsonedit.Diff("settings.json", before, after)
 

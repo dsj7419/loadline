@@ -23,6 +23,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/exetest"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
@@ -526,7 +527,7 @@ func TestRunStop_GivesABusyServerTwoSecondsToAnswer(t *testing.T) {
 func TestRunStop_NeverCreatesAToken(t *testing.T) {
 	assertNoToken := func(t *testing.T, home string) {
 		t.Helper()
-		if names := entries(t, home); !slices.Equal(names, []string{"config.json"}) {
+		if names := filetest.Names(t, home); !slices.Equal(names, []string{"config.json"}) {
 			t.Errorf("Loadline home holds %q after stop, want only the config", names)
 		}
 		if _, err := os.Stat(filepath.Join(home, "token")); !errors.Is(err, fs.ErrNotExist) {
@@ -594,7 +595,7 @@ func goneProcess(t *testing.T) int {
 // still says record, and nothing else.
 func assertHomeHolds(t *testing.T, home, record string) {
 	t.Helper()
-	if names := entries(t, home); !slices.Equal(names, []string{"config.json", "server.lock"}) {
+	if names := filetest.Names(t, home); !slices.Equal(names, []string{"config.json", "server.lock"}) {
 		t.Errorf("Loadline's home holds %q, want only the config and the lock's file that were there", names)
 	}
 	got, err := os.ReadFile(filepath.Join(home, "server.lock"))

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/token"
@@ -119,7 +120,7 @@ func TestSelfInstall_AnUpgradeLeavesTheFileAnotherInstallIsWritingAlone(t *testi
 	selfInstall(t, writeBinary(t, "loadline v1"), dir)
 	inFlight := filepath.Join(dir, "bin", ".loadline-1234.tmp")
 	outside := filepath.Join(filepath.Dir(dir), "outside")
-	writeFile(t, outside, []byte("loadline v2, half copied"))
+	filetest.Write(t, outside, []byte("loadline v2, half copied"))
 	if err := os.Rename(outside, inFlight); err != nil {
 		t.Fatal(err)
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -106,10 +107,10 @@ func TestDoctor_FailsBeforeInstallAndChangesNothing(t *testing.T) {
 	if got.code != 1 || got.stdout != want || got.stderr != "" {
 		t.Errorf("doctor = %d, stderr %q, stdout:\n%s\nwant 1 and:\n%s", got.code, got.stderr, got.stdout, want)
 	}
-	if names := entries(t, home); !slices.Equal(names, []string{"config.json"}) {
+	if names := filetest.Names(t, home); !slices.Equal(names, []string{"config.json"}) {
 		t.Errorf("Loadline's home holds %q after doctor, want only config.json", names)
 	}
-	if names := entries(t, missing); len(names) != 0 {
+	if names := filetest.Names(t, missing); len(names) != 0 {
 		t.Errorf("doctor created %q in a config dir", names)
 	}
 	if settings := readSettings(t, unwired); settings != `{"model": "opus"}` {

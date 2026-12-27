@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/install"
 )
@@ -28,7 +29,7 @@ func writeBinary(t *testing.T, content string) string {
 	t.Helper()
 
 	path := filepath.Join(t.TempDir(), "source-binary")
-	writeFile(t, path, []byte(content))
+	filetest.Write(t, path, []byte(content))
 	return path
 }
 
@@ -55,10 +56,10 @@ func TestSelfInstall_CopiesTheBinary(t *testing.T) {
 	if strings.Contains(got, `\`) {
 		t.Errorf("SelfInstall = %s, want forward slashes", got)
 	}
-	if content := readFile(t, target); string(content) != "loadline v1" {
+	if content := filetest.Read(t, target); string(content) != "loadline v1" {
 		t.Errorf("installed binary holds %q", content)
 	}
-	if entries := dirEntries(t, filepath.Dir(target)); !slices.Equal(entries, []string{binaryName()}) {
+	if entries := filetest.Names(t, filepath.Dir(target)); !slices.Equal(entries, []string{binaryName()}) {
 		t.Errorf("bin dir holds %q, want only the binary", entries)
 	}
 	if runtime.GOOS != "windows" {
@@ -111,10 +112,10 @@ func TestSelfInstall_ReplacesAnOlderBinary(t *testing.T) {
 
 	selfInstall(t, writeBinary(t, "loadline v2, which is longer"), dataDir)
 
-	if content := readFile(t, target); string(content) != "loadline v2, which is longer" {
+	if content := filetest.Read(t, target); string(content) != "loadline v2, which is longer" {
 		t.Errorf("installed binary holds %q, want v2", content)
 	}
-	if entries := dirEntries(t, filepath.Dir(target)); !slices.Equal(entries, []string{binaryName()}) {
+	if entries := filetest.Names(t, filepath.Dir(target)); !slices.Equal(entries, []string{binaryName()}) {
 		t.Errorf("bin dir holds %q, want only the binary", entries)
 	}
 }
@@ -126,7 +127,7 @@ func TestSelfInstall_ReplacesABinaryOfTheSameSize(t *testing.T) {
 
 	selfInstall(t, writeBinary(t, "loadline v2"), dataDir)
 
-	if content := readFile(t, target); !bytes.Equal(content, []byte("loadline v2")) {
+	if content := filetest.Read(t, target); !bytes.Equal(content, []byte("loadline v2")) {
 		t.Errorf("installed binary holds %q, want v2", content)
 	}
 }
@@ -194,7 +195,7 @@ func TestSelfInstall_ReportsACopyThatFails(t *testing.T) {
 	if err == nil {
 		t.Errorf("SelfInstall = %q, want an error for a source that cannot be read", got)
 	}
-	if entries := dirEntries(t, filepath.Join(dataDir, "bin")); len(entries) != 0 {
+	if entries := filetest.Names(t, filepath.Join(dataDir, "bin")); len(entries) != 0 {
 		t.Errorf("bin holds %q after a failed copy, want nothing", entries)
 	}
 }
@@ -246,7 +247,7 @@ func asideLayout(t *testing.T) (dataDir string, aside []string, others map[strin
 	}
 	aside = []string{target + ".old", target + ".old-1", target + ".old-7", target + ".old-100"}
 	for _, path := range aside {
-		writeFile(t, path, []byte("a binary an upgrade replaced"))
+		filetest.Write(t, path, []byte("a binary an upgrade replaced"))
 	}
 
 	outside := filepath.Join(dataDir, "outside")
@@ -267,7 +268,7 @@ func asideLayout(t *testing.T) (dataDir string, aside []string, others map[strin
 		t.Fatal(err)
 	}
 	for path, content := range others {
-		writeFile(t, path, []byte(content))
+		filetest.Write(t, path, []byte(content))
 	}
 	others[target+".old-2"] = ""
 	link(t, target+".old-3", filepath.Join(outside, binaryName()+".old"))
@@ -310,7 +311,7 @@ func assertUntouched(t *testing.T, others map[string]string) {
 		if content == "" {
 			continue
 		}
-		if got := readFile(t, path); string(got) != content {
+		if got := filetest.Read(t, path); string(got) != content {
 			t.Errorf("%s holds %q, want %q", path, got, content)
 		}
 	}
@@ -359,7 +360,7 @@ func TestRemoveAside_FindsNothingWithoutABinFolder(t *testing.T) {
 	if err != nil || len(removed) != 0 {
 		t.Errorf("RemoveAside = %q, %v; want nothing removed and no error", removed, err)
 	}
-	if entries := dirEntries(t, dataDir); len(entries) != 0 {
+	if entries := filetest.Names(t, dataDir); len(entries) != 0 {
 		t.Errorf("RemoveAside left %q in the data directory, want nothing", entries)
 	}
 }
@@ -369,7 +370,7 @@ func TestRemoveAside_RefusesABinFolderThatIsALink(t *testing.T) {
 	dataDir := t.TempDir()
 	elsewhere := t.TempDir()
 	theirs := filepath.Join(elsewhere, binaryName()+".old")
-	writeFile(t, theirs, []byte("someone else's"))
+	filetest.Write(t, theirs, []byte("someone else's"))
 	link(t, filepath.Join(dataDir, "bin"), elsewhere)
 
 	found, findErr := install.AsideBinaries(dataDir)
@@ -383,7 +384,7 @@ func TestRemoveAside_RefusesABinFolderThatIsALink(t *testing.T) {
 	if len(found) != 0 || len(removed) != 0 {
 		t.Errorf("found %q and removed %q through a link, want nothing", found, removed)
 	}
-	if content := readFile(t, theirs); string(content) != "someone else's" {
+	if content := filetest.Read(t, theirs); string(content) != "someone else's" {
 		t.Errorf("%s holds %q after RemoveAside", theirs, content)
 	}
 }
@@ -396,8 +397,8 @@ func TestRemoveAside_ReportsWhatItCannotRemoveAndRemovesTheRest(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, target+".old", []byte("a binary an upgrade replaced"))
-	writeFile(t, target+".old-1", []byte("another"))
+	filetest.Write(t, target+".old", []byte("a binary an upgrade replaced"))
+	filetest.Write(t, target+".old-1", []byte("another"))
 	failure := errors.New("the disk is failing")
 	install.SetRemove(t, func(path string) error {
 		if path == target+".old" {
@@ -428,7 +429,7 @@ func TestRemoveAside_TakesABinaryRemovedMeanwhileForNoFailure(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, target+".old", []byte("a binary an upgrade replaced"))
+	filetest.Write(t, target+".old", []byte("a binary an upgrade replaced"))
 	install.SetRemove(t, func(path string) error {
 		if err := os.Remove(path); err != nil {
 			return err

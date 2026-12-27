@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
@@ -40,29 +41,6 @@ var defaultAlerts = domain.AlertConfig{WeeklyPct: 90, ContextPct: 85, NeedsYouAf
 func at(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
 
 // The test doubles.
-
-type fakeClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *fakeClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *fakeClock) Set(now time.Time) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = now
-}
-
-func (c *fakeClock) Advance(d time.Duration) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.now = c.now.Add(d)
-}
 
 // fakeTicker runs nothing until the test fires it.
 type fakeTicker struct {
@@ -208,7 +186,7 @@ func (r *fakeRecorder) recorded() (sessions []domain.Session, accounts []domain.
 // harness is a tracker on a fake clock, starting at t0, and a fake ticker.
 type harness struct {
 	t      *testing.T
-	clock  *fakeClock
+	clock  *clocktest.Clock
 	ticker *fakeTicker
 	rec    *fakeRecorder
 	tr     *tracker.Tracker
@@ -225,7 +203,7 @@ func newHarness(t *testing.T, cfg tracker.Config) *harness {
 // must fail rather than hang when the tracker's lock is stuck.
 func newUnclosedHarness(t *testing.T, cfg tracker.Config) *harness {
 	t.Helper()
-	h := &harness{t: t, clock: &fakeClock{now: t0}, ticker: &fakeTicker{}, rec: &fakeRecorder{}}
+	h := &harness{t: t, clock: clocktest.New(t0), ticker: &fakeTicker{}, rec: &fakeRecorder{}}
 	cfg.Ticker = h.ticker
 	if cfg.Location == nil {
 		cfg.Location = testZone
@@ -1251,7 +1229,7 @@ func TestTracker_RecorderCalled(t *testing.T) {
 // A recorder given to a tracker at work hears what changes from then on: not
 // what the tracker knew before, nor what a store gives back.
 func TestTracker_RecordToReportsWhatChangesFromThenOn(t *testing.T) {
-	tr := tracker.New((&fakeClock{now: t0}).Now, tracker.Config{Ticker: &fakeTicker{}}, tracker.NopRecorder{})
+	tr := tracker.New(clocktest.New(t0).Now, tracker.Config{Ticker: &fakeTicker{}}, tracker.NopRecorder{})
 	t.Cleanup(tr.Close)
 	tr.SetAccount(domain.Account{Dir: dirA, Email: "dev@example.com"})
 	rec := &fakeRecorder{}

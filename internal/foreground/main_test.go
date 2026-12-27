@@ -10,6 +10,7 @@ import (
 
 	"go.uber.org/goleak"
 
+	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
@@ -106,18 +107,9 @@ func (h handOff) write(t *testing.T) string {
 // launcher returns the command that runs a launcher with h.
 func launcher(t *testing.T, h handOff) *exec.Cmd {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), testBinary(t), h.write(t)) //nolint:gosec // G204: the running test binary
+	cmd := exec.CommandContext(t.Context(), exetest.Path(t), h.write(t)) //nolint:gosec // G204: the running test binary
 	cmd.Env = append(os.Environ(), partEnv+"="+asLauncher, noExitDelay)
 	return cmd
-}
-
-func testBinary(t *testing.T) string {
-	t.Helper()
-	exe, err := os.Executable()
-	if err != nil {
-		t.Fatalf("find the test binary: %v", err)
-	}
-	return exe
 }
 
 // claudeEnv is the test's own environment with extra added, and with report as

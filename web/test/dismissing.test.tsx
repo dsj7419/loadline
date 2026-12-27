@@ -2,8 +2,8 @@
 import { act, screen, within } from '@testing-library/preact';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { SessionView, View } from '../src/api/types';
-import { sessionOf, viewOf } from './fixtures';
+import type { SessionView } from '../src/api/types';
+import { sessionOf, viewOf, viewWith } from './fixtures';
 import { renderApp, rowOf, sessionsRegion } from './render';
 
 const stored = 'loadline.dismissed';
@@ -11,10 +11,6 @@ const stored = 'loadline.dismissed';
 // A background session that failed ten minutes ago and whose process has gone.
 function exitedSession(name: string, fields: Parameters<typeof sessionOf>[0] = {}): SessionView {
   return sessionOf({ id: name, name, kind: 'background', state: 'error', exited: true, pid: 0, stateAt: '2026-11-21T17:50:00Z', ...fields });
-}
-
-function viewWith(...sessions: SessionView[]): View {
-  return viewOf({ sessions });
 }
 
 function rowButton(name: string): HTMLElement {

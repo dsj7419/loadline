@@ -10,14 +10,6 @@ import (
 	"testing"
 )
 
-// foundAt finds each browser named in paths, and no other.
-func foundAt(paths map[string]string) func(string) (string, bool) {
-	return func(name string) (string, bool) {
-		path, ok := paths[name]
-		return path, ok
-	}
-}
-
 // everyBrowserAt has each browser Loadline knows by name installed.
 var everyBrowserAt = map[string]string{
 	"brave": "/opt/brave", "chrome": "/opt/chrome", "edge": "/opt/edge", "firefox": "/opt/firefox",
@@ -62,7 +54,7 @@ func TestResolve(t *testing.T) {
 				if filepath.IsAbs(tc.pref) || tc.pref == "auto" {
 					t.Errorf("resolving %q looked for %q, want no search", tc.pref, name)
 				}
-				return foundAt(tc.installed)(name)
+				return InstalledAt(tc.installed)(name)
 			}
 
 			program, kind := resolve(Browser{Pref: tc.pref, AppWindow: true}, find)
@@ -105,7 +97,7 @@ func TestTakesProfile(t *testing.T) {
 		{name: "an unknown browser", browser: Browser{Pref: "opera", AppWindow: true}, installed: everyBrowserAt},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := takesProfile(tc.browser, foundAt(tc.installed)); got != tc.want {
+			if got := takesProfile(tc.browser, InstalledAt(tc.installed)); got != tc.want {
 				t.Errorf("takesProfile(%+v) = %v, want %v", tc.browser, got, tc.want)
 			}
 		})
@@ -138,13 +130,13 @@ func TestTakesProfile_AgreesWithCommand(t *testing.T) {
 			for _, appWindow := range []bool{true, false} {
 				b := Browser{Pref: pref, AppWindow: appWindow, ProfileDir: filepath.Join(t.TempDir(), "browser")}
 
-				_, args, err := Command("http://127.0.0.1:8289/", b, foundAt(installed))
+				_, args, err := Command("http://127.0.0.1:8289/", b, InstalledAt(installed))
 				if err != nil {
 					t.Fatalf("Command(%+v) with %s: %v", b, setup, err)
 				}
 
 				inProfile := slices.ContainsFunc(args, func(arg string) bool { return strings.HasPrefix(arg, "--user-data-dir=") })
-				if takes := takesProfile(b, foundAt(installed)); takes != inProfile {
+				if takes := takesProfile(b, InstalledAt(installed)); takes != inProfile {
 					t.Errorf("with %s, takesProfile(%+v) = %v, but Command gives %q", setup, b, takes, args)
 				}
 				for _, flag := range []string{"--disable-extensions", "--disable-default-apps"} {
@@ -310,7 +302,7 @@ func TestCommand_RefusesABatchFileOnWindowsAlone(t *testing.T) {
 	browser := Browser{Pref: path, AppWindow: true}
 	for goos, refuses := range map[string]bool{"windows": true, "linux": false, "darwin": false} {
 		t.Run(goos, func(t *testing.T) {
-			name, args, err := commandOn(goos, url, browser, foundAt(nil))
+			name, args, err := commandOn(goos, url, browser, InstalledAt(nil))
 
 			if refuses {
 				assertRefusal(t, err, BatchArgError{Program: path, Arg: -1, Char: '&'})
@@ -322,7 +314,7 @@ func TestCommand_RefusesABatchFileOnWindowsAlone(t *testing.T) {
 		})
 	}
 	t.Run("this system", func(t *testing.T) {
-		_, _, err := Command(url, browser, foundAt(nil))
+		_, _, err := Command(url, browser, InstalledAt(nil))
 
 		if refused, want := errors.Is(err, ErrUnsafeBatchArgument), runtime.GOOS == "windows"; refused != want {
 			t.Errorf("Command on %s gave %v: refused = %v, want %v", runtime.GOOS, err, refused, want)
@@ -344,7 +336,7 @@ func TestCommand_NamesABatchFileAsWindowsReadsIt(t *testing.T) {
 		{goos: "darwin", typed: "browser.cmd.", started: "browser.cmd."},
 	} {
 		t.Run(tc.goos+" "+tc.typed, func(t *testing.T) {
-			name, _, err := commandOn(tc.goos, url, Browser{Pref: filepath.Join(dir, tc.typed)}, foundAt(nil))
+			name, _, err := commandOn(tc.goos, url, Browser{Pref: filepath.Join(dir, tc.typed)}, InstalledAt(nil))
 
 			if want := filepath.Join(dir, tc.started); err != nil || name != want {
 				t.Errorf("commandOn(%q) starts %q, %v; want %q", tc.goos, name, err, want)

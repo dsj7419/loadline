@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
@@ -182,7 +183,7 @@ func TestLinkDir_RefusesADriveThatIsAShare(t *testing.T) {
 	top := t.TempDir()
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
 	folderAt(t, target)
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 	previous := finalPath
 	finalPath = func(string) (string, error) { return `\\server.example\share\skills`, nil }
 	t.Cleanup(func() { finalPath = previous })
@@ -190,7 +191,7 @@ func TestLinkDir_RefusesADriveThatIsAShare(t *testing.T) {
 	if err := LinkDir(link, target); !errors.Is(err, ErrNetworkTarget) {
 		t.Errorf("LinkDir = %v; want ErrNetworkTarget", err)
 	}
-	wantTree(t, top, before)
+	filetest.WantTree(t, top, before)
 }
 
 // The folder that LinkDir makes, to turn it into a junction, goes again when
@@ -199,7 +200,7 @@ func TestLinkDir_RemovesTheFolderItMadeWhenItFails(t *testing.T) {
 	top := t.TempDir()
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
 	folderAt(t, target)
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 	made := false
 	replaceSetReparsePoint(t, func(windows.Handle, []byte) error {
 		_, err := os.Lstat(link)
@@ -213,7 +214,7 @@ func TestLinkDir_RemovesTheFolderItMadeWhenItFails(t *testing.T) {
 	if !made {
 		t.Error("no folder was there to turn into a junction, so the test proves nothing")
 	}
-	wantTree(t, top, before)
+	filetest.WantTree(t, top, before)
 }
 
 // A file that someone puts into the folder before it is a junction keeps the
@@ -253,12 +254,12 @@ func TestLinkDir_DirectorySymlinkWhereElevated(t *testing.T) {
 	if got, err := fsperm.Inspect(link); err != nil || got.Tag != windows.IO_REPARSE_TAG_SYMLINK || !got.Folder {
 		t.Fatalf("Inspect(%s) = %+v, %v; want a directory symbolic link, or the test proves nothing", link, got, err)
 	}
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 
 	if err := LinkDir(link, shared); !errors.Is(err, fs.ErrExist) {
 		t.Errorf("LinkDir where the symbolic link is = %v; want fs.ErrExist", err)
 	}
-	wantTree(t, top, before)
+	filetest.WantTree(t, top, before)
 
 	through := filepath.Join(top, "agents")
 	if err := LinkDir(through, filepath.Join(link, "harbor-api")); err != nil {
@@ -465,7 +466,7 @@ func TestJunctionThatHoldsADeviceName(t *testing.T) {
 	if !sameFolder(t, link, target) {
 		t.Fatal("the junction does not lead to its target, so the test proves nothing")
 	}
-	before := tree(t, top)
+	before := filetest.Tree(t, top)
 
 	if got, err := Target(link); err == nil || got != "" || errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrNotALink) {
 		t.Errorf("Target = %q, %v; want an error that neither calls it missing nor no link", got, err)
@@ -473,7 +474,7 @@ func TestJunctionThatHoldsADeviceName(t *testing.T) {
 	if err := RemoveLink(link); !errors.Is(err, ErrNotALink) {
 		t.Errorf("RemoveLink = %v; want ErrNotALink", err)
 	}
-	wantTree(t, top, before)
+	filetest.WantTree(t, top, before)
 }
 
 // What a junction holds says whether it leads to a folder, or is one that a
@@ -637,7 +638,7 @@ func TestRemoveLink_RefusesWhatTookTheLinksPlace(t *testing.T) {
 			folderAt(t, target)
 			mustLinkDir(t, link, target)
 			afterTheLook(t, link, func() {
-				removeAt(t, link)
+				filetest.Remove(t, link)
 				make(t, link)
 			})
 
@@ -696,8 +697,8 @@ func TestRemoveLink_WhereTheNewerDeletionIsUnknown(t *testing.T) {
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
 	folderAt(t, target)
 	mustLinkDir(t, link, target)
-	want := tree(t, top)
-	delete(want, link)
+	want := filetest.Tree(t, top)
+	delete(want, filepath.Base(link))
 	refused := refuseTheNewerDeletion(t)
 	open, err := openPath(link, windows.FILE_READ_ATTRIBUTES, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS)
 	if err != nil {
@@ -713,7 +714,7 @@ func TestRemoveLink_WhereTheNewerDeletionIsUnknown(t *testing.T) {
 	if *refused == 0 {
 		t.Error("the newer deletion was never tried, so the test proves nothing")
 	}
-	wantTree(t, top, want)
+	filetest.WantTree(t, top, want)
 }
 
 // The read-only attribute of a link is the link's own, and does not keep it.
@@ -726,7 +727,7 @@ func TestRemoveLink_OfAReadOnlyLink(t *testing.T) {
 			folderAt(t, target)
 			mustLinkDir(t, link, target)
 			readOnly(t, link)
-			want := tree(t, top)
+			want := filetest.Tree(t, top)
 
 			if older {
 				refuseTheNewerDeletion(t)
@@ -734,12 +735,12 @@ func TestRemoveLink_OfAReadOnlyLink(t *testing.T) {
 					t.Errorf("RemoveLink = %v; want ERROR_ACCESS_DENIED", err)
 				}
 			} else {
-				delete(want, link)
+				delete(want, filepath.Base(link))
 				if err := RemoveLink(link); err != nil {
 					t.Errorf("RemoveLink = %v", err)
 				}
 			}
-			wantTree(t, top, want)
+			filetest.WantTree(t, top, want)
 		})
 	}
 }
@@ -783,7 +784,7 @@ func TestRemoveName_LeavesAReadOnlyFileReadOnly(t *testing.T) {
 				t.Fatal(err)
 			}
 			readOnly(t, file)
-			want := tree(t, top)
+			want := filetest.Tree(t, top)
 
 			if older {
 				refuseTheNewerDeletion(t)
@@ -791,12 +792,12 @@ func TestRemoveName_LeavesAReadOnlyFileReadOnly(t *testing.T) {
 					t.Errorf("RemoveName = %v; want ERROR_ACCESS_DENIED", err)
 				}
 			} else {
-				delete(want, second)
+				delete(want, filepath.Base(second))
 				if err := RemoveName(second); err != nil {
 					t.Errorf("RemoveName = %v", err)
 				}
 			}
-			wantTree(t, top, want)
+			filetest.WantTree(t, top, want)
 			wantReadOnly(t, file)
 		})
 	}
@@ -809,8 +810,8 @@ func TestRemoveName_LeavesAFileThatTookTheName(t *testing.T) {
 	file, second := filepath.Join(top, "history.jsonl"), filepath.Join(top, "second.jsonl")
 	fileAt(t, file)
 	fileAt(t, second)
-	want := tree(t, top)
-	removeAt(t, second)
+	want := filetest.Tree(t, top)
+	filetest.Remove(t, second)
 	if err := HardLink(second, file); err != nil {
 		t.Fatal(err)
 	}
@@ -831,5 +832,5 @@ func TestRemoveName_LeavesAFileThatTookTheName(t *testing.T) {
 	if err := RemoveName(second); err != nil || !taken {
 		t.Errorf("RemoveName = %v, and the name was taken: %v; want nil, and true", err, taken)
 	}
-	wantTree(t, top, want)
+	filetest.WantTree(t, top, want)
 }
