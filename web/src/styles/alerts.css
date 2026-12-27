@@ -1,0 +1,47 @@
+/* Alerts */
+
+.alert-list {
+  display: grid;
+  gap: 6px;
+}
+
+.alert {
+  --kind: var(--warn);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+  padding: 9px 14px;
+  background: color-mix(in srgb, var(--kind) 9%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--kind) 30%, var(--line));
+  border-left: 3px solid var(--kind);
+  border-radius: 8px;
+}
+
+.alert-needs_you {
+  --kind: var(--accent);
+}
+
+.alert-runs_out {
+  --kind: var(--bad);
+}
+
+.alert-kind {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 7px;
+  min-width: 7.5rem;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--kind);
+}
+
+.alert-kind svg {
+  align-self: center;
+}
+
+.alert-message {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

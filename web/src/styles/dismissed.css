@@ -1,0 +1,35 @@
+/* Dismissed sessions */
+
+.dismissed {
+  display: grid;
+  gap: 8px;
+}
+
+/* Out of the grid, whose gap an empty line would otherwise double. */
+.dismissed-idle {
+  position: absolute;
+}
+
+.dismissed-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.dismissed-toggle {
+  min-height: 24px;
+  padding: 0;
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--faint);
+  text-underline-offset: 3px;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.dismissed-toggle:hover {
+  text-decoration-color: currentColor;
+}

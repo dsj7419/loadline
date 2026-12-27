@@ -1,0 +1,38 @@
+/* States */
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.state-icon {
+  flex: none;
+}
+
+.state-needs_you {
+  color: var(--accent);
+}
+
+.state-working {
+  color: var(--ok);
+}
+
+.state-compacting {
+  color: var(--blue);
+}
+
+.state-error {
+  color: var(--bad);
+}
+
+.state-idle,
+.state-starting,
+.state-parked,
+.state-ended,
+.state-unrecognised {
+  color: var(--muted);
+}

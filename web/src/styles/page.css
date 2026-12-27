@@ -1,0 +1,132 @@
+/* Page */
+
+.page {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 0 var(--gutter) 56px;
+}
+
+.main {
+  display: grid;
+  gap: 28px;
+  padding-top: 20px;
+}
+
+.waiting,
+.empty {
+  color: var(--muted);
+}
+
+.waiting {
+  padding: 64px 0;
+  text-align: center;
+}
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--warn) 9%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--warn) 30%, var(--line));
+  border-left: 3px solid var(--warn);
+  border-radius: 8px;
+}
+
+/* In sight however far the page or the panel is scrolled. */
+.main > .notice:not(.notice-quiet),
+.sheet > .notice {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+/* What takes focus scrolls clear of the notice, at its tallest on a narrow page. */
+html:has(.main > .notice:not(.notice-quiet)) {
+  scroll-padding-top: 140px;
+}
+
+.notice p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.notice code {
+  font-size: 13px;
+}
+
+.notice-quiet {
+  padding: 8px 8px 8px 14px;
+  font-size: 13px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+}
+
+/* Out of the grid, whose gap an empty line would otherwise double. */
+.notice-idle {
+  position: absolute;
+}
+
+.notice-action {
+  flex: none;
+  padding: 4px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--faint);
+  border-radius: 6px;
+}
+
+.notice-action:hover {
+  background: var(--panel2);
+}
+
+.panel {
+  min-width: 0;
+  padding: 16px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.section-head h2 {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.section-aside {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  max-width: 100%;
+  padding: 1px 7px;
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
