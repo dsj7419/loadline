@@ -26,17 +26,8 @@ var noDeadlineWarning sync.Once
 // connection open. The stream ends when the request's context does, the
 // subscription closes, or a write fails or takes longer than its deadline.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
-	// Subscribing before taking the snapshot means no view published in
-	// between is lost. Such a view then follows the snapshot, which already
-	// holds what it shows.
 	views, unsubscribe := s.state.Subscribe()
 	defer unsubscribe()
-	first, err := json.Marshal(s.state.Snapshot())
-	if err != nil {
-		s.log.Error("encode view", "err", err)
-		s.reject(w, r, http.StatusInternalServerError, "internal error")
-		return
-	}
 
 	s.clients.Add(1)
 	defer s.clients.Add(-1)
@@ -54,7 +45,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		timeout:    s.streamWriteTimeout,
 		noDeadline: s.warnNoWriteDeadline,
 	}
-	ended := s.stream(r.Context(), stream, first, views)
+	ended := s.stream(r.Context(), stream, views)
 	s.log.Debug("event stream closed", "reason", ended)
 }
 
@@ -65,18 +56,14 @@ type serverEvent struct {
 	Version string `json:"version"`
 }
 
-// stream sends the server's version, first and then each view the state
-// publishes, with heartbeat comments in between, until something ends the
-// stream. It returns what did.
-func (s *Server) stream(ctx context.Context, stream eventStream, first []byte, views <-chan tracker.View) error {
+// stream sends the server's version and then each of views, with heartbeat
+// comments in between, until something ends the stream. It returns what did.
+func (s *Server) stream(ctx context.Context, stream eventStream, views <-chan tracker.View) error {
 	server, err := json.Marshal(serverEvent{Version: s.version})
 	if err != nil {
 		return fmt.Errorf("encode the server's version: %w", err)
 	}
 	if err := stream.sendEvent("server", server); err != nil {
-		return err
-	}
-	if err := stream.sendEvent("view", first); err != nil {
 		return err
 	}
 

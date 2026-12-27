@@ -212,6 +212,15 @@ func newUnclosedHarness(t *testing.T, cfg tracker.Config) *harness {
 	return h
 }
 
+// subscribe returns a subscription whose first view is taken already: a view
+// on it was published since.
+func (h *harness) subscribe() (<-chan tracker.View, func()) {
+	h.t.Helper()
+	views, unsubscribe := h.tr.Subscribe()
+	receive(h.t, views)
+	return views, unsubscribe
+}
+
 func (h *harness) session(id domain.SessionID) tracker.SessionView {
 	h.t.Helper()
 	s, ok := findSession(h.tr.Snapshot(), id)
@@ -726,7 +735,7 @@ func TestTracker_PendingRequestsExpireOneByOne(t *testing.T) {
 
 func TestTracker_RequestWaitingForItsSessionPublishesNothing(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
-	views, cancel := h.tr.Subscribe()
+	views, cancel := h.subscribe()
 	defer cancel()
 	h.tr.Apply(hook(0, s1, "SessionStart"))
 	receive(t, views)
@@ -900,7 +909,7 @@ func TestTracker_UsageByLocalDay(t *testing.T) {
 
 func TestTracker_AlertsInView(t *testing.T) {
 	h := newHarness(t, tracker.Config{Alerts: defaultAlerts, Budgets: map[domain.ConfigDir]float64{dirA: 1}})
-	views, cancel := h.tr.Subscribe()
+	views, cancel := h.subscribe()
 	defer cancel()
 
 	h.tr.Apply(hook(0, s1, "PermissionRequest"))
@@ -1000,7 +1009,7 @@ func TestTracker_AlertsKeepFirstSeenOrder(t *testing.T) {
 
 func TestTracker_NeedsYouRecheckPublishesOnlyNewAlerts(t *testing.T) {
 	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
-	views, cancel := h.tr.Subscribe()
+	views, cancel := h.subscribe()
 	defer cancel()
 	h.tr.Apply(hook(0, s1, "PermissionRequest"))
 	receive(t, views)
@@ -1054,7 +1063,7 @@ func TestTracker_SubscribeCoalescesAndNeverBlocks(t *testing.T) {
 	// Nothing here may take the tracker's lock after a failure: if Apply is
 	// stuck holding it, the test must fail rather than hang.
 	h := newUnclosedHarness(t, tracker.Config{})
-	views, cancel := h.tr.Subscribe()
+	views, cancel := h.subscribe()
 
 	// A subagent start without an agent ID adds one to the count each time,
 	// which makes every Apply a change.
@@ -1103,6 +1112,21 @@ func TestTracker_SubscribeCoalescesAndNeverBlocks(t *testing.T) {
 	h.tr.Close()
 }
 
+// The current view holds a change that still waits to be published.
+func TestTracker_SubscribeStartsWithTheCurrentView(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	h.tr.Apply(hook(0, s1, "SessionStart"))
+	h.tr.Apply(hook(0, s1, "UserPromptSubmit"))
+
+	views, cancel := h.tr.Subscribe()
+	defer cancel()
+
+	if s, _ := findSession(receive(t, views), s1); s.State != domain.StateWorking {
+		t.Errorf("the first view shows the session %v, want working", s.State)
+	}
+	assertNoView(t, views)
+}
+
 func TestTracker_ViewsWaitNoLongerThanTheInterval(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	h.tr.Apply(hook(0, s1, "SessionStart"))
@@ -1116,7 +1140,7 @@ func TestTracker_ViewsWaitNoLongerThanTheInterval(t *testing.T) {
 
 func TestTracker_UnsubscribeClosesTheChannel(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
-	views, cancel := h.tr.Subscribe()
+	views, cancel := h.subscribe()
 	cancel()
 	cancel()
 	assertClosed(t, views)
@@ -1125,7 +1149,7 @@ func TestTracker_UnsubscribeClosesTheChannel(t *testing.T) {
 
 func TestTracker_CloseStopsTimersAndSubscriptions(t *testing.T) {
 	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
-	views, _ := h.tr.Subscribe()
+	views, _ := h.subscribe()
 	h.tr.Apply(hook(0, s1, "PermissionRequest"))
 	h.tr.Apply(hook(0, s2, "SessionStart"))
 	if got := h.ticker.pending(); len(got) != 2 {
@@ -1590,7 +1614,7 @@ func TestTracker_AccountPlans(t *testing.T) {
 // the same plan, so there is no new view to publish. Without one, there is.
 func TestTracker_ANamedPlanHidesChangesOfTheReportedOne(t *testing.T) {
 	h := newHarness(t, tracker.Config{Plans: map[domain.ConfigDir]string{dirA: "Ultra"}})
-	views, cancel := h.tr.Subscribe()
+	views, cancel := h.subscribe()
 	defer cancel()
 	for _, dir := range []domain.ConfigDir{dirA, dirB} {
 		h.tr.SetAccount(domain.Account{Dir: dir, Plan: "Max 20x", Auth: domain.AuthSubscription})
@@ -1643,7 +1667,7 @@ func TestTracker_SessionFigures(t *testing.T) {
 
 func TestTracker_AccountChangesOnlyWithItsValues(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
-	views, cancel := h.tr.Subscribe()
+	views, cancel := h.subscribe()
 	defer cancel()
 	probe := domain.Account{Dir: dirA, Email: "dev@example.com", Plan: "Pro", Auth: domain.AuthSubscription, ProbedAt: at(0)}
 	h.tr.SetAccount(probe)
@@ -1720,7 +1744,7 @@ func TestTracker_AddAccountsListsThemBeforeAnythingIsSeen(t *testing.T) {
 	h := newHarness(t, tracker.Config{Labels: map[domain.ConfigDir]string{dirB: "B"}})
 	known := domain.Account{Dir: dirA, Email: "dev@example.com"}
 	h.tr.SetAccount(known)
-	views, cancel := h.tr.Subscribe()
+	views, cancel := h.subscribe()
 	defer cancel()
 	// Past the publish interval, so that a change goes out at once.
 	h.clock.Advance(time.Second)

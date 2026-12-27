@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/clocktest"
+	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/server"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
@@ -70,7 +72,7 @@ type sseEvent struct {
 const serverEvent = "event: server\ndata: {\"version\":\"" + testVersion + "\"}\n\n"
 
 // openStream opens an event stream and reads the server event it begins with,
-// so the next event is the snapshot.
+// so the next event is the current view.
 func openStream(t *testing.T, ts *httptest.Server) *stream {
 	t.Helper()
 	s := dialStream(t, ts)
@@ -143,6 +145,15 @@ func (s *stream) nextView(t *testing.T) string {
 		t.Fatalf("event = %+v, want a view", ev)
 	}
 	return ev.data
+}
+
+func decodeView(t *testing.T, data string) tracker.View {
+	t.Helper()
+	var v tracker.View
+	if err := json.Unmarshal([]byte(data), &v); err != nil {
+		t.Fatalf("decode view: %v", err)
+	}
+	return v
 }
 
 // eventually waits for cond, failing the test after five seconds.
@@ -250,12 +261,12 @@ func TestSSE_BeginsEveryStreamWithTheServersVersion(t *testing.T) {
 			t.Errorf("first event = %+v, %v; want %+v", ev, err, want)
 		}
 		if got := s.nextView(t); got != marshalView(t, testView(t0)) {
-			t.Errorf("second event = %s, want the snapshot %s", got, marshalView(t, testView(t0)))
+			t.Errorf("second event = %s, want the current view %s", got, marshalView(t, testView(t0)))
 		}
 	}
 }
 
-func TestSSE_SendsSnapshotThenUpdates(t *testing.T) {
+func TestSSE_SendsTheCurrentViewThenUpdates(t *testing.T) {
 	h, ts := newStreamServer(t, nil)
 	first, second := testView(t0), testView(t0.Add(time.Second))
 	h.sink.setView(first)
@@ -272,10 +283,10 @@ func TestSSE_SendsSnapshotThenUpdates(t *testing.T) {
 		}
 	}
 	if got := s.nextView(t); got != marshalView(t, first) {
-		t.Errorf("first event = %s, want the snapshot %s", got, marshalView(t, first))
+		t.Errorf("first event = %s, want the current view %s", got, marshalView(t, first))
 	}
-	if calls := h.sink.callOrder(); !slices.Equal(calls, []string{"subscribe", "snapshot"}) {
-		t.Errorf("state calls = %v, want [subscribe snapshot]: a view published in between would be lost", calls)
+	if calls := h.sink.callOrder(); !slices.Equal(calls, []string{"subscribe"}) {
+		t.Errorf("state calls = %v, want [subscribe]: a snapshot can be newer than the view the subscription holds", calls)
 	}
 	if got := h.srv.Clients(); got != 1 {
 		t.Errorf("Clients() = %d, want 1", got)
@@ -329,15 +340,20 @@ func TestSSE_SendsHeartbeatComments(t *testing.T) {
 		server.SetPingInterval(srv, 10*time.Millisecond)
 	})
 	s := openStream(t, ts)
-	s.nextView(t)
+
+	// On a slow machine a heartbeat can be due before the first view is sent.
+	ping := sseEvent{comment: "ping"}
+	ev, err := s.next(t)
+	for err == nil && ev == ping {
+		ev, err = s.next(t)
+	}
+	if err != nil || ev.name != "view" {
+		t.Fatalf("event = %+v, %v; want the current view", ev, err)
+	}
 
 	for range 2 {
-		ev, err := s.next(t)
-		if err != nil {
-			t.Fatalf("read heartbeat: %v", err)
-		}
-		if ev != (sseEvent{comment: "ping"}) {
-			t.Errorf("event = %+v, want the comment ping", ev)
+		if ev, err := s.next(t); err != nil || ev != ping {
+			t.Errorf("event = %+v, %v; want the comment ping", ev, err)
 		}
 	}
 }
@@ -385,10 +401,7 @@ func TestSSE_OutlivesTheServersReadTimeout(t *testing.T) {
 	time.Sleep(3 * readTimeout)
 	h.sink.publish(tracker.View{GeneratedAt: t0.Add(time.Minute)})
 
-	var got tracker.View
-	if err := json.Unmarshal([]byte(s.nextView(t)), &got); err != nil {
-		t.Fatalf("decode view: %v", err)
-	}
+	got := decodeView(t, s.nextView(t))
 	if !got.GeneratedAt.Equal(t0.Add(time.Minute)) {
 		t.Errorf("view generated at %v, want the one published after the read timeout", got.GeneratedAt)
 	}
@@ -407,28 +420,25 @@ func TestSSE_EndsWhenTheSubscriptionCloses(t *testing.T) {
 	assertStreamEnded(t, h, s)
 }
 
-func TestSSE_UnencodableSnapshotIsAServerError(t *testing.T) {
-	h := newHarness(t)
-	h.sink.setView(unencodableView())
-
-	assertJSONError(t, h.do(cookieRequest("/api/events")), http.StatusInternalServerError)
-	if h.srv.Clients() != 0 || h.sink.unsubscribes() != 1 {
-		t.Errorf("Clients() = %d and %d unsubscribes after a failed stream, want 0 and 1",
-			h.srv.Clients(), h.sink.unsubscribes())
-	}
-}
-
 func TestSSE_SkipsAnUnencodableView(t *testing.T) {
-	h, ts := newStreamServer(t, nil)
+	logs := &logRecorder{}
+	h, ts := newStreamServer(t, nil, withLog(logs))
+	h.sink.setView(unencodableView())
 	s := openStream(t, ts)
-	s.nextView(t)
 
+	assertNext := func(next tracker.View) {
+		t.Helper()
+		h.sink.publish(next)
+		if got := s.nextView(t); got != marshalView(t, next) {
+			t.Errorf("event = %s, want the view after the unencodable one, %s", got, marshalView(t, next))
+		}
+	}
+	assertNext(testView(t0))
 	h.sink.publish(unencodableView())
-	next := testView(t0.Add(time.Second))
-	h.sink.publish(next)
+	assertNext(testView(t0.Add(time.Second)))
 
-	if got := s.nextView(t); got != marshalView(t, next) {
-		t.Errorf("event = %s, want the view after the unencodable one, %s", got, marshalView(t, next))
+	if got := logs.find(slog.LevelError, "encode view"); len(got) != 2 {
+		t.Errorf("encoding errors logged = %v, want one for each of the 2 unencodable views", got)
 	}
 }
 
@@ -507,7 +517,7 @@ func TestSSE_EndsWhenAWriteFails(t *testing.T) {
 		publish    bool
 	}{
 		{name: "the server's version", writesLeft: 0, ping: time.Hour},
-		{name: "the snapshot", writesLeft: 1, ping: time.Hour},
+		{name: "the current view", writesLeft: 1, ping: time.Hour},
 		{name: "an update", writesLeft: 2, ping: time.Hour, publish: true},
 		{name: "a heartbeat", writesLeft: 2, ping: time.Millisecond},
 		{name: "a flush", writesLeft: 10, flushErr: errors.New("write timeout"), ping: time.Hour},
@@ -574,13 +584,15 @@ func TestSSE_StreamsToAWriterWithoutDeadlines(t *testing.T) {
 		defer close(done)
 		h.handler.ServeHTTP(rec, r)
 	}()
-	eventually(t, "the stream to subscribe", func() bool { return len(h.sink.callOrder()) > 0 })
+	eventually(t, "the stream to take the current view", func() bool {
+		return len(h.sink.callOrder()) > 0 && h.sink.taken()
+	})
 
 	cancel()
 	<-done
 
 	if want := serverEvent + "event: view\ndata: " + marshalView(t, testView(t0)) + "\n\n"; rec.Body.String() != want {
-		t.Errorf("stream = %q, want the server's version and the snapshot, %q", rec.Body.String(), want)
+		t.Errorf("stream = %q, want the server's version and the current view, %q", rec.Body.String(), want)
 	}
 }
 
@@ -624,17 +636,9 @@ func TestSSE_StreamsTheTrackersViews(t *testing.T) {
 	srv := server.New(server.Deps{State: tr, Token: testToken, Port: port, Static: testFiles, Version: testVersion})
 	ts.Config.Handler = srv.Handler()
 	ts.Start()
-	decode := func(data string) tracker.View {
-		t.Helper()
-		var v tracker.View
-		if err := json.Unmarshal([]byte(data), &v); err != nil {
-			t.Fatalf("decode view: %v", err)
-		}
-		return v
-	}
 
 	s := openStream(t, ts)
-	if v := decode(s.nextView(t)); len(v.Sessions) != 0 {
+	if v := decodeView(t, s.nextView(t)); len(v.Sessions) != 0 {
 		t.Fatalf("first view has %d sessions, want none", len(v.Sessions))
 	}
 
@@ -653,9 +657,60 @@ func TestSSE_StreamsTheTrackersViews(t *testing.T) {
 		t.Fatalf("post hook: status %d, want 200", resp.StatusCode)
 	}
 
-	v := decode(s.nextView(t))
+	v := decodeView(t, s.nextView(t))
 	if len(v.Sessions) != 1 || v.Sessions[0].ID != "s1" {
 		t.Errorf("view after the hook has sessions %+v, want s1", v.Sessions)
+	}
+}
+
+// subscribedState is a tracker that runs afterSubscribe between a stream's
+// subscription and whatever the stream does next.
+type subscribedState struct {
+	*tracker.Tracker
+	afterSubscribe func()
+}
+
+func (s subscribedState) Subscribe() (<-chan tracker.View, func()) {
+	views, unsubscribe := s.Tracker.Subscribe()
+	s.afterSubscribe()
+	return views, unsubscribe
+}
+
+// The tracker publishes the first of two quick changes at once and holds the
+// second back, so the view waiting for the stream is older than the tracker's
+// state.
+func TestSSE_ShowsNoSessionGoingBackwards(t *testing.T) {
+	ts, port := unstartedServer(t)
+	clock := clocktest.New(t0)
+	tr := tracker.New(clock.Now, tracker.Config{Ticker: clock}, nil)
+	t.Cleanup(tr.Close)
+	state := subscribedState{Tracker: tr, afterSubscribe: func() {
+		for _, name := range []string{"SessionStart", "UserPromptSubmit"} {
+			tr.Apply(domain.Hook{At: t0, Dir: "/home/dev/.claude", Session: "s1", Name: name})
+		}
+	}}
+	srv := server.New(server.Deps{State: state, Token: testToken, Port: port, Static: testFiles, Version: testVersion})
+	ts.Config.Handler = srv.Handler()
+	ts.Start()
+
+	s := openStream(t, ts)
+	var seen []domain.State
+	see := func() {
+		t.Helper()
+		v := decodeView(t, s.nextView(t))
+		if len(v.Sessions) != 1 {
+			t.Fatalf("a view has sessions %+v, want s1 alone", v.Sessions)
+		}
+		seen = append(seen, v.Sessions[0].State)
+	}
+	for !slices.Contains(seen, domain.StateStarting) {
+		see()
+	}
+	clock.Advance(250 * time.Millisecond)
+	see()
+
+	if want := []domain.State{domain.StateStarting, domain.StateWorking}; !slices.Equal(seen, want) {
+		t.Errorf("the stream showed the session %v, want %v", seen, want)
 	}
 }
 
@@ -731,14 +786,14 @@ func TestSSE_WarnsOncePerProcessWhenStreamWritesHaveNoDeadline(t *testing.T) {
 
 	for _, logs := range []*logRecorder{first, second, first} {
 		h := newHarness(t, withLog(logs))
-		// A request that has already ended still gets the snapshot, and
-		// then the stream ends at once.
+		// The stream of a request that has already ended still writes the
+		// server's version, and then ends at once.
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 		rec := httptest.NewRecorder()
 		h.handler.ServeHTTP(rec, cookieRequest("/api/events").WithContext(ctx))
-		if !strings.HasPrefix(rec.Body.String(), serverEvent+"event: view\n") {
-			t.Fatalf("stream = %q, want the snapshot", rec.Body.String())
+		if !strings.HasPrefix(rec.Body.String(), serverEvent) {
+			t.Fatalf("stream = %q, want the server's version", rec.Body.String())
 		}
 	}
 

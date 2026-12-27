@@ -156,7 +156,7 @@ func TestTracker_ALookupThatHangsHoldsNothingUp(t *testing.T) {
 		if tracker.Locked(h.tr) {
 			t.Fatal("the tracker is locked while it looks a folder up")
 		}
-		views, unsubscribe := h.tr.Subscribe()
+		views, unsubscribe := h.subscribe()
 		defer unsubscribe()
 		h.clock.Set(at(10))
 
@@ -222,7 +222,7 @@ func TestTracker_AnAnswerForASessionThatHasGoneChangesNothing(t *testing.T) {
 			t.Fatalf("sessions %v a day after the end, want none", got)
 		}
 
-		views, unsubscribe := h.tr.Subscribe()
+		views, unsubscribe := h.subscribe()
 		defer unsubscribe()
 		lookups.answer(shortcut, harborAPI)
 		assertNoView(t, views)
@@ -520,7 +520,7 @@ func TestTracker_AnAnswerIsPublishedWhenItChangesTheView(t *testing.T) {
 		h, lookups := newLookupHarness(t)
 		h.tr.Apply(inFolder(statusLine(0, s1), dirA, shortcut))
 		synctest.Wait()
-		views, unsubscribe := h.tr.Subscribe()
+		views, unsubscribe := h.subscribe()
 		defer unsubscribe()
 
 		h.clock.Set(at(1))
@@ -550,7 +550,7 @@ func TestTracker_AnAnswerThatChangesOnlyThePatternIsPublished(t *testing.T) {
 		h, lookups := newLookupHarness(t, projectmap.Entry{Path: shortcut, Pattern: shortcut, Account: dirA})
 		h.tr.Apply(inFolder(statusLine(0, s1), dirA, shortcut))
 		h.assertAssigned("before the answer", s1, assignment{account: "Main", by: shortcut})
-		views, unsubscribe := h.tr.Subscribe()
+		views, unsubscribe := h.subscribe()
 		defer unsubscribe()
 
 		h.clock.Set(at(1))
