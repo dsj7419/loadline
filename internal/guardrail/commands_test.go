@@ -102,7 +102,8 @@ func runProblems(files map[string]*ast.File, taint map[string]bool) []string {
 	ast.Inspect(run.Body, func(n ast.Node) bool {
 		if branch, ok := n.(*ast.BranchStmt); ok && (branch.Tok == token.FALLTHROUGH || branch.Tok == token.GOTO) {
 			problems = append(problems, fmt.Sprintf(
-				"Run has a %s, which can lead from another command's case to one that starts or sets up an account: end the case in a return", branch.Tok))
+				"Run has a %s. One can lead from another command's case to one that starts or sets up an account, so Run may have none: "+
+					"return from the case, or move the code that needs it to a function of its own", branch.Tok))
 		}
 		return true
 	})

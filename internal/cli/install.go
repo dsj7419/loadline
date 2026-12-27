@@ -69,7 +69,7 @@ func runInstall(ctx context.Context, args []string, stdio console.IO, platform c
 		noteAside(out, stdio, paths.DataDir)
 		return out.Exit(stdio, console.ExitOK)
 	case proceed:
-		if err := plan.applyInstall(ctx, out, platform); err != nil {
+		if err := plan.apply(ctx, out, platform); err != nil {
 			return console.Fail(stdio, err)
 		}
 	}
@@ -160,9 +160,9 @@ func planInstall(ctx context.Context, platform config.Platform, paths config.Pat
 	return &installPlan{src: src, paths: paths, port: cfg.Port, opts: opts, binary: binary, edits: edits}, nil
 }
 
-// applyInstall puts the binary and the settings in place, and the real token
-// in p.opts, which the hand-over needs.
-func (p *installPlan) applyInstall(ctx context.Context, out *console.Printer, platform config.Platform) error {
+// apply puts the binary and the settings in place, and the real token in
+// p.opts, which the hand-over needs.
+func (p *installPlan) apply(ctx context.Context, out *console.Printer, platform config.Platform) error {
 	// Ctrl+C ends the context alone, not the prompt that still takes an
 	// answer.
 	if ctx.Err() != nil {
