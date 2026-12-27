@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"runtime"
 	"strings"
-	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
@@ -16,10 +15,9 @@ import (
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
-// serverHealthTimeout bounds each check that a server answers, off the
-// hooks' hot path: a server on a busy computer, or one shutting down or
-// starting, may take longer than a hook can wait. Tests replace it.
-var serverHealthTimeout = 2 * time.Second
+// serverHealthTimeout bounds each check of a command that a server answers.
+// Tests replace it.
+var serverHealthTimeout = forward.PatientTimeout
 
 // serverHTTP sends the requests of status and open. Nil means forward's own
 // client. Tests replace it.

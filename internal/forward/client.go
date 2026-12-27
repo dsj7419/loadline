@@ -35,6 +35,12 @@ const (
 	defaultHealthTimeout = 150 * time.Millisecond
 )
 
+// PatientTimeout is the HealthTimeout of a caller that no session waits on: a
+// command, or a server that finds its port taken. A server on a busy computer,
+// or one that is starting or stopping, may take longer to answer than a hook
+// can wait.
+const PatientTimeout = 2 * time.Second
+
 // direct is the HTTP client used when a Client names none. It never goes
 // through a proxy, so the token and the events stay on the loopback
 // interface whatever HTTP_PROXY says, and it follows no redirect, which
@@ -60,7 +66,7 @@ type Client struct {
 	// and follows no redirect.
 	HTTP *http.Client
 	// HealthTimeout bounds Healthy. Zero means 150 ms, which the hook and
-	// tap hot path can afford; a caller off it may give a busy server longer.
+	// tap hot path can afford; a caller off it uses PatientTimeout.
 	HealthTimeout time.Duration
 }
 
