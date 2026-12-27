@@ -127,6 +127,29 @@ func TestInstall_RemakesASpoolOthersCouldWriteToAndReportsTheDroppedEvents(t *te
 	assertOnlyTheUser(t, spool)
 }
 
+// Install goes through the data directory by name, so it has made the spool
+// anew before it comes to a folder in the token's place, which it refuses
+// since it may not list it.
+func TestInstall_ReportsTheDroppedEventsWhenItThenRefusesTheDataDir(t *testing.T) {
+	home := sharedHome(t)
+	writeAll(t, map[string]string{filepath.Join(home, "spool", "1-0000000a.json"): `{}`})
+	folder := filepath.Join(home, "token")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	keepFromTheUser(t, folder)
+
+	got := run(t, "install", "--config-dir", t.TempDir(), "--yes")
+
+	if refusal := "loadline: " + folder + " lets other users of the computer write to it"; got.code != 1 || !strings.HasPrefix(got.stderr, refusal) {
+		t.Errorf("install = %d, stderr %q; want 1 and %q", got.code, got.stderr, refusal)
+	}
+	want := "Note: other users of the computer could write to the spool, so it was made anew and 1 waiting hook event was dropped.\n"
+	if got.stdout != want {
+		t.Errorf("install stdout:\n%s\nwant only %q", got.stdout, want)
+	}
+}
+
 // The doctor tells a user whose data directory admits others to install
 // again, which must then fix it even with nothing else to change.
 func TestInstall_WithNothingElseToChangeMakesTheDataDirPrivate(t *testing.T) {
