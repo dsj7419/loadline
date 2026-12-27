@@ -39,8 +39,8 @@ type StateSink interface {
 	Apply(domain.Event)
 	RecordAPI(domain.APIRequest)
 	Snapshot() tracker.View
-	// Subscribe delivers the views published after the call; the function it
-	// returns ends the subscription.
+	// Subscribe delivers the current view and then, each time, the latest one
+	// published since; the function it returns ends the subscription.
 	Subscribe() (<-chan tracker.View, func())
 }
 

@@ -47,11 +47,11 @@ type publisher struct {
 	closed                 bool
 }
 
-// Subscribe returns a channel that receives each view published after the
-// call, and a function that ends the subscription and closes the channel.
-// The channel holds one view: a subscriber that falls behind finds only the
-// latest, and never holds up the tracker. To miss nothing, subscribe first
-// and then take a Snapshot. After Close, the channel is closed at once.
+// Subscribe returns a channel that receives the current view and then each
+// one published, none older than the one before it, and a function that ends
+// the subscription and closes the channel. The channel holds one view: a
+// subscriber that falls behind finds only the latest, and never holds up the
+// tracker. After Close, the channel is closed at once.
 func (t *Tracker) Subscribe() (<-chan View, func()) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -60,6 +60,7 @@ func (t *Tracker) Subscribe() (<-chan View, func()) {
 		close(ch)
 		return ch, func() {}
 	}
+	ch <- t.buildView(t.now())
 	t.pub.subscribers[ch] = struct{}{}
 
 	var once sync.Once
