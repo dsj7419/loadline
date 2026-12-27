@@ -1,6 +1,8 @@
 package datadir_test
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,5 +24,26 @@ func TestSecureIfPresent_LeavesAMissingDirectoryAlone(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("SecureIfPresent made %s; want it left alone", dir)
+	}
+}
+
+// assertSecureLetsRead checks that the user is kept from path, a file in a data
+// directory, that SecureLetsRead says want of it, and that Secure then does as
+// it says.
+func assertSecureLetsRead(t *testing.T, path string, want bool) {
+	t.Helper()
+	if _, err := os.ReadFile(path); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("read %s: %v, want the user kept out; the test proves nothing", path, err)
+	}
+
+	says := datadir.SecureLetsRead(path)
+
+	dir := filepath.Dir(path)
+	if err := secured(dir, filepath.Dir(dir)); err != nil {
+		t.Fatalf("Secure: %v", err)
+	}
+	_, err := os.ReadFile(path)
+	if lets := err == nil; says != want || lets != want {
+		t.Errorf("SecureLetsRead = %t, and after Secure reading gives %v; want %t of both", says, err, want)
 	}
 }
