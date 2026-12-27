@@ -3,10 +3,14 @@
 package config_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/pathtest"
+	"github.com/dsj7419/loadline/internal/token"
 )
 
 func TestDefaultPaths_Windows(t *testing.T) {
@@ -48,5 +52,45 @@ func TestDefaultPaths_WindowsNeedsAppDataVariables(t *testing.T) {
 				t.Errorf("DefaultPaths succeeded with %s unset", missing)
 			}
 		})
+	}
+}
+
+// Windows takes a blank at the end of a path for part of the name only when the
+// path begins with \\?\.
+func TestDefaultPaths_WindowsTokenIsInTheFolderThatIsChecked(t *testing.T) {
+	top := pathtest.PrivateTop(t)
+	home := filepath.Join(top, "loadline-home")
+	beside := `\\?\` + home + " "
+	if err := os.Mkdir(beside, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(beside+`\note.txt`, []byte("someone's own"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LOADLINE_HOME", home+" ")
+
+	paths, err := config.DefaultPaths()
+	if err != nil {
+		t.Fatalf("DefaultPaths: %v", err)
+	}
+	if _, err := token.Ensure(paths.TokenFile); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+
+	if problem, err := datadir.Check(paths.DataDir, top); problem != "" || err != nil {
+		t.Errorf("Check = %q, %v; want the data directory in order", problem, err)
+	}
+	if _, err := token.Read(filepath.Join(home, "token")); err != nil {
+		t.Errorf("the folder that was checked has no token: %v", err)
+	}
+	held, err := os.ReadDir(beside)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(held) != 1 || held[0].Name() != "note.txt" {
+		t.Errorf("the folder beside it holds %v, want note.txt alone", held)
+	}
+	if note, err := os.ReadFile(beside + `\note.txt`); err != nil || string(note) != "someone's own" {
+		t.Errorf("note.txt holds %q, %v; want it untouched", note, err)
 	}
 }

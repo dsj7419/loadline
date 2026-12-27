@@ -91,7 +91,7 @@ func settingsFiles(dirs []string) ([]string, error) {
 	files := make([]string, 0, len(dirs))
 	seen := map[string]bool{}
 	for _, dir := range dirs {
-		abs, err := filepath.Abs(dir)
+		abs, err := config.AbsDir(dir)
 		if err != nil {
 			return nil, fmt.Errorf("resolve config dir %s: %w", dir, err)
 		}

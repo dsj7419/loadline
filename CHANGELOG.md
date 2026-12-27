@@ -325,6 +325,10 @@ All notable changes to Loadline are recorded here. The format follows
 
 ### Security
 
+- On Windows, when `LOADLINE_HOME` ended in a blank, for instance, Loadline checked one folder and
+  put its files into another. When `--config-dir` ended in a blank and a separator, it checked one
+  folder and looked for `settings.json` in another. Now both are the folder without the blank. A
+  data directory in the other one stays there and is no longer used.
 - Loadline is built with Go 1.27.5, which fixes two faults in Go's `net/http`, GO-2026-7051 and
   GO-2026-7052. The hooks, the status line and the commands use that package to reach the server.
   (#105)

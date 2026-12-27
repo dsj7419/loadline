@@ -57,8 +57,11 @@ func DefaultPaths() (Paths, error) {
 		if !filepath.IsAbs(home) {
 			return Paths{}, fmt.Errorf("%s must be an absolute path, got %q", homeEnv, home)
 		}
-		home = filepath.Clean(home)
-		return layout(home, home), nil
+		dir, err := AbsDir(home)
+		if err != nil {
+			return Paths{}, fmt.Errorf("resolve %s %q: %w", homeEnv, home, err)
+		}
+		return layout(dir, dir), nil
 	}
 
 	dataDir, configDir, err := platformDirs()
@@ -83,8 +86,9 @@ func layout(dataDir, configDir string) Paths {
 // ResolveConfigDir turns the value of CLAUDE_CONFIG_DIR into the key that
 // identifies an account. An empty value means Claude Code's default,
 // <home>/.claude. Like Claude Code, it does not expand "~", so a relative
-// value resolves against the working directory. pathkey.Key makes the key, so
-// that every spelling of one directory maps to the same one.
+// value resolves against the working directory. pathkey.Key makes the key of
+// the path that AbsDir returns, without a look at the disk: a link to the
+// directory, its 8.3 name and its path after \\?\ each have a key of their own.
 func ResolveConfigDir(envValue, home string) domain.ConfigDir {
 	return domain.ConfigDir(pathkey.Key(absConfigDir(envValue, home)))
 }
@@ -119,26 +123,33 @@ func folderID(path string) (fsperm.FileID, error) {
 	return entry.ID, err
 }
 
-// absConfigDir returns dir absolute and clean, or <home>/.claude when dir is
-// empty. What it returns it leaves as it is when given it again.
+// absConfigDir returns dir as AbsDir does, or <home>/.claude when dir is empty.
 func absConfigDir(dir, home string) string {
 	if dir == "" {
 		dir = filepath.Join(home, ".claude")
 	}
-	abs, err := filepath.Abs(dir)
+	abs, err := AbsDir(dir)
 	if err != nil {
 		// The working directory is gone. The relative path still keys the
 		// account consistently within this process.
 		return filepath.Clean(dir)
 	}
+	return abs
+}
+
+// AbsDir returns dir absolute and clean, in a spelling that filepath.Abs leaves
+// as it is. On Windows a path that ends in a blank names one folder, and
+// another once a name is joined to it, so a folder that is checked and then
+// used has to go through here first.
+func AbsDir(dir string) (string, error) {
 	// Windows drops the dots and blanks at the end of a path, but not those
 	// before a slash that Abs then takes away, so they can come to the end
 	// only now. Each round drops some, until there are none.
 	for {
-		again, err := filepath.Abs(abs)
-		if err != nil || again == abs {
-			return abs
+		abs, err := filepath.Abs(dir)
+		if err != nil || abs == dir {
+			return abs, err
 		}
-		abs = again
+		dir = abs
 	}
 }
