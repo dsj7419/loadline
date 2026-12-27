@@ -114,11 +114,11 @@ func (r rotation) classifyToken(ctx context.Context, newClient, oldClient forwar
 // loadline open can start one, so it says so and settle looks again.
 func (r rotation) restart(ctx context.Context, client forward.Client) {
 	if isElevated() {
-		r.out.printf("This shell is elevated, so the server was not started again; run loadline open from a normal shell.\n")
+		r.out.Printf("This shell is elevated, so the server was not started again; run loadline open from a normal shell.\n")
 		return
 	}
 	if err := r.startInstalled(ctx, client); err != nil {
-		r.out.printf("The server did not start again: %v; run loadline open.\n", err)
+		r.out.Printf("The server did not start again: %v; run loadline open.\n", err)
 	}
 }
 

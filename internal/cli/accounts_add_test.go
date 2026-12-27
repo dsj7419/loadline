@@ -20,6 +20,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
@@ -196,7 +197,7 @@ func TestAccountsAdd_TakesNoAnswerThatIsNone(t *testing.T) {
 	for _, flags := range [][]string{nil, {"--yes"}} {
 		var stderr strings.Builder
 		args := append([]string{"accounts", "add", "b", "--purpose", "x"}, flags...)
-		code := cli.Run(t.Context(), args, cli.IO{In: strings.NewReader("y\n"), Out: failingWriter{}, Err: &stderr}, cli.SealedPlatform)
+		code := cli.Run(t.Context(), args, console.IO{In: strings.NewReader("y\n"), Out: failingWriter{}, Err: &stderr}, cli.SealedPlatform)
 		if code != 1 || !strings.Contains(stderr.String(), "write output: ") {
 			t.Errorf("without an output, add %q = %d, stderr %q; want 1 and why", flags, code, stderr.String())
 		}
@@ -842,7 +843,7 @@ func TestAccountsAdd_SaysWhatACtrlCLeavesOut(t *testing.T) {
 	defer interrupt()
 	stdout, stderr := &interruptedAt{line: "Adding 2 MCP servers with claude", interrupt: interrupt}, &bytes.Buffer{}
 
-	code := cli.Run(ctx, []string{"accounts", "add", "b", "--purpose", "x", "--yes"}, cli.IO{In: strings.NewReader(""), Out: stdout, Err: stderr}, cli.SealedPlatform)
+	code := cli.Run(ctx, []string{"accounts", "add", "b", "--purpose", "x", "--yes"}, console.IO{In: strings.NewReader(""), Out: stdout, Err: stderr}, cli.SealedPlatform)
 
 	if code != 1 {
 		t.Errorf("add = %d; want 1", code)

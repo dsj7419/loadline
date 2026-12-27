@@ -1,12 +1,10 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -16,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
@@ -59,61 +58,17 @@ func (d *configDirs) Set(dir string) error {
 	return nil
 }
 
-// newFlagSet returns the flag set of the command name, which writes its
-// errors and its usage to stderr. A command without flags is used by its name
-// alone.
-func newFlagSet(name string, stdio IO) *flag.FlagSet {
-	flags := flag.NewFlagSet(name, flag.ContinueOnError)
-	flags.SetOutput(stdio.Err)
-	flags.Usage = func() {
-		hasFlags := false
-		flags.VisitAll(func(*flag.Flag) { hasFlags = true })
-		if !hasFlags {
-			_, _ = fmt.Fprintf(stdio.Err, "Usage: loadline %s\n", name)
-			return
-		}
-		_, _ = fmt.Fprintf(stdio.Err, "Usage: loadline %s [flags]\n\n", name)
-		flags.PrintDefaults()
-	}
-	return flags
-}
-
-// parseFlags parses args, and when the command should not go on, returns
-// false with the exit code: 0 after -h, 2 for a usage error, which is
-// followed by the usage, as the flag package does for a flag it does not
-// know.
-func parseFlags(flags *flag.FlagSet, args []string) (int, bool) {
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return exitOK, false
-		}
-		return exitUsage, false
-	}
-	if flags.NArg() > 0 {
-		_, _ = fmt.Fprintf(flags.Output(), "loadline %s: unexpected argument %q\n", flags.Name(), flags.Arg(0))
-		flags.Usage()
-		return exitUsage, false
-	}
-	return exitOK, true
-}
-
-func isSet(flags *flag.FlagSet, name string) bool {
-	set := false
-	flags.Visit(func(f *flag.Flag) { set = set || f.Name == name })
-	return set
-}
-
 // checkPortFlag reports a usage error naming the command, and false, when an
 // explicit --port is not a valid port. Without --port, or with a valid one, it
 // returns true.
-func checkPortFlag(flags *flag.FlagSet, port int, stdio IO) (int, bool) {
-	if isSet(flags, "port") {
+func checkPortFlag(flags *flag.FlagSet, port int, stdio console.IO) (int, bool) {
+	if console.IsSet(flags, "port") {
 		if err := config.ValidatePort(port); err != nil {
 			_, _ = fmt.Fprintf(stdio.Err, "loadline %s: --port: %v\n", flags.Name(), err)
-			return exitUsage, false
+			return console.ExitUsage, false
 		}
 	}
-	return exitOK, true
+	return console.ExitOK, true
 }
 
 func isFile(path string) bool {
@@ -208,7 +163,7 @@ func planEdits(ctx context.Context, files []string, plan planner) ([]settingsEdi
 		case errors.Is(err, fs.ErrNotExist):
 			original = nil
 		case errors.Is(err, jsonedit.ErrInterrupted):
-			return nil, fmt.Errorf("%w, so %s", err, runAgain)
+			return nil, fmt.Errorf("%w, so %s", err, console.RunAgain)
 		case err != nil:
 			return nil, err
 		}
@@ -235,7 +190,7 @@ type reviewOptions struct {
 // them. When the command should stop instead, because there is nothing to
 // change, the run is dry or the user declines, it returns false with the
 // exit code.
-func review(out *printer, stdio IO, edits []settingsEdit, o reviewOptions) (int, bool) {
+func review(out *console.Printer, stdio console.IO, edits []settingsEdit, o reviewOptions) (int, bool) {
 	showChanges(out, o.binaryPath, o.binary)
 	for _, e := range edits {
 		show(out, e)
@@ -245,28 +200,28 @@ func review(out *printer, stdio IO, edits []settingsEdit, o reviewOptions) (int,
 	}
 
 	switch {
-	case out.err() != nil:
+	case out.Err() != nil:
 		// Nobody saw the changes, so they must not be made.
-		return out.exit(stdio, exitFailure), false
+		return out.Exit(stdio, console.ExitFailure), false
 	case upToDate(o.binary, edits):
-		out.printf("%s\n", o.nothingToDo)
-		return out.exit(stdio, exitOK), false
+		out.Printf("%s\n", o.nothingToDo)
+		return out.Exit(stdio, console.ExitOK), false
 	case o.dryRun:
-		out.printf("Dry run: nothing was written.\n")
-		return out.exit(stdio, exitOK), false
+		out.Printf("Dry run: nothing was written.\n")
+		return out.Exit(stdio, console.ExitOK), false
 	case o.yes:
-		return exitOK, true
+		return console.ExitOK, true
 	}
 
-	yes, err := confirm(out, stdio.In, "Apply these changes?")
+	yes, err := console.Confirm(out, stdio.In, "Apply these changes?")
 	if err != nil {
-		return fail(stdio, err), false
+		return console.Fail(stdio, err), false
 	}
 	if !yes {
-		out.printf("Nothing was changed.\n")
-		return out.exit(stdio, exitFailure), false
+		out.Printf("Nothing was changed.\n")
+		return out.Exit(stdio, console.ExitFailure), false
 	}
-	return exitOK, true
+	return console.ExitOK, true
 }
 
 // upToDate reports whether neither the binary nor any settings file needs a
@@ -277,46 +232,26 @@ func upToDate(binary []install.Change, edits []settingsEdit) bool {
 
 // show prints an edit's changes as a list and as a unified diff, with the
 // ingest token masked.
-func show(out *printer, e settingsEdit) {
+func show(out *console.Printer, e settingsEdit) {
 	if len(e.changes) == 0 {
 		return
 	}
 	showChanges(out, e.path, e.changes)
-	out.printf("%s", jsonedit.Diff(e.path, install.MaskToken(e.original), install.MaskToken(e.out)))
+	out.Printf("%s", jsonedit.Diff(e.path, install.MaskToken(e.original), install.MaskToken(e.out)))
 }
 
 // showChanges prints changes as a list under header.
-func showChanges(out *printer, header string, changes []install.Change) {
+func showChanges(out *console.Printer, header string, changes []install.Change) {
 	if len(changes) == 0 {
 		return
 	}
-	out.printf("%s\n", header)
+	out.Printf("%s\n", header)
 	list := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	for _, c := range changes {
 		_, _ = fmt.Fprintf(list, "  %s\t%s\t%s\n", c.Action, c.Path, install.MaskToken([]byte(c.Detail)))
 	}
 	_ = list.Flush()
 }
-
-// confirm asks question and reports whether the answer was y or yes.
-func confirm(out *printer, in io.Reader, question string) (bool, error) {
-	out.printf("%s [y/N] ", question)
-	if err := out.err(); err != nil {
-		return false, fmt.Errorf("write output: %w", err)
-	}
-	line, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
-		return false, fmt.Errorf("read the answer: %w", err)
-	}
-	if !strings.HasSuffix(line, "\n") {
-		out.printf("\n")
-	}
-	answer := strings.TrimSpace(line)
-	return strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes"), nil
-}
-
-// runAgain is what to do about a command that was interrupted.
-const runAgain = "run the command again"
 
 // ifInterrupted is what a command that is interrupted among its edits says,
 // besides which files are changed and which are not.
@@ -330,7 +265,7 @@ type ifInterrupted struct {
 // writeEdits applies each edit that changes its file and says where the
 // backup went. It begins none once ctx has ended, and then its error says
 // which files are changed and which are not, with what says adds.
-func writeEdits(ctx context.Context, out *printer, edits []settingsEdit, says ifInterrupted) error {
+func writeEdits(ctx context.Context, out *console.Printer, edits []settingsEdit, says ifInterrupted) error {
 	var left, changed []string
 	for _, e := range edits {
 		if e.pending() {
@@ -366,48 +301,10 @@ func writeEdits(ctx context.Context, out *printer, edits []settingsEdit, says if
 		}
 		left, changed = left[1:], append(changed, e.path)
 		if backup == "" {
-			out.printf("Created %s\n", e.path)
+			out.Printf("Created %s\n", e.path)
 		} else {
-			out.printf("Updated %s (backup: %s)\n", e.path, backup)
+			out.Printf("Updated %s (backup: %s)\n", e.path, backup)
 		}
 	}
 	return nil
-}
-
-// printer writes to w and keeps the first error, so a command can print
-// freely and check once.
-type printer struct {
-	w       io.Writer
-	failure error
-}
-
-func newPrinter(w io.Writer) *printer { return &printer{w: w} }
-
-func (p *printer) Write(b []byte) (int, error) {
-	if p.failure != nil {
-		return 0, p.failure
-	}
-	n, err := p.w.Write(b)
-	p.failure = err
-	return n, err
-}
-
-// err returns the first error of a write, or nil.
-func (p *printer) err() error { return p.failure }
-
-func (p *printer) printf(format string, args ...any) {
-	_, _ = fmt.Fprintf(p, format, args...)
-}
-
-// exit returns code, or a failure when output could not be written.
-func (p *printer) exit(stdio IO, code int) int {
-	if p.failure != nil {
-		return fail(stdio, fmt.Errorf("write output: %w", p.failure))
-	}
-	return code
-}
-
-func fail(stdio IO, err error) int {
-	_, _ = fmt.Fprintf(stdio.Err, "loadline: %v\n", err)
-	return exitFailure
 }

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -142,7 +143,7 @@ func TestServe_StoppedBeforeItOpensTheHistoryWarnsOfNothing(t *testing.T) {
 	ctx := stopBeforeHistory(t)
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Serve(ctx, f.options(), cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	code := cli.Serve(ctx, f.options(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 
 	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
@@ -164,7 +165,7 @@ func TestServe_StoppedAsItsDatabaseCannotBeOpenedStillWarns(t *testing.T) {
 	ctx := stopBeforeHistory(t)
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Serve(ctx, f.options(), cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	code := cli.Serve(ctx, f.options(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 
 	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())

@@ -16,6 +16,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/filetest"
 )
@@ -55,7 +56,7 @@ func runWithInput(t *testing.T, stdin string, args ...string) result {
 	t.Helper()
 
 	var stdout, stderr bytes.Buffer
-	code := cli.Run(context.Background(), args, cli.IO{
+	code := cli.Run(context.Background(), args, console.IO{
 		In:  strings.NewReader(stdin),
 		Out: &stdout,
 		Err: &stderr,
@@ -380,7 +381,7 @@ func TestInstall_RefusesWhenSettingsChangeDuringThePrompt(t *testing.T) {
 	const edited = `{"model": "sonnet"}`
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Run(context.Background(), []string{"install", "--config-dir", dir}, cli.IO{
+	code := cli.Run(context.Background(), []string{"install", "--config-dir", dir}, console.IO{
 		In:  &editingAnswer{path: filepath.Join(dir, "settings.json"), settings: edited},
 		Out: &stdout,
 		Err: &stderr,
@@ -675,7 +676,7 @@ func TestUninstall_OutputWriteErrorIsReportedOnce(t *testing.T) {
 
 	var stderr bytes.Buffer
 	code := cli.Run(context.Background(), []string{"uninstall", "--config-dir", dir, "--yes"},
-		cli.IO{In: strings.NewReader(""), Out: failingWriter{}, Err: &stderr}, cli.SealedPlatform)
+		console.IO{In: strings.NewReader(""), Out: failingWriter{}, Err: &stderr}, cli.SealedPlatform)
 
 	if code != 1 {
 		t.Errorf("exit code = %d, want 1 when the output cannot be written", code)

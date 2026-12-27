@@ -15,6 +15,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/install"
 )
 
@@ -33,10 +34,10 @@ func refuseIfAnotherInstalled(dataDir string, report accountReport) (int, bool) 
 		return report.endsWith(err), false
 	}
 	if !another {
-		return exitOK, true
+		return console.ExitOK, true
 	}
 	_, _ = fmt.Fprint(report.stdio.Err, installedIsAnotherProgram)
-	return exitFailure, false
+	return console.ExitFailure, false
 }
 
 // installedIsAnother reports whether the installed binary differs from the one
@@ -68,7 +69,7 @@ type addFlags struct {
 //
 // The folder is ready before the config names it, and claude is run last: it
 // would make a folder that is not there.
-func runAccountsAdd(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
+func runAccountsAdd(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	flags := addFlags{changeFlags: newChangeFlags("add", stdio)}
 	flags.purpose = flags.String("purpose", "", "what the account is for, a `text` of up to 40 characters; a new account needs one")
 	flags.label = flags.String("label", "", "the `name` that config.json and the dashboard give the account (default NAME with a capital)")
@@ -112,7 +113,7 @@ func runAccountsAdd(ctx context.Context, args []string, stdio IO, platform confi
 		return report.endsWith(err)
 	}
 	if !ok {
-		return report.exit(exitFailure)
+		return report.exit(console.ExitFailure)
 	}
 	if !*flags.noMCP {
 		addition.mcp = planMCPCopy(ctx, m, layout)
@@ -145,7 +146,7 @@ func (f addFlags) entry(m accountMap, layout accountsetup.Layout, report account
 		Purpose:   cmp.Or(strings.TrimSpace(*f.purpose), recorded.Purpose),
 	}
 	for _, given := range []struct{ name, value string }{{"label", *f.label}, {"purpose", *f.purpose}} {
-		if isSet(f.FlagSet, given.name) && strings.TrimSpace(given.value) == "" {
+		if console.IsSet(f.FlagSet, given.name) && strings.TrimSpace(given.value) == "" {
 			return none, f.misused(errors.New("--" + given.name + " must not be empty")), false
 		}
 	}
@@ -156,7 +157,7 @@ func (f addFlags) entry(m accountMap, layout accountsetup.Layout, report account
 	if _, _, err := config.AddAccount(nil, entry, m.home); err != nil && !errors.Is(err, config.ErrDefaultAccount) {
 		return none, f.misused(err), false
 	}
-	return entry, exitOK, true
+	return entry, console.ExitOK, true
 }
 
 // accountAddition is what accounts add is about to do.
@@ -182,7 +183,7 @@ func planAccountAddition(m accountMap, layout accountsetup.Layout, entry config.
 	}
 	if len(a.setup.Conflicts) > 0 {
 		report.conflicts(a.setup.Conflicts)
-		report.out.printf(unchangedLine)
+		report.out.Printf(unchangedLine)
 		return a, false, nil
 	}
 	a.edited, a.change, err = config.AddAccount(m.content, entry, m.home)
@@ -227,11 +228,11 @@ func (a accountAddition) carryOut(ctx context.Context, report accountReport, dry
 		return report.exit(a.mcp.exitCode())
 	}
 	if hadFolder && (changesFolder(a.setup.Steps, a.layout) || len(a.mcp.steps) > 0) {
-		report.out.printf(closeSessionsLine)
+		report.out.Printf(closeSessionsLine)
 	}
 	if dryRun {
-		report.out.printf(dryRunLine)
-		return report.exit(exitOK)
+		report.out.Printf(dryRunLine)
+		return report.exit(console.ExitOK)
 	}
 	if code, ok := report.agreed(ctx, "Apply these changes?", yes); !ok {
 		return code
@@ -280,7 +281,7 @@ func (a accountAddition) apply(ctx context.Context, report accountReport, isNew 
 	code := a.mcp.carryOut(ctx, report, a.accounts, a.layout)
 	report.line("%s", a.ready(isNew))
 	if a.change != config.AccountUnchanged {
-		report.out.printf(configReadLine)
+		report.out.Printf(configReadLine)
 	}
 	return report.exit(code)
 }

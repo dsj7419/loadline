@@ -19,6 +19,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -256,8 +257,8 @@ func TestServe_TakesNoEventUntilTheHistoryIsRestored(t *testing.T) {
 	}
 
 	cancel()
-	if code := <-done; code != exitOK {
-		t.Errorf("run = %d, want %d", code, exitOK)
+	if code := <-done; code != console.ExitOK {
+		t.Errorf("run = %d, want %d", code, console.ExitOK)
 	}
 	db, err := store.Open(t.Context(), paths.DBFile)
 	if err != nil {
@@ -471,8 +472,8 @@ func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(fo
 	}
 	s.history.db = load
 
-	if code := s.run(ctx, listener); code != exitOK {
-		t.Errorf("run = %d, want %d", code, exitOK)
+	if code := s.run(ctx, listener); code != console.ExitOK {
+		t.Errorf("run = %d, want %d", code, console.ExitOK)
 	}
 	outcome.log = logged.String()
 	return outcome

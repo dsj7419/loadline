@@ -19,6 +19,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -543,7 +544,7 @@ func tapThroughCLI(t *testing.T, input string, args ...string) (code int, stdout
 	srv = f.serve()
 	writeConfig(t, filepath.Join(home, "config.json"), f.cfg.Port)
 	var out, errOut bytes.Buffer
-	code = cli.Run(context.Background(), append([]string{"tap"}, args...), cli.IO{
+	code = cli.Run(context.Background(), append([]string{"tap"}, args...), console.IO{
 		In: strings.NewReader(input), Out: &out, Err: &errOut,
 	}, cli.SealedPlatform)
 	return code, out.String(), errOut.String(), srv
@@ -651,7 +652,7 @@ func TestTap_BadOptionsStillPassTheInputThrough(t *testing.T) {
 func TestTap_Help(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Run(context.Background(), []string{"tap", "--help"}, cli.IO{
+	code := cli.Run(context.Background(), []string{"tap", "--help"}, console.IO{
 		In: failingReader{t}, Out: &stdout, Err: &stderr,
 	}, cli.SealedPlatform)
 

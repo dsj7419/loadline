@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -81,7 +82,7 @@ type handoverOptions struct {
 // A server whose process Windows will not let be watched counts as stopped
 // once it is silent: the new server's wait for the lock on the history
 // covers whatever it still writes.
-func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld bool, err error) {
+func handOver(ctx context.Context, out *console.Printer, o handoverOptions) (stoppedOld bool, err error) {
 	client := forward.Client{BaseURL: wire.BaseURL(o.port), Token: o.token, HealthTimeout: serverHealthTimeout}
 	// Asked before anything stops: once it has stopped, a server says nothing,
 	// and once the old one has, a program that keeps the new one from the port
@@ -108,7 +109,7 @@ func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld 
 		return false, interruptedError(o, port)
 	}
 	if o.elevated {
-		out.printf("Stopped the old server; run loadline open from a normal shell to start the new one.\n")
+		out.Printf("Stopped the old server; run loadline open from a normal shell to start the new one.\n")
 		return true, nil
 	}
 	// A session's hook or status line may have started the next server the
@@ -127,21 +128,21 @@ func handOver(ctx context.Context, out *printer, o handoverOptions) (stoppedOld 
 		return true, fmt.Errorf("the old server stopped, but a demo now has port %d, so no server can start there; "+
 			"run loadline stop, and a running session starts the server", o.port)
 	case next.Version != Version:
-		out.printf("Stopped the old server, but the server that now answers on port %d runs %s, not %s; "+
+		out.Printf("Stopped the old server, but the server that now answers on port %d runs %s, not %s; "+
 			"run loadline stop, and a running session starts the new one; then reload an open dashboard.\n", o.port, forward.ShownVersion(next.Version), Version)
 		return true, nil
 	}
 	switch {
 	case target.port != o.port:
-		out.printf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", target.port, o.port)
+		out.Printf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", target.port, o.port)
 	case old.Demo:
-		out.printf("Stopped the demo on port %d and started the Loadline server on %s; run loadline open to see its dashboard.\n", o.port, Version)
+		out.Printf("Stopped the demo on port %d and started the Loadline server on %s; run loadline open to see its dashboard.\n", o.port, Version)
 	// A page never reloads itself. One left open from 0.2.0 or later says when
 	// it needs to be reloaded, but one from before that does not.
 	case o.replaced:
-		out.printf("Restarted the Loadline server on %s; reload an open dashboard.\n", Version)
+		out.Printf("Restarted the Loadline server on %s; reload an open dashboard.\n", Version)
 	default:
-		out.printf("Restarted the Loadline server on %s, in place of %s from an earlier install; reload an open dashboard.\n",
+		out.Printf("Restarted the Loadline server on %s, in place of %s from an earlier install; reload an open dashboard.\n",
 			Version, forward.ShownVersion(old.Version))
 	}
 	return true, nil
@@ -209,7 +210,7 @@ type stopTarget struct {
 // user told: it may be such a demo or another installation's, though also a
 // server from 0.1.0, or one whose file system takes no lock. So is one whose
 // version is none that Loadline could have.
-func serverToStop(ctx context.Context, out *printer, o handoverOptions, client forward.Client, configured forward.PortAnswer) (target stopTarget, found bool, err error) {
+func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, client forward.Client, configured forward.PortAnswer) (target stopTarget, found bool, err error) {
 	holder, recorded := historyAt(o.lockPath).Holder() //nolint:contextcheck // it asks for the lock without waiting
 	elsewhere := recorded && holder.Port != o.port
 	server := configured.Server
@@ -219,7 +220,7 @@ func serverToStop(ctx context.Context, out *printer, o handoverOptions, client f
 	}
 	switch {
 	case elsewhere && holder.PortGiven:
-		out.printf("Note: the Loadline server on port %d was started with serve --port, and was left running; "+
+		out.Printf("Note: the Loadline server on port %d was started with serve --port, and was left running; "+
 			"while it runs, no server starts on the configured port %d. Stop it with loadline stop --port %d to let one start there.\n",
 			holder.Port, o.port, holder.Port)
 		return stopTarget{}, false, nil
@@ -228,7 +229,7 @@ func serverToStop(ctx context.Context, out *printer, o handoverOptions, client f
 		if server.Demo {
 			taker = "a demo"
 		}
-		out.printf("Note: %s has the configured port %d, so no server can start there, and the Loadline server on port %d was left running. "+
+		out.Printf("Note: %s has the configured port %d, so no server can start there, and the Loadline server on port %d was left running. "+
 			"To move it, run loadline stop --port %d, or, if stop says that it belongs to another installation, set another port in the config, "+
 			"then run loadline install again.\n", taker, o.port, holder.Port, o.port)
 		return stopTarget{}, false, nil
@@ -252,7 +253,7 @@ func serverToStop(ctx context.Context, out *printer, o handoverOptions, client f
 	case !configured.IsLoadline || server.Demo || server.Version == Version:
 		return stopTarget{}, false, nil
 	case !recorded || !forward.VersionForm(server.Version):
-		out.printf("Note: the Loadline server on port %d runs %s, not %s, and was left running: it may be a demo, or belong to another installation. "+
+		out.Printf("Note: the Loadline server on port %d runs %s, not %s, and was left running: it may be a demo, or belong to another installation. "+
 			"To replace it, run loadline stop, which stops it or says how to end it, and a running session starts the new one; "+
 			"if stop says that it belongs to another installation, set another port in the config, then run loadline install again.\n",
 			o.port, forward.ShownVersion(server.Version), Version)
@@ -265,7 +266,7 @@ func serverToStop(ctx context.Context, out *printer, o handoverOptions, client f
 // reports whether it stopped. What the user can do about one that cannot be
 // asked, or does not take the token, it prints; what failed, it returns,
 // saying what to run.
-func stopToHandOver(ctx context.Context, out *printer, o handoverOptions, target stopTarget) (bool, error) {
+func stopToHandOver(ctx context.Context, out *console.Printer, o handoverOptions, target stopTarget) (bool, error) {
 	port := target.port
 	client := forward.Client{BaseURL: wire.BaseURL(port), Token: o.token, HealthTimeout: serverHealthTimeout}
 	if o.cannotStart != nil {
@@ -284,7 +285,7 @@ func stopToHandOver(ctx context.Context, out *printer, o handoverOptions, target
 	case serverctl.NoServer:
 		return false, silentTargetError(ctx, o, target)
 	case serverctl.CannotAsk:
-		out.printf("%s", oldServerInstruction(runtime.GOOS, port))
+		out.Printf("%s", oldServerInstruction(runtime.GOOS, port))
 		return false, nil
 	case serverctl.NotOurs:
 		noteNotOurs(out, target)
@@ -301,14 +302,14 @@ func stopToHandOver(ctx context.Context, out *printer, o handoverOptions, target
 // noteNotOurs says that target did not take the installation's token, and how
 // to go on. While it holds the history, as this installation's own does when
 // the token file was replaced, no server starts on another port either.
-func noteNotOurs(out *printer, target stopTarget) {
-	out.printf("Note: %v.\n", leftRunningError(target.port))
+func noteNotOurs(out *console.Printer, target stopTarget) {
+	out.Printf("Note: %v.\n", leftRunningError(target.port))
 	if target.holderPID != 0 {
-		out.printf("It holds the data directory, so no other server starts while it runs. If it is yours, end its process, %d, then run loadline install again; "+
+		out.Printf("It holds the data directory, so no other server starts while it runs. If it is yours, end its process, %d, then run loadline install again; "+
 			"a running session then starts the installed server.\n", target.holderPID)
 		return
 	}
-	out.printf("If it is yours, end its process, or else set another port in the config; then run loadline install again, " +
+	out.Printf("If it is yours, end its process, or else set another port in the config; then run loadline install again, " +
 		"and a running session starts the installed server.\n")
 }
 
@@ -328,7 +329,7 @@ func silentTargetError(ctx context.Context, o handoverOptions, target stopTarget
 // one of the binaries earlier upgrades moved aside in dataDir is still there,
 // held as the server that ran it lets go of it, it tries again, until
 // asideSettleBudget is spent.
-func removeAsideSettlingAndSay(out *printer, stdio IO, dataDir string) {
+func removeAsideSettlingAndSay(out *console.Printer, stdio console.IO, dataDir string) {
 	deadline := time.Now().Add(asideSettleBudget)
 	delay := time.Millisecond
 	var removed []string

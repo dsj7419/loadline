@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -696,7 +697,7 @@ func TestRunHook_NeverWritesStdout(t *testing.T) {
 			writeConfig(t, filepath.Join(home, "config.json"), f.cfg.Port)
 			var stdout, stderr bytes.Buffer
 
-			code := cli.Run(context.Background(), []string{"hook", "--unexpected"}, cli.IO{
+			code := cli.Run(context.Background(), []string{"hook", "--unexpected"}, console.IO{
 				In: strings.NewReader(input), Out: &stdout, Err: &stderr,
 			}, cli.SealedPlatform)
 
@@ -719,7 +720,7 @@ func TestRunHook_ExitsZeroWithoutItsDirectories(t *testing.T) {
 	t.Setenv("LOADLINE_HOME", filepath.Join("relative", "loadline"))
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Run(context.Background(), []string{"hook"}, cli.IO{
+	code := cli.Run(context.Background(), []string{"hook"}, console.IO{
 		In: strings.NewReader(hookInput(t, "Stop", 0)), Out: &stdout, Err: &stderr,
 	}, cli.SealedPlatform)
 

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -42,7 +43,7 @@ func TestTokenRotate_NamesTheFilesAWriteLeftBehind(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	r := rotation{stdio: IO{Out: &out, Err: &errOut}, out: newPrinter(&out)}
+	r := rotation{stdio: console.IO{Out: &out, Err: &errOut}, out: console.NewPrinter(&out)}
 	r.report([]fileResult{{file: settings, reason: "it could not be written: " + reason}}, nil)
 
 	stderr := errOut.String()

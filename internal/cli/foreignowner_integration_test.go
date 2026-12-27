@@ -9,6 +9,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 )
 
 // The TestIntegration_ tests check a data directory that belongs to an
@@ -58,7 +59,7 @@ func serveWhereLoadlineHomePoints(t *testing.T) (code int, stderr string) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	code = cli.Serve(ctx, f.options(), cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: &errOut})
+	code = cli.Serve(ctx, f.options(), console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &errOut})
 
 	return code, errOut.String()
 }

@@ -11,6 +11,7 @@ import (
 	"runtime"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/launch"
@@ -31,11 +32,11 @@ const restartNotice = "Claude Code sessions that are already running will show u
 // hooks start loads the config as it starts, so install changes nothing while
 // the config is one Load refuses: the old server would be gone, and none
 // would run in its place.
-func runInstall(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
-	flags := newFlagSet("install", stdio)
+func runInstall(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
+	flags := console.NewFlagSet("install", stdio)
 	edit := addEditFlags(flags)
 	port := flags.Int("port", 0, "send telemetry to the dashboard on `port` (default from the Loadline config)")
-	if code, ok := parseFlags(flags, args); !ok {
+	if code, ok := console.ParseFlags(flags, args); !ok {
 		return code
 	}
 	if code, ok := checkPortFlag(flags, *port, stdio); !ok {
@@ -44,15 +45,15 @@ func runInstall(ctx context.Context, args []string, stdio IO, platform config.Pl
 
 	paths, err := platform.Paths()
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
-	out := newPrinter(stdio.Out)
+	out := console.NewPrinter(stdio.Out)
 	if err := checkAndRepairDataDir(out, platform, paths, edit.dryRun); err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	plan, err := planInstall(ctx, platform, paths, edit.dirs, *port)
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 
 	code, proceed := review(out, stdio, plan.edits, reviewOptions{
@@ -63,14 +64,14 @@ func runInstall(ctx context.Context, args []string, stdio IO, platform config.Pl
 	// from the changes: the review neither shows nor counts them, so an
 	// install with nothing else to do neither asks nor claims to install.
 	switch {
-	case code != exitOK:
+	case code != console.ExitOK:
 		return code
 	case edit.dryRun:
 		noteAside(out, stdio, paths.DataDir)
-		return out.exit(stdio, exitOK)
+		return out.Exit(stdio, console.ExitOK)
 	case proceed:
 		if err := plan.applyInstall(ctx, out, platform); err != nil {
-			return fail(stdio, err)
+			return console.Fail(stdio, err)
 		}
 	}
 	// Even when already installed: a port change leaves nothing to write when
@@ -79,17 +80,17 @@ func runInstall(ctx context.Context, args []string, stdio IO, platform config.Pl
 	// version may still run, too.
 	err = plan.handOverAndTidy(ctx, out, stdio)
 	if proceed {
-		out.printf("%s\n", restartNotice)
+		out.Printf("%s\n", restartNotice)
 	}
 	if err != nil {
-		return out.exit(stdio, fail(stdio, err))
+		return out.Exit(stdio, console.Fail(stdio, err))
 	}
-	return out.exit(stdio, exitOK)
+	return out.Exit(stdio, console.ExitOK)
 }
 
 // checkAndRepairDataDir makes the only changes install makes before it asks.
 // A dry run only checks.
-func checkAndRepairDataDir(out *printer, platform config.Platform, paths config.Paths, dryRun bool) error {
+func checkAndRepairDataDir(out *console.Printer, platform config.Platform, paths config.Paths, dryRun bool) error {
 	// Refused before anything is shown or asked, since nothing could be
 	// installed there.
 	if err := datadir.Verify(paths.DataDir, platform.TrustFrom); err != nil {
@@ -114,7 +115,7 @@ func checkAndRepairDataDir(out *printer, platform config.Platform, paths config.
 	// only once the user has agreed.
 	note, err := datadir.SecureIfPresent(paths.DataDir, platform.TrustFrom)
 	if note != "" {
-		out.printf("%s\n", note)
+		out.Printf("%s\n", note)
 	}
 	return err
 }
@@ -162,7 +163,7 @@ func planInstall(ctx context.Context, platform config.Platform, paths config.Pat
 
 // applyInstall puts the binary and the settings in place, and the real token
 // in p.opts, which the hand-over needs.
-func (p *installPlan) applyInstall(ctx context.Context, out *printer, platform config.Platform) error {
+func (p *installPlan) applyInstall(ctx context.Context, out *console.Printer, platform config.Platform) error {
 	// Ctrl+C ends the context alone, not the prompt that still takes an
 	// answer.
 	if ctx.Err() != nil {
@@ -181,9 +182,9 @@ func (p *installPlan) applyInstall(ctx context.Context, out *printer, platform c
 	if p.opts, err = prepareInstall(p.src, p.paths, platform.TrustFrom, p.opts); err != nil {
 		return err
 	}
-	says := ifInterrupted{before: "the binary is in place", next: runAgain}
+	says := ifInterrupted{before: "the binary is in place", next: console.RunAgain}
 	if install.HasEdits(p.binary) {
-		out.printf("Installed %s\n", filepath.FromSlash(p.opts.Exe))
+		out.Printf("Installed %s\n", filepath.FromSlash(p.opts.Exe))
 		// The next run finds no binary to replace, so it takes a server that
 		// has the same version for one that runs this binary.
 		says.next += fmt.Sprintf("; if that says nothing of a server and one runs on port %d, %s", p.port, stopThenOpen(p.port, isElevated()))
@@ -206,7 +207,7 @@ func (p *installPlan) applyInstall(ctx context.Context, out *printer, platform c
 // upgrades moved aside, trying again for a while once the old server has
 // stopped. Without a token yet, no server of the installation's can be
 // running. It returns what the hand-over could not do, saying what to run.
-func (p *installPlan) handOverAndTidy(ctx context.Context, out *printer, stdio IO) error {
+func (p *installPlan) handOverAndTidy(ctx context.Context, out *console.Printer, stdio console.IO) error {
 	var stoppedOld bool
 	var err error
 	if p.opts.Token != install.TokenPlaceholder {
@@ -258,7 +259,7 @@ var (
 // dataDir that nothing runs any more, and says which went. One that still
 // runs goes on a later run, and needs no word. What fails is a warning: it
 // never fails the install.
-func removeAsideAndSay(out *printer, stdio IO, dataDir string) {
+func removeAsideAndSay(out *console.Printer, stdio console.IO, dataDir string) {
 	removed, err := removeAside(dataDir)
 	sayAsideRemoved(out, dataDir, removed)
 	warnAside(stdio, err)
@@ -266,25 +267,25 @@ func removeAsideAndSay(out *printer, stdio IO, dataDir string) {
 
 // sayAsideRemoved says which binaries earlier upgrades moved aside in
 // dataDir went.
-func sayAsideRemoved(out *printer, dataDir string, removed []string) {
+func sayAsideRemoved(out *console.Printer, dataDir string, removed []string) {
 	for _, path := range removed {
-		out.printf("Removed %s, which an earlier upgrade replaced.\n", dataDirName(dataDir, path))
+		out.Printf("Removed %s, which an earlier upgrade replaced.\n", dataDirName(dataDir, path))
 	}
 }
 
 // noteAside says, in a dry run, which binaries earlier upgrades moved aside
 // in dataDir an install would remove.
-func noteAside(out *printer, stdio IO, dataDir string) {
+func noteAside(out *console.Printer, stdio console.IO, dataDir string) {
 	found, err := asideBinaries(dataDir)
 	for _, path := range found {
-		out.printf("Note: %s, left by an earlier upgrade, goes once nothing runs it.\n", dataDirName(dataDir, path))
+		out.Printf("Note: %s, left by an earlier upgrade, goes once nothing runs it.\n", dataDirName(dataDir, path))
 	}
 	warnAside(stdio, err)
 }
 
 // warnAside reports, as a warning, what finding or removing those binaries
 // could not do.
-func warnAside(stdio IO, err error) {
+func warnAside(stdio console.IO, err error) {
 	if err != nil {
 		_, _ = fmt.Fprintf(stdio.Err, "loadline: warning: %v\n", err)
 	}

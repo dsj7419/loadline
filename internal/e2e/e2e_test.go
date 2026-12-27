@@ -24,6 +24,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
@@ -189,7 +190,9 @@ func serve(t *testing.T, o cli.ServeOptions) *machine {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	var stderr bytes.Buffer
-	go func() { done <- cli.Serve(ctx, o, cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr}) }()
+	go func() {
+		done <- cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
+	}()
 	var stopOnce sync.Once
 	stop := func() {
 		stopOnce.Do(func() {

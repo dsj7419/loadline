@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/install"
@@ -38,17 +39,17 @@ Flags:
 `
 
 // runToken runs a token subcommand. Only "rotate" exists.
-func runToken(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
+func runToken(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	if len(args) == 0 {
 		_, _ = io.WriteString(stdio.Err, tokenUsage)
-		return exitUsage
+		return console.ExitUsage
 	}
 	switch args[0] {
 	case "rotate":
 		return runTokenRotate(ctx, args[1:], stdio, platform)
 	default:
 		_, _ = fmt.Fprintf(stdio.Err, "loadline token: unknown subcommand %q\n\n%s", args[0], tokenUsage)
-		return exitUsage
+		return console.ExitUsage
 	}
 }
 
@@ -56,45 +57,45 @@ func runToken(ctx context.Context, args []string, stdio IO, platform config.Plat
 // stops the server so the server itself reads the new token behind the
 // history's lock, then starts one again. Sessions already running keep sending
 // the old token until they restart.
-func runTokenRotate(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
-	flags := newFlagSet("token rotate", stdio)
+func runTokenRotate(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
+	flags := console.NewFlagSet("token rotate", stdio)
 	var dirs configDirs
 	addConfigDirFlag(flags, &dirs, "rotate the token in")
-	if code, ok := parseFlags(flags, args); !ok {
+	if code, ok := console.ParseFlags(flags, args); !ok {
 		return code
 	}
 
 	paths, err := platform.Paths()
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	files, err := settingsFiles(dirs)
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 
-	out := newPrinter(stdio.Out)
+	out := console.NewPrinter(stdio.Out)
 	note, err := datadir.SecureIfPresent(paths.DataDir, platform.TrustFrom)
 	if note != "" {
-		out.printf("%s\n", note)
+		out.Printf("%s\n", note)
 	}
 	if err != nil {
-		return out.exit(stdio, fail(stdio, err))
+		return out.Exit(stdio, console.Fail(stdio, err))
 	}
 
 	// Read for the stop that follows; the swap reads the token again under the
 	// lock. Without one there is nothing to change.
 	oldTok, err := token.Read(paths.TokenFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return fail(stdio, errors.New("no token to change yet; run loadline install"))
+		return console.Fail(stdio, errors.New("no token to change yet; run loadline install"))
 	}
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 
 	cfg, err := loadServerConfig(platform, paths)
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	port := cfg.Port
 	client := forward.Client{BaseURL: wire.BaseURL(port), Token: oldTok, HealthTimeout: serverHealthTimeout}
@@ -102,7 +103,7 @@ func runTokenRotate(ctx context.Context, args []string, stdio IO, platform confi
 	// A server holding the data directory on another port keeps any other from
 	// starting, so the token cannot change behind the lock while it runs.
 	if err := anotherPortHolds(paths.ServerLock, port); err != nil { //nolint:contextcheck // it asks for the lock without waiting
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 
 	outcome := stopServer(ctx, client, nil)
@@ -116,8 +117,8 @@ func runTokenRotate(ctx context.Context, args []string, stdio IO, platform confi
 
 // rotation changes the token and the settings headers in one run of rotate.
 type rotation struct {
-	stdio  IO
-	out    *printer
+	stdio  console.IO
+	out    *console.Printer
 	paths  config.Paths
 	client forward.Client
 	port   int
@@ -138,7 +139,7 @@ func (r rotation) finish(ctx context.Context, stopped bool) int {
 	lock, lockErr := r.acquireLock(ctx, &stopped)
 	if lockErr != nil {
 		restart()
-		return r.out.exit(r.stdio, fail(r.stdio, lockErr))
+		return r.out.Exit(r.stdio, console.Fail(r.stdio, lockErr))
 	}
 
 	results, oldTok, newTok, swapErr := r.swap(ctx)
@@ -147,7 +148,7 @@ func (r rotation) finish(ctx context.Context, stopped bool) int {
 	}
 	if swapErr != nil {
 		restart()
-		return r.out.exit(r.stdio, fail(r.stdio, swapErr))
+		return r.out.Exit(r.stdio, console.Fail(r.stdio, swapErr))
 	}
 
 	left := r.settle(ctx, stopped, oldTok, newTok)
@@ -256,35 +257,35 @@ func writeFailureReason(err error) string {
 // non-zero, as it also does when a settings file was left behind.
 func (r rotation) report(results []fileResult, left error) int {
 	if left == nil {
-		r.out.printf("Changed the ingest token. Every dashboard sign-in made with the old one has ended: run loadline open to sign in again.\n")
+		r.out.Printf("Changed the ingest token. Every dashboard sign-in made with the old one has ended: run loadline open to sign in again.\n")
 	} else {
-		r.out.printf("Changed the ingest token.\n")
+		r.out.Printf("Changed the ingest token.\n")
 	}
 	var stuck []fileResult
 	for _, res := range results {
 		if res.changed {
-			r.out.printf("Changed the token in %s.\n", res.file)
+			r.out.Printf("Changed the token in %s.\n", res.file)
 		} else {
 			stuck = append(stuck, res)
 		}
 	}
-	r.out.printf("If you installed into other Claude Code folders, run loadline install with the same --config-dir flags, or their token counts and cost are not recorded.\n")
-	r.out.printf("Claude Code sessions already running send OpenTelemetry with the old token until they restart, so their token counts and cost are not recorded until then; " +
+	r.out.Printf("If you installed into other Claude Code folders, run loadline install with the same --config-dir flags, or their token counts and cost are not recorded.\n")
+	r.out.Printf("Claude Code sessions already running send OpenTelemetry with the old token until they restart, so their token counts and cost are not recorded until then; " +
 		"their hooks and status lines are not affected.\n")
 
-	code := exitOK
+	code := console.ExitOK
 	for _, res := range stuck {
 		_, _ = fmt.Fprintf(r.stdio.Err, "loadline: %s: %s\n", res.file, res.reason)
 	}
 	if len(stuck) > 0 {
 		_, _ = io.WriteString(r.stdio.Err, "loadline: run loadline install with the same --config-dir flags to finish\n")
-		code = exitFailure
+		code = console.ExitFailure
 	}
 	if left != nil {
 		_, _ = fmt.Fprintf(r.stdio.Err, "loadline: %v\n", left)
-		code = exitFailure
+		code = console.ExitFailure
 	}
-	return r.out.exit(r.stdio, code)
+	return r.out.Exit(r.stdio, code)
 }
 
 // anotherPortHolds returns the error to show when a live server holds the data

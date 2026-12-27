@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/console"
 )
 
 // accessDeniedListenError is the error net.Listen returns when the system
@@ -33,10 +35,10 @@ func TestListenRefusal_AccessDeniedNamesThePortAndSuggestsAnother(t *testing.T) 
 			if refusal == nil {
 				t.Fatal("listenRefusal = nil, want the port refused")
 			}
-			code := fail(IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, refusal)
+			code := console.Fail(console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, refusal)
 
 			want := "loadline: port 18290 is not open to this program; pass --port to use another\n"
-			if code != exitFailure || stderr.String() != want || stdout.Len() != 0 {
+			if code != console.ExitFailure || stderr.String() != want || stdout.Len() != 0 {
 				t.Errorf("listenRefusal then fail = %d, stdout %q, stderr %q; want 1 and %q", code, stdout.String(), stderr.String(), want)
 			}
 		})

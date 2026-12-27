@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/termtext"
@@ -29,8 +30,8 @@ const (
 
 // runStatusCommand runs the status command for this process. It takes no
 // arguments.
-func runStatusCommand(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
-	if code, ok := parseFlags(newFlagSet("status", stdio), args); !ok {
+func runStatusCommand(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
+	if code, ok := console.ParseFlags(console.NewFlagSet("status", stdio), args); !ok {
 		return code
 	}
 	return RunStatus(ctx, stdio, platform)
@@ -41,48 +42,48 @@ func runStatusCommand(ctx context.Context, args []string, stdio IO, platform con
 // configured port. When something has it but is no Loadline server, or does
 // not answer in time, or when it cannot tell, it exits 1 and says that
 // instead.
-func RunStatus(ctx context.Context, stdio IO, platform config.Platform) int {
+func RunStatus(ctx context.Context, stdio console.IO, platform config.Platform) int {
 	paths, err := platform.Paths()
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	cfg, err := loadServerConfig(platform, paths)
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 
 	client := forward.Client{BaseURL: wire.BaseURL(cfg.Port), HTTP: serverHTTP, HealthTimeout: serverHealthTimeout}
 	found := client.AskPort(ctx)
 	// Interrupted, the question tells nothing of the port.
 	if err := ctx.Err(); err != nil {
-		return fail(stdio, askInterruptedError(cfg.Port, err))
+		return console.Fail(stdio, askInterruptedError(cfg.Port, err))
 	}
 	switch {
 	case found.IsLoadline:
 	case found.IsOther:
-		return fail(stdio, takenPortError(cfg.Port))
+		return console.Fail(stdio, takenPortError(cfg.Port))
 	case found.IsSilent:
-		return fail(stdio, silentPortError(cfg.Port, serverHealthTimeout))
+		return console.Fail(stdio, silentPortError(cfg.Port, serverHealthTimeout))
 	case found.IsUnclear:
-		return fail(stdio, unclearPortError(cfg.Port, serverHealthTimeout))
+		return console.Fail(stdio, unclearPortError(cfg.Port, serverHealthTimeout))
 	default:
 		_, _ = io.WriteString(stdio.Err, "loadline is not running\n")
-		return exitFailure
+		return console.ExitFailure
 	}
 	if client.Token, err = clientToken(ctx, client, paths.TokenFile, cfg.Port); err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	body, err := client.Get(ctx, wire.SnapshotPath, maxSnapshot)
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	var view tracker.View
 	if err := json.Unmarshal(body, &view); err != nil {
-		return fail(stdio, fmt.Errorf("read the server's snapshot: %w", err))
+		return console.Fail(stdio, fmt.Errorf("read the server's snapshot: %w", err))
 	}
-	return printStdout(stdio, statusTable(view, time.Local))
+	return console.PrintStdout(stdio, statusTable(view, time.Local))
 }
 
 // statusTable lays view out in columns: a row for each session that has not

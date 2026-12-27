@@ -30,6 +30,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
@@ -326,7 +327,9 @@ func (f *serveFixture) launch(edit ...func(*cli.ServeOptions)) *running {
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &running{cancel: cancel, done: make(chan int, 1), ready: make(chan string, 1), stdout: &syncBuffer{}, stderr: &syncBuffer{}}
 	o.Ready = func(addr string) { r.ready <- addr }
-	go func() { r.done <- cli.Serve(ctx, o, cli.IO{In: strings.NewReader(""), Out: r.stdout, Err: r.stderr}) }()
+	go func() {
+		r.done <- cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: r.stdout, Err: r.stderr})
+	}()
 	f.t.Cleanup(func() { r.stop(f.t) })
 	return r
 }
@@ -596,7 +599,7 @@ func TestServe_SecondInstanceExitsQuietly(t *testing.T) {
 	firstDone := make(chan int, 1)
 	var firstErr syncBuffer
 	go func() {
-		firstDone <- cli.RunServe(ctx, []string{"--no-open"}, cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: &firstErr}, cli.SealedPlatform)
+		firstDone <- cli.RunServe(ctx, []string{"--no-open"}, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &firstErr}, cli.SealedPlatform)
 	}()
 	// Asked over a connection of the test's own: the second instance's
 	// health check must open its connection inside its bubble, not take up
@@ -621,7 +624,7 @@ func TestServe_SecondInstanceExitsQuietly(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var stdout, stderr bytes.Buffer
 		started := time.Now()
-		code := cli.RunServe(t.Context(), nil, cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
+		code := cli.RunServe(t.Context(), nil, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
 		waited := time.Since(started)
 
 		if endedAtBound.Load() {
@@ -662,7 +665,7 @@ func TestServe_SecondInstanceAsksTheRunningServerOnlyWhoItIs(t *testing.T) {
 	done := make(chan int, 1)
 	var stdout, stderr syncBuffer
 	go func() {
-		done <- cli.RunServe(t.Context(), nil, cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
+		done <- cli.RunServe(t.Context(), nil, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
 	}()
 
 	select {
@@ -805,7 +808,7 @@ func TestServe_PortHeldByOtherAppFails(t *testing.T) {
 	f.port = portOf(t, l.Addr())
 
 	var stdout, stderr bytes.Buffer
-	code := cli.Serve(t.Context(), f.options(), cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	code := cli.Serve(t.Context(), f.options(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 
 	want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port)
 	if code != 1 || stderr.String() != want || stdout.Len() != 0 {
@@ -826,7 +829,7 @@ func TestRunServe_RejectsBadFlags(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
-			code := cli.RunServe(t.Context(), args, cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
+			code := cli.RunServe(t.Context(), args, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
 
 			if code != 2 || stderr.Len() == 0 || stdout.Len() != 0 {
 				t.Errorf("RunServe(%q) = %d, stdout %q, stderr %q; want 2 and a usage error", args, code, stdout.String(), stderr.String())
@@ -840,7 +843,7 @@ func TestServe_InvalidConfigFails(t *testing.T) {
 	f.writeBrokenConfig(`{"accounts":[{"configDir":".claude-b"}]}`)
 
 	var stderr bytes.Buffer
-	code := cli.Serve(t.Context(), f.options(), cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
+	code := cli.Serve(t.Context(), f.options(), console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
 
 	if code != 1 || !strings.Contains(stderr.String(), "accounts[0].configDir") {
 		t.Errorf("Serve = %d, stderr %q; want 1 and the bad setting named", code, stderr.String())
@@ -1508,7 +1511,7 @@ func TestServe_DemoOnAHeldPortFails(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	o := f.options()
 	o.Demo = true
-	code := cli.Serve(t.Context(), o, cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	code := cli.Serve(t.Context(), o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 
 	want := fmt.Sprintf("loadline: port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere\n", f.port)
 	if code != 1 || stderr.String() != want || stdout.Len() != 0 {
@@ -1531,7 +1534,7 @@ func TestRunServe_DemoAndPortFlags(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		done <- cli.RunServe(ctx, []string{"--demo", "--no-open", "--port", fmt.Sprint(port)},
-			cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
+			console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
 	}()
 	client := forward.Client{BaseURL: wire.BaseURL(port)}
 	waitServing(t, "the demo on the --port port", client)
@@ -1925,7 +1928,7 @@ func TestServe_RemovesNothingInADemoOrAfterLosingThePortRace(t *testing.T) {
 		_, aside := f.plantAside()
 
 		var stdout, stderr bytes.Buffer
-		code := cli.Serve(t.Context(), f.options(), cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+		code := cli.Serve(t.Context(), f.options(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 
 		if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 			t.Errorf("second Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
@@ -2289,7 +2292,7 @@ func TestServe_StoppedAsItTakesTheLockOpensNothing(t *testing.T) {
 	})
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Serve(ctx, f.options(), cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	code := cli.Serve(ctx, f.options(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 
 	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
@@ -2322,7 +2325,7 @@ func TestServe_LeavesQuietlyWhileAnotherServerStartsOrStops(t *testing.T) {
 	t.Cleanup(func() { _ = silent.Close() })
 
 	var stdout, stderr bytes.Buffer
-	code := cli.Serve(t.Context(), f.options(), cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	code := cli.Serve(t.Context(), f.options(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 
 	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())

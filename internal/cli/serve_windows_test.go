@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/exetest"
 )
 
@@ -62,7 +63,7 @@ func TestServe_PortReservedOrHeldExclusivelyNamesThePort(t *testing.T) {
 			o.Demo = demo
 
 			var stdout, stderr bytes.Buffer
-			code := cli.Serve(t.Context(), o, cli.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+			code := cli.Serve(t.Context(), o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 
 			want := fmt.Sprintf("loadline: port %d is reserved by Windows or held exclusively by another program; "+
 				"pass --port to use another\n", f.port)

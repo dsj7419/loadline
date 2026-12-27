@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -64,7 +65,7 @@ func TestRun_ACommandWithNoConfigUsesThePlatformsPort(t *testing.T) {
 				w.WriteHeader(http.StatusOK)
 			})
 
-			stdio := cli.IO{In: strings.NewReader(tc.stdin), Out: io.Discard, Err: io.Discard}
+			stdio := console.IO{In: strings.NewReader(tc.stdin), Out: io.Discard, Err: io.Discard}
 			code := cli.Run(t.Context(), tc.args, stdio, platformOnPort(t, port))
 
 			if !asked.Load() {
@@ -103,7 +104,7 @@ func TestRunServe_WithNoConfiguredPortServesOnThePlatformsPort(t *testing.T) {
 	done := make(chan int, 1)
 	go func() {
 		done <- cli.RunServe(ctx, []string{"--no-open"},
-			cli.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, platform)
+			console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, platform)
 	}()
 
 	waitServing(t, "the server on the platform's port", forward.Client{BaseURL: wire.BaseURL(port)})

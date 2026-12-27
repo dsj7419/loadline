@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
 
@@ -36,7 +37,7 @@ func runIn(ctx context.Context, args ...string) result {
 // the test must choose.
 func runWith(ctx context.Context, platform config.Platform, args ...string) result {
 	var stdout, stderr bytes.Buffer
-	code := cli.Run(ctx, args, cli.IO{
+	code := cli.Run(ctx, args, console.IO{
 		In:  strings.NewReader(""),
 		Out: &stdout,
 		Err: &stderr,
@@ -250,7 +251,7 @@ func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("broken p
 func TestRun_StdoutWriteFailure(t *testing.T) {
 	var stderr bytes.Buffer
 
-	code := cli.Run(context.Background(), []string{"version"}, cli.IO{
+	code := cli.Run(context.Background(), []string{"version"}, console.IO{
 		In:  strings.NewReader(""),
 		Out: failingWriter{},
 		Err: &stderr,

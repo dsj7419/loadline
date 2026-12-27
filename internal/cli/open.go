@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/serverctl"
@@ -51,17 +52,17 @@ type OpenOptions struct {
 
 // runOpenCommand runs the open command for this process. It takes no
 // arguments.
-func runOpenCommand(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
-	if code, ok := parseFlags(newFlagSet("open", stdio), args); !ok {
+func runOpenCommand(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
+	if code, ok := console.ParseFlags(console.NewFlagSet("open", stdio), args); !ok {
 		return code
 	}
 	paths, err := platform.Paths()
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	exe, err := os.Executable()
 	if err != nil {
-		return fail(stdio, fmt.Errorf("find this program's executable: %w", err))
+		return console.Fail(stdio, fmt.Errorf("find this program's executable: %w", err))
 	}
 	return OpenDashboard(ctx, OpenOptions{Paths: paths, DefaultPort: platform.Port, Home: configHome(), Exe: exe}, stdio)
 }
@@ -73,41 +74,41 @@ func runOpenCommand(ctx context.Context, args []string, stdio IO, platform confi
 // waits up to 3 s for it to answer. It waits as long for whatever has the
 // port but does not answer yet, and when it cannot tell whether anything has
 // it, and then starts nothing.
-func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
+func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
 	cfg, err := loadConfig(o.DefaultPort, o.Paths.ConfigFile, o.Home)
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	client := forward.Client{BaseURL: wire.BaseURL(cfg.Port), HTTP: serverHTTP, HealthTimeout: serverHealthTimeout}
 	found := client.AskPort(ctx)
 	// Interrupted, the question tells nothing of the port.
 	if err := ctx.Err(); err != nil {
-		return fail(stdio, askInterruptedError(cfg.Port, err))
+		return console.Fail(stdio, askInterruptedError(cfg.Port, err))
 	}
 	switch {
 	case found.IsLoadline:
 	case found.IsOther:
-		return fail(stdio, takenPortError(cfg.Port))
+		return console.Fail(stdio, takenPortError(cfg.Port))
 	case found.IsSilent, found.IsUnclear:
 		_, answers, err := serverctl.AwaitAnswer(ctx, client, o.After, serverStartWait)
 		if err != nil {
-			return fail(stdio, err)
+			return console.Fail(stdio, err)
 		}
 		switch {
 		case answers:
 		case found.IsUnclear:
-			return fail(stdio, unclearPortError(cfg.Port, serverHealthTimeout))
+			return console.Fail(stdio, unclearPortError(cfg.Port, serverHealthTimeout))
 		default:
-			return fail(stdio, silentPortError(cfg.Port, serverHealthTimeout+serverStartWait))
+			return console.Fail(stdio, silentPortError(cfg.Port, serverHealthTimeout+serverStartWait))
 		}
 	default:
 		start := serverctl.StartOptions{Exe: o.Exe, Spawn: o.Spawn, After: o.After, Wait: serverStartWait}
 		if _, err := startServer(ctx, client, cfg.Port, start); err != nil {
-			return fail(stdio, fmt.Errorf("%w; run loadline serve to see why", err))
+			return console.Fail(stdio, fmt.Errorf("%w; run loadline serve to see why", err))
 		}
 	}
 	if client.Token, err = clientToken(ctx, client, o.Paths.TokenFile, cfg.Port); err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	// Before the login code is asked for, so that none of the minute it is
 	// valid for goes on making the profile ready.
@@ -117,7 +118,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 	}
 	code, err := loginCode(ctx, client, cfg.Port)
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 
 	open := o.Open
@@ -126,9 +127,9 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio IO) int {
 	}
 	loginURL := client.BaseURL + wire.LoginPath + "?code=" + url.QueryEscape(code)
 	if err := open(loginURL, browser); err != nil {
-		return fail(stdio, fmt.Errorf("open the dashboard: %w", err))
+		return console.Fail(stdio, fmt.Errorf("open the dashboard: %w", err))
 	}
-	return exitOK
+	return console.ExitOK
 }
 
 // loginCode asks the server on port for a login code, and takes only one of

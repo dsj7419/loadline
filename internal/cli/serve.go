@@ -17,6 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/accounts"
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/demo"
 	"github.com/dsj7419/loadline/internal/domain"
@@ -110,12 +111,12 @@ type ServeOptions struct {
 // RunServe runs the server for this machine until ctx ends or no session
 // has been live for the configured idle time. Its flags are --port,
 // --no-open and --demo.
-func RunServe(ctx context.Context, args []string, stdio IO, platform config.Platform) int {
-	flags := newFlagSet("serve", stdio)
+func RunServe(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
+	flags := console.NewFlagSet("serve", stdio)
 	port := flags.Int("port", 0, "listen on `port` (default from the Loadline config)")
 	noOpen := flags.Bool("no-open", false, "do not open the dashboard as the server starts")
 	demoMode := flags.Bool("demo", false, "serve a made-up machine instead of this one")
-	if code, ok := parseFlags(flags, args); !ok {
+	if code, ok := console.ParseFlags(flags, args); !ok {
 		return code
 	}
 	if code, ok := checkPortFlag(flags, *port, stdio); !ok {
@@ -124,11 +125,11 @@ func RunServe(ctx context.Context, args []string, stdio IO, platform config.Plat
 
 	paths, err := platform.Paths()
 	if err != nil {
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return fail(stdio, fmt.Errorf("find the home directory: %w", err))
+		return console.Fail(stdio, fmt.Errorf("find the home directory: %w", err))
 	}
 	return Serve(ctx, ServeOptions{Paths: paths, Home: home, DefaultPort: platform.Port, Port: *port, NoOpen: *noOpen, Demo: *demoMode, TrustFrom: platform.TrustFrom}, stdio)
 }
@@ -144,7 +145,7 @@ func RunServe(ctx context.Context, args []string, stdio IO, platform config.Plat
 // starts. Why it could not start goes to stderr and to its log file in the
 // data directory; what the running server has to say goes to the log alone,
 // never to stdout or stderr.
-func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
+func Serve(ctx context.Context, o ServeOptions, stdio console.IO) int {
 	failToStart := func(err error) int { return startFailed(stdio, o.Paths.DataDir, o.TrustFrom, err) }
 	cfg, err := loadConfig(o.DefaultPort, o.Paths.ConfigFile, o.Home)
 	if err != nil {
@@ -173,7 +174,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 		if refusal := listenRefusal(ctx, port, o, err); refusal != nil {
 			return failToStart(refusal)
 		}
-		return exitOK
+		return console.ExitOK
 	}
 	// lockless is why the history goes without its lock, on a file system
 	// that takes none, and unrecorded why the lock's file does not name
@@ -191,7 +192,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 			// Stopped while it waited: the history is the next server's,
 			// whether this one got the lock or not.
 			_ = listener.Close()
-			return exitOK
+			return console.ExitOK
 		case errors.Is(err, serverlock.ErrUnsupported):
 			// Servers ran there before they took the lock.
 			lockless = err
@@ -215,7 +216,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 	logs, err := logfile.Open(filepath.Join(o.Paths.DataDir, logName), logMaxBytes, logKeep)
 	if err != nil {
 		_ = listener.Close()
-		return fail(stdio, err)
+		return console.Fail(stdio, err)
 	}
 	defer func() { _ = logs.Close() }()
 
@@ -622,7 +623,7 @@ func (s *instance) run(ctx context.Context, listener net.Listener) int {
 		})
 	}
 
-	code := exitOK
+	code := console.ExitOK
 	var serveErr error
 	select {
 	case <-ctx.Done():
@@ -635,7 +636,7 @@ func (s *instance) run(ctx context.Context, listener net.Listener) int {
 		s.log.Info("loadline stopping", "reason", "idle", "idleFor", s.idleAfter)
 	case serveErr = <-served:
 		s.log.Error("loadline stopping", "reason", "serving failed", "err", serveErr)
-		code = exitFailure
+		code = console.ExitFailure
 	}
 
 	stopWork()

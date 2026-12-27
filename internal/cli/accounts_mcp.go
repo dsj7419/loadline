@@ -14,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/console"
 )
 
 const (
@@ -106,9 +107,9 @@ func checkClaudeIsThere(configured string) error {
 // exitCode is that of a command that has nothing else to say.
 func (c mcpCopy) exitCode() int {
 	if c.again {
-		return exitFailure
+		return console.ExitFailure
 	}
-	return exitOK
+	return console.ExitOK
 }
 
 // carryOut has claude add the servers, and says which of them the account has
@@ -129,7 +130,7 @@ func (c mcpCopy) carryOut(ctx context.Context, report accountReport, m accountMa
 	has, err := accountsetup.ReadMCPServers(context.WithoutCancel(ctx), filepath.Join(layout.Folder, stateFile))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		report.say("cannot tell which MCP servers this account has now: %v. Run the command again once that is right: it adds those that are missing. %s", err, leaveOutNote)
-		return exitFailure
+		return console.ExitFailure
 	}
 	var there, missing []string
 	for _, step := range c.steps {
@@ -145,13 +146,13 @@ func (c mcpCopy) carryOut(ctx context.Context, report accountReport, m accountMa
 			plural = ""
 		}
 		report.line("This account has the MCP server%s %s now.", plural, strings.Join(there, ", "))
-		report.out.printf(signInsLine)
+		report.out.Printf(signInsLine)
 	}
 	if len(missing) == 0 {
 		return c.exitCode()
 	}
 	sayMissing(report, m, missing, copied, refusals)
-	return exitFailure
+	return console.ExitFailure
 }
 
 // mcpClaude is claudecli.NewExec for adding MCP servers, which claude has more
