@@ -14,6 +14,15 @@ var (
 	Symlinked        = symlinked
 )
 
+// SetFinalPath replaces, for the rest of the test, how the doctor asks the
+// system where a link leads.
+func SetFinalPath(t *testing.T, f func(path string) (string, error)) {
+	t.Helper()
+	previous := finalPath
+	finalPath = f
+	t.Cleanup(func() { finalPath = previous })
+}
+
 var levelNames = [...]string{OK: "ok", Warn: "warn", Fail: "fail"}
 
 // String returns ok, warn or fail, or Level(n) for a value outside them.

@@ -18,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
 
@@ -28,8 +27,10 @@ import (
 	"github.com/dsj7419/loadline/internal/doctor"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -1576,12 +1577,21 @@ func TestSymlinked_WarnsOfALinkFurtherAboveTheSettings(t *testing.T) {
 			target:   "projects/work",
 			file:     "projects/work/.claude/settings.json",
 		},
+		{
+			name:     "a link that leads to another link",
+			links:    [][2]string{{"moved", "dotfiles/home"}, {"home", "moved"}},
+			settings: "home/.claude/settings.json",
+			link:     "home",
+			target:   "dotfiles/home",
+			file:     "dotfiles/home/.claude/settings.json",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
 			root := t.TempDir()
 			below := func(path string) string { return filepath.Join(root, filepath.FromSlash(path)) }
+			resolved := func(path string) string { return filepath.Join(pathtest.RealDir(t, root), filepath.FromSlash(path)) }
 			for _, l := range tt.links {
 				linkFolder(t, below(l[0]), below(l[1]))
 			}
@@ -1596,8 +1606,8 @@ func TestSymlinked_WarnsOfALinkFurtherAboveTheSettings(t *testing.T) {
 				{
 					Name:   "token in " + settings,
 					Status: doctor.Warn,
-					Detail: "the folder " + below(tt.link) + " above it is a link to " + below(tt.target) +
-						", so install writes the ingest token into " + below(tt.file) +
+					Detail: "the folder " + below(tt.link) + " above it is a link to " + resolved(tt.target) +
+						", so install writes the ingest token into " + resolved(tt.file) +
 						"; keep that folder out of any repository you share",
 				},
 			})
@@ -1648,6 +1658,7 @@ func TestSymlinked_StillWarnsFirstOfTheFileAndItsFolder(t *testing.T) {
 		settings := filepath.Join(configDir, "settings.json")
 		w.install(settings, `{}`, install.ShellBash)
 		w.deps.SettingsFiles = []string{settings}
+		resolved := pathtest.RealDir(t, claude)
 
 		got := w.run()
 
@@ -1656,33 +1667,69 @@ func TestSymlinked_StillWarnsFirstOfTheFileAndItsFolder(t *testing.T) {
 			{
 				Name:   "token in " + settings,
 				Status: doctor.Warn,
-				Detail: "its folder " + configDir + " is a link to " + claude + ", so install writes the ingest token into " +
-					filepath.Join(claude, "settings.json") + "; keep that folder out of any repository you share",
+				Detail: "its folder " + configDir + " is a link to " + resolved + ", so install writes the ingest token into " +
+					filepath.Join(resolved, "settings.json") + "; keep that folder out of any repository you share",
 			},
 		})
 	})
 }
 
-// A settings file that is a link whose target has gone cannot be followed.
-// The warning still names where the link points, so that its owner can put
-// it right, and says why without naming the file again: the check's name
-// does. A junction stands in for the link on Windows, where a symbolic link
-// would take a privilege to make.
-func TestSymlinked_NamesWhereABrokenFileLinkPoints(t *testing.T) {
-	root := t.TempDir()
-	linkFolder(t, filepath.Join(root, "home"), filepath.Join(root, "dotfiles", "home"))
-	settings := filepath.Join(root, "home", ".claude", "settings.json")
-	missing := filepath.Join(root, "elsewhere", "settings")
-	linkFolder(t, settings, missing)
-	if err := os.Remove(missing); err != nil {
-		t.Fatal(err)
+// Windows has no path for what is on a volume without a drive letter, and
+// names a folder that a volume is mounted in by that folder's own path, as it
+// is spelled on disk. What the link holds is then all there is to say where
+// the token goes. A junction stands in for the linked file on Windows.
+func TestSymlinked_NamesWhatALinkHoldsWhereWindowsHasNoOtherPath(t *testing.T) {
+	noDriveLetter := func(path string) (string, error) {
+		return "", fmt.Errorf("resolve %s: %w", path, fsperm.ErrNoDriveLetter)
 	}
+	mounted := func(path string) (string, error) {
+		if runtime.GOOS == "windows" {
+			path = strings.ToUpper(path)
+		}
+		return path, nil
+	}
+	aFile := func(_, held string) string {
+		return "the file is a symlink to " + held + ", so install writes the ingest token there; " +
+			"keep that file out of any repository you share"
+	}
+	itsFolder := func(link, held string) string {
+		return "its folder " + link + " is a link to " + held + ", so install writes the ingest token into " +
+			filepath.Join(held, "settings.json") + "; keep that folder out of any repository you share"
+	}
+	tests := []struct {
+		name string
+		// link is the path of the link, below the test's own folder.
+		link      string
+		relative  bool
+		finalPath func(path string) (string, error)
+		want      func(link, held string) string
+	}{
+		{name: "a folder on a volume without a drive letter", link: ".claude", finalPath: noDriveLetter, want: itsFolder},
+		{name: "a relative link to a folder there", link: ".claude", relative: true, finalPath: noDriveLetter, want: itsFolder},
+		{name: "a file on a volume without a drive letter", link: ".claude/settings.json", finalPath: noDriveLetter, want: aFile},
+		{name: "a folder a volume is mounted in", link: ".claude", finalPath: mounted, want: itsFolder},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			link, held := filepath.Join(root, filepath.FromSlash(tt.link)), filepath.Join(root, "claude-config")
+			for _, dir := range []string{filepath.Dir(link), held} {
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.relative {
+				held = filepath.Base(held)
+				fspermtest.Symlink(t, link, held)
+			} else {
+				fspermtest.LinkFolder(t, link, held)
+			}
+			settings := filepath.Join(root, ".claude", "settings.json")
+			doctor.SetFinalPath(t, tt.finalPath)
 
-	got := doctor.Symlinked(settings)
+			got := doctor.Symlinked(settings)
 
-	assertChecks(t, got, []doctor.Check{{
-		Name:   "token in " + settings,
-		Status: doctor.Warn,
-		Detail: "the file is a symlink to " + missing + ", which cannot be followed: " + syscall.ENOENT.Error(),
-	}})
+			assertChecks(t, got, []doctor.Check{{Name: "token in " + settings, Status: doctor.Warn, Detail: tt.want(link, held)}})
+		})
+	}
 }
