@@ -87,8 +87,8 @@ func runInstall(ctx context.Context, args []string, stdio IO, platform config.Pl
 	return out.exit(stdio, exitOK)
 }
 
-// checkAndRepairDataDir makes the only changes install makes before the user
-// has agreed to any. A dry run only checks.
+// checkAndRepairDataDir makes the only changes install makes before it asks.
+// A dry run only checks.
 func checkAndRepairDataDir(out *printer, platform config.Platform, paths config.Paths, dryRun bool) error {
 	// Refused before anything is shown or asked, since nothing could be
 	// installed there.

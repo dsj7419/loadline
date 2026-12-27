@@ -1045,6 +1045,19 @@ func TestInstall_LeadsOutOfAServerWhoseTokenFileWasReplaced(t *testing.T) {
 			}
 			return home, dir, old, "end its process if it is yours, then run loadline install again\n"
 		}},
+		// Install has the user delete a token file that holds no token.
+		{name: "on the configured port, with no token file and a new binary", setup: func(t *testing.T) (string, string, *fakeLoadline, string) {
+			t.Helper()
+			home, dir, old := installedHome(t, named("0.1.1"))
+			holdHistoryUntilGone(t, home, old)
+			if err := os.Remove(filepath.Join(home, "token")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.FromSlash(installedExe(home)), []byte("an earlier loadline"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			return home, dir, old, "run loadline install, which hands the server over or says what to do instead\n"
+		}},
 		{name: "on the port before a change", setup: func(t *testing.T) (string, string, *fakeLoadline, string) {
 			t.Helper()
 			home, dir, old, port := portChangeHome(t, ownerSettings)
