@@ -14,6 +14,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/rootcause"
 )
 
 const (
@@ -105,7 +106,7 @@ func readRetention(fsys FS, path string) (r retention, problem string, err error
 		return r, "", err
 	}
 	if err != nil {
-		return retention{}, unreadable(reason(err).Error()), nil
+		return retention{}, unreadable(rootcause.Of(err).Error()), nil
 	}
 	doc, err := jsonedit.Parse(content)
 	if err != nil {
@@ -162,7 +163,7 @@ func readBoth(fsys FS, main, own string) (shared, account retention, problem str
 	read := func(path string) (retention, string) {
 		r, problem, err := readRetention(fsys, path)
 		if err != nil {
-			problem = unreadable(reason(err).Error())
+			problem = unreadable(rootcause.Of(err).Error())
 		}
 		if problem != "" {
 			return r, path + " " + problem

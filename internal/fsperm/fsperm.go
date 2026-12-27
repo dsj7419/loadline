@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dsj7419/loadline/internal/rootcause"
 	"github.com/dsj7419/loadline/internal/termtext"
 )
 
@@ -260,22 +261,12 @@ func unresolved(path string, err error) error {
 // permission problem and the advice for one would mislead, and adds how to
 // grant access only when the cause is one. errors.Is still finds err.
 func cannotLookAt(folder string, err error) error {
-	sentence := folder + ", above the data directory, cannot be looked at (" + leafCause(err) +
+	sentence := folder + ", above the data directory, cannot be looked at (" + rootcause.Of(err).Error() +
 		"), so Loadline cannot tell who may move the data directory aside: set LOADLINE_HOME to a folder of your own"
 	if errors.Is(err, fs.ErrPermission) {
 		sentence += ", or have that folder's owner let you read its attributes"
 	}
 	return &sentenceError{sentence: sentence, cause: err}
-}
-
-// leafCause gives the underlying reason of a stat failure without the path it
-// already names, so cannotLookAt can quote it inside its own sentence.
-func leafCause(err error) string {
-	var pe *fs.PathError
-	if errors.As(err, &pe) {
-		return pe.Err.Error()
-	}
-	return err.Error()
 }
 
 // sentenceError says in a sentence of its own what went wrong and what to do,

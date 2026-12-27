@@ -131,16 +131,18 @@ func TestPlanRemoval_FinishesAStepThatStoppedHalfway(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			l := sharingHome(t)
 			before := filetest.Tree(t, l.Home)
+			var want string
 			replace(t, &rename, func(from, to string) error {
 				err := os.Rename(from, to)
-				if filepath.Base(from) == name {
-					err = errors.Join(err, stopped)
+				if err == nil && filepath.Base(from) == name {
+					want = from + " stays as it is: stopped"
+					return &os.LinkError{Op: "rename", Old: from, New: to, Err: stopped}
 				}
 				return err
 			})
 
-			if _, err := Apply(t.Context(), mustPlanRemoval(t, l).Steps); !errors.Is(err, stopped) {
-				t.Fatalf("Apply = %v; want that it stopped", err)
+			if _, err := Apply(t.Context(), mustPlanRemoval(t, l).Steps); !errors.Is(err, stopped) || err.Error() != want {
+				t.Fatalf("Apply = %v; want %q", err, want)
 			}
 			halfway := filetest.Tree(t, l.Home)
 			for path := range detached(l, before) {
