@@ -279,6 +279,7 @@ func (f *serveFixture) dir(name string) domain.ConfigDir {
 func (f *serveFixture) options() cli.ServeOptions {
 	return cli.ServeOptions{
 		Paths:    f.paths,
+		Version:  cli.Version,
 		Home:     f.home,
 		Platform: cli.SealedPlatform,
 		Port:     f.port,
@@ -818,6 +819,44 @@ func TestServe_PortHeldByOtherAppFails(t *testing.T) {
 	}
 }
 
+// The server cannot know which release runs it, so RunServe says so: install
+// and the doctor compare what the server answers with their own, and the log
+// names it.
+func TestRunServe_TheServerSaysWhichReleaseItIs(t *testing.T) {
+	setVersion(t, "0.2.0-test")
+	port := freePort(t)
+	serveHome(t, port)
+	paths, err := config.DefaultPaths()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan int, 1)
+	go func() {
+		done <- cli.RunServe(ctx, []string{"--no-open"}, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
+	}()
+	client := forward.Client{BaseURL: wire.BaseURL(port)}
+	waitServing(t, "the server to answer", client)
+
+	info, answers := client.ServerInfo(t.Context())
+	cancel()
+
+	if code := receiveWithin(t, done); code != 0 {
+		t.Errorf("RunServe = %d, want 0", code)
+	}
+	if !answers || info.Version != "0.2.0-test" {
+		t.Errorf("the server answers %t and says it is %q, want 0.2.0-test", answers, info.Version)
+	}
+	log, err := os.ReadFile(filepath.Join(paths.DataDir, "loadline.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `msg="loadline started" version=0.2.0-test `; !strings.Contains(string(log), want) {
+		t.Errorf("the log lacks %q:\n%s", want, log)
+	}
+}
+
 func TestRunServe_RejectsBadFlags(t *testing.T) {
 	loadlineHome(t)
 	for name, args := range map[string][]string{
@@ -1284,11 +1323,11 @@ func TestServe_AFolderThatCannotBeReachedHoldsNothingUp(t *testing.T) {
 	release := make(chan struct{})
 	var asked atomic.Int32
 	hang := func(o *cli.ServeOptions) {
-		o.PhysicalPath = func(string) (string, error) {
+		o.FindPhysicalPathsWith(func(string) (string, error) {
 			asked.Add(1)
 			<-release
 			return "", errors.New("the network path was not found")
-		}
+		})
 	}
 	// Once both servers have stopped.
 	t.Cleanup(func() { close(release) })
@@ -1322,13 +1361,13 @@ func TestServe_LooksUpNoFolderWithoutProjects(t *testing.T) {
 	f := newServeFixture(t)
 	asked := make(chan string, 1)
 	f.start(func(o *cli.ServeOptions) {
-		o.PhysicalPath = func(path string) (string, error) {
+		o.FindPhysicalPathsWith(func(path string) (string, error) {
 			select {
 			case asked <- path:
 			default:
 			}
 			return path, nil
-		}
+		})
 	})
 	f.statusLineIn(filepath.Join(f.home, "work", "harbor-api"))
 	if _, ok := sessionByID(f.snapshot(), "s1"); !ok {
@@ -1942,9 +1981,10 @@ func TestServe_WarnsOfWhatItCannotRemoveAndServesAnyway(t *testing.T) {
 	f := newServeFixture(t)
 	_, aside := f.plantAside()
 	failure := errors.New("the disk is failing")
-	cli.FailAsideHousekeeping(t, failure)
 
-	r := f.start()
+	r := f.start(func(o *cli.ServeOptions) {
+		o.AfterRemovingAside(func() error { return failure })
+	})
 	f.snapshot()
 	if code := r.stop(t); code != 0 {
 		t.Errorf("Serve = %d, want 0", code)
@@ -2038,14 +2078,14 @@ func TestServe_StopsWhenAsked(t *testing.T) {
 	assertHistoryClosed(t, f.paths.DBFile)
 }
 
-// holdHistoryClose returns a BeforeHistoryClose that says it has been
-// reached, by closing reached, and holds the close until release is closed.
+// holdHistoryClose has a server say that it is about to close its history, by
+// closing reached, and holds the close until release is closed.
 func holdHistoryClose(reached, release chan struct{}) func(*cli.ServeOptions) {
 	return func(o *cli.ServeOptions) {
-		o.BeforeHistoryClose = func() {
+		o.BeforeHistoryClose(func() {
 			close(reached)
 			<-release
-		}
+		})
 	}
 }
 
@@ -2261,14 +2301,14 @@ func TestServe_StoppedAsItsWaitForTheLockRunsOutSaysNothing(t *testing.T) {
 	holdHistory(t, f.paths.ServerLock, serverlock.Holder{})
 	clock := clocktest.New(t0)
 	var r *running
-	cli.AfterHistoryLock(t, func(err error) {
-		if !errors.Is(err, serverlock.ErrHeld) {
-			t.Errorf("the wait for the lock ended with %v, want ErrHeld", err)
-		}
-		r.cancel()
+	r = f.launch(onClock(clock), func(o *cli.ServeOptions) {
+		o.AfterLock(func(err error) {
+			if !errors.Is(err, serverlock.ErrHeld) {
+				t.Errorf("the wait for the lock ended with %v, want ErrHeld", err)
+			}
+			r.cancel()
+		})
 	})
-
-	r = f.launch(onClock(clock))
 	clock.WaitForTimers(t, 2)
 	clock.Advance(serverlock.ReleaseWithin)
 
@@ -2286,7 +2326,8 @@ func TestServe_StoppedAsItTakesTheLockOpensNothing(t *testing.T) {
 	f := newServeFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	cli.AfterHistoryLock(t, func(err error) {
+	o := f.options()
+	o.AfterLock(func(err error) {
 		if err != nil {
 			t.Errorf("the server did not get the lock: %v", err)
 		}
@@ -2294,7 +2335,7 @@ func TestServe_StoppedAsItTakesTheLockOpensNothing(t *testing.T) {
 	})
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Serve(ctx, f.options(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	code := cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 
 	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
@@ -2452,10 +2493,11 @@ func TestServe_ASpareLeavesQuietlyBesideABusyServerOnItsPort(t *testing.T) {
 func TestServe_ASpareTakesASilentServerForAnotherProgramWhereTheFileSystemTakesNoLock(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.paths.ServerLock, serverlock.Holder{Port: f.port, PID: os.Getpid()})
-	cli.LocksUnsupported(t)
 	listenSilently(t, f.port)
+	o := f.options()
+	o.WithoutLocks()
 
-	code, stderr := serveOnce(t, f.options())
+	code, stderr := serveOnce(t, o)
 
 	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); code != 1 || stderr != want {
 		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
@@ -2724,9 +2766,8 @@ func TestServe_RecordsWhetherItWasGivenItsPort(t *testing.T) {
 // and says in its log that servers are not kept from the history there.
 func TestServe_RunsWithoutTheLockWhereTheFileSystemTakesNone(t *testing.T) {
 	f := newServeFixture(t)
-	cli.LocksUnsupported(t)
 
-	r := f.start()
+	r := f.start((*cli.ServeOptions).WithoutLocks)
 	f.hook(f.defaultDir(), "s1", "SessionStart")
 	if code := r.stop(t); code != 0 {
 		t.Errorf("Serve = %d, want 0", code)

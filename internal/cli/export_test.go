@@ -12,6 +12,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/procwatch"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/store"
@@ -104,9 +105,9 @@ func TrustFoldersFrom(dir string) (restore func()) {
 // their LOADLINE_HOME.
 var SealedPlatform config.Platform
 
-// FailAsideHousekeeping makes finding and removing the binaries earlier
-// upgrades moved aside fail with err, besides doing their work, for the rest
-// of the test.
+// FailAsideHousekeeping makes install's finding and removing of the binaries
+// earlier upgrades moved aside fail with err, besides doing their work, for the
+// rest of the test.
 func FailAsideHousekeeping(t *testing.T, err error) {
 	t.Helper()
 
@@ -202,9 +203,8 @@ func SetElevated(t *testing.T, elevated bool) {
 	t.Cleanup(func() { isElevated = previous })
 }
 
-// AfterAsideRemoval runs after each try install, or a server that starts,
-// makes at removing the binaries earlier upgrades moved aside, for the rest
-// of the test.
+// AfterAsideRemoval runs after each try install makes at removing the binaries
+// earlier upgrades moved aside, for the rest of the test.
 func AfterAsideRemoval(t *testing.T, after func()) {
 	t.Helper()
 
@@ -247,20 +247,25 @@ func HandoverStartWait() time.Duration { return handoverStartWait }
 // ServerStartWait bounds the wait for a server that open started to answer.
 const ServerStartWait = serverStartWait
 
-// LocksUnsupported makes the data directory's file system take no lock, as
-// some network shares do not, for the rest of the test.
+// refuseLock stands in for serverlock.Acquire on a file system that takes no
+// lock, as some network shares do not.
+func refuseLock(_ context.Context, path string, _ time.Duration, _ timer.AfterFunc) (*serverlock.Lock, error) {
+	return nil, fmt.Errorf("lock %s: %w", path, serverlock.ErrUnsupported)
+}
+
+// LocksUnsupported makes the data directory's file system take no lock from a
+// command, for the rest of the test. A server the test runs has its own
+// (ServeOptions.WithoutLocks).
 func LocksUnsupported(t *testing.T) {
 	t.Helper()
 
 	previous := acquireLock
-	acquireLock = func(_ context.Context, path string, _ time.Duration, _ timer.AfterFunc) (*serverlock.Lock, error) {
-		return nil, fmt.Errorf("lock %s: %w", path, serverlock.ErrUnsupported)
-	}
+	acquireLock = refuseLock
 	t.Cleanup(func() { acquireLock = previous })
 }
 
-// AfterHistoryLock runs f each time a server has taken the history's lock,
-// or has failed to with err, before it goes on, for the rest of the test.
+// AfterHistoryLock runs f each time a command has taken the history's lock, or
+// has failed to with err, before it goes on, for the rest of the test.
 func AfterHistoryLock(t *testing.T, f func(err error)) {
 	t.Helper()
 
@@ -272,3 +277,36 @@ func AfterHistoryLock(t *testing.T, f func(err error)) {
 	}
 	t.Cleanup(func() { acquireLock = previous })
 }
+
+// WithoutLocks makes the data directory's file system take no lock from the
+// server.
+func (o *ServeOptions) WithoutLocks() { o.acquire = refuseLock }
+
+// AfterLock has the server run f once it has taken the history's lock, or has
+// failed to with err, before it goes on.
+func (o *ServeOptions) AfterLock(f func(err error)) {
+	o.acquire = func(ctx context.Context, path string, wait time.Duration, after timer.AfterFunc) (*serverlock.Lock, error) {
+		lock, err := serverlock.Acquire(ctx, path, wait, after)
+		f(err)
+		return lock, err
+	}
+}
+
+// AfterRemovingAside has the server run f once it has removed the binaries
+// earlier upgrades moved aside, and fail at that with what f returns.
+func (o *ServeOptions) AfterRemovingAside(f func() error) {
+	o.removeAside = func(dataDir string) ([]string, error) {
+		removed, err := install.RemoveAside(dataDir)
+		return removed, errors.Join(err, f())
+	}
+}
+
+// FindPhysicalPathsWith replaces how the server finds the path a session's
+// folder really has.
+func (o *ServeOptions) FindPhysicalPathsWith(f func(path string) (string, error)) {
+	o.physicalPath = f
+}
+
+// BeforeHistoryClose has the server run f as it shuts down, just before it
+// writes what the history still holds and closes it.
+func (o *ServeOptions) BeforeHistoryClose(f func()) { o.beforeHistoryClose = f }
