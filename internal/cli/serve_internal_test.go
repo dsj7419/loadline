@@ -288,7 +288,7 @@ func TestInstance_StopsInTimeForTheNextServerWhenAllItsLimitsRunOut(t *testing.T
 		defer stop()
 		returned := make(chan time.Time, 1)
 		go func() {
-			s.run(ctx, listener)
+			_ = s.run(ctx, listener) // it was asked to stop
 			returned <- time.Now()
 		}()
 		<-ready

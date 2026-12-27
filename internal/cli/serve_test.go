@@ -300,10 +300,8 @@ func (f *serveFixture) options() cli.ServeOptions {
 // running is a Serve call in progress.
 type running struct {
 	cancel context.CancelFunc
-	done   chan int
+	done   chan error
 	ready  chan string
-	stdout *syncBuffer
-	stderr *syncBuffer
 	// addr is the address Serve said it listens on.
 	addr string
 }
@@ -325,12 +323,13 @@ func (f *serveFixture) launch(edit ...func(*cli.ServeOptions)) *running {
 		e(&o)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &running{cancel: cancel, done: make(chan int, 1), ready: make(chan string, 1), stdout: &syncBuffer{}, stderr: &syncBuffer{}}
+	r := &running{cancel: cancel, done: make(chan error, 1), ready: make(chan string, 1)}
 	o.Ready = func(addr string) { r.ready <- addr }
-	go func() {
-		r.done <- cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: r.stdout, Err: r.stderr})
-	}()
-	f.t.Cleanup(func() { r.stop(f.t) })
+	go func() { r.done <- cli.Serve(ctx, o) }()
+	f.t.Cleanup(func() {
+		r.cancel()
+		_ = r.returned(f.t) // the test has judged it, where it is to be an error
+	})
 	return r
 }
 
@@ -340,9 +339,9 @@ func (r *running) awaitReady(t *testing.T) {
 	select {
 	case r.addr = <-r.ready:
 		r.ready <- r.addr
-	case code := <-r.done:
-		r.done <- code
-		t.Fatalf("Serve returned %d before it listened; stderr %q", code, r.stderr.String())
+	case err := <-r.done:
+		r.done <- err
+		t.Fatalf("Serve returned before it listened: %v", err)
 	case <-time.After(serveStartPatience):
 		t.Fatalf("Serve did not listen within %v", serveStartPatience)
 	}
@@ -364,34 +363,36 @@ func (r *running) listening() bool {
 // race detector on can take seconds to open the history and restore it.
 const serveStartPatience = 30 * time.Second
 
-// stop ends the server's context and returns its exit code.
-func (r *running) stop(t *testing.T) int {
+// stop ends the server's context, and checks that Serve returns no error.
+func (r *running) stop(t *testing.T) {
 	t.Helper()
 	r.cancel()
-	return r.returned(t)
-}
-
-// returned waits for Serve to return, and returns its exit code.
-func (r *running) returned(t *testing.T) int {
-	t.Helper()
-	select {
-	case code := <-r.done:
-		r.done <- code
-		return code
-	case <-time.After(10 * time.Second):
-		t.Fatal("Serve did not return")
-		return -1
+	if err := r.returned(t); err != nil {
+		t.Errorf("Serve: %v, want nil", err)
 	}
 }
 
-// exited reports Serve's exit code once it has returned.
-func (r *running) exited() (int, bool) {
+// returned waits for Serve to return, and returns what it returned.
+func (r *running) returned(t *testing.T) error {
+	t.Helper()
 	select {
-	case code := <-r.done:
-		r.done <- code
-		return code, true
+	case err := <-r.done:
+		r.done <- err
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatal("Serve did not return")
+		return nil
+	}
+}
+
+// exited reports whether Serve has returned.
+func (r *running) exited() bool {
+	select {
+	case err := <-r.done:
+		r.done <- err
+		return true
 	default:
-		return 0, false
+		return false
 	}
 }
 
@@ -807,12 +808,10 @@ func TestServe_PortHeldByOtherAppFails(t *testing.T) {
 	t.Cleanup(func() { _ = other.Close() })
 	f.port = portOf(t, l.Addr())
 
-	var stdout, stderr bytes.Buffer
-	code := cli.Serve(t.Context(), f.options(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	err = cli.Serve(t.Context(), f.options())
 
-	want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port)
-	if code != 1 || stderr.String() != want || stdout.Len() != 0 {
-		t.Errorf("Serve = %d, stdout %q, stderr %q; want 1 and %q", code, stdout.String(), stderr.String(), want)
+	if want := fmt.Sprintf("port %d is in use by another program", f.port); !says(err, want) {
+		t.Errorf("Serve: %v, want %q", err, want)
 	}
 	if calls := f.claude.history(); len(calls) != 0 {
 		t.Errorf("ran claude %v without a port to serve on", calls)
@@ -880,11 +879,10 @@ func TestServe_InvalidConfigFails(t *testing.T) {
 	f := newServeFixture(t)
 	f.writeBrokenConfig(`{"accounts":[{"configDir":".claude-b"}]}`)
 
-	var stderr bytes.Buffer
-	code := cli.Serve(t.Context(), f.options(), console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr})
+	err := cli.Serve(t.Context(), f.options())
 
-	if code != 1 || !strings.Contains(stderr.String(), "accounts[0].configDir") {
-		t.Errorf("Serve = %d, stderr %q; want 1 and the bad setting named", code, stderr.String())
+	if err == nil || !strings.Contains(err.Error(), "accounts[0].configDir") {
+		t.Errorf("Serve: %v, want the bad setting named", err)
 	}
 }
 
@@ -945,13 +943,10 @@ func TestServe_ShutdownWithAnOpenEventStreamIsPrompt(t *testing.T) {
 		t.Fatalf("stream began %q, %v; want the server's version", line, err)
 	}
 
-	code := r.stop(t)
+	r.stop(t)
 
 	if log := f.logText(); strings.Contains(log, cli.ShutdownTimedOutMessage) {
 		t.Errorf("the shutdown waited out its timeout with a stream open, want the stream to end with it:\n%s", log)
-	}
-	if code != 0 {
-		t.Errorf("Serve = %d, want 0", code)
 	}
 	if _, err := io.Copy(io.Discard, lines); err != nil {
 		t.Errorf("stream ended with %v, want a clean end", err)
@@ -968,8 +963,8 @@ func TestServe_ExitsOnceIdleForTheConfiguredMinutes(t *testing.T) {
 	if elapsed < time.Minute {
 		t.Errorf("exited after %v idle, want at least a minute", elapsed)
 	}
-	if code, _ := r.exited(); code != 0 {
-		t.Errorf("Serve = %d, want 0", code)
+	if err := r.returned(t); err != nil {
+		t.Errorf("Serve: %v, want nil", err)
 	}
 	if log := f.logText(); !strings.Contains(log, "reason=idle") {
 		t.Errorf("log does not say the server stopped for being idle:\n%s", log)
@@ -1007,7 +1002,7 @@ func TestServe_IdleExitZeroNeverExits(t *testing.T) {
 	}
 	time.Sleep(50 * time.Millisecond)
 
-	if _, done := r.exited(); done {
+	if r.exited() {
 		t.Fatal("exited although idle exit is off")
 	}
 }
@@ -1037,7 +1032,7 @@ func awaitIdleCheck(t *testing.T, clock *clocktest.Clock, r *running) bool {
 	t.Helper()
 	scheduled := false
 	waitFor(t, "the next idle check, or Serve to return", func() bool {
-		if _, done := r.exited(); done {
+		if r.exited() {
 			return true
 		}
 		scheduled = slices.Contains(clock.JustArmed(), cli.IdleCheckEvery)
@@ -1343,16 +1338,12 @@ func TestServe_AFolderThatCannotBeReachedHoldsNothingUp(t *testing.T) {
 	waitFor(t, "the folder to be looked up", func() bool { return asked.Load() == 1 })
 	f.statusLineIn(folder)
 	assertAssigned("while the look-up hangs")
-	if code := first.stop(t); code != 0 {
-		t.Errorf("the server stopped with %d, want 0", code)
-	}
+	first.stop(t)
 
 	second := f.start(hang)
 	waitFor(t, "the restored session's folder to be looked up", func() bool { return asked.Load() == 2 })
 	assertAssigned("restored")
-	if code := second.stop(t); code != 0 {
-		t.Errorf("the next server stopped with %d, want 0", code)
-	}
+	second.stop(t)
 }
 
 // Without projects no folder can belong to an account, so the server leaves
@@ -1546,14 +1537,13 @@ func TestServe_DemoOnAHeldPortFails(t *testing.T) {
 	f := newServeFixture(t)
 	f.start()
 
-	var stdout, stderr bytes.Buffer
 	o := f.options()
 	o.Demo = true
-	code := cli.Serve(t.Context(), o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	err := cli.Serve(t.Context(), o)
 
-	want := fmt.Sprintf("loadline: port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere\n", f.port)
-	if code != 1 || stderr.String() != want || stdout.Len() != 0 {
-		t.Errorf("demo Serve = %d, stdout %q, stderr %q; want 1 and %q", code, stdout.String(), stderr.String(), want)
+	want := fmt.Sprintf("port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere", f.port)
+	if !says(err, want) {
+		t.Errorf("demo Serve: %v, want %q", err, want)
 	}
 }
 
@@ -1965,11 +1955,9 @@ func TestServe_RemovesNothingInADemoOrAfterLosingThePortRace(t *testing.T) {
 		f.start()
 		_, aside := f.plantAside()
 
-		var stdout, stderr bytes.Buffer
-		code := cli.Serve(t.Context(), f.options(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
-
-		if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
-			t.Errorf("second Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
+		err := cli.Serve(t.Context(), f.options())
+		if err != nil {
+			t.Errorf("second Serve: %v, want nil", err)
 		}
 		check(t, aside)
 	})
@@ -1986,9 +1974,7 @@ func TestServe_WarnsOfWhatItCannotRemoveAndServesAnyway(t *testing.T) {
 		o.AfterRemovingAside(func() error { return failure })
 	})
 	f.snapshot()
-	if code := r.stop(t); code != 0 {
-		t.Errorf("Serve = %d, want 0", code)
-	}
+	r.stop(t)
 
 	log := f.logText()
 	warned := false
@@ -2069,8 +2055,8 @@ func TestServe_StopsWhenAsked(t *testing.T) {
 	if want := fmt.Sprintf(`{"stopping":true,"pid":%d}`, os.Getpid()); err != nil || resp.StatusCode != http.StatusOK || string(body) != want {
 		t.Errorf("POST /api/stop = %d %q (%v), want 200 %s", resp.StatusCode, body, err, want)
 	}
-	if code := r.returned(t); code != 0 {
-		t.Errorf("Serve = %d, want 0", code)
+	if err := r.returned(t); err != nil {
+		t.Errorf("Serve: %v, want nil", err)
 	}
 	if log := f.logText(); !strings.Contains(log, `msg="loadline stopping" reason="asked to stop"`) || !strings.Contains(log, `msg="loadline stopped"`) {
 		t.Errorf("the log does not say the server stopped because it was asked to:\n%s", log)
@@ -2157,8 +2143,8 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 		}
 
 		close(release)
-		if code := first.returned(t); code != 0 {
-			t.Errorf("the first Serve = %d, want 0", code)
+		if err := first.returned(t); err != nil {
+			t.Errorf("the first Serve: %v, want nil", err)
 		}
 		clock.Advance(clock.Pending()[0])
 		second.awaitReady(t)
@@ -2184,8 +2170,8 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 		clock.Advance(cli.ShutdownTimeout)
 		clock.WaitForTimers(t, 2)
 		close(release)
-		if code := first.returned(t); code != 0 {
-			t.Errorf("the first Serve = %d, want 0", code)
+		if err := first.returned(t); err != nil {
+			t.Errorf("the first Serve: %v, want nil", err)
 		}
 		clock.Advance(clock.Pending()[0])
 		second.awaitReady(t)
@@ -2203,12 +2189,12 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 
 		held := fmt.Sprintf("the Loadline server stopping on port %d (process %d) still holds the data directory; try again once it has exited",
 			f.port, os.Getpid())
-		if code := second.returned(t); code != 1 || second.stderr.String() != "loadline: "+held+"\n" {
-			t.Errorf("the second Serve = %d, stderr %q; want 1 and %q", code, second.stderr.String(), held)
+		if err := second.returned(t); !says(err, held) {
+			t.Errorf("the second Serve: %v, want %q", err, held)
 		}
 		close(release)
-		if code := first.returned(t); code != 0 {
-			t.Errorf("the first Serve = %d, want 0", code)
+		if err := first.returned(t); err != nil {
+			t.Errorf("the first Serve: %v, want nil", err)
 		}
 		log := f.logText()
 		if n := strings.Count(log, `msg="loadline started"`); n != 1 {
@@ -2236,12 +2222,12 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 
 		second.cancel()
 		close(release)
-		if code := first.returned(t); code != 0 {
-			t.Errorf("the first Serve = %d, want 0", code)
+		if err := first.returned(t); err != nil {
+			t.Errorf("the first Serve: %v, want nil", err)
 		}
 
-		if code := second.returned(t); code != 0 || second.stderr.String() != "" {
-			t.Errorf("the second Serve = %d, stderr %q; want 0 and nothing", code, second.stderr.String())
+		if err := second.returned(t); err != nil {
+			t.Errorf("the second Serve: %v, want nil", err)
 		}
 		if n := strings.Count(f.logText(), `msg="loadline started"`); n != 1 {
 			t.Errorf("the log shows %d servers starting, want the first alone:\n%s", n, f.logText())
@@ -2257,12 +2243,12 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 		second.cancel()
 		clock.Advance(serverlock.ReleaseWithin)
 
-		if code := second.returned(t); code != 0 || second.stderr.String() != "" {
-			t.Errorf("the second Serve = %d, stderr %q; want 0 and nothing", code, second.stderr.String())
+		if err := second.returned(t); err != nil {
+			t.Errorf("the second Serve: %v, want nil", err)
 		}
 		close(release)
-		if code := first.returned(t); code != 0 {
-			t.Errorf("the first Serve = %d, want 0", code)
+		if err := first.returned(t); err != nil {
+			t.Errorf("the first Serve: %v, want nil", err)
 		}
 		if log := f.logText(); strings.Contains(log, "could not start") {
 			t.Errorf("the log says the stopped server could not start:\n%s", log)
@@ -2282,8 +2268,8 @@ func TestServe_StoppedWhileItWaitsForTheLockLeavesAtOnce(t *testing.T) {
 	clock.WaitForTimers(t, 2)
 	r.cancel()
 
-	if code := r.returned(t); code != 0 || r.stderr.String() != "" {
-		t.Errorf("Serve = %d, stderr %q; want 0 and nothing", code, r.stderr.String())
+	if err := r.returned(t); err != nil {
+		t.Errorf("Serve: %v, want nil", err)
 	}
 	if left := clock.Pending(); len(left) != 0 {
 		t.Errorf("timers %v left pending", left)
@@ -2312,8 +2298,8 @@ func TestServe_StoppedAsItsWaitForTheLockRunsOutSaysNothing(t *testing.T) {
 	clock.WaitForTimers(t, 2)
 	clock.Advance(serverlock.ReleaseWithin)
 
-	if code := r.returned(t); code != 0 || r.stdout.String() != "" || r.stderr.String() != "" {
-		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, r.stdout.String(), r.stderr.String())
+	if err := r.returned(t); err != nil {
+		t.Errorf("Serve: %v, want nil", err)
 	}
 	if lines := logLines(t, f); len(lines) != 0 {
 		t.Errorf("the stopped server logged %q, want nothing", lines)
@@ -2333,12 +2319,9 @@ func TestServe_StoppedAsItTakesTheLockOpensNothing(t *testing.T) {
 		}
 		cancel()
 	})
-	var stdout, stderr bytes.Buffer
-
-	code := cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
-
-	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
-		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
+	err := cli.Serve(ctx, o)
+	if err != nil {
+		t.Errorf("Serve: %v, want nil", err)
 	}
 	if lines := logLines(t, f); len(lines) != 0 {
 		t.Errorf("the stopped server logged %q, want nothing", lines)
@@ -2367,11 +2350,9 @@ func TestServe_LeavesQuietlyWhileAnotherServerStartsOrStops(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = silent.Close() })
 
-	var stdout, stderr bytes.Buffer
-	code := cli.Serve(t.Context(), f.options(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
-
-	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
-		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
+	err = cli.Serve(t.Context(), f.options())
+	if err != nil {
+		t.Errorf("Serve: %v, want nil", err)
 	}
 }
 
@@ -2475,10 +2456,9 @@ func TestServe_ASpareLeavesQuietlyBesideABusyServerOnItsPort(t *testing.T) {
 			// It answers nothing before the client gives up.
 			serveOnPort(t, f.port, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 
-			code, stderr := serveOnce(t, f.options())
-
-			if code != 0 || stderr != "" {
-				t.Errorf("Serve = %d, stderr %q; want 0 and nothing", code, stderr)
+			err := serveOnce(t, f.options())
+			if err != nil {
+				t.Errorf("Serve: %v, want nil", err)
 			}
 			if lines := logLines(t, f); len(lines) != 0 {
 				t.Errorf("the spare server logged %q, want nothing", lines)
@@ -2497,10 +2477,10 @@ func TestServe_ASpareTakesASilentServerForAnotherProgramWhereTheFileSystemTakesN
 	o := f.options()
 	o.WithoutLocks()
 
-	code, stderr := serveOnce(t, o)
+	err := serveOnce(t, o)
 
-	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); code != 1 || stderr != want {
-		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	if want := fmt.Sprintf("port %d is in use by another program", f.port); !says(err, want) {
+		t.Errorf("Serve: %v, want %q", err, want)
 	}
 }
 
@@ -2518,10 +2498,10 @@ func TestServe_PortHeldByAnotherProgramWhileAServerOnAnotherPortHoldsTheHistory(
 	}
 	t.Cleanup(func() { _ = other.Close() })
 
-	code, stderr := serveOnce(t, f.options())
+	err = serveOnce(t, f.options())
 
-	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); code != 1 || stderr != want {
-		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	if want := fmt.Sprintf("port %d is in use by another program", f.port); !says(err, want) {
+		t.Errorf("Serve: %v, want %q", err, want)
 	}
 }
 
@@ -2539,10 +2519,9 @@ func TestServe_ASpareLeavesQuietlyWhileTheServerFromBeforeAPortChangeHoldsTheHis
 	// As a hook starts it, on the port the config names.
 	o.Port = 0
 
-	code, stderr := serveOnce(t, o)
-
-	if code != 0 || stderr != "" {
-		t.Errorf("Serve = %d, stderr %q; want 0 and nothing", code, stderr)
+	err := serveOnce(t, o)
+	if err != nil {
+		t.Errorf("Serve: %v, want nil", err)
 	}
 	if lines := logLines(t, f); len(lines) != 0 {
 		t.Errorf("the spare server logged %q, want nothing", lines)
@@ -2551,7 +2530,7 @@ func TestServe_ASpareLeavesQuietlyWhileTheServerFromBeforeAPortChangeHoldsTheHis
 
 // A spare that waits for the history answers nothing. So a program that
 // answers on the new port, and not as Loadline does, is no spare: a server
-// that finds it there names the cause, on stderr and in the log, though the
+// that finds it there names the cause, and logs it, though the
 // server from before the port change still holds the history.
 func TestServe_NamesAProgramThatAnswersOnTheNewPortAfterAPortChange(t *testing.T) {
 	f := newServeFixture(t)
@@ -2562,11 +2541,11 @@ func TestServe_NamesAProgramThatAnswersOnTheNewPortAfterAPortChange(t *testing.T
 	o.Port = 0
 	o.HealthTimeout = hangBound
 
-	code, stderr := serveOnce(t, o)
+	err := serveOnce(t, o)
 
 	cause := fmt.Sprintf("port %d is in use by another program", f.port)
-	if want := "loadline: " + cause + "\n"; code != 1 || stderr != want {
-		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	if !says(err, cause) {
+		t.Errorf("Serve: %v, want %q", err, cause)
 	}
 	if lines := logLines(t, f); len(lines) != 1 || !strings.Contains(lines[0], startFailureMessage+` err="`+cause+`"`) {
 		t.Errorf("the log holds %q, want one line that names the cause", lines)
@@ -2593,10 +2572,10 @@ func TestServe_NamesAProgramThatIsSlowToAnswerOnTheNewPort(t *testing.T) {
 	o.Port = 0
 	o.HealthTimeout = hangBound
 
-	code, stderr := serveOnce(t, o)
+	err := serveOnce(t, o)
 
-	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); code != 1 || stderr != want {
-		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	if want := fmt.Sprintf("port %d is in use by another program", f.port); !says(err, want) {
+		t.Errorf("Serve: %v, want %q", err, want)
 	}
 }
 
@@ -2618,10 +2597,10 @@ func TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer(t *testing.T) {
 	o := f.options()
 	o.HealthTimeout = 0
 
-	code, stderr := serveOnce(t, o)
+	err := serveOnce(t, o)
 
-	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); code != 1 || stderr != want {
-		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	if want := fmt.Sprintf("port %d is in use by another program", f.port); !says(err, want) {
+		t.Errorf("Serve: %v, want %q", err, want)
 	}
 	select {
 	case d := <-held:
@@ -2654,10 +2633,10 @@ func TestServe_ASpareSaysItsPortIsTakenWhileAServePortServerHoldsTheHistory(t *t
 	o := f.options()
 	o.Port = 0
 
-	code, stderr := serveOnce(t, o)
+	err := serveOnce(t, o)
 
-	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); code != 1 || stderr != want {
-		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	if want := fmt.Sprintf("port %d is in use by another program", f.port); !says(err, want) {
+		t.Errorf("Serve: %v, want %q", err, want)
 	}
 }
 
@@ -2672,10 +2651,10 @@ func TestServe_GivenAPortAnotherProgramHoldsSaysSoBesideTheConfiguredPortsServer
 	o := f.options()
 	o.Port = taken
 
-	code, stderr := serveOnce(t, o)
+	err := serveOnce(t, o)
 
-	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", taken); code != 1 || stderr != want {
-		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, want)
+	if want := fmt.Sprintf("port %d is in use by another program", taken); !says(err, want) {
+		t.Errorf("Serve: %v, want %q", err, want)
 	}
 }
 
@@ -2703,17 +2682,17 @@ func TestServe_OnANewlyConfiguredPortWhileTheOldPortsServerRuns(t *testing.T) {
 	second := f.launch(onClock(clock), func(o *cli.ServeOptions) { o.Port = freePort(t) })
 	clock.WaitForTimers(t, 2)
 	clock.Advance(serverlock.ReleaseWithin)
-	code := second.returned(t)
+	err := second.returned(t)
 
 	held := fmt.Sprintf("the Loadline server on port %d (process %d) holds the data directory; stop it with loadline stop --port %d",
 		f.port, os.Getpid(), f.port)
-	if stderr := second.stderr.String(); code != 1 || stderr != "loadline: "+held+"\n" {
-		t.Errorf("the server on the new port: Serve = %d, stderr %q; want 1 and %q", code, stderr, held)
+	if !says(err, held) {
+		t.Errorf("the server on the new port: Serve: %v, want %q", err, held)
 	}
 	if !strings.Contains(f.logText(), `msg="loadline could not start" err="`+held+`"`) {
 		t.Errorf("the log does not name the server that holds the data directory:\n%s", f.logText())
 	}
-	if _, done := old.exited(); done {
+	if old.exited() {
 		t.Error("the old port's server exited")
 	}
 }
@@ -2729,12 +2708,12 @@ func TestServe_SaysWhatEndsAHolderOfTheHistoryThatRecordedNothing(t *testing.T) 
 	second := f.launch(onClock(clock))
 	clock.WaitForTimers(t, 2)
 	clock.Advance(serverlock.ReleaseWithin)
-	code := second.returned(t)
+	err := second.returned(t)
 
 	held := "another Loadline server holds the data directory; if you changed port in the config, or started a server with serve --port, " +
 		"stop that one with loadline stop --port <its port>"
-	if stderr := second.stderr.String(); code != 1 || stderr != "loadline: "+held+"\n" {
-		t.Errorf("Serve = %d, stderr %q; want 1 and %q", code, stderr, held)
+	if !says(err, held) {
+		t.Errorf("Serve: %v, want %q", err, held)
 	}
 }
 
@@ -2769,9 +2748,7 @@ func TestServe_RunsWithoutTheLockWhereTheFileSystemTakesNone(t *testing.T) {
 
 	r := f.start((*cli.ServeOptions).WithoutLocks)
 	f.hook(f.defaultDir(), "s1", "SessionStart")
-	if code := r.stop(t); code != 0 {
-		t.Errorf("Serve = %d, want 0", code)
-	}
+	r.stop(t)
 
 	log := f.logText()
 	warned := false

@@ -17,7 +17,11 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/loopback"
+	"github.com/dsj7419/loadline/internal/serverlock"
 )
 
 // startFailureMessage is the message of the log record a server that could
@@ -28,24 +32,23 @@ const startFailureMessage = `msg="loadline could not start"`
 // server takes to refuse to start, or to leave a port another one serves.
 const serveOnceBound = 5 * time.Second
 
-// serveOnce runs Serve with o until it returns, and returns its exit code and
-// what it wrote to stderr. It is bounded, so that a server that wrongly
-// starts gives way to the check; one the bound ended fails the test, since a
-// server that serves until it is stopped exits 0, as one that leaves does.
-func serveOnce(t *testing.T, o cli.ServeOptions) (code int, stderr string) {
+// serveOnce runs Serve with o until it returns, and returns what it returned.
+// It is bounded, so that a server that wrongly starts gives way to the check;
+// one the bound ended fails the test, since a server that serves until it is
+// stopped returns nil, as one that leaves does.
+func serveOnce(t *testing.T, o cli.ServeOptions) error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), serveOnceBound)
 	defer cancel()
-	var stdout, errOut bytes.Buffer
-	code = cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &errOut})
+	err := cli.Serve(ctx, o)
 	if ctx.Err() != nil {
-		t.Errorf("Serve = %d ran until the %s bound ended it, want it to return by itself", code, serveOnceBound)
+		t.Errorf("Serve (%v) ran until the %s bound ended it, want it to return by itself", err, serveOnceBound)
 	}
-	if stdout.Len() != 0 {
-		t.Errorf("Serve wrote %q to stdout, want nothing", stdout.String())
-	}
-	return code, errOut.String()
+	return err
 }
+
+// says reports whether err is there and says want, no more and no less.
+func says(err error, want string) bool { return err != nil && err.Error() == want }
 
 // logLines returns the lines of the log in the fixture's data directory,
 // none when there is no log.
@@ -89,6 +92,10 @@ func TestServe_LogsWhyItCouldNotStart(t *testing.T) {
 			f.writeBrokenConfig(`{"idleExitMinutes":-5}`)
 			return "idleExitMinutes -5 is below 0"
 		},
+		"a port it does not take": func(_ *testing.T, f *serveFixture) string {
+			f.port = 80
+			return "port 80 is outside 1024-65535"
+		},
 		"a port another program holds": func(t *testing.T, f *serveFixture) string {
 			t.Helper()
 			f.port = holdPort(t)
@@ -109,10 +116,10 @@ func TestServe_LogsWhyItCouldNotStart(t *testing.T) {
 			token := f.token()
 			reason := setUp(t, f)
 
-			code, stderr := serveOnce(t, f.options())
+			err := serveOnce(t, f.options())
 
-			if code != 1 || !strings.Contains(stderr, reason) {
-				t.Fatalf("Serve = %d, stderr %q; want 1 and %q", code, stderr, reason)
+			if err == nil || !strings.Contains(err.Error(), reason) {
+				t.Fatalf("Serve: %v, want %q", err, reason)
 			}
 			lines := logLines(t, f)
 			if len(lines) != 1 || !strings.Contains(lines[0], "level=ERROR") ||
@@ -128,6 +135,112 @@ func TestServe_LogsWhyItCouldNotStart(t *testing.T) {
 	}
 }
 
+// Whoever runs loadline serve in a terminal reads there why it does not
+// serve, in one line, and the exit code says that it failed.
+func TestRunServe_SaysWhyItDoesNotServe(t *testing.T) {
+	for name, setUp := range map[string]func(t *testing.T, paths config.Paths) (reason string){
+		"a config that does not load": func(t *testing.T, paths config.Paths) string {
+			t.Helper()
+			writeAllFiles(t, map[string]string{paths.ConfigFile: `{"idleExitMinutes":-5}`})
+			return "invalid config " + paths.ConfigFile + ": idleExitMinutes -5 is below 0"
+		},
+		"a data directory that holds other things": func(t *testing.T, paths config.Paths) string {
+			t.Helper()
+			writeAllFiles(t, map[string]string{filepath.Join(paths.DataDir, "notes.txt"): "mine"})
+			return paths.DataDir + " holds notes.txt, which is not Loadline's: LOADLINE_HOME must be a folder of Loadline's own, " +
+				"since Loadline makes it, and all it holds, private; set LOADLINE_HOME to a new folder"
+		},
+		"a port another program holds": func(t *testing.T, paths config.Paths) string {
+			t.Helper()
+			port := holdPort(t)
+			hermetictest.WriteConfig(t, paths.ConfigFile, `{}`, port)
+			return fmt.Sprintf("port %d is in use by another program", port)
+		},
+		"a token file that holds no token": func(t *testing.T, paths config.Paths) string {
+			t.Helper()
+			writeAllFiles(t, map[string]string{paths.TokenFile: "5e"})
+			return "token file " + paths.TokenFile + " does not hold 64 hex characters; delete it to generate a new token"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			serveHome(t, freePort(t))
+			paths, err := config.DefaultPaths()
+			if err != nil {
+				t.Fatal(err)
+			}
+			reason := setUp(t, paths)
+			ctx, cancel := context.WithTimeout(t.Context(), serveOnceBound)
+			defer cancel()
+			var stdout, stderr bytes.Buffer
+
+			code := cli.RunServe(ctx, []string{"--no-open"}, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
+
+			if want := "loadline: " + reason + "\n"; code != 1 || stderr.String() != want || stdout.Len() != 0 {
+				t.Errorf("RunServe = %d, stdout %q, stderr %q; want 1 and %q", code, stdout.String(), stderr.String(), want)
+			}
+		})
+	}
+}
+
+// The log takes no word of why it cannot be opened, so only what Serve returns
+// says it. The server lets go of the port and the history as it leaves.
+func TestServe_SaysWhyItsLogCannotBeOpened(t *testing.T) {
+	f := newServeFixture(t)
+	log := filepath.Join(f.paths.DataDir, "loadline.log")
+	o := f.options()
+	// The check of the data directory, which would refuse it, comes earlier.
+	o.AfterLock(func(error) {
+		if err := os.Mkdir(log, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+
+	err := serveOnce(t, o)
+
+	if err == nil || !strings.Contains(err.Error(), log) {
+		t.Errorf("Serve: %v, want %s named", err, log)
+	}
+	if left, err := os.ReadDir(log); err != nil || len(left) != 0 {
+		t.Errorf("%s holds %v (%v), want it as it was", log, left, err)
+	}
+	listener, err := loopback.Listen(t.Context(), f.port)
+	if err != nil {
+		t.Fatalf("the port is not free again: %v", err)
+	}
+	_ = listener.Close()
+	holdHistory(t, f.paths.ServerLock, serverlock.Holder{})
+}
+
+// A server that can no longer accept a connection is of no use, and stops. It
+// ends as any other does, its history closed, but says why.
+func TestServe_SaysWhyServingFailed(t *testing.T) {
+	f := newServeFixture(t)
+	var listener net.Listener
+	r := f.start(func(o *cli.ServeOptions) {
+		o.ServeOn(func(ctx context.Context, port int) (net.Listener, error) {
+			var err error
+			listener, err = loopback.Listen(ctx, port)
+			return listener, err
+		})
+	})
+
+	_ = listener.Close()
+
+	err := r.returned(t)
+	want := fmt.Sprintf("the server stopped, since serving on port %d failed: ", f.port)
+	if err == nil || !strings.HasPrefix(err.Error(), want) || !errors.Is(err, net.ErrClosed) {
+		t.Errorf("Serve: %v, want %q and the listener's own error", err, want)
+	}
+	log := f.logText()
+	if !strings.Contains(log, `msg="loadline stopping" reason="serving failed" err=`) || !strings.Contains(log, `msg="loadline stopped"`) {
+		t.Errorf("the log does not say that the server stopped because serving failed:\n%s", log)
+	}
+	if strings.Contains(log, startFailureMessage) {
+		t.Errorf("the log says the server could not start, though it had:\n%s", log)
+	}
+	assertHistoryClosed(t, f.paths.DBFile)
+}
+
 // Each start that fails adds its own line, after what the log already holds.
 func TestServe_StartFailuresAppendToTheLog(t *testing.T) {
 	f := newServeFixture(t)
@@ -136,8 +249,8 @@ func TestServe_StartFailuresAppendToTheLog(t *testing.T) {
 	before := logLines(t, f)
 	f.writeBrokenConfig(`{"idleExitMinutes":-5}`)
 
-	serveOnce(t, f.options())
-	serveOnce(t, f.options())
+	_ = serveOnce(t, f.options())
+	_ = serveOnce(t, f.options())
 
 	lines := logLines(t, f)
 	if len(lines) != len(before)+2 || !slices.Equal(lines[:len(before)], before) {
@@ -159,8 +272,8 @@ func TestServe_LeavesAStartFailureOutOfADataDirectoryItCannotTrust(t *testing.T)
 		f := newServeFixture(t)
 		f.writeBrokenConfig(`{"idleExitMinutes":-5}`)
 
-		if code, stderr := serveOnce(t, f.options()); code != 1 || stderr == "" {
-			t.Fatalf("Serve = %d, stderr %q; want 1 and why", code, stderr)
+		if err := serveOnce(t, f.options()); err == nil {
+			t.Fatal("Serve: nil, want why it could not start")
 		}
 		if _, err := os.Stat(f.paths.DataDir); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("stat data directory: %v; want it never created", err)
@@ -173,8 +286,8 @@ func TestServe_LeavesAStartFailureOutOfADataDirectoryItCannotTrust(t *testing.T)
 			t.Fatalf("write notes: %v", err)
 		}
 
-		if code, stderr := serveOnce(t, f.options()); code != 1 || !strings.Contains(stderr, "notes.txt") {
-			t.Fatalf("Serve = %d, stderr %q; want 1 and the refusal", code, stderr)
+		if err := serveOnce(t, f.options()); err == nil || !strings.Contains(err.Error(), "notes.txt") {
+			t.Fatalf("Serve: %v, want the refusal", err)
 		}
 		if lines := logLines(t, f); lines != nil {
 			t.Errorf("log lines %q in a refused data directory, want no log", lines)
@@ -187,8 +300,8 @@ func TestServe_LogsNothingWhenAnotherLoadlineServes(t *testing.T) {
 	f := newServeFixture(t)
 	f.start()
 
-	if code, stderr := serveOnce(t, f.options()); code != 0 || stderr != "" {
-		t.Fatalf("second Serve = %d, stderr %q; want 0 and nothing", code, stderr)
+	if err := serveOnce(t, f.options()); err != nil {
+		t.Fatalf("second Serve: %v, want nil", err)
 	}
 	for _, line := range logLines(t, f) {
 		if strings.Contains(line, startFailureMessage) {

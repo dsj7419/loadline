@@ -1,7 +1,6 @@
 package cli_test
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"net"
@@ -14,7 +13,6 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/exetest"
 )
 
@@ -62,13 +60,12 @@ func TestServe_PortReservedOrHeldExclusivelyNamesThePort(t *testing.T) {
 			o := f.options()
 			o.Demo = demo
 
-			var stdout, stderr bytes.Buffer
-			code := cli.Serve(t.Context(), o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+			err := cli.Serve(t.Context(), o)
 
-			want := fmt.Sprintf("loadline: port %d is reserved by Windows or held exclusively by another program; "+
-				"pass --port to use another\n", f.port)
-			if code != 1 || stderr.String() != want || stdout.Len() != 0 {
-				t.Errorf("Serve = %d, stdout %q, stderr %q; want 1 and %q", code, stdout.String(), stderr.String(), want)
+			want := fmt.Sprintf("port %d is reserved by Windows or held exclusively by another program; "+
+				"pass --port to use another", f.port)
+			if !says(err, want) {
+				t.Errorf("Serve: %v, want %q", err, want)
 			}
 		})
 	}
@@ -84,9 +81,7 @@ func TestServe_StartsWhileAnAsideBinaryStillRuns(t *testing.T) {
 
 	r := f.start()
 	f.snapshot()
-	if code := r.stop(t); code != 0 {
-		t.Errorf("Serve = %d, want 0", code)
-	}
+	r.stop(t)
 
 	if _, err := os.Lstat(aside); err != nil {
 		t.Errorf("the server removed %s, which still runs: %v", aside, err)

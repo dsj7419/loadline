@@ -61,9 +61,7 @@ func TestServe_ShowsASessionNameButKeepsItOffDisk(t *testing.T) {
 
 	// Stopping flushes and closes the history, so a name that persistence
 	// would have kept is on disk by now if it is kept at all.
-	if code := r.stop(t); code != 0 {
-		t.Errorf("Serve = %d, want 0", code)
-	}
+	r.stop(t)
 	// The sessions themselves were written, so the history did run the store:
 	// the name's absence is because it is never stored, not because nothing was.
 	if db, err := os.ReadFile(f.paths.DBFile); err != nil || !bytes.Contains(db, []byte("polled")) {

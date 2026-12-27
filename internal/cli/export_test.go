@@ -310,3 +310,8 @@ func (o *ServeOptions) FindPhysicalPathsWith(f func(path string) (string, error)
 // BeforeHistoryClose has the server run f as it shuts down, just before it
 // writes what the history still holds and closes it.
 func (o *ServeOptions) BeforeHistoryClose(f func()) { o.beforeHistoryClose = f }
+
+// ServeOn has the server serve on what listen returns for its port.
+func (o *ServeOptions) ServeOn(listen func(ctx context.Context, port int) (net.Listener, error)) {
+	o.listen = listen
+}
