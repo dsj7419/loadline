@@ -31,6 +31,9 @@
 
   --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+
+  --radius: 10px;
+  --gutter: clamp(16px, 3vw, 32px);
 }
 
 @media (prefers-color-scheme: light) {

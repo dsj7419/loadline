@@ -6,6 +6,7 @@ import './styles/tokens.css';
 import './styles/base.css';
 import './styles/utilities.css';
 import './styles/page.css';
+import './styles/notice.css';
 import './styles/masthead.css';
 import './styles/alerts.css';
 import './styles/accounts.css';

@@ -39,9 +39,3 @@
 .periods dd {
   font-size: 13.5px;
 }
-
-.fine {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--muted);
-}
