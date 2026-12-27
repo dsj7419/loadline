@@ -1,0 +1,75 @@
+:root {
+  --radius: 10px;
+  --gutter: clamp(16px, 3vw, 32px);
+}
+
+/* Utilities */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+html.has-dialog {
+  overflow: hidden;
+}
+
+.icon {
+  flex: none;
+}
+
+.icon-cutout {
+  fill: var(--panel);
+}
+
+.tone-ok {
+  --tone: var(--ok);
+}
+
+.tone-warn {
+  --tone: var(--warn);
+}
+
+.tone-bad {
+  --tone: var(--bad);
+}

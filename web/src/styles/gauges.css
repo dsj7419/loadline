@@ -1,0 +1,94 @@
+/* Gauges */
+
+.gauge {
+  margin-top: 16px;
+}
+
+.gauge-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.gauge-label {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.gauge-reading {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.gauge.tone-bad .gauge-reading {
+  color: var(--bad);
+}
+
+.gauge-track {
+  position: relative;
+  height: 8px;
+  overflow: hidden;
+  background: var(--panel2);
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.gauge-fill,
+.gauge-ahead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.gauge-fill {
+  left: 0;
+  background: var(--tone);
+  border-radius: 999px;
+  transition: width 400ms ease;
+}
+
+/* The way the usage is heading, drawn as hatching beyond the fill. */
+.gauge-ahead {
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--tone) 70%, transparent) 0 2px,
+    transparent 2px 5px
+  );
+}
+
+/* The note under a bar, with any figure that follows it held at the right. */
+.gauge-note {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 7px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.note {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note .icon {
+  align-self: center;
+}
+
+.note-bad {
+  font-weight: 500;
+  color: var(--bad);
+}
+
+/* How fast a window is burning, after when it resets. */
+.pace {
+  flex: none;
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--tone);
+}

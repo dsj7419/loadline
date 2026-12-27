@@ -1,5 +1,7 @@
 /* Design tokens. Dark is the default; the light theme keeps each color's role
-   and holds text and status colors to at least 4.5:1 on every surface. */
+   and holds text and status colors to at least 4.5:1 on every surface. The
+   other style files take their colors from here, so the light theme follows
+   from the tokens, but for the detail panel's backdrop and shadow. */
 
 :root {
   color-scheme: dark;

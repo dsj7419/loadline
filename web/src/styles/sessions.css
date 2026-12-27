@@ -1,0 +1,240 @@
+/* Session groups and rows */
+
+.sessions {
+  display: grid;
+  gap: 18px;
+}
+
+.sessions > .section-head {
+  margin-bottom: -6px;
+}
+
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.group-head h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.group-needs_you .group-head h3 {
+  color: var(--accent);
+}
+
+.group-count {
+  min-width: 20px;
+  padding: 0 6px;
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--muted);
+  text-align: center;
+  background: var(--panel2);
+  border-radius: 999px;
+}
+
+.rows {
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.group-needs_you .rows {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+
+.session + .session {
+  border-top: 1px solid var(--line);
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name name cost"
+    "state model model"
+    "context context context"
+    "meta meta meta";
+  align-items: center;
+  gap: 6px 12px;
+  padding: 12px 14px;
+}
+
+.row:hover {
+  background: var(--panel2);
+}
+
+.row-state {
+  grid-area: state;
+}
+
+.row-name {
+  display: flex;
+  grid-area: name;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* The button holds the name, and its hit area stretches over the whole row. */
+.row-open {
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+}
+
+.row-open::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.row-open:focus-visible {
+  outline: none;
+}
+
+.row-open:focus-visible::after {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-model {
+  grid-area: model;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.effort {
+  color: var(--muted);
+}
+
+.row-context {
+  grid-area: context;
+  min-width: 0;
+}
+
+.row-cost {
+  grid-area: cost;
+  font-size: 13px;
+  text-align: right;
+}
+
+.row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  grid-area: meta;
+  gap: 2px 18px;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.meta-item {
+  overflow-wrap: anywhere;
+}
+
+.is-needs_you .meta-time {
+  font-weight: 500;
+  color: var(--accent);
+  /* The time carries the waiting tool and its target; keep it to one line and
+     cut it with an ellipsis rather than let a long tool or target reflow or
+     widen the row. min-width lets the flex item shrink below its text so the
+     ellipsis takes over; the span's title holds the whole of it. */
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta-lost {
+  color: var(--bad);
+}
+
+/* min-width lets the marker's text wrap on a narrow row instead of truncating. */
+.meta-assignment {
+  min-width: 0;
+}
+
+.meta-assignment .icon {
+  margin-right: 3px;
+  vertical-align: -1px;
+}
+
+/* A row flashes briefly when a new prompt arrives, so a change that leaves the
+   session in Needs you still draws the eye. The rule in reduced-motion.css
+   turns it off along with every other animation. */
+.waiting-changed {
+  animation: waiting-flash 600ms ease-out;
+}
+
+@keyframes waiting-flash {
+  from {
+    background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  }
+}
+
+.row.has-action {
+  grid-template-areas:
+    "name name cost"
+    "state model model"
+    "context context context"
+    "meta meta action";
+}
+
+/* Positioned, so that it lies above the row's own hit area. */
+.row-action {
+  position: relative;
+  grid-area: action;
+  justify-self: end;
+  min-height: 24px;
+  padding: 1px 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+  cursor: pointer;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.row-action:hover {
+  color: var(--text);
+  border-color: var(--faint);
+}
+
+@media (min-width: 1000px) {
+  .row {
+    grid-template-columns: 8.5rem minmax(0, 1.3fr) minmax(0, 1fr) minmax(12rem, 1fr) 5.5rem;
+    grid-template-areas:
+      "state name model context cost"
+      ". meta meta meta meta";
+    gap: 4px 16px;
+    padding: 12px 16px;
+  }
+
+  .row.has-action {
+    grid-template-areas:
+      "state name model context cost"
+      ". meta meta meta action";
+  }
+}
