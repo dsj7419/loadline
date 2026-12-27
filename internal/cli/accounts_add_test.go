@@ -841,9 +841,14 @@ func TestAccountsAdd_SaysWhatACtrlCLeavesOut(t *testing.T) {
 	f := newAccountsFixture(t)
 	ctx, interrupt := context.WithCancel(t.Context())
 	defer interrupt()
-	stdout, stderr := &interruptedAt{line: "Adding 2 MCP servers with claude", interrupt: interrupt}, &bytes.Buffer{}
+	var stdout, stderr bytes.Buffer
+	atTheServers := afterWrite{&stdout, func() {
+		if strings.Contains(stdout.String(), "Adding 2 MCP servers with claude") {
+			interrupt()
+		}
+	}}
 
-	code := cli.Run(ctx, []string{"accounts", "add", "b", "--purpose", "x", "--yes"}, console.IO{In: strings.NewReader(""), Out: stdout, Err: stderr}, cli.SealedPlatform)
+	code := cli.Run(ctx, []string{"accounts", "add", "b", "--purpose", "x", "--yes"}, console.IO{In: strings.NewReader(""), Out: atTheServers, Err: &stderr}, cli.SealedPlatform)
 
 	if code != 1 {
 		t.Errorf("add = %d; want 1", code)

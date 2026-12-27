@@ -1,10 +1,14 @@
-// Package exetest runs copies of a test binary that stand in for a loadline
-// binary while it runs, as a hook or the server runs the installed one.
-// Windows will neither replace nor delete an executable that is running, and
-// install and the server must cope with that.
+// Package exetest has a process of a test binary stand in for a loadline.
 //
-// A package whose tests use Run, Start or Serve calls Hold first thing in its
-// TestMain, so that a copy they start waits instead of running the tests.
+// Run, Start and Serve start one that only runs, as a hook or the server runs
+// the installed binary. Windows will neither replace nor delete an executable
+// that is running, and install and the server must cope with that. A package
+// whose tests use them calls Hold first thing in its TestMain, so that a copy
+// they start waits instead of running the tests.
+//
+// As has one play a part that the package's tests define, for what needs a
+// process of its own, such as a limit that the system puts on a whole process. A
+// package whose tests use it calls Play in the same place.
 package exetest
 
 import (
@@ -26,10 +30,12 @@ import (
 
 // readyEnv names a file a copy creates once it runs. Its presence in the
 // environment is what makes the test binary a copy. listenEnv, when set,
-// names the loopback port a copy listens on before it says it runs.
+// names the loopback port a copy listens on before it says it runs. partEnv
+// names the part that a process plays.
 const (
 	readyEnv  = "LOADLINE_EXETEST_READY"
 	listenEnv = "LOADLINE_EXETEST_LISTEN"
+	partEnv   = "LOADLINE_EXETEST_PART"
 )
 
 // startPatience bounds how long Run waits for a copy to start, which on a
@@ -62,6 +68,33 @@ func Hold() {
 	// is collected.
 	runtime.KeepAlive(listener)
 	os.Exit(0)
+}
+
+// Play returns at once, unless As gave this process one of parts to play. Then
+// it plays it and ends the process with the exit code that the part returns.
+func Play(parts map[string]func() (exitCode int)) {
+	if play, found := parts[os.Getenv(partEnv)]; found {
+		os.Exit(play())
+	}
+}
+
+// As returns what a process of the test binary needs in its environment to play
+// part and otherwise pass for a loadline. A program that starts the process for
+// the test, such as a shell, hands it on.
+func As(t *testing.T, part string) []string {
+	t.Helper()
+	env := []string{
+		partEnv + "=" + part,
+		// Built with the race detector, a process would wait a second as it
+		// exits for races in what still runs.
+		"GORACE=atexit_sleep_ms=0",
+	}
+	// Built for coverage, it would say on stderr that it has no folder for its
+	// counters.
+	if testing.CoverMode() != "" {
+		env = append(env, "GOCOVERDIR="+t.TempDir())
+	}
+	return env
 }
 
 // Path returns where the running test binary is.

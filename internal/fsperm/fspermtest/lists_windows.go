@@ -112,6 +112,22 @@ func storeAsIs(tb testing.TB, path, sddl string, flags uint32) {
 	}
 }
 
+// LockOut keeps the user out of dir, a folder the test created, until the test
+// ends, for code that has to let the user back in before it reads anything
+// there. Windows then answers "access denied" for dir and for each file in it. A
+// list that only denies listing dir would let a file be opened by its path.
+func LockOut(tb testing.TB, dir string) {
+	tb.Helper()
+	// 0x1200a0 lets the user pass through the folder and read its own
+	// attributes, but not list what it holds, which would tell dir's too.
+	folder, user := filepath.Dir(dir), UserSID(tb)
+	usual := "D:P(A;OICI;FA;;;" + user + ")"
+	SetAccessList(tb, dir, "D:P")
+	tb.Cleanup(func() { SetAccessList(tb, dir, usual) })
+	SetAccessListAsIs(tb, folder, "D:P(A;;0x1200a0;;;"+user+")")
+	tb.Cleanup(func() { SetAccessList(tb, folder, usual) })
+}
+
 // PrivateInAnotherOrder stores on path, a file the test created in a
 // private folder, the three entries that folder passes down, but in another
 // order than the folder passes them, and returns that list. It is private,

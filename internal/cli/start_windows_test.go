@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
@@ -156,7 +157,7 @@ func (f *startFixture) claudeThatStarts(dir, calls string) string {
 		"if \"%WITHIN%\"==\"xxxxxxxxxxxx\" exit /b 99\r\n"+
 		"set WITHIN=%WITHIN%x\r\n"+
 		"echo [%CLAUDE_CONFIG_DIR%]>>\""+calls+"\"\r\n"+
-		"set "+startPartVar+"="+asLoadline+"\r\n"+
+		"set \""+strings.Join(exetest.As(f.t, asLoadline), "\"\r\nset \"")+"\"\r\n"+
 		"\""+exe+"\" start %*\r\n")
 	return path
 }

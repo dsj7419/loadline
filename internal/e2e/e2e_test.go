@@ -27,7 +27,6 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
-	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/token"
@@ -35,30 +34,19 @@ import (
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
-// The tests work below a private temporary folder of their own. The
-// system's may let other accounts in, as it does on some machines, and the
-// server refuses a data directory below such a folder.
-//
 // The run is sealed: claude on PATH is a stand-in that fails the run, and
 // the home directory, Claude Code's config dir and Loadline's files are
 // temporary, so that a server that loses its fake claude reaches neither the
 // user's claude nor the user's account.
 func TestMain(m *testing.M) {
 	hermetictest.StandIn()
-	root, err := os.MkdirTemp("", "loadline-e2e-")
-	if err == nil {
-		err = fsperm.Private(root)
-	}
-	for _, name := range []string{"TMP", "TEMP", "TMPDIR"} {
-		if err == nil {
-			err = os.Setenv(name, root)
-		}
+	root, err := hermetictest.PrivateTemp("loadline-e2e-")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	unsealedEnv = os.Environ()
-	var sealed *hermetictest.Sealed
-	if err == nil {
-		sealed, err = hermetictest.Seal()
-	}
+	sealed, err := hermetictest.Seal()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		_ = os.RemoveAll(root)
