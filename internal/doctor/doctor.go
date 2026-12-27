@@ -301,7 +301,12 @@ func checkSettings(path string, target install.Options, d Deps) []Check {
 	settings, err := os.ReadFile(filepath.Clean(path))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return []Check{{Name: name, Status: Fail, Detail: "not wired: the file does not exist; " + installHint}}
+		missing := "the file does not exist; "
+		if target, linkErr := os.Readlink(path); linkErr == nil {
+			// Install refuses such a link, so the link has to be put right first.
+			missing = "the file is a link that leads nowhere (it points to " + target + "); bring that file back or remove the link, then "
+		}
+		return []Check{{Name: name, Status: Fail, Detail: "not wired: " + missing + installHint}}
 	case err != nil:
 		return []Check{{Name: name, Status: Fail, Detail: err.Error()}}
 	}
