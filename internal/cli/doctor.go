@@ -61,7 +61,7 @@ func runDoctor(ctx context.Context, args []string, stdio IO, platform config.Pla
 		TokenFile: paths.TokenFile,
 		DataDir:   paths.DataDir,
 		CheckDataDir: func(dir string) (string, error) {
-			return datadir.Check(dir, trustFrom)
+			return datadir.Check(dir, platform.TrustFrom)
 		},
 		Holder: func() (serverlock.Holder, bool) {
 			// Without the config, the port checked is a guess: a server on

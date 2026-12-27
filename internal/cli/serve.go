@@ -100,11 +100,7 @@ type ServeOptions struct {
 	// PhysicalPath returns the path a session's folder really has, with every
 	// link on the way followed. Nil means fsperm.FinalPath.
 	PhysicalPath func(path string) (string, error)
-	// TrustFrom, when set, is a folder that the server takes, with every
-	// folder above it, as one nobody else can move: the check that no other
-	// user can move the data directory aside then stops below it. Tests set
-	// it to the temporary folder they work in, whose permissions they do not
-	// choose. Empty means the check goes up to the volume root.
+	// TrustFrom is the platform's trusted folder; see config.Platform.
 	TrustFrom string
 	// BeforeHistoryClose, when set, is called as the server shuts down,
 	// just before it writes what the history still holds and closes it.
@@ -134,7 +130,7 @@ func RunServe(ctx context.Context, args []string, stdio IO, platform config.Plat
 	if err != nil {
 		return fail(stdio, fmt.Errorf("find the home directory: %w", err))
 	}
-	return Serve(ctx, ServeOptions{Paths: paths, Home: home, DefaultPort: platform.Port, Port: *port, NoOpen: *noOpen, Demo: *demoMode}, stdio)
+	return Serve(ctx, ServeOptions{Paths: paths, Home: home, DefaultPort: platform.Port, Port: *port, NoOpen: *noOpen, Demo: *demoMode, TrustFrom: platform.TrustFrom}, stdio)
 }
 
 // Serve runs the server until ctx ends, it is asked to stop or no session
@@ -149,8 +145,7 @@ func RunServe(ctx context.Context, args []string, stdio IO, platform config.Plat
 // data directory; what the running server has to say goes to the log alone,
 // never to stdout or stderr.
 func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
-	trust := cmp.Or(o.TrustFrom, trustFrom)
-	failToStart := func(err error) int { return startFailed(stdio, o.Paths.DataDir, trust, err) }
+	failToStart := func(err error) int { return startFailed(stdio, o.Paths.DataDir, o.TrustFrom, err) }
 	cfg, err := loadConfig(o.DefaultPort, o.Paths.ConfigFile, o.Home)
 	if err != nil {
 		return failToStart(err)
@@ -169,7 +164,7 @@ func Serve(ctx context.Context, o ServeOptions, stdio IO) int {
 	}
 	// Before the token is read, which a list of its own may keep from the
 	// user, and the log and the history are written there.
-	droppedSpoolEvents, relaxed, err := secureServedDataDir(o.Paths.DataDir, trust, o.Demo)
+	droppedSpoolEvents, relaxed, err := secureServedDataDir(o.Paths.DataDir, o.TrustFrom, o.Demo)
 	if err != nil {
 		return failToStart(err)
 	}

@@ -280,6 +280,7 @@ func (f *serveFixture) options() cli.ServeOptions {
 		Paths:       f.paths,
 		Home:        f.home,
 		DefaultPort: cli.SealedPlatform.Port,
+		TrustFrom:   cli.SealedPlatform.TrustFrom,
 		Port:        f.port,
 		NoOpen:      true,
 		Open: func(string, launch.Browser) error {

@@ -525,7 +525,8 @@ func TestDoctor_CallsAPortItGuessedTheDefault(t *testing.T) {
 	home, dir := sandbox(t, ownerSettings)
 	noClaudeOnPath(t)
 	port := freePort(t)
-	platform := config.Platform{Port: port, Paths: config.DefaultPaths}
+	platform := cli.SealedPlatform
+	platform.Port = port
 	serveOnPort(t, port, http.NotFound)
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"port": 4242,}`), 0o600); err != nil {
 		t.Fatal(err)

@@ -93,11 +93,12 @@ func SetHookSendTimeout(t *testing.T, timeout time.Duration) {
 // folder above it, as folders only the user can move, and returns what
 // undoes it: the check that nobody else can move the data directory aside
 // then stops below dir. Tests work in temporary folders whose permissions
-// they do not choose.
+// they do not choose. It sets SealedPlatform, so a platform or options
+// copied from that earlier keep the folder they had.
 func TrustFoldersFrom(dir string) (restore func()) {
-	previous := trustFrom
-	trustFrom = dir
-	return func() { trustFrom = previous }
+	previous := SealedPlatform.TrustFrom
+	SealedPlatform.TrustFrom = dir
+	return func() { SealedPlatform.TrustFrom = previous }
 }
 
 // SealedPlatform is the platform the suite's TestMain installs: the sealed
