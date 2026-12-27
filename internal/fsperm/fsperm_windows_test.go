@@ -16,6 +16,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // sharedRoot returns a new directory inside one that lets every signed-in
@@ -783,10 +784,7 @@ func TestMovableAncestor_RefusesAFolderTheUserCannotLookAt(t *testing.T) {
 	})
 	_, lookErr := os.Stat(open)
 	if lookErr == nil {
-		if os.Getenv("CI") == "true" {
-			t.Fatal("this account can look at the folder in CI, where the deny must bind; the test cannot prove refusal")
-		}
-		t.Skip("this account can look at the folder all the same, so the test proves nothing")
+		skiptest.OutsideCI(t, "this account can look at the folder all the same, so the test proves nothing")
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("the data directory cannot be reached through it: %v", err)

@@ -3,7 +3,6 @@ package fspermtest
 import (
 	"errors"
 	"io/fs"
-	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -11,6 +10,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // Subst makes folder a drive, as the subst command does, until the test ends,
@@ -21,10 +22,7 @@ func Subst(tb testing.TB, folder string) (root string) {
 	tb.Helper()
 	free := freeLetters(tb)
 	if len(free) == 0 {
-		if os.Getenv("CI") == "true" {
-			tb.Fatal("no drive letter is free, and in CI this test must run")
-		}
-		tb.Skip("no drive letter is free")
+		skiptest.OutsideCI(tb, "no drive letter is free")
 	}
 
 	var refusals []string

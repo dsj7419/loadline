@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // Two config dirs that reach one settings file edit it once. settingsFiles
@@ -62,12 +63,8 @@ func TestSettingsFiles_KeepsHardLinkedFilesApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	bSettings := filepath.Join(b, "settings.json")
-	switch err := os.Link(aSettings, bSettings); {
-	case err == nil:
-	case os.Getenv("CI") == "true":
-		t.Fatalf("cannot create hard links in CI: %v", err)
-	default:
-		t.Skipf("cannot create hard links here: %v", err)
+	if err := os.Link(aSettings, bSettings); err != nil {
+		skiptest.OutsideCI(t, "cannot create hard links here: %v", err)
 	}
 
 	got, err := settingsFiles([]string{a, b})

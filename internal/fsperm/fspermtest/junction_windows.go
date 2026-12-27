@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // Junction makes link a directory junction to target, a folder that is there
@@ -41,8 +43,8 @@ func junction(tb testing.TB, link, target string, set func(path string, buf []by
 	}
 	tb.Cleanup(func() { _ = os.Remove(link) })
 	err = set(link, reparseBuffer(windows.IO_REPARSE_TAG_MOUNT_POINT, data))
-	if errors.Is(err, windows.ERROR_INVALID_FUNCTION) && os.Getenv("CI") != "true" {
-		tb.Skipf("the volume that holds %s can hold no junction: %v", link, err)
+	if errors.Is(err, windows.ERROR_INVALID_FUNCTION) {
+		skiptest.OutsideCI(tb, "the volume that holds %s can hold no junction: %v", link, err)
 	}
 	if err != nil {
 		tb.Fatalf("make %s a junction to %s: %v", link, target, err)

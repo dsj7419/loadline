@@ -276,21 +276,20 @@ func TestModuleGraphs_ReadTheFilesOfEveryBuild(t *testing.T) {
 	}
 }
 
-func TestWithoutGit_SkipsOnlyInASourceArchive(t *testing.T) {
+func TestIsSourceArchive_WithoutAGitDirectoryOrFile(t *testing.T) {
 	checkout, linked, archive := t.TempDir(), t.TempDir(), t.TempDir()
 	writeFiles(t, checkout, map[string]string{".git/HEAD": "ref: refs/heads/main\n"})
 	writeFiles(t, linked, map[string]string{".git": "gitdir: /srv/acme/example/.git/worktrees/linked\n"})
 	for name, test := range map[string]struct {
-		dir, ci string
-		skips   bool
+		dir  string
+		want bool
 	}{
-		"a checkout":             {dir: checkout},
-		"a linked worktree":      {dir: linked},
-		"a source archive":       {dir: archive, skips: true},
-		"a source archive in CI": {dir: archive, ci: "true"},
+		"a checkout":        {checkout, false},
+		"a linked worktree": {linked, false},
+		"a source archive":  {archive, true},
 	} {
-		if reason := withoutGit(test.dir, test.ci); (reason != "") != test.skips {
-			t.Errorf("%s: the reason to skip is %q, want one: %v", name, reason, test.skips)
+		if got := isSourceArchive(test.dir); got != test.want {
+			t.Errorf("%s: isSourceArchive = %v, want %v", name, got, test.want)
 		}
 	}
 }

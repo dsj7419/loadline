@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // folderLinks are the ways to reach a folder by another path. Each makes one to
@@ -36,7 +38,7 @@ var otherNames = map[string]func(t *testing.T, folder string) string{
 		}
 		path := filepath.Join(filepath.Dir(folder), strings.ToUpper(filepath.Base(folder)))
 		if _, err := os.Stat(path); err != nil {
-			skipButInCI(t, "the file system tells letter case apart: %v", err)
+			skiptest.OutsideCI(t, "the file system tells letter case apart: %v", err)
 		}
 		return path
 	},
@@ -72,7 +74,7 @@ var settingsLinks = map[string]func(t *testing.T, f *startFixture) (link, target
 func hide(t *testing.T, path string) {
 	t.Helper()
 	if os.Geteuid() == 0 {
-		skipButInCI(t, "root can look at every file")
+		skiptest.OutsideCI(t, "root can look at every file")
 	}
 	above := filepath.Dir(path)
 	if err := os.Chmod(above, 0); err != nil {
@@ -185,7 +187,7 @@ func TestStart_InAFolderThatCannotBeLookedAt(t *testing.T) {
 		t.Skip("the system may not name a folder that the user may not look at")
 	}
 	if os.Geteuid() == 0 {
-		skipButInCI(t, "root can look at every file")
+		skiptest.OutsideCI(t, "root can look at every file")
 	}
 	f := newStartFixture(t)
 	above := filepath.Dir(f.work)
@@ -203,7 +205,7 @@ func TestStart_MatchesAFolderTypedInAnotherCase(t *testing.T) {
 	f := newStartFixture(t)
 	typed := filepath.Join(filepath.Dir(f.work), strings.ToUpper(filepath.Base(f.work)))
 	if _, err := os.Stat(typed); err != nil {
-		skipButInCI(t, "the file system tells letter case apart: %v", err)
+		skiptest.OutsideCI(t, "the file system tells letter case apart: %v", err)
 	}
 
 	checkRan(t, f.start(typed), f.on(".claude-work", typed), "loadline: account Work (Client work)\n")

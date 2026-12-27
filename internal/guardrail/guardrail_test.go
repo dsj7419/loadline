@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 const (
@@ -53,8 +55,8 @@ type repositoryFile struct {
 // a source archive, where git cannot tell which those are.
 func repositoryFiles(t *testing.T) []repositoryFile {
 	t.Helper()
-	if reason := withoutGit(root, os.Getenv("CI")); reason != "" {
-		t.Skip(reason)
+	if isSourceArchive(root) {
+		skiptest.OutsideCI(t, "this is a source archive and not a git checkout, and only git can tell which files are the repository's")
 	}
 	var files []repositoryFile
 	var names []string
@@ -90,16 +92,12 @@ func repositoryFiles(t *testing.T) []repositoryFile {
 	return files
 }
 
-// withoutGit returns why the tests that need git cannot run in dir, a
-// repository's root, or "" when they can. They always can in CI, which checks
-// the repository out: there, a missing .git has to fail them. An archive
-// unpacked inside another repository has none either, though git itself would
-// answer there, about that other one.
-func withoutGit(dir, ci string) string {
-	if _, err := os.Stat(filepath.Join(dir, ".git")); ci != "" || !errors.Is(err, fs.ErrNotExist) {
-		return ""
-	}
-	return "this is a source archive and not a git checkout, and only git can tell which files are the repository's"
+// isSourceArchive reports whether dir, a repository's root, has no .git. An
+// archive unpacked inside another repository has none either, though git itself
+// would answer there, about that other one.
+func isSourceArchive(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // foldersOf returns every folder on the way to one of names, the root

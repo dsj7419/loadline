@@ -219,22 +219,19 @@ func TestJunction_FailsTheTestForATargetWithoutADriveLetter(t *testing.T) {
 }
 
 // Only a volume that can hold no junction at all, as one with FAT or exFAT,
-// gives a test nothing to do. It says so with ERROR_INVALID_FUNCTION. In CI,
-// whose log does not show skips, the test has to run all the same.
+// gives a test nothing to do. It says so with ERROR_INVALID_FUNCTION.
 func TestJunction_SkipsOnlyOnAVolumeWithoutJunctions(t *testing.T) {
+	t.Setenv("CI", "")
 	for name, tt := range map[string]struct {
 		refusal error
-		ci      string
 		want    outcome
 	}{
-		"no junctions there":         {windows.ERROR_INVALID_FUNCTION, "", outcome{skipped: true}},
-		"no junctions there, in CI":  {windows.ERROR_INVALID_FUNCTION, "true", outcome{failed: true}},
-		"access denied":              {windows.ERROR_ACCESS_DENIED, "", outcome{failed: true}},
-		"a folder that is not empty": {windows.ERROR_DIR_NOT_EMPTY, "", outcome{failed: true}},
-		"a malformed reparse point":  {windows.ERROR_INVALID_REPARSE_DATA, "", outcome{failed: true}},
+		"no junctions there":         {windows.ERROR_INVALID_FUNCTION, outcome{skipped: true}},
+		"access denied":              {windows.ERROR_ACCESS_DENIED, outcome{failed: true}},
+		"a folder that is not empty": {windows.ERROR_DIR_NOT_EMPTY, outcome{failed: true}},
+		"a malformed reparse point":  {windows.ERROR_INVALID_REPARSE_DATA, outcome{failed: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Setenv("CI", tt.ci)
 			link, target := filepath.Join(t.TempDir(), "link"), t.TempDir()
 
 			got := outcomeOf(t, func(tb testing.TB) {

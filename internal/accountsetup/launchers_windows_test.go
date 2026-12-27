@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // cmdHomeName and shHomeName name a home directory with what a shell could act
@@ -50,10 +52,7 @@ func shell(t *testing.T, path string) *exec.Cmd {
 	t.Helper()
 	bash := filepath.Join(gitPrograms(), "bash.exe")
 	if _, err := os.Stat(bash); err != nil {
-		if os.Getenv("CI") == "true" {
-			t.Fatalf("there is no Git Bash in CI: %v", err)
-		}
-		t.Skipf("there is no Git Bash: %v", err)
+		skiptest.OutsideCI(t, "there is no Git Bash: %v", err)
 	}
 	return withoutWindow(exec.CommandContext(t.Context(), bash, "--noprofile", "--norc", path)) //nolint:gosec // G204: a shell of this computer, with a script of the test's own
 }
@@ -153,10 +152,7 @@ func powershell(t *testing.T, line string) *exec.Cmd {
 	t.Helper()
 	pwsh, err := exec.LookPath("pwsh.exe")
 	if err != nil {
-		if os.Getenv("CI") == "true" {
-			t.Fatalf("there is no PowerShell 7 in CI: %v", err)
-		}
-		t.Skipf("there is no PowerShell 7: %v", err)
+		skiptest.OutsideCI(t, "there is no PowerShell 7: %v", err)
 	}
 	return withoutWindow(exec.CommandContext(t.Context(), pwsh, "-NoProfile", "-NonInteractive", "-Command", line+"; exit $LASTEXITCODE")) //nolint:gosec // G204: PowerShell is from PATH, with a line of the test's own
 }

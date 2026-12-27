@@ -6,6 +6,8 @@ import (
 	"os"
 	"syscall"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 func TestParseStatState(t *testing.T) {
@@ -165,13 +167,8 @@ func processThatMayNotBeSignaled(t *testing.T) int {
 	t.Helper()
 	const initPID = 1
 
-	err := syscall.Kill(initPID, 0)
-	switch {
-	case errors.Is(err, syscall.EPERM):
-	case os.Getenv("CI") == "true":
-		t.Fatalf("signal 0 to process %d in CI = %v, want %v", initPID, err, syscall.EPERM)
-	default:
-		t.Skipf("process %d may be signaled here, as by root or by the user it runs as (signal 0 to it = %v)", initPID, err)
+	if err := syscall.Kill(initPID, 0); !errors.Is(err, syscall.EPERM) {
+		skiptest.OutsideCI(t, "process %d may be signaled here, as by root or by the user it runs as (signal 0 to it = %v)", initPID, err)
 	}
 	return initPID
 }

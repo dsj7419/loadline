@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/fakeclaude"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // asConsole is the part of a process that has a console of its own, runs the
@@ -59,7 +60,7 @@ func TestStart_AnInterruptThroughTheRealMain(t *testing.T) {
 	got := f.run(cmd, asConsole, f.work)
 
 	if got.code == noConsole || uint32(got.code) == uint32(windows.STATUS_DLL_INIT_FAILED) { //nolint:gosec // G115: a Windows exit code has 32 bits
-		skipButInCI(t, "there is no console to raise a Ctrl+C in: %#x %s", got.code, got.stderr)
+		skiptest.OutsideCI(t, "there is no console to raise a Ctrl+C in: %#x %s", got.code, got.stderr)
 	}
 	if got.claude == nil || got.claude.Interrupts != 1 {
 		t.Errorf("claude was given %+v, want one interrupt", got.claude)

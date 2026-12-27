@@ -23,6 +23,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // These tests raise console events, which Windows sends to every process in
@@ -254,7 +255,7 @@ func inConsole(t *testing.T, path string, script consoleScript) (consoleResult, 
 		t.Fatalf("read what the driver saw: %v", err)
 	}
 	if result.NoConsole != "" {
-		skipOutsideCI(t, "the driver has no console of its own: %s", result.NoConsole)
+		skiptest.OutsideCI(t, "the driver has no console of its own: %s", result.NoConsole)
 	}
 	return result, fakeclaude.ReadReport(t, report)
 }
@@ -281,7 +282,7 @@ func runInNewConsole(t *testing.T, cmd *exec.Cmd, input []byte, limit time.Durat
 		t.Fatalf("it still ran %v later, and was killed; it said %q", limit, errOut.String())
 	}
 	if cmd.ProcessState.ExitCode() == int(windows.STATUS_DLL_INIT_FAILED) {
-		skipOutsideCI(t, "Windows could not start a process in a console of its own")
+		skiptest.OutsideCI(t, "Windows could not start a process in a console of its own")
 	}
 	if err == nil && inputErr != nil {
 		err = fmt.Errorf("write its input: %w", inputErr)
@@ -411,7 +412,7 @@ func runLauncherInNewConsole(t *testing.T, cmd *exec.Cmd) {
 	switch code := cmd.ProcessState.ExitCode(); code {
 	case programExit:
 	case notAlone:
-		skipOutsideCI(t, "there is no console for the launcher and its program alone: %s", stderr)
+		skiptest.OutsideCI(t, "there is no console for the launcher and its program alone: %s", stderr)
 	default:
 		t.Errorf("the launcher ended with %v (%#x), want the program's exit code, %d; it said %q", err, code, programExit, stderr)
 	}
