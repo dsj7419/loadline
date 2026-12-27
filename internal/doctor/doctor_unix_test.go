@@ -8,7 +8,42 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/doctor"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
+
+// The system counts a relative link from the folder that really holds it. So
+// below a linked home folder, .. is the folder above the one the home folder
+// leads to, and not the one above its name.
+func TestSymlinked_FollowsARelativeLinkBelowALinkedFolder(t *testing.T) {
+	w := newWorld(t)
+	root := t.TempDir()
+	home := filepath.Join(root, "home")
+	linkFolder(t, home, filepath.Join(root, "dotfiles", "deep", "home"))
+	claude := filepath.Join(root, "dotfiles", "deep", "claude-config")
+	if err := os.Mkdir(claude, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	configDir := filepath.Join(home, ".claude")
+	fspermtest.Symlink(t, configDir, filepath.Join("..", "claude-config"))
+	settings := filepath.Join(configDir, "settings.json")
+	w.install(settings, `{}`, install.ShellBash)
+	w.deps.SettingsFiles = []string{settings}
+	resolved := pathtest.RealDir(t, claude)
+
+	got := w.run()
+
+	assertChecks(t, settingsChecks(t, got), []doctor.Check{
+		{Name: "settings " + settings, Status: doctor.OK, Detail: "wired"},
+		{
+			Name:   "token in " + settings,
+			Status: doctor.Warn,
+			Detail: "its folder " + configDir + " is a link to " + resolved + ", so install writes the ingest token into " +
+				filepath.Join(resolved, "settings.json") + "; keep that folder out of any repository you share",
+		},
+	})
+}
 
 // Claude Code rewrites settings.json when the user changes a setting in it,
 // and the mode it leaves is its own choice. The file holds the ingest token.

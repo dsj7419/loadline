@@ -151,6 +151,11 @@ All notable changes to Loadline are recorded here. The format follows
   pointed, so you can bring that file back or remove the link. It used to follow the broken link,
   find nothing, and leave a new plain file in the link's place, which dropped the link and cut off
   the account whose settings it reached.
+- When a config folder is a relative link, such as one to `../claude-config`, inside a folder that is a
+  link too, `loadline doctor` names the folder that install really writes the ingest token into, the
+  one to keep out of a repository you share. It used to count the `..` from where the outer link is,
+  not from where it leads, and could name a wrong folder. On Windows, it no longer says that a
+  `settings.json` linked to a volume without a drive letter cannot be followed.
 - Ctrl+C while `loadline install` waits for your answer now keeps it from installing anything, whatever
   you answer then. Pressed after that, it stops before the next settings file, or before it replaces a
   running server, and ends with an error that says what is in place and what to run. Before, install

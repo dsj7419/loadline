@@ -12,6 +12,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // A config dir that is itself a link into a dotfiles repository, a junction
@@ -25,6 +26,7 @@ func TestDoctor_ALinkedConfigDirWarnsLikeALinkedFile(t *testing.T) {
 	settings := filepath.Join(configDir, "settings.json")
 	w.install(settings, `{}`, install.ShellBash)
 	w.deps.SettingsFiles = []string{settings}
+	resolved := pathtest.RealDir(t, dotfiles)
 
 	got := w.run()
 
@@ -33,8 +35,8 @@ func TestDoctor_ALinkedConfigDirWarnsLikeALinkedFile(t *testing.T) {
 		{
 			Name:   "token in " + settings,
 			Status: doctor.Warn,
-			Detail: "its folder " + configDir + " is a link to " + dotfiles + ", so install writes the ingest token into " +
-				filepath.Join(dotfiles, "settings.json") + "; keep that folder out of any repository you share",
+			Detail: "its folder " + configDir + " is a link to " + resolved + ", so install writes the ingest token into " +
+				filepath.Join(resolved, "settings.json") + "; keep that folder out of any repository you share",
 		},
 	})
 }
@@ -65,19 +67,38 @@ func TestSymlinked_FollowsTheFileThroughALinkedFolderAbove(t *testing.T) {
 	}})
 }
 
-// A link of a kind Go cannot read, such as a symbolic link of the Windows
-// Subsystem for Linux, still stands for another path. Where it points cannot
-// be named, but why it cannot be followed can.
-func TestSymlinked_SaysWhyALinkItCannotReadCannotBeFollowed(t *testing.T) {
-	settings := settingsWithTag(t, fspermtest.TagLXSymlink, fsperm.NameSurrogate)
+// Neither Windows nor Go can say where a link of some kinds leads, such as a
+// symbolic link of the Windows Subsystem for Linux. Only the reason Windows
+// gives is then left to tell.
+func TestSymlinked_SaysWhyItCannotTellWhereALinkLeads(t *testing.T) {
+	const untold = ", but where it leads cannot be told: "
+	t.Run("the file", func(t *testing.T) {
+		settings := settingsWithTag(t, fspermtest.TagLXSymlink, fsperm.NameSurrogate)
 
-	got := doctor.Symlinked(settings)
+		got := doctor.Symlinked(settings)
 
-	assertChecks(t, got, []doctor.Check{{
-		Name:   "token in " + settings,
-		Status: doctor.Warn,
-		Detail: "the file is a symlink that cannot be followed: " + windows.ERROR_CANT_ACCESS_FILE.Error(),
-	}})
+		assertChecks(t, got, []doctor.Check{{
+			Name:   "token in " + settings,
+			Status: doctor.Warn,
+			Detail: "the file is a symlink" + untold + windows.ERROR_CANT_ACCESS_FILE.Error(),
+		}})
+	})
+	t.Run("its folder", func(t *testing.T) {
+		configDir := filepath.Join(t.TempDir(), ".claude")
+		if err := os.Mkdir(configDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		fspermtest.PlantReparsePoint(t, configDir, fspermtest.TagLXSymlink)
+		settings := filepath.Join(configDir, "settings.json")
+
+		got := doctor.Symlinked(settings)
+
+		assertChecks(t, got, []doctor.Check{{
+			Name:   "token in " + settings,
+			Status: doctor.Warn,
+			Detail: "its folder " + configDir + " is a link" + untold + windows.ERROR_CANT_ACCESS_FILE.Error(),
+		}})
+	})
 }
 
 // Data deduplication keeps a file's data in a store that other files on the

@@ -26,6 +26,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/pathkey"
 	"github.com/dsj7419/loadline/internal/rootcause"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -354,9 +355,9 @@ func relativeGit(path string, settings []byte, d Deps) []Check {
 func symlinked(path string) []Check {
 	name := "token in " + path
 	if isLink(path) {
-		target, err := fsperm.FinalPath(path)
+		target, err := leadsTo(path)
 		if err != nil {
-			return []Check{{Name: name, Status: Warn, Detail: brokenFileLink(path, err)}}
+			return []Check{{Name: name, Status: Warn, Detail: "the file is a symlink, but " + err.Error()}}
 		}
 		return []Check{{
 			Name:   name,
@@ -380,32 +381,37 @@ func symlinked(path string) []Check {
 	return nil
 }
 
-// brokenFileLink says that the settings file at path is a link the system
-// cannot follow, for the reason err gives. It names where the link points,
-// as the link holds it, when that can be read, and gives only the root cause
-// of err: the context around it names path, which the check's name holds.
-func brokenFileLink(path string, err error) string {
-	cause := rootcause.Of(err).Error()
-	target, readErr := os.Readlink(path)
-	if readErr != nil {
-		return "the file is a symlink that cannot be followed: " + cause
+// finalPath is fsperm.FinalPath. Tests replace it: a volume without a drive
+// letter, or one mounted in a folder, takes an administrator to make.
+var finalPath = fsperm.FinalPath
+
+// leadsTo returns where link leads: the path the system has for it, or else
+// what the link holds. The settings file has been read through link, so where
+// neither can be had, the error must not call the link broken.
+func leadsTo(link string) (string, error) {
+	target, err := finalPath(link)
+	if err == nil && pathkey.Key(target) != pathkey.Key(link) {
+		return target, nil
 	}
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(filepath.Dir(path), target)
+	// Windows has no other path for a volume without a drive letter, or for one
+	// mounted in link itself. A relative target is then given as the link holds
+	// it: joined to the link's folder by name, it could be a wrong path.
+	if held, readErr := os.Readlink(link); readErr == nil {
+		return held, nil
 	}
-	return "the file is a symlink to " + target + ", which cannot be followed: " + cause
+	if err != nil {
+		return "", fmt.Errorf("where it leads cannot be told: %w", rootcause.Of(err))
+	}
+	return target, nil
 }
 
 // linkedFolder warns, as check name, that folder, which holds the settings
 // file at rel below it, is a link, and names where install therefore writes
 // the token. called is what the warning calls the folder.
 func linkedFolder(name, called, folder, rel string) []Check {
-	target, err := os.Readlink(folder)
+	target, err := leadsTo(folder)
 	if err != nil {
-		return []Check{{Name: name, Status: Warn, Detail: called + " is a link that cannot be followed: " + err.Error()}}
-	}
-	if !filepath.IsAbs(target) {
-		target = filepath.Join(filepath.Dir(folder), target)
+		return []Check{{Name: name, Status: Warn, Detail: called + " is a link, but " + err.Error()}}
 	}
 	return []Check{{
 		Name:   name,
