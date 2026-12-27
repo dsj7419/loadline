@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/deadlinetest"
@@ -246,6 +247,83 @@ func TestAsyncRecorder_CloseGivesUpAtItsDeadline(t *testing.T) {
 		t.Errorf("the writes failed as %q, want them ended by Close abandoning them", text)
 	}
 	release()
+}
+
+// The rest of a server's shutdown can use up the time Close has. When nothing
+// is left to write by then, nothing more is lost.
+func TestAsyncRecorder_ClosePastItsDeadlineWithNothingLeftToWrite(t *testing.T) {
+	for name, before := range map[string]func(s *store.SQLite, rec *store.AsyncRecorder) error{
+		"nothing was recorded": func(*store.SQLite, *store.AsyncRecorder) error { return nil },
+		"all was written": func(_ *store.SQLite, rec *store.AsyncRecorder) error {
+			rec.UsageRecorded(dirA, modelCall(0), nil)
+			return nil
+		},
+		"a write failed earlier": func(s *store.SQLite, rec *store.AsyncRecorder) error {
+			err := s.Close()
+			rec.UsageRecorded(dirA, modelCall(0), nil)
+			return err
+		},
+		"the writer has ended": func(_ *store.SQLite, rec *store.AsyncRecorder) error {
+			return rec.Close(context.Background())
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, _ := openStore(t)
+				rec, logs := newRecorder(t, s)
+				must(t, before(s, rec))
+				waitForTheWriter()
+				logged := logs.String()
+				ended, end := context.WithCancel(t.Context())
+				end()
+
+				if err := rec.Close(ended); err != nil {
+					t.Errorf("Close = %v, want no error", err)
+				}
+				if text := strings.TrimPrefix(logs.String(), logged); text != "" {
+					t.Errorf("Close logged %q, want nothing", text)
+				}
+			})
+		})
+	}
+}
+
+// waitForTheWriter returns once a recorder in the same synctest bubble has
+// written what it was given, or can go no further with it. The bubble's clock
+// stands still while the writer works, and a second is several of its ticks.
+func waitForTheWriter() { time.Sleep(time.Second) }
+
+// heldLog holds up whoever writes to it until the channel is closed.
+type heldLog <-chan struct{}
+
+func (l heldLog) Write(p []byte) (int, error) {
+	<-l
+	return len(p), nil
+}
+
+// A writer that does not end may still hold changes that nothing has counted.
+// Its log holds it up here, as a disk that no longer answers would.
+func TestAsyncRecorder_CloseReportsAWriterThatDoesNotEnd(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := openStore(t)
+		release := make(chan struct{})
+		rec := store.NewAsyncRecorder(s, slog.New(slog.NewTextHandler(heldLog(release), nil)))
+		must(t, s.Close())
+		rec.UsageRecorded(dirA, modelCall(0), nil)
+		waitForTheWriter()
+		rec.UsageRecorded(dirA, modelCall(1), nil)
+		ended, end := context.WithCancel(t.Context())
+		end()
+
+		if err := rec.Close(ended); !errors.Is(err, context.Canceled) {
+			t.Errorf("Close = %v, want the context's error", err)
+		}
+		if lost := rec.Errors(); lost != 1 {
+			t.Errorf("%d changes counted as lost, want the first alone while the writer is held up", lost)
+		}
+		close(release)
+		closeRecorder(t, rec)
+	})
 }
 
 // A database that keeps failing is logged once a minute, not once a write.

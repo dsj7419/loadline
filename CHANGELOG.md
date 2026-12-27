@@ -129,6 +129,8 @@ All notable changes to Loadline are recorded here. The format follows
   character itself, at which some terminals break the line. (#149)
 - When the server has to stop before all its history is written, its log says how many changes were
   lost. The number used to be too low, or missing, since it was read before all of them were counted.
+  The log no longer says `history not all written at shutdown` after a slow shutdown that lost
+  nothing.
 - When a server that runs in a terminal, as `loadline serve`, stops because it can no longer take
   connections, it says so on stderr. Before, only its log said why; the exit code was 1, as it is now.
 - When the server on the port belongs to another installation, `loadline status` and `loadline open`
