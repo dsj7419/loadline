@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
@@ -100,7 +99,7 @@ func checkAndRepairDataDir(out *console.Printer, platform config.Platform, paths
 	// config that this lets the user read is left until then.
 	if _, err := loadServerConfig(platform, paths); err != nil {
 		switch {
-		case !errors.Is(err, fs.ErrPermission) || !repairReaches(paths):
+		case !errors.Is(err, fs.ErrPermission) || !paths.ConfigInDataDir() || !datadir.SecureLetsRead(paths.ConfigFile):
 			return err
 		case dryRun:
 			return fmt.Errorf("%w; loadline install puts this right first", err)
@@ -298,22 +297,6 @@ func dataDirName(dataDir, path string) string {
 		return name
 	}
 	return path
-}
-
-// repairReaches reports whether making the data directory private, as install
-// does, can let the user read a config they are kept out of. On Windows that
-// clears what keeps them out of each file in the directory; elsewhere it
-// changes the mode of the directory alone, which helps when that is what
-// hides the file. A config kept elsewhere stays as it is.
-func repairReaches(paths config.Paths) bool {
-	if !paths.ConfigInDataDir() {
-		return false
-	}
-	if runtime.GOOS == "windows" {
-		return true
-	}
-	_, err := os.Lstat(paths.ConfigFile)
-	return errors.Is(err, fs.ErrPermission)
 }
 
 // installPlanner plans each settings file for the shell Claude Code will run

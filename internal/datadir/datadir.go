@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/termtext"
@@ -69,6 +70,19 @@ func SecureIfPresent(dir, top string) (note string, err error) {
 	}
 	dropped, err := Secure(dir, top)
 	return DroppedSpoolNote(dropped), err
+}
+
+// SecureLetsRead reports whether Secure, where it goes ahead, can let the user
+// read path, one of Loadline's files in the data directory that they are kept
+// out of. On Windows it clears what keeps them out of each of those files.
+// Elsewhere it changes the mode of the directory alone, which helps when that
+// is what hides the file.
+func SecureLetsRead(path string) bool {
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	_, err := os.Lstat(path)
+	return errors.Is(err, fs.ErrPermission)
 }
 
 // DroppedSpoolNote is the sentence a command shows when securing the data

@@ -824,3 +824,38 @@ func TestSecure_DoesNotFollowASystemNamedJunction(t *testing.T) {
 		t.Errorf("Secure made %s, where a junction named desktop.ini points, private", outside)
 	}
 }
+
+// Secure clears what keeps the user out of each of Loadline's files, so it
+// helps wherever in the directory the refusal comes from.
+func TestSecureLetsRead_SaysWhatSecureDoes(t *testing.T) {
+	const nobodyReads = "D:(D;;FR;;;WD)"
+	for name, lock := range map[string]func(t *testing.T, dir, path string){
+		"a file that nobody may read": func(t *testing.T, _, path string) {
+			t.Helper()
+			fspermtest.SetAccessList(t, path, nobodyReads)
+		},
+		"a file that lets nobody in": func(t *testing.T, _, path string) {
+			t.Helper()
+			fspermtest.SetAccessList(t, path, "D:P")
+		},
+		"a data directory that lets nobody in": func(t *testing.T, dir, _ string) {
+			t.Helper()
+			t.Cleanup(func() { _ = fsperm.ClearExplicit(dir) })
+			fspermtest.SetAccessList(t, dir, "D:P")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "loadline")
+			if err := secured(dir, filepath.Dir(dir)); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "config.json")
+			if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = fsperm.ClearExplicit(path) })
+			lock(t, dir, path)
+			assertSecureLetsRead(t, path, true)
+		})
+	}
+}

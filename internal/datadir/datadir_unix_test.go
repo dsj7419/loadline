@@ -239,3 +239,39 @@ func TestSecure_TakesBackADataDirectoryWithNoOwnerPermissions(t *testing.T) {
 		t.Errorf("after Secure, the user cannot read the token: %v", err)
 	}
 }
+
+// Secure sets the mode of the data directory, never a file's, so it helps with
+// a file that the directory hides and not with one whose own mode keeps the
+// user out.
+func TestSecureLetsRead_SaysWhatSecureDoes(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("no mode keeps root out")
+	}
+	for name, tt := range map[string]struct {
+		dir, file fs.FileMode
+		want      bool
+	}{
+		"a directory that nobody may use":            {dir: 0, file: 0o600, want: true},
+		"a file that nobody may read":                {dir: 0o700, file: 0, want: false},
+		"a file nobody may read, in a shared folder": {dir: 0o755, file: 0, want: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "loadline")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "config.json")
+			if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(path, tt.file); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(dir, tt.dir); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+			assertSecureLetsRead(t, path, tt.want)
+		})
+	}
+}
