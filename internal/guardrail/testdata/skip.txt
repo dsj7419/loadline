@@ -21,5 +21,5 @@ THIRD_PARTY_NOTICES.md
 # Built from web/src, which is checked.
 internal/web/dist/**
 
-# The phrase list itself, and code that breaks the rule on purpose.
+# The phrase list itself.
 internal/guardrail/testdata/**

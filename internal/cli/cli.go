@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/dsj7419/loadline/internal/accountcmd"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 )
@@ -47,7 +48,7 @@ func Run(ctx context.Context, args []string, stdio console.IO, platform config.P
 
 	switch args[0] {
 	case "start":
-		return runStart(ctx, args[1:], stdio, platform)
+		return accountcmd.RunStart(ctx, args[1:], stdio, platform)
 	case "serve":
 		return RunServe(ctx, args[1:], stdio, platform)
 	case "status":
@@ -69,9 +70,9 @@ func Run(ctx context.Context, args []string, stdio console.IO, platform config.P
 	case "doctor":
 		return runDoctor(ctx, args[1:], stdio, platform)
 	case "accounts":
-		return runAccounts(ctx, args[1:], stdio, platform)
+		return accountcmd.RunAccounts(ctx, args[1:], stdio, platform)
 	case "shell-init":
-		return runShellInit(args[1:], stdio)
+		return accountcmd.RunShellInit(args[1:], stdio)
 	case "version":
 		return runVersionCommand(args[1:], stdio)
 	case "help", "-h", "--help":

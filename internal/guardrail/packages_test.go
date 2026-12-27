@@ -32,9 +32,9 @@ var forbidden = []string{
 // mayReachUsage are the packages allowed to reach a forbidden one. Every
 // other package of the module, a new one included, may not.
 var mayReachUsage = map[string]bool{
-	module + "cmd/loadline":      true,
+	program:                      true,
 	module + "internal/accounts": true,
-	module + "internal/cli":      true,
+	commandPackage:               true,
 	module + "internal/doctor":   true,
 	module + "internal/forward":  true,
 	module + "internal/otlp":     true,
@@ -83,17 +83,30 @@ var builds = []build{
 }
 
 func TestPackages_OnlyTheAllowedReachUsage(t *testing.T) {
-	graphs := packageGraphs(t)
-	in := map[string][]string{} // The builds that have each problem.
-	for _, b := range builds {
-		problems := importProblems(graphs[b], mayReachUsage)
+	reportOnce(t, func(deps map[string][]string) []string {
+		problems := importProblems(deps, mayReachUsage)
 		// A package renamed here but not in forbidden would no longer be guarded.
 		for _, pkg := range forbidden {
-			if _, found := graphs[b][pkg]; !found {
+			if _, found := deps[pkg]; !found {
 				problems = append(problems, fmt.Sprintf("the module no longer uses %s: name what took its place in forbidden", pkg))
 			}
 		}
-		for _, problem := range problems {
+		return problems
+	})
+}
+
+func TestPackages_OnlyCLILeadsToTheAccountCommands(t *testing.T) {
+	reportOnce(t, callerProblems)
+}
+
+// reportOnce fails t with each problem that check finds in the graph of any of
+// builds, and names the builds that have it.
+func reportOnce(t *testing.T, check func(deps map[string][]string) []string) {
+	t.Helper()
+	graphs := packageGraphs(t)
+	in := map[string][]string{} // The builds that have each problem.
+	for _, b := range builds {
+		for _, problem := range check(graphs[b]) {
 			in[problem] = append(in[problem], b.String())
 		}
 	}
@@ -183,6 +196,20 @@ func importProblems(deps map[string][]string, allow map[string]bool) []string {
 				problems = append(problems, fmt.Sprintf(
 					"%s may not reach usage, but imports lead to %s: %s", short(pkg), short(target), chain(deps, pkg, target)))
 			}
+		}
+	}
+	return problems
+}
+
+// callerProblems reports each package that leads to accountPackage, other than
+// cli and the program. Many of them may reach usage, and could hand some to the
+// command they call.
+func callerProblems(deps map[string][]string) []string {
+	var problems []string
+	for _, pkg := range slices.Sorted(maps.Keys(deps)) {
+		if pkg != commandPackage && pkg != program && slices.Contains(deps[pkg], accountPackage) {
+			problems = append(problems, fmt.Sprintf(
+				"%s may not lead to the commands that start or set up an account, which only package cli may call: %s", short(pkg), chain(deps, pkg, accountPackage)))
 		}
 	}
 	return problems
