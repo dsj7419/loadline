@@ -128,10 +128,6 @@ const (
 	maxSnapshot = 32 << 20
 	// apiTimeout bounds reading the server's diagnostics and sessions.
 	apiTimeout = 5 * time.Second
-	// healthProbe bounds the server check. Nobody waits on the doctor the
-	// way a session waits on a hook, so a busy server gets longer to answer
-	// than the hook path's probe allows.
-	healthProbe = 2 * time.Second
 	// feedWindow is how recently each feed must have been heard from while
 	// any session is active.
 	feedWindow = 10 * time.Minute
@@ -180,7 +176,7 @@ func Run(ctx context.Context, d Deps) []Check {
 	checks = append(checks, checkBinary(d.Exe))
 
 	client := d.Client
-	client.Token, client.HealthTimeout = token, healthProbe
+	client.Token, client.HealthTimeout = token, forward.PatientTimeout
 	asking, answered := forward.NoteAnswer(ctx)
 	running, healthy := client.ServerInfo(asking)
 	if !healthy {

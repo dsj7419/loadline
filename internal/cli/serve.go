@@ -90,7 +90,7 @@ type ServeOptions struct {
 	// tracker's publishing. Nil means wall-clock timers.
 	Ticker tracker.Ticker
 	// HealthTimeout bounds the check, when the port is taken, that a
-	// Loadline server answers there. Zero means 2 s.
+	// Loadline server answers there. Zero means forward.PatientTimeout.
 	HealthTimeout time.Duration
 	// Ready, when set, is called with the address the server listens on
 	// once it is serving.
@@ -332,12 +332,12 @@ func secureServedDataDir(dir, trustFrom string, demoMode bool) (dropped int, rel
 // given its port, with serve --port, says that another program has it. A
 // demo is not one of them, and says why it cannot start.
 //
-// What holds the port is given serverHealthTimeout to answer, longer than a
-// hook would wait: a development server may take that long over its first
-// page. A Loadline server that runs answers at once, so this holds up no
-// server that finds one there.
+// What holds the port is given forward.PatientTimeout to answer: a
+// development server may take that long over its first page. A Loadline
+// server that runs answers at once, so this holds up no server that finds one
+// there.
 func listenRefusal(ctx context.Context, port int, o ServeOptions, err error) error {
-	client := forward.Client{BaseURL: wire.BaseURL(port), HealthTimeout: cmp.Or(o.HealthTimeout, serverHealthTimeout)}
+	client := forward.Client{BaseURL: wire.BaseURL(port), HealthTimeout: cmp.Or(o.HealthTimeout, forward.PatientTimeout)}
 	// answered tells of client's health check below.
 	ctx, answered := forward.NoteAnswer(ctx)
 	switch {
