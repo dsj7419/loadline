@@ -174,7 +174,7 @@ func serve(t *testing.T, o cli.ServeOptions) *machine {
 	hermetictest.WriteConfig(t, o.Paths.ConfigFile, `{}`, o.Port)
 	ready := make(chan struct{})
 	o.Ready = func(string) { close(ready) }
-	o.TrustFrom = tempRoot
+	o.Platform.TrustFrom = tempRoot
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
 	var stderr bytes.Buffer

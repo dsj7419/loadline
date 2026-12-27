@@ -30,7 +30,7 @@ func runHookCommand(ctx context.Context, stdio console.IO, platform config.Platf
 		return console.ExitOK
 	}
 	env := processEnv()
-	return RunHook(ctx, stdio.In, env, paths, configOrDefaults(platform, paths.ConfigFile, env.Home))
+	return RunHook(ctx, stdio.In, env, paths, platform.LoadOrDefaults(paths.ConfigFile, env.Home))
 }
 
 // RunHook forwards the Claude Code hook event on in to the server and

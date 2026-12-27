@@ -278,12 +278,11 @@ func (f *serveFixture) dir(name string) domain.ConfigDir {
 
 func (f *serveFixture) options() cli.ServeOptions {
 	return cli.ServeOptions{
-		Paths:       f.paths,
-		Home:        f.home,
-		DefaultPort: cli.SealedPlatform.Port,
-		TrustFrom:   cli.SealedPlatform.TrustFrom,
-		Port:        f.port,
-		NoOpen:      true,
+		Paths:    f.paths,
+		Home:     f.home,
+		Platform: cli.SealedPlatform,
+		Port:     f.port,
+		NoOpen:   true,
 		Open: func(string, launch.Browser) error {
 			f.t.Error("the server opened the dashboard, want --no-open to keep it from opening any")
 			return nil

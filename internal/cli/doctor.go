@@ -114,7 +114,7 @@ func replacesBinary(dataDir string) bool {
 // the other findings, so it becomes a failed check and the rest are checked
 // against the defaults, which Loadline uses once the file is gone.
 func doctorConfig(platform config.Platform, path, home string) (config.Config, []doctor.Check) {
-	cfg, err := loadConfig(platform.Port, path, home)
+	cfg, err := platform.Load(path, home)
 	if err != nil {
 		return platform.Defaults(), []doctor.Check{{
 			Name:   "config",

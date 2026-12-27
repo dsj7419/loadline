@@ -68,10 +68,10 @@ func (f *openFixture) inOwnProfile() launch.Browser {
 
 func (f *openFixture) options(spawn func(string, ...string) error) cli.OpenOptions {
 	return cli.OpenOptions{
-		Paths:       f.paths,
-		Home:        f.home,
-		DefaultPort: cli.SealedPlatform.Port,
-		Exe:         testExe,
+		Paths:    f.paths,
+		Home:     f.home,
+		Platform: cli.SealedPlatform,
+		Exe:      testExe,
 		Spawn: func(exe string, args ...string) error {
 			if err := f.spawns.spawn(exe, args...); err != nil {
 				return err
