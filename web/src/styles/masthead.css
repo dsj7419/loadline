@@ -1,0 +1,133 @@
+/* Masthead */
+
+.masthead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 18px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.wordmark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+
+.wordmark .mark {
+  color: var(--accent);
+}
+
+.masthead-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  font-size: 13px;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+}
+
+.link-dot {
+  width: 8px;
+  height: 8px;
+  background: var(--faint);
+  border-radius: 50%;
+}
+
+.link-live .link-dot,
+.link-updated .link-dot {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
+}
+
+.link-outdated,
+.link-unreadable,
+.link-reconnecting,
+.link-signed_out {
+  color: var(--warn);
+}
+
+.link-reconnecting .link-dot {
+  background: var(--warn);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.link-outdated .link-dot,
+.link-unreadable .link-dot,
+.link-signed_out .link-dot {
+  background: var(--warn);
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.alert-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.alert-count.has-alerts {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.notify {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px 4px 10px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+button.notify {
+  cursor: pointer;
+}
+
+button.notify:hover {
+  color: var(--text);
+  background: var(--panel2);
+}
+
+.notify[aria-pressed="true"] {
+  color: var(--text);
+}
+
+.notify-blocked {
+  padding-right: 10px;
+  border-style: dashed;
+}
+
+.notify-state {
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  background: var(--panel2);
+  border-radius: 4px;
+}
+
+.notify[aria-pressed="true"] .notify-state {
+  color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 7%, transparent);
+}

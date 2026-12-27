@@ -1,16 +1,12 @@
-import { useSignal, type ReadonlySignal } from '@preact/signals';
-import type { Ref } from 'preact';
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'preact/hooks';
-import type { AccountView, SessionView, Timestamp, View } from '../api/types';
+import { useSignal } from '@preact/signals';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { View } from '../api/types';
 import { alertTitle, type AlertCount } from '../model/alerts';
-import { hidden, visible, type Dismissed } from '../model/dismissed';
-import { groupSessions, neighbourOf } from '../model/group';
 import { createStream, type StreamStatus } from '../model/stream';
 import { pageVersion } from '../model/version';
-import { AccountCard } from './AccountCard';
+import { Accounts } from './Accounts';
 import { AlertBanner } from './AlertBanner';
 import { DetailPanel } from './DetailPanel';
-import { DismissedSessions } from './DismissedSessions';
 import { drawFavicon as drawTabIcon } from './Favicon';
 import { Header, type LinkStatus } from './Header';
 import { ModelsBar, type Range } from './ModelsBar';
@@ -18,7 +14,7 @@ import { Notice, UpdateNotice } from './Notice';
 import { browserNotifications, browserOptIn, createNotifier, optInKey, type NotificationApi } from './Notifier';
 import { followOtherTabs } from './otherTabs';
 import { useKeepRowFocus, useReturnFocus } from './rowFocus';
-import { SessionGroup } from './SessionGroup';
+import { Sessions } from './Sessions';
 import { useDismissed } from './useDismissed';
 
 /** Follows the server's views until the returned function is called. */
@@ -170,108 +166,5 @@ export function App({
       </div>
       {open !== null && <DetailPanel session={open} now={now} notice={notice} onClose={closeDetail} />}
     </>
-  );
-}
-
-type AccountsProps = {
-  readonly accounts: readonly AccountView[];
-  readonly now: ReadonlySignal<Date>;
-  readonly range: Range;
-  readonly weeklyAlertPct: number;
-};
-
-function Accounts({ accounts, now, range, weeklyAlertPct }: AccountsProps) {
-  const headingId = useId();
-  return (
-    <section class="accounts" aria-labelledby={headingId}>
-      <div class="section-head">
-        <h2 id={headingId}>Accounts</h2>
-      </div>
-      {accounts.length === 0 ? (
-        <p class="empty">No accounts yet. They appear once a Claude Code session reports in.</p>
-      ) : (
-        <div class="account-grid">
-          {accounts.map((account) => (
-            <AccountCard key={account.dir} account={account} now={now} range={range} weeklyAlertPct={weeklyAlertPct} />
-          ))}
-        </div>
-      )}
-    </section>
-  );
-}
-
-type SessionsProps = {
-  readonly sessions: readonly SessionView[];
-  readonly dismissed: Dismissed;
-  readonly now: ReadonlySignal<Date>;
-  /** When the server made the view, by its own clock. */
-  readonly viewedAt: Timestamp;
-  readonly contextAlertPct: number;
-  readonly onOpen: (id: string) => void;
-  readonly onDismiss: (session: SessionView) => void;
-  readonly onRestore: (session: SessionView) => void;
-  /** Moves focus to a session's row, or to the heading for null, once a change is drawn. */
-  readonly moveFocus: (id: string | null) => void;
-  /** The list's heading, which takes focus when nothing better can. */
-  readonly heading: Ref<HTMLHeadingElement>;
-};
-
-function Sessions({
-  sessions,
-  dismissed,
-  now,
-  viewedAt,
-  contextAlertPct,
-  onOpen,
-  onDismiss,
-  onRestore,
-  moveFocus,
-  heading,
-}: SessionsProps) {
-  const headingId = useId();
-  const listed = visible(sessions, dismissed);
-  const groups = groupSessions(listed, new Date(viewedAt));
-  // The button that is pressed goes with its row, and focus with it.
-  const dismissRow = (session: SessionView): void => {
-    moveFocus(neighbourOf(groups, session.id));
-    onDismiss(session);
-  };
-  const restoreRow = (session: SessionView): void => {
-    moveFocus(session.id);
-    onRestore(session);
-  };
-  return (
-    <section class="sessions" aria-labelledby={headingId}>
-      <div class="section-head">
-        <h2 id={headingId} ref={heading} tabindex={-1}>
-          Sessions
-        </h2>
-        <span class="section-aside num">{listed.length}</span>
-      </div>
-      {listed.length === 0 && (
-        <p class="empty">
-          {sessions.length === 0
-            ? 'No sessions right now. Start Claude Code and its sessions appear here.'
-            : 'All sessions are dismissed.'}
-        </p>
-      )}
-      {groups.map((group) => (
-        <SessionGroup
-          key={group.key}
-          group={group}
-          now={now}
-          contextAlertPct={contextAlertPct}
-          onOpen={onOpen}
-          onDismiss={dismissRow}
-        />
-      ))}
-      <DismissedSessions
-        sessions={hidden(sessions, dismissed)}
-        now={now}
-        contextAlertPct={contextAlertPct}
-        onOpen={onOpen}
-        onRestore={restoreRow}
-      />
-    </section>
   );
 }
