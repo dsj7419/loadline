@@ -63,8 +63,8 @@ build.
   A test that runs the server or a command also writes a config naming its own port
   (`hermetictest.WriteConfig`), so that code which loses the port it was given still never falls
   back on the default one, where your own Loadline may be running.
-- One Windows test binds a wildcard address, which raises a firewall prompt on a developer machine,
-  so it runs only when `CI=true`, as it is on GitHub Actions.
+- Two Windows tests bind a wildcard address, which can raise a firewall prompt on a developer machine,
+  so they run only when `CI=true`, as it is on GitHub Actions.
 
 ### Mutation testing
 
