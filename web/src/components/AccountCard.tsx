@@ -1,8 +1,17 @@
 import type { ReadonlySignal } from '@preact/signals';
 import { useId } from 'preact/hooks';
 import type { AccountView, CreditSource, CreditsView, ValuePerPctView, WindowView } from '../api/types';
-import { billedPerToken, fixedAlertPct, mayHaveCredits, paceInWords, paceTone, planOf, usageTone } from '../model/account';
-import { isCurrent, windowNote } from '../model/describe';
+import {
+  billedPerToken,
+  fixedAlertPct,
+  isCurrent,
+  mayHaveCredits,
+  paceInWords,
+  paceTone,
+  planOf,
+  usageTone,
+  windowNote,
+} from '../model/account';
 import { formatPace, formatPct, formatUSD, formatUSDBrief, formatWhen, roundPace } from '../model/format';
 import { Gauge } from './Gauge';
 import { WarningIcon } from './Icons';
