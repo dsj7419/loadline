@@ -96,6 +96,10 @@ func (s *instance) openDashboard(ctx context.Context) {
 	// Before the login code is minted, so that none of the minute it is
 	// valid for goes on making the profile ready.
 	browser, err := o.browser()
+	// Making the profile ready can take until the server is gone.
+	if ctx.Err() != nil {
+		return
+	}
 	if err != nil {
 		s.log.Warn("opening the dashboard in the browser's default profile", "err", err)
 	}

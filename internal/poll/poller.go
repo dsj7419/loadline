@@ -61,7 +61,8 @@ type Poller struct {
 // until ctx ends. The dirs of a round are polled side by side, so within a
 // round a slow `claude` for one account holds up no other; the next round
 // waits for the slowest. A poll that fails is skipped: it says nothing of
-// which sessions are gone.
+// which sessions are gone. So is one that comes back after ctx has ended: what
+// held it up may have kept it from seeing them.
 func (p *Poller) Run(ctx context.Context) {
 	// A kick's poll outlives the round it was asked for in: a poll on
 	// schedule just after a hook may still miss what the hook reported.
@@ -156,7 +157,7 @@ func (p *Poller) pollAll(ctx context.Context) {
 func (p *Poller) pollDir(ctx context.Context, dir domain.ConfigDir) {
 	at := p.now()
 	polls, err := p.List(ctx, dir, at)
-	if err != nil {
+	if err != nil || ctx.Err() != nil {
 		return
 	}
 	p.Sink.ApplyPoll(dir, at, polls)

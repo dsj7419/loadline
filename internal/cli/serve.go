@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -41,11 +42,17 @@ import (
 )
 
 const (
-	// shutdownTimeout bounds a graceful shutdown, together with the writing of
-	// the history that follows it. Closing the database after that has a limit
-	// of its own, and whoever waits for this server allows it
-	// serverlock.ReleaseWithin for all of it.
+	// shutdownTimeout bounds a graceful shutdown, together with the wait for
+	// the workers and the writing of the history that follow it. Closing the
+	// database after that has a limit of its own, and whoever waits for this
+	// server allows it serverlock.ReleaseWithin for all of it.
 	shutdownTimeout = 5 * time.Second
+	// workersTimeout bounds the wait for the workers, from when they are told
+	// to stop. A healthy one takes up to some 2 s, as claudecli waits for the
+	// output of a claude it has killed. One that takes longer most likely hangs
+	// in a call to the system, which nothing can end. The time that is left of
+	// shutdownTimeout is for the history.
+	workersTimeout = 3 * time.Second
 	// drainEvery spaces the drains of the spool after the one at startup.
 	drainEvery = 10 * time.Second
 	// idleCheckEvery spaces the checks for a live session that decide when
@@ -604,7 +611,9 @@ func (s *instance) probeAccount(client claudecli.Client) func(context.Context, d
 // run serves on listener and runs the poller, prober, spool drain and idle
 // watch beside it, until ctx ends, a request asks it to stop, the server has
 // been idle long enough or the listener fails. Then it shuts everything
-// down, waits for it, and returns why serving failed, if it did.
+// down, waits for it, and returns why serving failed, if it did. A worker that
+// has not ended within workersTimeout is left behind: it can wake up once the
+// history and the log are closed and another server has them.
 func (s *instance) run(ctx context.Context, listener net.Listener) error {
 	s.log.Info("loadline started", "version", s.opts.Version, "port", s.port, "dataDir", s.opts.Paths.DataDir, "demo", s.opts.Demo)
 
@@ -639,21 +648,21 @@ func (s *instance) run(ctx context.Context, listener net.Listener) error {
 
 	work, stopWork := context.WithCancel(ctx)
 	defer stopWork()
-	var workers sync.WaitGroup
+	var background workers
 	idle := make(chan struct{})
 	if !s.opts.Demo {
 		// Restart recovery: what the hooks spooled while no server ran goes
 		// in before the first poll, which would otherwise find those
 		// sessions missing, and which confirms what it applied.
 		s.drain(work)
-		workers.Go(func() { s.poller.Run(work) })
-		workers.Go(func() { s.prober.Run(work) })
-		workers.Go(func() { s.drainEvery(work) })
-		workers.Go(func() { s.history.pruneEvery(work) })
+		background.start("listing the sessions", func() { s.poller.Run(work) })
+		background.start("looking up the accounts", func() { s.prober.Run(work) })
+		background.start("reading spooled events", func() { s.drainEvery(work) })
+		background.start("deleting old history", func() { s.history.pruneEvery(work) })
 	}
-	workers.Go(func() { s.openDashboard(work) })
+	background.start("opening the dashboard", func() { s.openDashboard(work) })
 	if s.idleAfter > 0 {
-		workers.Go(func() {
+		background.start("checking whether the server is idle", func() {
 			if waitIdle(work, s.tracker.HasLive, s.idleAfter, s.clock, s.after) {
 				close(idle)
 			}
@@ -675,6 +684,9 @@ func (s *instance) run(ctx context.Context, listener net.Listener) error {
 	}
 
 	stopWork()
+	giveUp := make(chan struct{})
+	stopGivingUp := s.after.Start(workersTimeout, func() { close(giveUp) })
+	defer stopGivingUp()
 	shutdown, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
 	if err := httpServer.Shutdown(shutdown); err != nil {
@@ -686,7 +698,10 @@ func (s *instance) run(ctx context.Context, listener net.Listener) error {
 			s.log.Error("serving failed", "err", err)
 		}
 	}
-	workers.Wait()
+	if unfinished := background.wait(giveUp); len(unfinished) > 0 {
+		s.log.Warn("gave up waiting for work that has not ended; a folder or drive that does not answer can hold it up",
+			"work", strings.Join(unfinished, ", "))
+	}
 	s.tracker.Close()
 	if s.opts.beforeHistoryClose != nil {
 		s.opts.beforeHistoryClose()

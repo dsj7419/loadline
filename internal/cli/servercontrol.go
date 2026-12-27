@@ -17,8 +17,9 @@ import (
 var watchProcess procwatch.WatchFunc
 
 // stopWait bounds the wait for a server asked to stop to stop answering and
-// exit. Its process ends a little after it has let go of the history's lock.
-// Tests shorten it.
+// exit. Its process ends a little after it has let go of the history's lock,
+// though on Linux and macOS a call that hangs in the system can keep it from
+// ending. Tests shorten it.
 var stopWait = serverlock.ReleaseWithin
 
 // stopServer asks the server at client's address to stop, and waits up to
