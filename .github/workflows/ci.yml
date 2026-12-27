@@ -214,7 +214,7 @@ jobs:
         # A shell named here that the runner does not have fails the tests.
         env:
           LOADLINE_REQUIRE_SHELLS: ${{ matrix.shells }}
-        run: go test -count=1 -timeout 10m -run 'TestShellInit_' ./internal/cli/
+        run: go test -count=1 -timeout 10m -run 'TestShellInit_' ./internal/accountcmd/
       - name: Test the linear costs at a larger scale, and the views' allocation budgets
         # Under the race detector these tests hold the credit estimate and the
         # tracker's views to a cost that grows linearly at a small scale, to

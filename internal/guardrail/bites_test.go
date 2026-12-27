@@ -179,6 +179,24 @@ func TestImportProblems_CatchesAReaderOfTheToken(t *testing.T) {
 	wantProblem(t, got, "internal/x > internal/token")
 }
 
+// A clean package between hides nothing, and package cli may lead there.
+func TestCallerProblems_CatchesAnotherWayToTheAccountCommands(t *testing.T) {
+	got := callerProblems(map[string][]string{
+		program:        {commandPackage, accountPackage},
+		commandPackage: {accountPackage},
+		packageX:       {packageY, accountPackage},
+		packageY:       {accountPackage},
+		doctorLike:     {"fmt"},
+		accountPackage: {"fmt"},
+	})
+
+	wantProblem(t, got, "internal/x > internal/y > internal/accountcmd")
+	wantProblem(t, got, "internal/y > internal/accountcmd")
+	if len(got) != 2 {
+		t.Errorf("problems %q, want one for each of the two", got)
+	}
+}
+
 func TestImportProblems_CatchesNetHTTP(t *testing.T) {
 	deps := map[string][]string{
 		packageX:            {"net/http/httputil", "net/http", "net"},
@@ -325,27 +343,6 @@ func TestTainted_AddsPackagesThatReachUsage(t *testing.T) {
 	}
 }
 
-// cliWithHole parses testdata/cliwithhole, with the files named in changed
-// added or put in the place of its own.
-func cliWithHole(t *testing.T, changed map[string]string) map[string]*ast.File {
-	t.Helper()
-	sources := map[string]string{}
-	for _, name := range []string{"cli.go", "status.go", "start.go"} {
-		source, err := os.ReadFile(filepath.Join("testdata", "cliwithhole", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		sources[name] = string(source)
-	}
-	maps.Copy(sources, changed)
-
-	files := map[string]*ast.File{}
-	for name, source := range sources {
-		files[name] = parseGo(t, name, source)
-	}
-	return files
-}
-
 // writeFiles writes files, by their paths from dir.
 func writeFiles(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
@@ -369,473 +366,204 @@ func parseGo(t *testing.T, name, source string) *ast.File {
 	return file
 }
 
-// cliProblemsOf checks files against the taint of doctorLikeDeps, with status
-// the one command allowed to read usage.
-func cliProblemsOf(files map[string]*ast.File, required, notYetBuilt []string) []string {
-	return cliProblems(files, tainted(doctorLikeDeps), []string{"status"}, required, notYetBuilt)
-}
+const (
+	// soundRun is a file of package cli whose Run keeps the rule.
+	soundRun = `package cli
 
-func TestCLIProblems_CatchesAHandlerThatReachesUsage(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, nil), nil, nil)
+		import "github.com/dsj7419/loadline/internal/accountcmd"
 
-	wantProblem(t, got, "start", "runStart > weekly", "status.go", "internal/tracker")
-	if len(got) != 1 {
-		t.Errorf("problems %q, want the one for start", got)
-	}
-	if strings.Contains(strings.Join(got, "\n"), matchedByName) {
-		t.Errorf("problems %q call a plain call a match by name", got)
-	}
-	// What is reached may be a harmless helper that only sits beside usage.
-	wantProblem(t, got, "move the helper to a file that imports none")
-}
-
-func TestCLIProblems_CatchesAMethodThroughASelector(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{"start.go": `package cli
-
-		type renderer interface{ render() int }
-
-		var x renderer
-
-		func runStart([]string) int { return x.render() }`}), nil, nil)
-
-	wantProblem(t, got, "start", "render", "status.go", matchedByName)
-}
-
-func TestCLIProblems_CatchesAMethodOfATypeItUses(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{
-		"start.go": `package cli
-
-		type label string
-
-		func runStart([]string) int { return show(label("Main")) }`,
-		"label.go": `package cli
-
-		import "github.com/dsj7419/loadline/internal/tracker"
-
-		func (l label) String() string { return tracker.View{}.Accounts[0].Label }`,
-	}), nil, nil)
-
-	wantProblem(t, got, "start", "String", "label.go")
-}
-
-func TestCLIProblems_CatchesAHelperTwoHopsAway(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{
-		"cli.go": `package cli
+		const usage = "Usage"
 
 		func Run(args []string) int {
-			switch args[0] {
-			case "accounts":
-				return runAccounts()
+			if len(args) == 0 {
+				_ = usage
+				return 2
 			}
-			return 0
-		}
-
-		func runAccounts() int { return creds() }`,
-		"signin.go": `package cli
-
-		import "github.com/dsj7419/loadline/internal/x/doctorlike"
-
-		func creds() int { return doctorlike.Check() }`,
-	}), nil, nil)
-
-	wantProblem(t, got, "accounts", "runAccounts > creds", "signin.go", "internal/x/doctorlike")
-}
-
-func TestCLIProblems_CatchesACommandThatControlsTheServer(t *testing.T) {
-	files := cliWithHole(t, map[string]string{
-		"start.go": `package cli
-
-		func runStart([]string) int { return restart() }`,
-		"restart.go": `package cli
-
-		import "github.com/dsj7419/loadline/internal/serverctl"
-
-		func restart() int { return int(serverctl.Stopped) }`,
-	})
-
-	got := cliProblems(files, ownTaint(t), []string{"status"}, nil, nil)
-
-	wantProblem(t, got, "start", "runStart > restart", "restart.go", "imports internal/serverctl")
-}
-
-// Rotate returns the token as well, the new one.
-func TestCLIProblems_CatchesACommandThatReadsTheToken(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{
-		"start.go": `package cli
-
-		func runStart([]string) int { return greet() }`,
-		"greet.go": `package cli
-
-		import settings "github.com/dsj7419/loadline/internal/token"
-
-		func greet() int {
-			token, _ := settings.Rotate("token")
-			return len(token)
-		}`,
-	}), nil, nil)
-
-	wantProblem(t, got, "start", "runStart > greet", "greet.go", "imports internal/token")
-	if len(got) != 1 {
-		t.Errorf("problems %q, want the one for start", got)
-	}
-}
-
-func TestCLIProblems_CatchesALocalNameThatHidesAFunction(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{"start.go": `package cli
-
-		func runStart([]string) int {
-			weekly := weekly()
-			return int(weekly)
-		}`}), nil, nil)
-
-	wantProblem(t, got, "start", "weekly", "status.go", matchedByName)
-}
-
-// A method, unlike a function, can be called init by name.
-func TestCLIProblems_CatchesAMethodCalledInit(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{
-		"start.go": `package cli
-
-		type picker interface{ init() string }
-
-		var pick picker
-
-		func runStart([]string) int { return show(pick.init()) }`,
-		"fullest.go": `package cli
-
-		import "github.com/dsj7419/loadline/internal/tracker"
-
-		type fullest struct{}
-
-		func (fullest) init() string { return tracker.View{}.Accounts[0].Label }`,
-	}), nil, nil)
-
-	wantProblem(t, got, "start", "init", "fullest.go", matchedByName)
-}
-
-// Such code runs before every command, so usage it stores is there for one
-// that never names it.
-func TestCLIProblems_CatchesUsageStoredBeforeRun(t *testing.T) {
-	for name, start := range map[string]string{
-		"a variable that init sets": `
-			var pick func() float64
-
-			func init() { pick = weekly }
-
-			func runStart([]string) int { return int(pick()) }`,
-		"a field that init sets": `
-			var deps struct{ pick func() float64 }
-
-			func init() { deps.pick = weekly }
-
-			func runStart([]string) int { return int(deps.pick()) }`,
-		"a table that a variable without a name fills": `
-			var picks = map[string]func() float64{}
-
-			var _ = register("start", weekly)
-
-			func register(name string, pick func() float64) bool { picks[name] = pick; return true }
-
-			func runStart([]string) int { return int(picks["start"]()) }`,
-		"a table that a variable nothing mentions fills": `
-			var picks = map[string]func() float64{}
-
-			var registered = register("start", weekly)
-
-			func register(name string, pick func() float64) bool { picks[name] = pick; return true }
-
-			func runStart([]string) int { return int(picks["start"]()) }`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			got := cliProblemsOf(cliWithHole(t, map[string]string{"start.go": "package cli\n" + start}), nil, nil)
-
-			wantProblem(t, got, "start.go", "before every command", "weekly", "status.go")
-		})
-	}
-}
-
-// A variable that only holds a function has stored nothing until something
-// uses it, and what a guarded command uses is followed. What runs first in a
-// file that imports usage is that file's own affair.
-func TestCLIProblems_AllowsUsageOnlyAnotherCommandUses(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{
-		"start.go": `package cli
-
-		var now, later = weekly, func() float64 { return weekly() }
-
-		var _ any = report{}
-
-		func runStart(args []string) int {
-			_ = args[1:]
-			return show(args[0])
-		}`,
-		"history.go": `package cli
-
-		import "github.com/dsj7419/loadline/internal/tracker"
-
-		var latest tracker.View
-
-		var atStart = weekly()
-
-		func init() { latest = tracker.View{} }`,
-	}), nil, nil)
-
-	if len(got) != 0 {
-		t.Errorf("problems %q, want none: start uses nothing that holds usage", got)
-	}
-}
-
-// A field and a parameter are no function, whatever they are called.
-func TestCLIProblems_AllowsAFieldNamedAsAFunction(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{"start.go": `package cli
-
-		type step struct{ Run, weekly func(runStatus int) int }
-
-		func runStart(args []string) int {
-			next := step{Run: ready, weekly: ready}
-			return next.Run(len(args))
-		}
-
-		func ready(int) int { return 0 }`}), nil, nil)
-
-	if len(got) != 0 {
-		t.Errorf("problems %q, want none: start uses no function that reaches usage", got)
-	}
-}
-
-// A field's type is followed, where its name is not.
-func TestCLIProblems_CatchesAFieldOfATypeThatHoldsUsage(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{
-		"start.go": `package cli
-
-		type step struct{ from fullest }
-
-		func runStart(args []string) int { return len([]step{}) }`,
-		"fullest.go": `package cli
-
-		import "github.com/dsj7419/loadline/internal/tracker"
-
-		type fullest tracker.View`,
-	}), nil, nil)
-
-	wantProblem(t, got, "start", "fullest", "fullest.go")
-}
-
-// A map's key looks like a field's name, and can be a variable.
-func TestCLIProblems_CatchesAKeyThatHoldsUsage(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{
-		"start.go": `package cli
-
-		func runStart(args []string) int { return len(map[string]bool{fullest: true}) }`,
-		"fullest.go": `package cli
-
-		import "github.com/dsj7419/loadline/internal/tracker"
-
-		var fullest = tracker.View{}.Accounts[0].Label`,
-	}), nil, nil)
-
-	wantProblem(t, got, "start", "fullest", "fullest.go", matchedByName)
-}
-
-func TestCLIProblems_CatchesUsageReadInTheCaseItself(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{
-		"cli.go": `package cli
-
-		import "github.com/dsj7419/loadline/internal/tracker"
-
-		func Run(args []string) int {
+			for range args {
+				continue
+			}
 			switch args[0] {
 			case "start":
-				if len(tracker.View{}.Accounts) > 1 {
-					return 1
-				}
-				return runStart(args)
+				return accountcmd.RunStart(args[1:])
+			case "status":
+				return runStatus()
+			case "accounts":
+				return accountcmd.RunAccounts(args[1:])
+			case "shell-init":
+				return accountcmd.RunShellInit(args[1:])
+			default:
+				_ = usage
+				return 2
 			}
-			return 0
-		}`,
-		"start.go": "package cli\n\nfunc runStart([]string) int { return 0 }",
-	}), nil, nil)
+		}`
 
-	wantProblem(t, got, "Run", "cli.go", "internal/tracker")
-}
+	// showsUsage is a file of package cli that reads usage, as it may.
+	showsUsage = `package cli
 
-// mainProblemsOf checks a main.go against testdata/cliwithhole.
-func mainProblemsOf(t *testing.T, source string) []string {
+		import "github.com/dsj7419/loadline/internal/tracker"
+
+		type report struct{ view tracker.View }
+
+		func (r report) accounts() int { return len(r.view.Accounts) }
+
+		var fullest = tracker.View{}.Accounts[0].Label
+
+		func runStatus() int { return report{}.accounts() }
+
+		func weekly() float64 { return tracker.View{}.Accounts[0].SevenDay.UsedPct }`
+)
+
+// runProblemsOf checks a package cli of run, the file that shows usage, and
+// beside.
+func runProblemsOf(t *testing.T, run, beside string) []string {
 	t.Helper()
-	return mainProblems(map[string]*ast.File{"main.go": parseGo(t, "main.go", source)}, cliWithHole(t, nil), tainted(doctorLikeDeps))
-}
-
-func TestMainProblems_CatchesAnImportOfUsage(t *testing.T) {
-	for _, pkg := range []string{module + "internal/tracker", doctorLike, "net/http"} {
-		got := mainProblemsOf(t, `package main
-
-			import (
-				"`+module+`internal/cli"
-				usage "`+pkg+`"
-			)
-
-			func main() { cli.Run(usage.Args()) }`)
-
-		wantProblem(t, got, "main.go", short(pkg))
-		if len(got) != 1 {
-			t.Errorf("problems %q, want the one import", got)
-		}
+	files := map[string]*ast.File{}
+	for name, source := range map[string]string{"cli.go": run, "status.go": showsUsage, "beside.go": beside} {
+		files[name] = parseGo(t, name, source)
 	}
+	return runProblems(files, tainted(doctorLikeDeps))
 }
 
-func TestMainProblems_CatchesUsageTakenFromPackageCLI(t *testing.T) {
-	got := mainProblemsOf(t, `package main
+func TestRunProblems_AllowsUsageInAnotherCommand(t *testing.T) {
+	// Of these, Run uses none, though it has their names in another sense.
+	const namesakes = `package cli
 
-		import commands "`+module+`internal/cli"
+		var _ = weekly
 
-		func main() { commands.Run(commands.IO{Pick: commands.weekly}) }`)
+		func RunStart() int { return int(weekly()) }
 
-	wantProblem(t, got, "cmd/loadline", "weekly", "status.go")
-	if len(got) != 1 {
-		t.Errorf("problems %q, want none for Run, whose cases have a check of their own", got)
-	}
-}
+		func (r report) args() int { return r.accounts() }
 
-func TestMainProblems_AllowsRunAndCleanCode(t *testing.T) {
-	got := mainProblemsOf(t, `package main
+		func (r report) Run() int { return r.accounts() }`
 
-		import (
-			"os"
-
-			"`+module+`internal/cli"
-		)
-
-		func main() { os.Exit(cli.Run(cli.printable(os.Args[1]))) }`)
-
-	if len(got) != 0 {
+	if got := runProblemsOf(t, soundRun, namesakes); len(got) != 0 {
 		t.Errorf("problems %q, want none", got)
 	}
 }
 
-func TestCLIProblems_CatchesAMissingRequiredCommand(t *testing.T) {
-	files := cliWithHole(t, map[string]string{"cli.go": `package cli
-
-		func Run(args []string) int {
-			switch args[0] {
-			case "status":
-				return runStatus()
-			}
-			return 0
-		}`})
-
-	wantProblem(t, cliProblemsOf(files, []string{"start"}, nil), "start", "missing")
-	if got := cliProblemsOf(files, []string{"start"}, []string{"start"}); len(got) != 0 {
-		t.Errorf("problems %q for a command listed as not yet built, want none", got)
-	}
-}
-
-func TestCLIProblems_CatchesAStaleNotYetBuilt(t *testing.T) {
-	files := cliWithHole(t, map[string]string{"start.go": `package cli
-
-		func runStart(args []string) int { return show(args[0]) }`})
-
-	wantProblem(t, cliProblemsOf(files, []string{"start"}, []string{"start"}), "start", "notYetBuilt")
-	if got := cliProblemsOf(files, []string{"start"}, nil); len(got) != 0 {
-		t.Errorf("problems %q once start is off the list, want none", got)
-	}
-}
-
-func TestCLIProblems_CatchesAMissingSwitch(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{"cli.go": `package cli
-
-		var commands = map[string]func([]string) int{"start": runStart}
-
-		func Run(args []string) int { return commands[args[0]](args[1:]) }`}), nil, nil)
-
-	wantProblem(t, got, "Run", "switch")
-}
-
-func TestCLIProblems_CatchesACommandRunOutsideTheSwitch(t *testing.T) {
-	for name, run := range map[string]string{
-		"before it": `
-			if args[0] == "start" { return runStart(args) }
-			switch args[0] { case "help": return show("help") }
-			return 0`,
-		"in its default": `
-			switch args[0] {
-			case "help": return show("help")
-			default: return runStart(args)
-			}`,
+func TestRunProblems_CatchesARunThatCouldPassUsageOn(t *testing.T) {
+	const (
+		start        = "return accountcmd.RunStart(args[1:])"
+		beforeSwitch = "switch args[0]"
+	)
+	for name, tc := range map[string]struct {
+		sound, broken string
+		want          []string
+	}{
+		"a handler in package cli":       {start, "return runStart(args)", []string{"loadline start", "accountcmd.RunStart"}},
+		"another function of accountcmd": {start, "return accountcmd.RunAccounts(args[1:])", []string{"loadline start", "accountcmd.RunStart"}},
+		"another package's function":     {start, "return other.RunStart(args)", []string{"loadline start"}},
+		"a table of handlers":            {start, `return handlers["start"](args)`, []string{"loadline start"}},
+		"a handler in a local variable":  {start, "run := accountcmd.RunStart; return run(args)", []string{"loadline start"}},
+		"usage as an argument":           {start, "return accountcmd.RunStart(args[int(weekly()):])", []string{"loadline start"}},
+		"usage from a type's method":     {start, "return accountcmd.RunStart(args[report{}.accounts():])", []string{"loadline start"}},
+		"usage as a map's key":           {start, "return accountcmd.RunStart(map[string]bool{fullest: true})", []string{"loadline start"}},
+		"usage read in the case first":   {start, "if weekly() > 90 { return 1 }; " + start, []string{"loadline start"}},
+		"two commands of one case":       {`case "start":`, `case "help", "start":`, []string{"loadline start", "a case of its own"}},
+		"a case with nothing in it":      {start, "", []string{"loadline start"}},
+		"a return of nothing":            {start, "return", []string{"loadline start"}},
+		"a return of no call":            {start, "return 0", []string{"loadline start"}},
+		"another package by the name":    {`import "`, `import accountcmd "example.com/`, []string{"loadline start"}},
+		"a case that goes on into start": {`case "start":`, "case \"help\": args[1] = fullest; fallthrough\ncase \"start\":", []string{"Run has a fallthrough"}},
+		"the same with a label":          {`case "start":`, "case \"help\": args[1] = fullest; on: fallthrough\ncase \"start\":", []string{"Run has a fallthrough"}},
+		"a case that goes back":          {"return runStatus()", `args = []string{"start", fullest}; goto again`, []string{"Run has a goto"}},
+		"a command that is no literal":   {`case "start":`, "case startCommand:", []string{"does not name its command"}},
+		"a command that is gone":         {`case "accounts":`, `case "help":`, []string{"accounts", "missing"}},
+		"a new command":                  {`case "status":`, `case "frobnicate":`, []string{"loadline frobnicate", "otherCommands"}},
+		"usage before the switch":        {beforeSwitch, "if weekly() > 90 { return 1 }\n" + beforeSwitch, []string{"weekly", "every command"}},
+		"a type's method before it":      {beforeSwitch, "var r report; args = args[r.accounts():]\n" + beforeSwitch, []string{"report", "every command"}},
+		"a command before the switch":    {beforeSwitch, `if args[0] == "start" { return runStatus() }` + "\n" + beforeSwitch, []string{"runStatus", "every command"}},
+		"a command in the default":       {"default:", "default:\nreturn runStatus()", []string{"runStatus", "every command"}},
+		"a parameter of a type of cli":   {"(args []string)", "(args []string, r report)", []string{"report", "every command"}},
+		"usage in the switch itself":     {beforeSwitch, "switch week := weekly(); args[0]", []string{"does not end in a switch"}},
+		"a switch on something else":     {beforeSwitch, "switch pick(args)", []string{"does not end in a switch"}},
+		"a switch on another argument":   {beforeSwitch, "switch args[1]", []string{"does not end in a switch"}},
+		"a switch on nothing":            {beforeSwitch, "switch", []string{"does not end in a switch"}},
+		"a file that imports usage":      {`import "`, "import _ \"net/http\"\nimport \"", []string{"cli.go", "net/http"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := cliProblemsOf(cliWithHole(t, map[string]string{
-				"cli.go": "package cli\n\nfunc show(string) int { return 0 }\n\nfunc Run(args []string) int {" + run + "}",
-			}), nil, nil)
-
-			wantProblem(t, got, "Run", "runStart > weekly", "status.go")
+			if strings.Count(soundRun, tc.sound) != 1 {
+				t.Fatalf("%q is not once in the source", tc.sound)
+			}
+			got := runProblemsOf(t, strings.Replace(soundRun, tc.sound, tc.broken, 1), "package cli")
+			wantProblem(t, got, tc.want...)
 		})
 	}
 }
 
-func TestCLIProblems_CatchesAHandlerItCannotResolve(t *testing.T) {
-	for name, handler := range map[string]string{
-		"a table of handlers":           `case "start": return handlers["start"](args)`,
-		"another package's function":    `case "start": return start.Run(args)`,
-		"the next command's":            "case \"start\": show(\"start\"); fallthrough\ncase \"status\": return runStatus()",
-		"a command that is no literal":  `case "help": return show("help"); case startCommand: return runStart(args)`,
-		"a handler in a local variable": `case "start": show := args; return show(args)`,
+func TestRunProblems_CatchesAMissingSwitch(t *testing.T) {
+	for name, body := range map[string]string{
+		"a table": "return handlers[args[0]](args[1:])",
+		"a loop, which a case can begin again": `next: for { switch args[0] {
+			case "status": args = []string{"start", fullest}; continue next
+			case "start": return accountcmd.RunStart(args[1:])
+		} }`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := cliProblemsOf(cliWithHole(t, map[string]string{
-				"cli.go": "package cli\n\nfunc show(string) int { return 0 }\n\n" +
-					"func Run(args []string) int { switch args[0] {\n" + handler + "\n}; return 0 }",
-				"start.go": "package cli\n\nconst startCommand = \"start\"\n\n" +
-					"func runStart([]string) int { return 0 }\n\nvar handlers map[string]func([]string) int",
-			}), nil, nil)
+			got := runProblemsOf(t, "package cli\n\nfunc Run(args []string) int { "+body+" }", "package cli")
 
-			wantProblem(t, got, "cannot tell")
+			wantProblem(t, got, "does not end in a switch")
 		})
 	}
 }
 
-func TestCLIProblems_GuardsANewCommandWithNoEdit(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{"cli.go": `package cli
+func TestRunProblems_CatchesAWayRoundTheCases(t *testing.T) {
+	const accounts = "import \"" + accountPackage + "\"\n"
+	for name, tc := range map[string]struct {
+		beside string
+		want   []string
+	}{
+		"a command that starts a session by usage": {accounts + "func runNext() int { return accountcmd.RunStart(fullest) }", []string{"beside.go", "RunStart"}},
+		"the function for another file to call":    {accounts + "var start = accountcmd.RunStart", []string{"beside.go", "RunStart"}},
+		"the package without its name":             {"import . \"" + accountPackage + "\"\nvar start = RunStart", []string{"beside.go", "every name"}},
+		"a command that calls Run again":           {`func runNext() int { return Run([]string{"start", fullest}) }`, []string{"beside.go", "calls Run"}},
+		"another Run for another system":           {"func Run(args []string) int { return runStatus() }", []string{"one function Run"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := runProblemsOf(t, soundRun, "package cli\n\n"+tc.beside)
 
-		func Run(args []string) int {
-			switch args[0] {
-			case "status":
-				return runStatus()
-			case "frobnicate":
-				return runFrobnicate()
+			wantProblem(t, got, tc.want...)
+			if len(got) != 1 {
+				t.Errorf("problems %q, want the one", got)
 			}
-			return 0
-		}
-
-		func runFrobnicate() int { return runStatus() }`}), nil, nil)
-
-	wantProblem(t, got, "frobnicate", "runFrobnicate > runStatus", "status.go")
+		})
+	}
 }
 
-// Two commands of one case are both guarded unless both may read usage.
-func TestCLIProblems_GuardsACommandThatSharesACase(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{"cli.go": `package cli
-
-		func Run(args []string) int {
-			switch args[0] {
-			case "status", "start":
-				return runStatus()
-			}
-			return 0
-		}`}), nil, nil)
-
-	wantProblem(t, got, "start", "runStatus", "status.go")
+// mainProblemsOf checks a main.go with these imports, beside that of package cli
+// as commands, and this body. Package cli reaches usage, as the real one does.
+func mainProblemsOf(t *testing.T, imports, body string) []string {
+	t.Helper()
+	source := "package main\n\nimport (commands \"" + commandPackage + "\"; " + imports + ")\n\nfunc main() { " + body + " }"
+	taint := tainted(doctorLikeDeps)
+	taint[commandPackage] = true
+	return mainProblems(map[string]*ast.File{"main.go": parseGo(t, "main.go", source)}, taint)
 }
 
-func TestCLIProblems_AllowsSharedHelpers(t *testing.T) {
-	got := cliProblemsOf(cliWithHole(t, map[string]string{"start.go": `package cli
+func TestMainProblems_CatchesAWayRoundRun(t *testing.T) {
+	for name, tc := range map[string]struct{ imports, body, want string }{
+		"a package that holds usage":    {`"` + module + `internal/tracker"`, "commands.Run(tracker.Args())", "internal/tracker"},
+		"a package that reaches usage":  {`"` + doctorLike + `"`, "commands.Run(doctorlike.Args())", short(doctorLike)},
+		"a way to ask the server":       {`"net/http"`, "commands.Run(http.Args())", "net/http"},
+		"the account commands":          {`"` + accountPackage + `"`, "accountcmd.RunStart(nil)", short(accountPackage)},
+		"something else of package cli": {`"os"`, "commands.Run(os.Args, commands.Weekly)", "Weekly"},
+		"the same under a second name":  {`second "` + commandPackage + `"`, "commands.Run(second.Weekly)", "Weekly"},
+		"package cli without its name":  {`. "` + commandPackage + `"`, "commands.Run(Weekly)", "every name"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := mainProblemsOf(t, tc.imports, tc.body)
 
-		func runStart(args []string) int {
-			print(printable(args[0]))
-			return 0
-		}`}), nil, nil)
+			wantProblem(t, got, "main.go", tc.want)
+			if len(got) != 1 {
+				t.Errorf("problems %q, want the one", got)
+			}
+		})
+	}
+}
 
-	if len(got) != 0 {
-		t.Errorf("problems %q, want none: printable is in a file that imports no usage", got)
+func TestMainProblems_AllowsRunAndCleanCode(t *testing.T) {
+	if got := mainProblemsOf(t, `"os"`, "os.Exit(commands.Run(os.Args[1:]))"); len(got) != 0 {
+		t.Errorf("problems %q, want none", got)
 	}
 }
 

@@ -15,14 +15,17 @@
 //     the accounts are listed by config directory whatever they have used.
 //   - The packages. Only those listed in the tests may reach the packages
 //     that hold usage, or through which a program could ask the running server
-//     for it, on any system and processor Loadline is released for. A new
-//     package is checked without being listed anywhere.
-//   - The commands. From each command in cli.Run, and from the code that runs
-//     before it, the tests follow every name through package cli, and fail
-//     when one leads to a file that imports a package that reaches usage, or
-//     that reads the token which has the running server answer. A new command
-//     is checked as soon as Run has it. cmd/loadline may take usage from
-//     nowhere but package cli's own commands.
+//     for it, on any system and processor Loadline is released for. The token,
+//     which has that server answer, counts as such a way. A new package is
+//     checked without being listed anywhere.
+//   - The commands. Those that start or set up an account are in package
+//     accountcmd, which is checked as any other package. The tests check that
+//     cli.Run sends exactly those commands there and hands them nothing of
+//     package cli, and that nothing else in that package calls them. Only
+//     package cli may lead to accountcmd, and cmd/loadline through it: any
+//     other package could choose an account by usage and start claude there. A
+//     new command has to be put in one of two lists. cmd/loadline may use only
+//     Run of package cli.
 //   - The wording. No text a user reads, in the product or its documents,
 //     matches a phrase in testdata/phrases.txt. That is every string in Go and
 //     in a stylesheet, everything but comments and class attributes in
@@ -46,18 +49,26 @@
 //   - token changes the ingest token, stopping the server and starting it again
 //     so it serves the new one.
 //
+// The other commands of package cli are uninstall, version and help. They have
+// no need of usage, but the tests do not hold them to that: none of them starts
+// or sets up an account.
+//
 // # When a test fails
 //
-//   - A command or package reaches usage: take the usage out of it. If it only
-//     needs a helper that sits beside code that reads usage, move the helper to
-//     a file that imports none of it, as cli.go, settings.go and text.go do.
-//   - Code that runs before every command reaches usage: this is an init
-//     function, or a variable set by a call, in a file that imports none. If
-//     only a command that shows usage needs it, move the variable and what sets
-//     it, together, to that command's file.
-//   - A failure says "matched by name": the tests read names and not types, so
-//     a method, a field or a local variable can be taken for something else of
-//     the same name. Rename it, or move the helper.
+//   - A package reaches usage: take the usage out of it. If it only needs a
+//     helper that sits beside code that reads usage, move the helper to a
+//     package that imports none of it.
+//   - A package leads to accountcmd: leave it to the user to run the command.
+//     If the package only needs a helper that sits beside the commands, move
+//     the helper to a package of its own.
+//   - Run could read usage for every command, or in any of its cases: do that
+//     in the function of the command that shows usage, in another file. What
+//     every command needs can be a constant, or in a package that reaches no
+//     usage. The tests read names, so something of another kind that has the
+//     name of a function, variable or type of package cli needs a new name.
+//   - A command is new: if it starts or sets up an account, it belongs in
+//     package accountcmd and in accountCommands. Any other goes in
+//     otherCommands.
 //   - A failure says "in a file git does not track": the file is not in the
 //     repository yet. Delete it or have git ignore it, unless you mean to add
 //     it.
@@ -74,14 +85,18 @@
 //
 //   - In a source archive, which has no .git, the packages, the commands and
 //     the wording are not checked: those tests are skipped, though never in CI.
-//   - A package-level variable declared in a file that imports no usage, but
-//     assigned from one that does, such as a table of functions filled in by
-//     init, is not seen.
+//   - A package that may reach usage can store some in a variable of a third
+//     package or in the environment, where a command that starts or sets up an
+//     account could read it. Package cli could do so before Run. That is not
+//     seen.
+//   - What a command of package cli does itself is not checked. It could choose
+//     an account by usage and run loadline start as a program, or call Run by
+//     another name.
 //   - Usage that comes without an import is not seen: from a file, from the
 //     output of another program, or over a connection made without net/http.
 //   - Packages are read for each system and processor of a release, with cgo
-//     and without it, so a file under a build tag of another kind is left out.
-//     The files of package cli are all read.
+//     and without it, so a file under a build tag of another kind is left out,
+//     in package accountcmd too.
 //   - A JSON name is read from a struct's tag or a map's key. One that a type
 //     writes in its own MarshalJSON is not, nor is one of an answer whose type
 //     is declared outside package server, other than the view.
