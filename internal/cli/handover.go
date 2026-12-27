@@ -18,7 +18,7 @@ import (
 // handoverStartWait bounds the wait for the server a hand-over starts to
 // answer: it may first wait out the lock on the history, which the server
 // before it lets go of last. Tests shorten it.
-var handoverStartWait = lockWait + serverStartWait
+var handoverStartWait = serverlock.ReleaseWithin + serverStartWait
 
 const (
 	// asideSettleBudget bounds how long install keeps trying to remove the

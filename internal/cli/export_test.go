@@ -23,16 +23,12 @@ import (
 // enough to exit.
 const IdleCheckEvery = idleCheckEvery
 
-// LockWait is how long a starting server waits for the one before it to
-// close the history.
-const LockWait = lockWait
-
 // ShutdownTimedOutMessage is the message of the log record that says a
 // server's graceful shutdown ran out of time.
 const ShutdownTimedOutMessage = shutdownTimedOutMessage
 
-// ShutdownTimeout bounds a server's graceful shutdown, before it writes and
-// closes the history.
+// ShutdownTimeout bounds a server's graceful shutdown, and the writing of its
+// history.
 const ShutdownTimeout = shutdownTimeout
 
 // EveryRow returns each table of the history at path with all its rows, and

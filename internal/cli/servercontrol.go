@@ -8,6 +8,7 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/procwatch"
 	"github.com/dsj7419/loadline/internal/serverctl"
+	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/timer"
 )
 
@@ -16,9 +17,9 @@ import (
 var watchProcess procwatch.WatchFunc
 
 // stopWait bounds the wait for a server asked to stop to stop answering and
-// exit: its shutdown takes up to shutdownTimeout, and writing the history
-// after it as long again. Tests shorten it.
-var stopWait = 2 * shutdownTimeout
+// exit. Its process ends a little after it has let go of the history's lock.
+// Tests shorten it.
+var stopWait = serverlock.ReleaseWithin
 
 // stopServer asks the server at client's address to stop, and waits up to
 // stopWait on after until it has.

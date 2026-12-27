@@ -100,9 +100,9 @@ func TestNoServerThereError_SaysWhyThePortTakesNoServer(t *testing.T) {
 	}
 }
 
-// A hand-over gives the old server 10 s to exit, twice the time its shutdown
-// may take. The new one gets 13 s to answer: the 10 s it may wait for the
-// history, and the 3 s that open gives a server to start.
+// A hand-over gives the old server 10 s to exit. The new one gets 13 s to
+// answer: the 10 s it may wait for the history, and the 3 s that open gives a
+// server to start.
 func TestHandOver_WaitsTenSecondsForTheOldServerAndThirteenForTheNewOne(t *testing.T) {
 	t.Run("the old server runs on", func(t *testing.T) {
 		old := newStoppable(t)
