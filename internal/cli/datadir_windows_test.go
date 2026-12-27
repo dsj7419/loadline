@@ -127,6 +127,29 @@ func TestInstall_RemakesASpoolOthersCouldWriteToAndReportsTheDroppedEvents(t *te
 	assertOnlyTheUser(t, spool)
 }
 
+// Install goes through the data directory by name, so it has made the spool
+// anew before it comes to a folder in the token's place, which it refuses
+// since it may not list it.
+func TestInstall_ReportsTheDroppedEventsWhenItThenRefusesTheDataDir(t *testing.T) {
+	home := sharedHome(t)
+	writeAll(t, map[string]string{filepath.Join(home, "spool", "1-0000000a.json"): `{}`})
+	folder := filepath.Join(home, "token")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	keepFromTheUser(t, folder)
+
+	got := run(t, "install", "--config-dir", t.TempDir(), "--yes")
+
+	if refusal := "loadline: " + folder + " lets other users of the computer write to it"; got.code != 1 || !strings.HasPrefix(got.stderr, refusal) {
+		t.Errorf("install = %d, stderr %q; want 1 and %q", got.code, got.stderr, refusal)
+	}
+	want := "Note: other users of the computer could write to the spool, so it was made anew and 1 waiting hook event was dropped.\n"
+	if got.stdout != want {
+		t.Errorf("install stdout:\n%s\nwant only %q", got.stdout, want)
+	}
+}
+
 // The doctor tells a user whose data directory admits others to install
 // again, which must then fix it even with nothing else to change.
 func TestInstall_WithNothingElseToChangeMakesTheDataDirPrivate(t *testing.T) {
@@ -451,6 +474,35 @@ func TestInstall_DryRunSaysThatInstallRepairsTheConfig(t *testing.T) {
 			}
 			if again := run(t, append(install, "--yes")...); again.code != 0 {
 				t.Errorf("install = %d, stderr %q; want it to put the config right", again.code, again.stderr)
+			}
+		})
+	}
+}
+
+// A denial on the data directory that Loadline cannot take off is passed down
+// to the config in it, too. Install refuses that directory whatever the config
+// holds, so a dry run must not say that install puts the config right.
+func TestInstall_RefusesADataDirThatKeepsTheUserOutOfTheConfigToo(t *testing.T) {
+	for _, flag := range []string{"--yes", "--dry-run"} {
+		t.Run(flag, func(t *testing.T) {
+			home := sharedHome(t)
+			owner, err := fsperm.OwnerName(home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fspermtest.SetAccessList(t, home, "D:P(D;OICI;FR;;;WD)(A;OICI;FA;;;"+fspermtest.UserSID(t)+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+			t.Cleanup(func() { _ = fsperm.ClearExplicit(home) })
+			if _, err := os.ReadFile(filepath.Join(home, "config.json")); !errors.Is(err, fs.ErrPermission) {
+				t.Fatalf("reading the config gives %v, want it denied", err)
+			}
+
+			got := run(t, "install", "--config-dir", t.TempDir(), flag)
+
+			want := "loadline: " + home + " keeps you out, and Loadline cannot let you back in without widening who else may use it; it belongs to " +
+				owner + `: you or an administrator can reset it with icacls "` + home + `" /reset, then run loadline install, ` +
+				"then loadline token rotate with the same --config-dir flags as install, since whoever it let in may have read the token\n"
+			if got.code != 1 || got.stderr != want || got.stdout != "" {
+				t.Errorf("install %s = %d, stdout %q, stderr:\n%s\nwant 1, nothing, and:\n%s", flag, got.code, got.stdout, got.stderr, want)
 			}
 		})
 	}

@@ -136,11 +136,6 @@ const (
 	// shownChanges is how many pending changes a settings check names before
 	// it only counts the rest.
 	shownChanges = 3
-	// missingToken stands in for the token when there is none to read. The
-	// settings cannot hold the right one then, so planning with a stand-in
-	// shows their token as out of date, which install fixes together with
-	// the token file.
-	missingToken = "missing"
 
 	installHint    = "run loadline install"
 	powerShellNote = "the PowerShell wrapper starts a PowerShell process on every status refresh, which is slower " +
@@ -174,7 +169,7 @@ func Run(ctx context.Context, d Deps) []Check {
 
 	target := install.Options{Exe: d.Exe, Port: d.Port, Token: string(token)}
 	if len(token) == 0 {
-		target.Token = missingToken
+		target.Token = install.TokenPlaceholder
 	}
 	for _, path := range d.SettingsFiles {
 		checks = append(checks, checkSettings(path, target, d)...)
