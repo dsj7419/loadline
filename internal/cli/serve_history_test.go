@@ -124,14 +124,17 @@ func TestServe_RunsWithoutHistoryWhenTheDatabaseIsNewer(t *testing.T) {
 	}
 }
 
-// stopBeforeHistory returns a context for one Serve call that ends once the
-// server has the history's lock and its log, and is about to open the
+// stopBeforeHistory returns a context for one Serve call with o that ends once
+// the server has the history's lock and its log, and is about to open the
 // history: removing the binaries earlier upgrades moved aside comes between.
-func stopBeforeHistory(t *testing.T) context.Context {
+func stopBeforeHistory(t *testing.T, o *cli.ServeOptions) context.Context {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	t.Cleanup(cancel)
-	cli.AfterAsideRemoval(t, cancel)
+	o.AfterRemovingAside(func() error {
+		cancel()
+		return nil
+	})
 	return ctx
 }
 
@@ -140,10 +143,11 @@ func stopBeforeHistory(t *testing.T) context.Context {
 // would send the user looking for a fault.
 func TestServe_StoppedBeforeItOpensTheHistoryWarnsOfNothing(t *testing.T) {
 	f := newServeFixture(t)
-	ctx := stopBeforeHistory(t)
+	o := f.options()
+	ctx := stopBeforeHistory(t, &o)
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Serve(ctx, f.options(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	code := cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 
 	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
@@ -162,10 +166,11 @@ func TestServe_StoppedBeforeItOpensTheHistoryWarnsOfNothing(t *testing.T) {
 func TestServe_StoppedAsItsDatabaseCannotBeOpenedStillWarns(t *testing.T) {
 	f := newServeFixture(t)
 	f.paths.DBFile += "?"
-	ctx := stopBeforeHistory(t)
+	o := f.options()
+	ctx := stopBeforeHistory(t, &o)
 	var stdout, stderr bytes.Buffer
 
-	code := cli.Serve(ctx, f.options(), console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
+	code := cli.Serve(ctx, o, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr})
 
 	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("Serve = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())

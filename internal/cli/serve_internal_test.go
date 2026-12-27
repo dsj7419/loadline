@@ -276,7 +276,7 @@ func TestInstance_StopsInTimeForTheNextServerWhenAllItsLimitsRunOut(t *testing.T
 		o := ServeOptions{
 			Paths: paths, Home: filepath.Join(dir, "home"), NoOpen: true, Runner: noClaude{t},
 			Ready:              func(string) { close(ready) },
-			BeforeHistoryClose: func() { closing = time.Now() },
+			beforeHistoryClose: func() { closing = time.Now() },
 		}
 		var logged bytes.Buffer
 		s := newInstance(t.Context(), o, config.Defaults(), nil, port, []byte(token), slog.New(slog.NewTextHandler(&logged, nil)))

@@ -23,6 +23,7 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/logfile"
 	"github.com/dsj7419/loadline/internal/loopback"
@@ -30,6 +31,7 @@ import (
 	"github.com/dsj7419/loadline/internal/projectmap"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/timer"
 	"github.com/dsj7419/loadline/internal/token"
@@ -64,6 +66,9 @@ const (
 // ServeOptions is what Serve needs beyond the config file.
 type ServeOptions struct {
 	Paths config.Paths
+	// Version is the release of this Loadline, which the server gives to
+	// whoever asks what it is.
+	Version string
 	// Home is the user's home directory, which holds Claude Code's default
 	// config dir.
 	Home string
@@ -80,6 +85,10 @@ type ServeOptions struct {
 	// that the hooks keep theirs for the real server. A demo never takes a
 	// port that is already in use.
 	Demo bool
+
+	// What follows is for tests to set. RunServe leaves it out, and the server
+	// then uses what each names.
+
 	// Runner runs claude. Nil means the claude binary the config names, or
 	// the one on PATH.
 	Runner claudecli.Runner
@@ -100,12 +109,19 @@ type ServeOptions struct {
 	// BootTime returns when the machine started, which tells whether the
 	// dashboard was opened earlier this boot. Nil means launch.BootTime.
 	BootTime func() (time.Time, error)
-	// PhysicalPath returns the path a session's folder really has, with every
+	// acquire takes the history's lock. Nil means serverlock.Acquire. No file
+	// system at hand refuses locks.
+	acquire func(ctx context.Context, path string, wait time.Duration, after timer.AfterFunc) (*serverlock.Lock, error)
+	// removeAside removes the binaries earlier upgrades moved aside in dataDir.
+	// Nil means install.RemoveAside, which nothing on disk makes fail on
+	// demand.
+	removeAside func(dataDir string) ([]string, error)
+	// physicalPath returns the path a session's folder really has, with every
 	// link on the way followed. Nil means fsperm.FinalPath.
-	PhysicalPath func(path string) (string, error)
-	// BeforeHistoryClose, when set, is called as the server shuts down,
+	physicalPath func(path string) (string, error)
+	// beforeHistoryClose, when set, is called as the server shuts down,
 	// just before it writes what the history still holds and closes it.
-	BeforeHistoryClose func()
+	beforeHistoryClose func()
 }
 
 // RunServe runs the server for this machine until ctx ends or no session
@@ -131,7 +147,10 @@ func RunServe(ctx context.Context, args []string, stdio console.IO, platform con
 	if err != nil {
 		return console.Fail(stdio, fmt.Errorf("find the home directory: %w", err))
 	}
-	return Serve(ctx, ServeOptions{Paths: paths, Home: home, Platform: platform, Port: *port, NoOpen: *noOpen, Demo: *demoMode}, stdio)
+	return Serve(ctx, ServeOptions{
+		Paths: paths, Version: Version, Home: home, Platform: platform,
+		Port: *port, NoOpen: *noOpen, Demo: *demoMode,
+	}, stdio)
 }
 
 // Serve runs the server until ctx ends, it is asked to stop or no session
@@ -239,15 +258,11 @@ func Serve(ctx context.Context, o ServeOptions, stdio console.IO) int {
 	if !o.Demo {
 		// A demo serves a made-up machine and leaves the real one's files
 		// alone.
-		removeAsideAndLog(log, o.Paths.DataDir)
+		removeAsideAndLog(log, o)
 	}
 	s := newInstance(ctx, o, cfg, projects, port, tok, log)
 	return s.run(ctx, listener)
 }
-
-// acquireLock is serverlock.Acquire. Tests replace it: no file system at hand
-// refuses locks.
-var acquireLock = serverlock.Acquire
 
 // lockHistory takes the lock that keeps the history to one server, waiting
 // up to serverlock.ReleaseWithin for the server before to let go of it, on
@@ -258,7 +273,11 @@ func lockHistory(ctx context.Context, o ServeOptions, port int) (*serverlock.Loc
 	if o.Ticker != nil {
 		after = o.Ticker.AfterFunc
 	}
-	lock, err := acquireLock(ctx, o.Paths.ServerLock, serverlock.ReleaseWithin, after)
+	acquire := o.acquire
+	if acquire == nil {
+		acquire = serverlock.Acquire
+	}
+	lock, err := acquire(ctx, o.Paths.ServerLock, serverlock.ReleaseWithin, after)
 	if errors.Is(err, serverlock.ErrHeld) {
 		return nil, historyHeldError(o.Paths.ServerLock, port)
 	}
@@ -286,13 +305,17 @@ func historyHeldError(lockPath string, port int) error {
 	}
 }
 
-// removeAsideAndLog removes the binaries earlier upgrades moved aside in
-// dataDir that nothing runs any more, and logs which went. One that still
+// removeAsideAndLog removes the binaries earlier upgrades moved aside in o's
+// data directory that nothing runs any more, and logs which went. One that still
 // runs, such as that of a previous server still shutting down, goes on a
 // later start. What fails is a warning in the log: it never keeps the server
 // from starting.
-func removeAsideAndLog(log *slog.Logger, dataDir string) {
-	removed, err := removeAside(dataDir)
+func removeAsideAndLog(log *slog.Logger, o ServeOptions) {
+	removeAside := o.removeAside
+	if removeAside == nil {
+		removeAside = install.RemoveAside
+	}
+	removed, err := removeAside(o.Paths.DataDir)
 	for _, path := range removed {
 		log.Info("removed a binary an earlier upgrade replaced", "path", path)
 	}
@@ -340,6 +363,7 @@ func listenRefusal(ctx context.Context, port int, o ServeOptions, err error) err
 	client := forward.Client{BaseURL: wire.BaseURL(port), HealthTimeout: cmp.Or(o.HealthTimeout, forward.PatientTimeout)}
 	// answered tells of client's health check below.
 	ctx, answered := forward.NoteAnswer(ctx)
+	history := serverctl.History{LockPath: o.Paths.ServerLock, Acquire: o.acquire}
 	switch {
 	case loopback.Denied(err):
 		return fmt.Errorf("port %d %s; pass --port to use another", port, loopback.DeniedReason)
@@ -347,12 +371,12 @@ func listenRefusal(ctx context.Context, port int, o ServeOptions, err error) err
 		return fmt.Errorf("listen on port %d: %w", port, err)
 	case o.Demo:
 		return fmt.Errorf("port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere", port)
-	case client.Healthy(ctx), historyAt(o.Paths.ServerLock).HeldFor(port): //nolint:contextcheck // it asks for the lock without waiting
+	case client.Healthy(ctx), history.HeldFor(port): //nolint:contextcheck // it asks for the lock without waiting
 		return nil
-	case o.Port == 0 && !answered() && historyAt(o.Paths.ServerLock).HeldSincePortChange(port): //nolint:contextcheck // it asks for the lock without waiting
+	case o.Port == 0 && !answered() && history.HeldSincePortChange(port): //nolint:contextcheck // it asks for the lock without waiting
 		return nil
 	default:
-		return takenPortError(port)
+		return fmt.Errorf("port %d is in use by another program", port)
 	}
 }
 
@@ -415,7 +439,7 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, project
 		Log:    log,
 	}
 	deps := server.Deps{
-		Token: token, Port: port, Static: web.FS(), Version: Version, Clock: clock, Log: log, Demo: o.Demo,
+		Token: token, Port: port, Static: web.FS(), Version: o.Version, Clock: clock, Log: log, Demo: o.Demo,
 		// A request repeated while the server stops changes nothing.
 		Stop: sync.OnceFunc(func() { close(s.stopAsked) }),
 	}
@@ -439,7 +463,7 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, project
 	if len(cfg.Projects) > 0 {
 		// Otherwise no folder belongs to an account, whatever its path, and
 		// looking one up would only bother its drive.
-		trackerCfg.PhysicalPath = o.PhysicalPath
+		trackerCfg.PhysicalPath = o.physicalPath
 		if trackerCfg.PhysicalPath == nil {
 			trackerCfg.PhysicalPath = fsperm.FinalPath
 		}
@@ -569,7 +593,7 @@ func (s *instance) probeAccount(client claudecli.Client) func(context.Context, d
 // been idle long enough or the listener fails. Then it shuts everything
 // down and waits for it.
 func (s *instance) run(ctx context.Context, listener net.Listener) int {
-	s.log.Info("loadline started", "version", Version, "port", s.port, "dataDir", s.opts.Paths.DataDir, "demo", s.opts.Demo)
+	s.log.Info("loadline started", "version", s.opts.Version, "port", s.port, "dataDir", s.opts.Paths.DataDir, "demo", s.opts.Demo)
 
 	// Every request's context ends with the shutdown, so an open event
 	// stream lets the shutdown finish instead of holding it to its timeout.
@@ -653,8 +677,8 @@ func (s *instance) run(ctx context.Context, listener net.Listener) int {
 	}
 	workers.Wait()
 	s.tracker.Close()
-	if s.opts.BeforeHistoryClose != nil {
-		s.opts.BeforeHistoryClose()
+	if s.opts.beforeHistoryClose != nil {
+		s.opts.beforeHistoryClose()
 	}
 	s.history.close(shutdown)
 	s.log.Info("loadline stopped")

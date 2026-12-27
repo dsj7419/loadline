@@ -38,6 +38,10 @@ func startServer(ctx context.Context, client forward.Client, port int, start ser
 	return server, err
 }
 
+// acquireLock is serverlock.Acquire, for every command that looks at the
+// history or takes it. Tests replace it: no file system at hand refuses locks.
+var acquireLock = serverlock.Acquire
+
 // historyAt is the history whose lock is at lockPath.
 func historyAt(lockPath string) serverctl.History {
 	return serverctl.History{LockPath: lockPath, Acquire: acquireLock, Watch: watchProcess}
