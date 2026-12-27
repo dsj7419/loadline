@@ -333,5 +333,8 @@ func TestInstance_StopsInTimeForTheNextServerWhenAllItsLimitsRunOut(t *testing.T
 		}
 		close(write.release)
 		<-written
+		// database/sql asks write on goroutines of its own too, and their look at
+		// the database must be over before its folder goes.
+		synctest.Wait()
 	})
 }
