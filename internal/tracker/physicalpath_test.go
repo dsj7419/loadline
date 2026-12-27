@@ -106,7 +106,7 @@ func newLookupHarness(t *testing.T, entries ...projectmap.Entry) (*harness, *hel
 	// A test whose tracker holds its lock for good must fail, not hang as it
 	// closes the tracker.
 	h := newUnclosedHarness(t, tracker.Config{
-		Labels: mainAndB, Alerts: defaultAlerts, Projects: projectMap(t, entries...), PhysicalPath: lookups.find,
+		Accounts: mainAndB, Alerts: defaultAlerts, Projects: projectMap(t, entries...), PhysicalPath: lookups.find,
 	})
 	return h, lookups
 }
@@ -628,7 +628,7 @@ func testAgreementThrough(t *testing.T, link link) {
 				t.Fatalf("starting in %q chooses %+v, %t; want %s", linked, match, found, dirA)
 			}
 			synctest.Test(t, func(t *testing.T) {
-				h := newHarness(t, tracker.Config{Labels: mainAndB, Projects: m, PhysicalPath: fsperm.FinalPath})
+				h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: m, PhysicalPath: fsperm.FinalPath})
 				h.tr.Apply(inFolder(statusLine(0, s1), dirB, tc.reported))
 				synctest.Wait()
 				want := assignment{account: "Main", by: tc.pattern, mismatch: true}
@@ -669,7 +669,7 @@ func TestTracker_AFolderInAHomeThatIsALink(t *testing.T) {
 					t.Fatal(err)
 				}
 				synctest.Test(t, func(t *testing.T) {
-					h := newHarness(t, tracker.Config{Labels: map[domain.ConfigDir]string{dir: "Main"}, Projects: m, PhysicalPath: fsperm.FinalPath})
+					h := newHarness(t, tracker.Config{Accounts: map[domain.ConfigDir]domain.AccountConfig{dir: {Label: "Main"}}, Projects: m, PhysicalPath: fsperm.FinalPath})
 					h.tr.Apply(inFolder(statusLine(0, s1), dir, folder))
 					h.tr.Apply(inFolder(statusLine(0, s2), dir, filepath.Join(linked, "work", "harbor-api")))
 					synctest.Wait()

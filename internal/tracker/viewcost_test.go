@@ -15,11 +15,11 @@ import (
 
 // aThousandDollars is a grant, added the day before t0, that a day of calls
 // at a cent each leaves far from spent.
-var aThousandDollars = map[domain.ConfigDir][]domain.CreditGrant{dirA: {{USD: 1000, AddedAt: at(-86400)}}}
+var aThousandDollars = map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: []domain.CreditGrant{{USD: 1000, AddedAt: at(-86400)}}}}
 
 // aBillionDollars is a grant, added before the credit history begins, that no
 // month of calls spends.
-var aBillionDollars = map[domain.ConfigDir][]domain.CreditGrant{dirA: {{USD: 1e9, AddedAt: at(-40 * 86400)}}}
+var aBillionDollars = map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: []domain.CreditGrant{{USD: 1e9, AddedAt: at(-40 * 86400)}}}}
 
 // disagreeFor feeds the tracker hours of two sessions of one account reading
 // its weekly window differently, as in
@@ -66,10 +66,10 @@ func viewing(tr *tracker.Tracker) func() {
 
 // newBenchTracker returns the tracker newSubscribedHarness does, for a
 // benchmark.
-func newBenchTracker(b *testing.B, credits map[domain.ConfigDir][]domain.CreditGrant) (*tracker.Tracker, *clocktest.Clock) {
+func newBenchTracker(b *testing.B, credits map[domain.ConfigDir]domain.AccountConfig) (*tracker.Tracker, *clocktest.Clock) {
 	b.Helper()
 	clock := clocktest.New(t0)
-	cfg := tracker.Config{Credits: credits, Alerts: defaultAlerts, Location: testZone, Ticker: &fakeTicker{}}
+	cfg := tracker.Config{Accounts: credits, Alerts: defaultAlerts, Location: testZone, Ticker: &fakeTicker{}}
 	tr := tracker.New(clock.Now, cfg, &fakeRecorder{})
 	b.Cleanup(tr.Close)
 	tr.SetAccount(domain.Account{Dir: dirA, Auth: domain.AuthSubscription})

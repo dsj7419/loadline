@@ -32,9 +32,9 @@ type Prober struct {
 	Status func(ctx context.Context, dir domain.ConfigDir) (claudecli.AuthStatus, error)
 	// Set receives the account each successful probe found.
 	Set func(domain.Account)
-	// Labels are the accounts' display names, keyed by normalized config
-	// dir.
-	Labels map[domain.ConfigDir]string
+	// Label returns the display name the config gives the account in dir,
+	// empty when it gives none.
+	Label func(dir domain.ConfigDir) string
 	// Every spaces the probes of one dir while they work, and bounds the
 	// wait after one that failed. Zero means DefaultEvery.
 	Every time.Duration
@@ -148,7 +148,7 @@ func (p *Prober) probe(ctx context.Context, dir domain.ConfigDir) {
 	status, err := p.Status(ctx, dir)
 	at := p.now()
 	if err == nil {
-		p.Set(status.Account(dir, p.Labels[dir], at))
+		p.Set(status.Account(dir, p.Label(dir), at))
 	}
 
 	p.mu.Lock()

@@ -1130,7 +1130,8 @@ func TestServe_LabelsAndBudgetsComeFromTheConfig(t *testing.T) {
 }
 
 // The plan the config names for an account replaces the tier claude reports
-// for it, and no other account's.
+// for it, and no other account's. It is only shown: the history keeps the
+// reported tier, beside the label the config gives.
 func TestServe_PlanComesFromTheConfig(t *testing.T) {
 	f := newServeFixture(t)
 	b := f.dir(".claude-b")
@@ -1138,7 +1139,7 @@ func TestServe_PlanComesFromTheConfig(t *testing.T) {
 	const maxTier = `{"loggedIn":true,"authMethod":"claude.ai","email":"dev@example.com","subscriptionType":"max","planTier":"max_20x"}`
 	f.claude.auth[b], f.claude.auth[f.defaultDir()] = maxTier, maxTier
 	f.writeConfig(`{"accounts":[{"configDir":"~/.claude-b","label":"B","plan":"Ultra"}]}`)
-	f.start()
+	r := f.start()
 
 	waitFor(t, "both accounts probed", func() bool {
 		view := f.snapshot()
@@ -1150,6 +1151,19 @@ func TestServe_PlanComesFromTheConfig(t *testing.T) {
 	for dir, want := range map[domain.ConfigDir]string{b: "Ultra", f.defaultDir(): "Max 20x"} {
 		if a, _ := accountByDir(view, dir); a.Plan != want {
 			t.Errorf("account %s shows the plan %q, want %q", dir, a.Plan, want)
+		}
+	}
+
+	r.stop(t)
+	kept, _, err := f.openHistory().Load(t.Context(), time.Time{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	for dir, label := range map[domain.ConfigDir]string{b: "B", f.defaultDir(): ""} {
+		if !slices.ContainsFunc(kept.Accounts, func(a domain.Account) bool {
+			return a.Dir == dir && a.Label == label && a.Plan == "Max 20x"
+		}) {
+			t.Errorf("the history keeps %+v, want %s labeled %q on the reported Max 20x", kept.Accounts, dir, label)
 		}
 	}
 }
@@ -1327,15 +1341,34 @@ func TestServe_LooksUpNoFolderWithoutProjects(t *testing.T) {
 
 func TestServe_CreditsComeFromTheConfig(t *testing.T) {
 	f := newServeFixture(t)
-	f.mkdirs(f.dir(".claude-b"))
+	b, c := f.dir(".claude-b"), f.dir(".claude-c")
+	f.mkdirs(b, c)
 	f.writeConfig(`{"accounts":[{"configDir":"~/.claude-b","label":"B","credits":[` +
-		`{"usd":20,"addedAt":"2026-11-21T12:00:00-08:00"},{"usd":5.5,"addedAt":"2026-11-22T08:00:00-08:00"}]}]}`)
+		`{"usd":20,"addedAt":"2026-11-21T12:00:00-08:00"},{"usd":5.5,"addedAt":"2026-11-22T08:00:00-08:00"}]},` +
+		`{"configDir":"~/.claude-c","label":"C"}]}`)
+	// The first grant is dated two hours after t0, so it did not pay for this
+	// call, though the account was at its limit.
+	call := domain.APIRequest{At: t0.Add(-time.Minute), Session: "s1", Model: "claude-opus-5-5", CostUSD: 1}
+	atLimit := domain.Limits{SevenDay: &domain.Window{UsedPct: 100, ResetsAt: t0.Add(24 * time.Hour)}, ObservedAt: t0.Add(-time.Hour)}
+	cli.Record(t, f.openHistory(), func(r tracker.Recorder) {
+		r.LimitSampled(b, atLimit)
+		r.UsageRecorded(b, call, nil)
+	})
 	f.start()
 
-	waitFor(t, "the configured credits", func() bool {
-		a, ok := accountByDir(f.snapshot(), f.dir(".claude-b"))
-		return ok && a.Credits != nil && a.Credits.BalanceUSD == 25.5 && a.Credits.Source == domain.CreditSourceEstimate
+	var configured, other tracker.AccountView
+	waitFor(t, "both accounts probed", func() bool {
+		view := f.snapshot()
+		configured, _ = accountByDir(view, b)
+		other, _ = accountByDir(view, c)
+		return configured.Auth == domain.AuthSubscription && other.Auth == domain.AuthSubscription
 	})
+	if got := configured.Credits; got == nil || got.BalanceUSD != 25.5 || got.Source != domain.CreditSourceEstimate || !got.Active || got.SpentUSD != 0 {
+		t.Errorf("B's credits are %+v, want an estimate of $25.50, in use and none of it spent", got)
+	}
+	if other.Credits != nil {
+		t.Errorf("C's credits are %+v, want none", other.Credits)
+	}
 }
 
 // Credits are estimated over the history the server keeps, so a restart does

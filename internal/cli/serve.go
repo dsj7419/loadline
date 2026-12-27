@@ -419,8 +419,7 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, project
 		Stop: sync.OnceFunc(func() { close(s.stopAsked) }),
 	}
 	if o.Demo {
-		trackerCfg.Plans, trackerCfg.Budgets, trackerCfg.Credits = demo.Plans(), demo.Budgets(), demo.Credits(clock())
-		trackerCfg.Purposes = demo.Purposes()
+		trackerCfg.Accounts = demo.AccountConfigs(clock())
 		// The demo's patterns are constants, and a test builds the map from
 		// them, so New never fails here.
 		trackerCfg.Projects, _ = projectmap.New(demo.Projects())
@@ -432,11 +431,10 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, project
 	}
 
 	defaultDir := config.ResolveConfigDir("", o.Home)
-	settings := accountSettings(cfg.Accounts, o.Home)
-	s.configured = settings.dirs
-	startDirs := slices.Concat(settings.dirs, []domain.ConfigDir{defaultDir})
-	trackerCfg.Labels, trackerCfg.Budgets, trackerCfg.Credits = settings.labels, settings.budgets, settings.credits
-	trackerCfg.Plans, trackerCfg.Purposes, trackerCfg.Projects = settings.plans, settings.purposes, projects
+	dirs, configs := accountConfigs(cfg.Accounts, o.Home)
+	s.configured = dirs
+	startDirs := slices.Concat(dirs, []domain.ConfigDir{defaultDir})
+	trackerCfg.Accounts, trackerCfg.Projects = configs, projects
 	if len(cfg.Projects) > 0 {
 		// Otherwise no folder belongs to an account, whatever its path, and
 		// looking one up would only bother its drive.
@@ -470,7 +468,7 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, project
 	s.prober = &accounts.Prober{
 		Status:    s.probeAccount(client),
 		Set:       s.tracker.SetAccount,
-		Labels:    settings.labels,
+		Label:     func(dir domain.ConfigDir) string { return configs[dir].Label },
 		Every:     accounts.DefaultEvery,
 		Clock:     clock,
 		AfterFunc: after,
@@ -486,46 +484,27 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, project
 	return s
 }
 
-// configuredAccounts is what the config says of its accounts: the config dir
-// of each, and the labels, purposes, plans, daily budgets and usage credits it
-// gives them, keyed by those dirs.
-type configuredAccounts struct {
-	dirs     []domain.ConfigDir
-	labels   map[domain.ConfigDir]string
-	purposes map[domain.ConfigDir]string
-	plans    map[domain.ConfigDir]string
-	budgets  map[domain.ConfigDir]float64
-	credits  map[domain.ConfigDir][]domain.CreditGrant
-}
-
-func accountSettings(settings []config.AccountSetting, home string) configuredAccounts {
-	c := configuredAccounts{
-		labels:   make(map[domain.ConfigDir]string),
-		purposes: make(map[domain.ConfigDir]string),
-		plans:    make(map[domain.ConfigDir]string),
-		budgets:  make(map[domain.ConfigDir]float64),
-		credits:  make(map[domain.ConfigDir][]domain.CreditGrant),
-	}
+// accountConfigs returns the config dir of each account the config names, in
+// its order, and what it says of them, keyed by those dirs.
+func accountConfigs(settings []config.AccountSetting, home string) ([]domain.ConfigDir, map[domain.ConfigDir]domain.AccountConfig) {
+	var dirs []domain.ConfigDir
+	configs := make(map[domain.ConfigDir]domain.AccountConfig, len(settings))
 	for _, account := range settings {
 		dir := account.Dir(home)
-		c.dirs = append(c.dirs, dir)
-		if account.Label != "" {
-			c.labels[dir] = account.Label
-		}
-		if account.Purpose != "" {
-			c.purposes[dir] = account.Purpose
-		}
-		if account.Plan != "" {
-			c.plans[dir] = account.Plan
-		}
-		if account.DailyBudgetUSD > 0 {
-			c.budgets[dir] = account.DailyBudgetUSD
-		}
+		dirs = append(dirs, dir)
+		var credits []domain.CreditGrant
 		for _, grant := range account.Credits {
-			c.credits[dir] = append(c.credits[dir], domain.CreditGrant{USD: grant.USD, AddedAt: grant.AddedAt})
+			credits = append(credits, domain.CreditGrant{USD: grant.USD, AddedAt: grant.AddedAt})
+		}
+		configs[dir] = domain.AccountConfig{
+			Label:     account.Label,
+			Purpose:   account.Purpose,
+			Plan:      account.Plan,
+			BudgetUSD: account.DailyBudgetUSD,
+			Credits:   credits,
 		}
 	}
-	return c
+	return dirs, configs
 }
 
 // seedDemo fills the tracker with the demo scenario as of now.

@@ -10,7 +10,7 @@ import (
 )
 
 // twentyDollars is a grant added the day before t0.
-var twentyDollars = map[domain.ConfigDir][]domain.CreditGrant{dirA: {{USD: 20, AddedAt: at(-86400)}}}
+var twentyDollars = map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: []domain.CreditGrant{{USD: 20, AddedAt: at(-86400)}}}}
 
 // weekResets is when the test accounts' weekly window resets.
 var weekResets = at(0).Add(5 * 24 * time.Hour)
@@ -44,7 +44,7 @@ func alertsOfKind(v tracker.View, kind domain.AlertKind) []tracker.AlertView {
 }
 
 func TestTracker_CreditsEstimatedFromCallsAtTheLimit(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	h.tr.Apply(weekly(0, 99))
 	h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 1))
 	h.tr.Apply(weekly(60, 100))
@@ -68,7 +68,7 @@ func TestTracker_CreditsEstimatedFromCallsAtTheLimit(t *testing.T) {
 }
 
 func TestTracker_CreditsLowAlert(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	h.tr.Apply(weekly(0, 100))
 	h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 15.75))
 	if low := alertsOfKind(h.tr.Snapshot(), domain.AlertCreditsLow); len(low) != 0 {
@@ -140,7 +140,7 @@ func TestTracker_ReportedSpendLimitReplacesTheEstimate(t *testing.T) {
 		st.SpendLimit = &domain.SpendLimit{UsedUSD: used, LimitUSD: limit}
 		return st
 	}
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	h.tr.Apply(weekly(0, 100))
 	h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 2))
 	h.tr.Apply(reporting(60, 314.25, 500))
@@ -196,7 +196,7 @@ func TestTracker_AnOlderReportDeliveredLateIsStale(t *testing.T) {
 // was made at a limit, and after that only while a span on credits holds it,
 // so the calls held stay bounded.
 func TestTracker_ForgetsCallsNoSpanHoldsOnceTheyAgeOut(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	resets := at(50)
 	h.tr.Apply(withWindows(statusLine(0, s1), nil, window(100, resets)))
 	h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 1))
@@ -222,7 +222,7 @@ func TestTracker_ForgetsCallsNoSpanHoldsOnceTheyAgeOut(t *testing.T) {
 // Samples and calls older than any projection reads are still needed while
 // they say what was spent on credits.
 func TestTracker_CreditSpendOutlivesTheSampleHorizon(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	h.tr.Apply(weekly(0, 99))
 	const halfHour = 1800
 	for sec := 60; sec <= 8*halfHour; sec += halfHour {
@@ -244,7 +244,7 @@ func TestTracker_CreditSpendOutlivesTheSampleHorizon(t *testing.T) {
 }
 
 func TestTracker_CreditsSpanClosesAtTheReset(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	fiveHourResets := at(600)
 	h.tr.Apply(withWindows(statusLine(0, s1), window(100, fiveHourResets), window(40, weekResets)))
 	h.tr.RecordAPI(request(at(300), s1, "Opus 5.5", 2))
@@ -266,7 +266,7 @@ func TestTracker_CreditsSpanClosesAtTheReset(t *testing.T) {
 }
 
 func TestTracker_CreditsActiveAlertIsDatedByItsSpan(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	fiveHourResets := at(90)
 	h.tr.Apply(withWindows(statusLine(0, s1), window(100, fiveHourResets), window(90, weekResets)))
 	h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 1))
@@ -290,7 +290,7 @@ func TestTracker_CreditsActiveAlertIsDatedByItsSpan(t *testing.T) {
 }
 
 func TestTracker_CreditsSurviveARestart(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	spanStart := at(-3 * 3600)
 	minute := func(sec int) time.Time { return at(sec).Truncate(time.Minute) }
 	h.tr.Restore(tracker.Restored{
@@ -318,7 +318,7 @@ func TestTracker_CreditsSurviveARestart(t *testing.T) {
 
 func TestTracker_ClockSetBackKeepsTheSpendOnCredits(t *testing.T) {
 	const hour = 3600
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	h.clock.Set(at(hour))
 	h.tr.Apply(withWindows(statusLine(hour, s1), window(100, at(9*hour)), window(40, weekResets)))
 	h.tr.RecordAPI(request(at(hour+300), s1, "Opus 5.5", 2))
@@ -347,10 +347,10 @@ func TestTracker_SamplesAWindowAgainWhenItsResetMoves(t *testing.T) {
 }
 
 func TestNew_KeepsItsOwnCopyOfTheGrants(t *testing.T) {
-	grants := map[domain.ConfigDir][]domain.CreditGrant{dirA: {{USD: 20, AddedAt: at(-86400)}}}
-	h := newSubscribedHarness(t, tracker.Config{Credits: grants}, dirA, dirB)
-	grants[dirA][0].USD = 1
-	grants[dirB] = []domain.CreditGrant{{USD: 5, AddedAt: at(-86400)}}
+	grants := map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: []domain.CreditGrant{{USD: 20, AddedAt: at(-86400)}}}}
+	h := newSubscribedHarness(t, tracker.Config{Accounts: grants}, dirA, dirB)
+	grants[dirA].Credits[0].USD = 1
+	grants[dirB] = domain.AccountConfig{Credits: []domain.CreditGrant{{USD: 5, AddedAt: at(-86400)}}}
 	h.tr.Apply(statusLine(0, s1))
 	h.tr.Apply(domain.Status{At: at(0), Dir: dirB, Session: s2})
 
@@ -368,7 +368,7 @@ func TestNew_KeepsItsOwnCopyOfTheGrants(t *testing.T) {
 func TestTracker_CreditsOnlyForSubscriptions(t *testing.T) {
 	for _, auth := range []domain.AuthKind{domain.AuthAPIKey, domain.AuthThirdParty, domain.AuthUnknown} {
 		t.Run(auth.String(), func(t *testing.T) {
-			h := newHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+			h := newHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 			h.tr.SetAccount(domain.Account{Dir: dirA, Auth: auth})
 			reporting := weekly(0, 100)
 			reporting.SpendLimit = &domain.SpendLimit{UsedUSD: 19, LimitUSD: 20}
@@ -393,8 +393,8 @@ func TestTracker_CreditsOnlyForSubscriptions(t *testing.T) {
 // calls made in them, until the calls themselves age out.
 func TestTracker_SpendInASpanOpenedBeforeTheKeptDaysIsCounted(t *testing.T) {
 	const day = 86400
-	grants := map[domain.ConfigDir][]domain.CreditGrant{dirA: {{USD: 20, AddedAt: at(-40 * day)}}}
-	h := newSubscribedHarness(t, tracker.Config{Credits: grants, Alerts: defaultAlerts})
+	grants := map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: []domain.CreditGrant{{USD: 20, AddedAt: at(-40 * day)}}}}
+	h := newSubscribedHarness(t, tracker.Config{Accounts: grants, Alerts: defaultAlerts})
 	h.clock.Set(at(-31 * day))
 	h.tr.Apply(withWindows(statusLine(-31*day, s1), nil, window(100, at(-24*day))))
 	h.clock.Set(at(-29 * day))
@@ -421,8 +421,8 @@ func TestTracker_SpendInASpanOpenedBeforeTheKeptDaysIsCounted(t *testing.T) {
 // alert look new.
 func TestTracker_ALongStretchOnCreditsKeepsItsStart(t *testing.T) {
 	const day = 86400
-	grants := map[domain.ConfigDir][]domain.CreditGrant{dirA: {{USD: 100, AddedAt: at(-40 * day)}}}
-	h := newSubscribedHarness(t, tracker.Config{Credits: grants, Alerts: defaultAlerts})
+	grants := map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: []domain.CreditGrant{{USD: 100, AddedAt: at(-40 * day)}}}}
+	h := newSubscribedHarness(t, tracker.Config{Accounts: grants, Alerts: defaultAlerts})
 	for d := -31; d <= 0; d++ {
 		h.clock.Set(at(d * day))
 		h.tr.Apply(withWindows(statusLine(d*day, s1), nil, window(100, time.Time{})))
@@ -450,8 +450,8 @@ func TestTracker_ALongStretchOnCreditsKeepsItsStart(t *testing.T) {
 // no known reset, for a month, and the page notifies of it once more.
 func TestTracker_OnCreditsSinceHoldsWhileAMergedSpanAgesOut(t *testing.T) {
 	const day, hour = 86400, 3600
-	grants := map[domain.ConfigDir][]domain.CreditGrant{dirA: {{USD: 100, AddedAt: at(-40 * day)}}}
-	h := newSubscribedHarness(t, tracker.Config{Credits: grants, Alerts: defaultAlerts})
+	grants := map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: []domain.CreditGrant{{USD: 100, AddedAt: at(-40 * day)}}}}
+	h := newSubscribedHarness(t, tracker.Config{Accounts: grants, Alerts: defaultAlerts})
 	start := -31 * day
 	fiveHourResets := at(start + 2*hour)
 	h.clock.Set(at(start))
@@ -504,8 +504,8 @@ func TestTracker_CreditsCountTheDaysTheHistoryKeeps(t *testing.T) {
 		"more history, thirty days": {creditDays: 45, wantDays: 30, wantSpentUSD: 30},
 	} {
 		t.Run(name, func(t *testing.T) {
-			grants := map[domain.ConfigDir][]domain.CreditGrant{dirA: {{USD: 100, AddedAt: at(-40 * day)}}}
-			h := newSubscribedHarness(t, tracker.Config{Credits: grants, CreditDays: tc.creditDays, Alerts: defaultAlerts})
+			grants := map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: []domain.CreditGrant{{USD: 100, AddedAt: at(-40 * day)}}}}
+			h := newSubscribedHarness(t, tracker.Config{Accounts: grants, CreditDays: tc.creditDays, Alerts: defaultAlerts})
 			for d := -31; d <= 0; d++ {
 				h.clock.Set(at(d * day))
 				h.tr.Apply(withWindows(statusLine(d*day, s1), nil, window(100, time.Time{})))
@@ -525,7 +525,7 @@ func TestTracker_CreditsCountTheDaysTheHistoryKeeps(t *testing.T) {
 
 func TestTracker_ReportedSpendLimitExpiresAfterAnHour(t *testing.T) {
 	for name, tc := range map[string]struct {
-		grants   map[domain.ConfigDir][]domain.CreditGrant
+		grants   map[domain.ConfigDir]domain.AccountConfig
 		afterAll *tracker.CreditsView
 	}{
 		"with grants, back to the estimate": {
@@ -535,7 +535,7 @@ func TestTracker_ReportedSpendLimitExpiresAfterAnHour(t *testing.T) {
 		"without grants, gone": {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newSubscribedHarness(t, tracker.Config{Credits: tc.grants, Alerts: defaultAlerts})
+			h := newSubscribedHarness(t, tracker.Config{Accounts: tc.grants, Alerts: defaultAlerts})
 			resets := at(50)
 			reporting := withWindows(statusLine(0, s1), nil, window(100, resets))
 			reporting.SpendLimit = &domain.SpendLimit{UsedUSD: 12.5, LimitUSD: 50}
@@ -566,8 +566,8 @@ func TestTracker_ReportedSpendLimitExpiresAfterAnHour(t *testing.T) {
 // limit throughout, so every call after the first 100% reading is paid for
 // with credits, and the stretch on credits has a single start.
 func TestTracker_AnIdleSessionsOlderReadingKeepsTheStretchOnCredits(t *testing.T) {
-	grants := map[domain.ConfigDir][]domain.CreditGrant{dirA: {{USD: 1000, AddedAt: at(-86400)}}}
-	h := newSubscribedHarness(t, tracker.Config{Credits: grants, Alerts: defaultAlerts})
+	grants := map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: []domain.CreditGrant{{USD: 1000, AddedAt: at(-86400)}}}}
+	h := newSubscribedHarness(t, tracker.Config{Accounts: grants, Alerts: defaultAlerts})
 
 	const minutes = 10
 	spent := 0.0
@@ -621,7 +621,7 @@ func TestTracker_AnIdleSessionsOlderReadingKeepsTheStretchOnCredits(t *testing.T
 // measures a view after the day.
 func TestTracker_ADayOfAnIdleSessionsReadingsKeepsViewsCheap(t *testing.T) {
 	after := func(hours int) *tracker.Tracker {
-		h := newSubscribedHarness(t, tracker.Config{Credits: aThousandDollars, Alerts: defaultAlerts})
+		h := newSubscribedHarness(t, tracker.Config{Accounts: aThousandDollars, Alerts: defaultAlerts})
 		disagreeFor(h.tr, h.clock, hours)
 		return h.tr
 	}
@@ -649,7 +649,7 @@ func TestTracker_ADayOfAnIdleSessionsReadingsKeepsViewsCheap(t *testing.T) {
 // BenchmarkTracker_ViewOverManySpansAndCalls measures a view of the month.
 func TestTracker_AViewTakesOnePassOverTheSpansAndCalls(t *testing.T) {
 	over := func(days int) *tracker.Tracker {
-		h := newSubscribedHarness(t, tracker.Config{Credits: aBillionDollars, Alerts: defaultAlerts})
+		h := newSubscribedHarness(t, tracker.Config{Accounts: aBillionDollars, Alerts: defaultAlerts})
 		stretches := restoreStretchesOnCredits(h.tr, days)
 		if got := h.account(dirA).Credits; got == nil || got.SpentUSD != float64(stretches) || got.Active {
 			t.Errorf("credits %+v over %d days, want $%d spent, one for each stretch on credits, none open", got, days, stretches)
@@ -675,7 +675,7 @@ func TestTracker_AViewTakesOnePassOverTheSpansAndCalls(t *testing.T) {
 }
 
 func TestTracker_ADroppedWindowClosesASpanWithNoKnownReset(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: twentyDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 	h.tr.Apply(withWindows(statusLine(0, s1), window(100, time.Time{}), window(40, weekResets)))
 	h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 2))
 	// Claude Code drops a window from the line once it resets.
@@ -753,7 +753,7 @@ func onCreditsSpans(h *harness, sec int) []domain.OnCreditsSpan {
 // began there goes on: one span, one since, and every call that began in it
 // counted, which leaves out long's four dollars.
 func TestTracker_TwoBusySessionsCrossingTheLimitKeepOneSpan(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Credits: aThousandDollars, Alerts: defaultAlerts})
+	h := newSubscribedHarness(t, tracker.Config{Accounts: aThousandDollars, Alerts: defaultAlerts})
 	account := busyAccount{h: h, apiTime: true, calls: true}
 	long, short := s1, s2
 	sinces := map[int64]bool{}

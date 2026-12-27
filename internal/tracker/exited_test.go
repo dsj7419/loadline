@@ -261,7 +261,7 @@ func TestTracker_AHiddenSessionListedAtWorkIsShownWithoutItsProcess(t *testing.T
 }
 
 func TestTracker_ASessionThatIsShownAgainHasItsFolderAssigned(t *testing.T) {
-	h := newHarness(t, tracker.Config{Labels: mainAndB, Projects: assigning(t, acme, dirB)})
+	h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: assigning(t, acme, dirB)})
 	failed := restoredSession(s1, domain.StateError, at(-25*hour))
 	failed.Kind, failed.ProjectDir = domain.KindBackground, harborAPI
 	h.tr.Restore(tracker.Restored{Sessions: []domain.Session{failed}})

@@ -39,7 +39,7 @@ type creditsRun struct {
 func newCreditsTracker(t *testing.T, c *clocktest.Clock, grants []domain.CreditGrant, retentionDays int, rec tracker.Recorder) *tracker.Tracker {
 	t.Helper()
 	tr := tracker.New(c.Now, tracker.Config{
-		Credits:    map[domain.ConfigDir][]domain.CreditGrant{dirA: grants},
+		Accounts:   map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: grants}},
 		CreditDays: retentionDays,
 		Alerts:     domain.AlertConfig{WeeklyPct: 90, ContextPct: 85, NeedsYouAfter: 20 * time.Second},
 		Location:   time.UTC,

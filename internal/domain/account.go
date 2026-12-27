@@ -66,6 +66,20 @@ type Account struct {
 	ProbedAt                time.Time
 }
 
+// AccountConfig is what the user's config says of an account. A field at its
+// zero value says nothing.
+type AccountConfig struct {
+	Label string
+	// Purpose says what the account is for, in the user's words.
+	Purpose string
+	// Plan is shown in place of the plan the account reports. Everything
+	// else, the history included, keeps the reported one.
+	Plan string
+	// BudgetUSD is the daily budget.
+	BudgetUSD float64
+	Credits   []CreditGrant
+}
+
 // APIRequest is one model call, as an OpenTelemetry api_request log event
 // reports it. It carries token counts, cost and duration, never content.
 type APIRequest struct {

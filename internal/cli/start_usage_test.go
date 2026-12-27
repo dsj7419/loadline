@@ -126,10 +126,10 @@ func serveUsage(t *testing.T, f *startFixture, week map[string]float64) *usageSe
 		t.Fatal(err)
 	}
 	now := time.Now()
-	labels := map[domain.ConfigDir]string{}
+	accounts := map[domain.ConfigDir]domain.AccountConfig{}
 	for folder, used := range week {
 		dir := config.ResolveConfigDir(filepath.Join(f.home, folder), f.home)
-		labels[dir] = map[string]string{".claude-work": "Work", ".claude-team": "Team"}[folder]
+		accounts[dir] = domain.AccountConfig{Label: map[string]string{".claude-work": "Work", ".claude-team": "Team"}[folder]}
 		limits := domain.Limits{SevenDay: &domain.Window{UsedPct: used, ResetsAt: now.Add(72 * time.Hour)}, ObservedAt: now}
 		cli.Record(t, db, func(r tracker.Recorder) {
 			r.AccountChanged(domain.Account{Dir: dir, Limits: limits}, nil)
@@ -144,7 +144,7 @@ func serveUsage(t *testing.T, f *startFixture, week map[string]float64) *usageSe
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	state := tracker.New(time.Now, tracker.Config{Labels: labels}, nil)
+	state := tracker.New(time.Now, tracker.Config{Accounts: accounts}, nil)
 	t.Cleanup(state.Close)
 	state.Restore(restored)
 

@@ -908,7 +908,7 @@ func TestTracker_UsageByLocalDay(t *testing.T) {
 }
 
 func TestTracker_AlertsInView(t *testing.T) {
-	h := newHarness(t, tracker.Config{Alerts: defaultAlerts, Budgets: map[domain.ConfigDir]float64{dirA: 1}})
+	h := newHarness(t, tracker.Config{Alerts: defaultAlerts, Accounts: map[domain.ConfigDir]domain.AccountConfig{dirA: {BudgetUSD: 1}}})
 	views, cancel := h.subscribe()
 	defer cancel()
 
@@ -1573,7 +1573,7 @@ func TestTracker_SessionOrder(t *testing.T) {
 
 func TestTracker_AccountLabels(t *testing.T) {
 	const dirD domain.ConfigDir = "/home/dev/.claude-d"
-	h := newHarness(t, tracker.Config{Labels: map[domain.ConfigDir]string{dirA: "Main"}})
+	h := newHarness(t, tracker.Config{Accounts: map[domain.ConfigDir]domain.AccountConfig{dirA: {Label: "Main"}}})
 	h.tr.SetAccount(domain.Account{Dir: dirA, Label: "Probed", Email: "dev@example.com"})
 	h.tr.SetAccount(domain.Account{Dir: dirB, Email: "other@example.com"})
 	h.tr.SetAccount(domain.Account{Dir: dirD, Label: "Given"})
@@ -1593,7 +1593,7 @@ func TestTracker_AccountLabels(t *testing.T) {
 // A plan the owner names for an account is what its card shows. It is only
 // shown: the history keeps the plan the account reported.
 func TestTracker_AccountPlans(t *testing.T) {
-	h := newHarness(t, tracker.Config{Plans: map[domain.ConfigDir]string{dirA: "Ultra"}})
+	h := newHarness(t, tracker.Config{Accounts: map[domain.ConfigDir]domain.AccountConfig{dirA: {Plan: "Ultra"}}})
 	h.tr.SetAccount(domain.Account{Dir: dirA, Plan: "Max 20x", Auth: domain.AuthSubscription})
 	h.tr.SetAccount(domain.Account{Dir: dirB, Plan: "Max 20x", Auth: domain.AuthSubscription})
 	h.tr.Apply(onDir(hook(0, s1, "SessionStart"), dirC))
@@ -1613,7 +1613,7 @@ func TestTracker_AccountPlans(t *testing.T) {
 // Under a named plan, another reported tier is recorded, but the card shows
 // the same plan, so there is no new view to publish. Without one, there is.
 func TestTracker_ANamedPlanHidesChangesOfTheReportedOne(t *testing.T) {
-	h := newHarness(t, tracker.Config{Plans: map[domain.ConfigDir]string{dirA: "Ultra"}})
+	h := newHarness(t, tracker.Config{Accounts: map[domain.ConfigDir]domain.AccountConfig{dirA: {Plan: "Ultra"}}})
 	views, cancel := h.subscribe()
 	defer cancel()
 	for _, dir := range []domain.ConfigDir{dirA, dirB} {
@@ -1741,7 +1741,7 @@ func TestTracker_SetAccountKeepsLimitsAndKnownEmail(t *testing.T) {
 // An account added before anything is seen of it is listed under its
 // configured label; one already known keeps what is known of it.
 func TestTracker_AddAccountsListsThemBeforeAnythingIsSeen(t *testing.T) {
-	h := newHarness(t, tracker.Config{Labels: map[domain.ConfigDir]string{dirB: "B"}})
+	h := newHarness(t, tracker.Config{Accounts: map[domain.ConfigDir]domain.AccountConfig{dirB: {Label: "B"}}})
 	known := domain.Account{Dir: dirA, Email: "dev@example.com"}
 	h.tr.SetAccount(known)
 	views, cancel := h.subscribe()

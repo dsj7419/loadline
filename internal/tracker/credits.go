@@ -115,13 +115,3 @@ func (c *accountCredits) callsIn(spans []domain.OnCreditsSpan) []domain.CreditCa
 	}
 	return c.held
 }
-
-// cloneGrants copies the grants, so the tracker never shares a slice its
-// caller can change.
-func cloneGrants(grants map[domain.ConfigDir][]domain.CreditGrant) map[domain.ConfigDir][]domain.CreditGrant {
-	cloned := make(map[domain.ConfigDir][]domain.CreditGrant, len(grants))
-	for dir, g := range grants {
-		cloned[dir] = slices.Clone(g)
-	}
-	return cloned
-}
