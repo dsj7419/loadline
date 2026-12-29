@@ -134,8 +134,6 @@ func TestAddMCPServer_ErrorHoldsOnlyTheExitCode(t *testing.T) {
 	}
 }
 
-// A name or a server that claude cannot take is not given to it. A name with a
-// hyphen in front would be an option to it.
 func TestAddMCPServer_RefusesWhatClaudeCannotTake(t *testing.T) {
 	long := strings.Repeat("h", 65)
 	for what, tt := range map[string]struct {
@@ -229,7 +227,6 @@ func TestAddMCPServer_GivesClaudeThirtySeconds(t *testing.T) {
 	}
 }
 
-// What a fake runner's errors stand for, as a process of its own gives it.
 func TestAddMCPServer_TellsHowAProcessFailed(t *testing.T) {
 	const unfinished = "claude did not finish adding MCP server harbor"
 	add := func(e Exec) error {
@@ -273,7 +270,7 @@ func TestAddMCPServer_TellsHowAProcessFailed(t *testing.T) {
 }
 
 // An Exec without a Timeout gives up after ten seconds, and AddMCPServer cannot
-// change that. With MCPAddTimeout claude really has the time.
+// change that.
 func TestAddMCPServer_LetsAProcessTakeMoreThanTenSeconds(t *testing.T) {
 	if testing.Short() {
 		t.Skip("waits eleven seconds for a process")

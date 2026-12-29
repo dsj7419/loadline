@@ -33,9 +33,6 @@ const (
 	account    domain.ConfigDir = `C:\x\.claude-work`
 )
 
-// The server can be started by an account-B hook, and so inherit B's
-// CLAUDE_CONFIG_DIR. Claude Code's default dir still comes from the home
-// directory alone, so that polling it unsets the variable.
 func TestNewExec_DefaultDirComesFromTheHomeDirAlone(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude-b"))
@@ -86,8 +83,6 @@ func TestExecEnv_OtherDirAddsWhenNoneInherited(t *testing.T) {
 	}
 }
 
-// Every CLAUDE_ variable belongs to the session that started Loadline,
-// CLAUDE_CONFIG_DIRECTORY too; a name that only contains one is the user's.
 func TestExecEnv_LeavesBaseAndLookalikesAlone(t *testing.T) {
 	base := []string{
 		"CLAUDE_CONFIG_DIR=" + string(inherited),
@@ -121,8 +116,8 @@ func TestExecEnv_NamesFoldCaseOnWindowsOnly(t *testing.T) {
 	}
 }
 
-// A session that loadline start began can have started the server. What that
-// session was given does not count for the claudes that the server runs.
+// A session that loadline start began can have started the server, whose
+// environment then holds that session's count.
 func TestExecEnv_ReplacesTheCountOfStarts(t *testing.T) {
 	got := ExecEnv([]string{"LOADLINE_STARTS=1", "PATH=/bin", "LOADLINE_STARTS=2"}, defaultDir, defaultDir)
 
@@ -155,9 +150,8 @@ const (
 	helperLateBy = 11 * time.Second
 )
 
-// The tests' own run is sealed: an Exec that loses the path a test gives it
-// runs the claude on PATH, which is then a stand-in that fails the run,
-// never the user's own.
+// An Exec that loses the path a test gives it runs the claude on PATH. In a
+// sealed run that is a stand-in that fails the run, never the user's own.
 func TestMain(m *testing.M) {
 	hermetictest.StandIn()
 	if mode := os.Getenv(helperModeEnv); mode != "" {
@@ -324,10 +318,8 @@ type helperEcho struct {
 	Seen []string
 }
 
-// probedVars are the variables the echo helper reports: a session's Claude
-// credentials, which a server its hook started inherits, a cloud provider's,
-// which a Bedrock account's own probe may need, and the Git Bash path, without
-// which Claude Code on Windows cannot find a Git installed somewhere unusual.
+// probedVars are the variables the echo helper reports: some that
+// sessionenv.Strip takes out, and two that it keeps.
 var probedVars = []string{
 	"ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDECODE", "AWS_SECRET_ACCESS_KEY", "CLAUDE_CODE_GIT_BASH_PATH",
 }
@@ -383,10 +375,9 @@ func waitForExit(pid int) bool {
 }
 
 // readPublished waits for the file a helper renames into place at path, as
-// writePIDFile does, and reads it. For a moment after the new name appears,
-// the rename that put it there still holds the file, as a virus scanner may
-// too, and Windows refuses to open it for reading; that refusal is waited
-// out.
+// writePIDFile does, and reads it. On Windows the rename, or a virus scanner,
+// can still hold the file for a moment, and a read is then refused; that is
+// waited out.
 func readPublished(t *testing.T, path, what string) []byte {
 	t.Helper()
 	if !waitForFile(path) {
@@ -448,10 +439,6 @@ func TestExec_RunPassesArgsAndEnvironment(t *testing.T) {
 	}
 }
 
-// A server that a session's hook started holds that session's environment,
-// with whatever Claude credentials its settings file sets. claude, run for
-// any account, must not see them: they would sign it in as that session's
-// account.
 func TestExec_RunKeepsTheServersClaudeCredentialsFromClaude(t *testing.T) {
 	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-canary")
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "oauth-canary")
@@ -665,9 +652,8 @@ func TestExec_RunDoesNotWaitForAGrandchildHoldingThePipes(t *testing.T) {
 	}
 }
 
-// The caller can give up, or the time can run out, once claude has exited but
-// something it left running still holds the pipes. claude did what it was asked
-// for, or said that it did not.
+// What claude did, or said that it could not do, counts, though the caller has
+// given up by the time that the pipes are closed.
 func TestExec_RunCountsTheExitOfAClaudeWhosePipesStayOpen(t *testing.T) {
 	for name, code := range map[string]int{"it succeeded": 0, "it failed": 7} {
 		t.Run(name, func(t *testing.T) {
@@ -726,8 +712,7 @@ func descendantPID(t *testing.T, pidFile string) int {
 	return pid
 }
 
-// awaitGone fails the test unless the process has exited within a few
-// seconds.
+// awaitGone fails the test unless the process has exited within ten seconds.
 func awaitGone(t *testing.T, pid int) {
 	t.Helper()
 
@@ -770,9 +755,6 @@ func TestExec_RunKillsTheWholeProcessTree(t *testing.T) {
 }
 
 func TestExec_RunLeavesWhatAChildStartedBeforeExitingByItself(t *testing.T) {
-	// A launcher can start a daemon on purpose, such as the one that
-	// supervises background sessions. Stopping the tree is for a call that is
-	// given up on, not for one that finished.
 	pidFile := filepath.Join(t.TempDir(), "descendant.pid")
 	t.Setenv(helperPIDEnv, pidFile)
 
@@ -846,7 +828,6 @@ func TestExec_RunLooksUpAConfiguredNameOnPATH(t *testing.T) {
 	}
 }
 
-// What os/exec would run without a word is refused before it starts.
 func TestExec_RunNeverStartsAClaudeOfTheWorkingFolder(t *testing.T) {
 	work := t.TempDir()
 	shim := filepath.Join("bin", filepath.Base(shimIn(t, work, "bin")))
@@ -904,7 +885,6 @@ func allBytes() []byte {
 	return all
 }
 
-// The pipe breaks when claude exits, and that says nothing. Its exit code does.
 func TestExec_RunWithInputGivesTheExitCodeOfAClaudeThatDoesNotRead(t *testing.T) {
 	t.Setenv(helperStdoutEnv, "done")
 	for kind, e := range helperExecs(t, "print") {
@@ -940,8 +920,7 @@ func TestExec_RunWithInputStopsAClaudeThatNeverReads(t *testing.T) {
 	}
 }
 
-// A poll has nothing to say to claude. The null device tells it so at once, on
-// every system.
+// claude reads the end of the null device at once, on every system.
 func TestExec_RunLeavesStdinNil(t *testing.T) {
 	stdin := func(run func(e Exec) ([]byte, error)) helperStdin {
 		t.Helper()

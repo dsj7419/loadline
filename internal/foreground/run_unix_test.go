@@ -18,7 +18,6 @@ import (
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 )
 
-// runLauncher runs the launcher cmd and returns its process ID and exit code.
 func runLauncher(t *testing.T, cmd *exec.Cmd) (pid, code int) {
 	t.Helper()
 	var stderr bytes.Buffer
@@ -96,7 +95,6 @@ func TestRun_MissingProgramIsNotExist(t *testing.T) {
 	}
 }
 
-// The link is there, but nothing is where it points.
 func TestRun_ALinkToNothingIsNotExist(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "claude")
 	if err := os.Symlink("gone", link); err != nil {
@@ -110,9 +108,9 @@ func TestRun_ALinkToNothingIsNotExist(t *testing.T) {
 	}
 }
 
-// The system says "no such file" too when only the interpreter or the loader
-// is missing, as for a claude that was built for another C library. That claude
-// is missing would send the user looking for a file that is there.
+// The system says "no such file" too when only the interpreter or the loader is
+// missing, as for a claude that was built for another C library. To say that
+// claude is missing would send the user looking for a file that is there.
 func TestRun_AMissingInterpreterIsNotAMissingProgram(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(path, []byte("#!/srv/acme/gone/sh\n"), 0o700); err != nil {

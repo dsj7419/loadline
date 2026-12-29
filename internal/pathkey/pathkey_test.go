@@ -7,8 +7,7 @@ import (
 )
 
 func TestKey(t *testing.T) {
-	// want is written with forward slashes and compared with the system's own
-	// separator, which is what a key is written with.
+	// want has forward slashes, and a key the system's own separator.
 	for _, tc := range []struct {
 		name, path string
 		fold       bool

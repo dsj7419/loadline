@@ -9,14 +9,13 @@ import (
 // ErrUnsafe is what errors.Is finds in every UnsafeError.
 var ErrUnsafe = errors.New("cmd.exe would act on a batch file's path or argument")
 
-// UnsafeError is the refusal to run a batch file whose path or argument holds
-// a character that cmd.exe would act on. Its text never repeats the argument,
-// which can be a whole prompt.
+// UnsafeError is the refusal to run a batch file whose path or argument holds a
+// character that cmd.exe would act on.
 type UnsafeError struct {
 	// Program is the batch file, by the name it would have been started by.
 	Program string
-	// Arg is the index of the argument that holds Char, from 0, or -1 when
-	// the path of Program does. The text counts arguments from 1.
+	// Arg is the index of the argument that holds Char, from 0, or -1 when the
+	// path of Program does.
 	Arg int
 	// Char is the first such character.
 	Char rune
@@ -46,25 +45,19 @@ func (e *LineError) Error() string {
 	return fmt.Sprintf("cmd.exe takes at most %d characters for a batch file, and this command line has %d", longestLine, e.Length)
 }
 
-// Unwrap returns syscall.E2BIG.
 func (*LineError) Unwrap() error { return syscall.E2BIG }
 
 // Check returns an UnsafeError when cmd.exe would act on a character in the
 // path of the batch file program, or in one of args, on the command line that
 // Command writes. program is the name the file is started by (FileRun).
 //
-// There the path is in quotes, and so is each argument that needs them, the
-// quotes stay on, and an exclamation mark stands for itself. So this refuses
-// less than package browser does, which leaves the line to os/exec: a blank, a
-// bracket, a comma, an @ or a ! is safe here, in the path and in an argument.
-//
-// It holds for the line, and not for what the batch file does with it. One that
-// switches delayed expansion on for itself loses the ! of an argument, as it
+// It holds for no other line: package browser leaves its line to os/exec, and
+// has to refuse more. Nor does it say what the batch file does with an
+// argument. One that switches delayed expansion on for itself loses a !, as it
 // does when a user types the command.
-//
-// A question mark matters in the path alone. No file's name holds one, so it
-// is that of a \\?\ path, which cmd.exe cannot open.
 func Check(program string, args []string) error {
+	// No file's name holds a question mark, so it is that of a \\?\ path, which
+	// cmd.exe cannot open.
 	inPath := func(char rune) bool { return actsOnInLine(char) || char == '?' }
 	if char, found := First(program, inPath); found {
 		return &UnsafeError{Program: program, Arg: -1, Char: char}

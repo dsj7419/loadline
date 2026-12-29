@@ -15,7 +15,6 @@ import (
 	"github.com/dsj7419/loadline/internal/batchfile"
 )
 
-// batchFile makes an empty batch file in a folder of its own.
 func batchFile(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "claude.cmd")
@@ -51,8 +50,6 @@ func TestCommand_WritesTheLine(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Without /v:off, cmd.exe expands !OS! where the registry's
-			// DelayedExpansion value says so, in quotes too.
 			if want := `cmd.exe /d /v:off /s /c ""` + program + `"` + tc.want + `"`; cmd.SysProcAttr.CmdLine != want {
 				t.Errorf("the line is\n%s\nwant\n%s", cmd.SysProcAttr.CmdLine, want)
 			}

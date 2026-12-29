@@ -13,19 +13,16 @@ import (
 	"github.com/dsj7419/loadline/internal/batchfile"
 )
 
-// createNoWindow is the CREATE_NO_WINDOW process creation flag.
 const createNoWindow = 0x08000000
 
 // skipWorkDirVar is the variable that, set to anything, keeps cmd.exe from
 // looking for a program in the working folder before it looks on PATH.
 const skipWorkDirVar = "NoDefaultCurrentDirectoryInExePath"
 
-// newCommand returns the command that runs the claude at path with args and env,
-// and that the end of ctx kills. It has no console window, which would flash
-// each time Loadline polls.
-//
-// A batch file, such as npm's claude.cmd, runs in cmd.exe, by the line that
-// package batchfile writes, and in the environment that batchEnv makes of env.
+// newCommand returns the command that runs the claude at path with args and
+// env, and that the end of ctx kills. It has no console window, which would
+// flash each time Loadline polls. A batch file, such as npm's claude.cmd, runs
+// in the environment that batchEnv makes of env.
 func newCommand(ctx context.Context, path string, args, env []string) (*exec.Cmd, error) {
 	attr := &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 	if file := batchfile.FileRun(path); batchfile.Is(file) {
@@ -50,8 +47,8 @@ func newCommand(ctx context.Context, path string, args, env []string) (*exec.Cmd
 // absolute entries in PATH.
 //
 // Once that variable is set, cmd.exe finds nothing at all on a PATH that begins
-// with an empty entry, and reads one that begins with a blank without it. Both
-// go with the entries that are not absolute.
+// with an empty entry, and takes the blank off one that begins with a blank.
+// Neither kind of entry is absolute, so both go.
 func batchEnv(env []string) []string {
 	narrowed := make([]string, 0, len(env)+1)
 	for _, entry := range env {
@@ -88,14 +85,12 @@ func absoluteEntries(path string) string {
 }
 
 // processTree is a job object that holds a child and everything it starts.
-// Killing the child alone leaves the descendants running, and with an npm
-// shim the real program is one.
+// Killing the child alone leaves the descendants running, and with an npm shim
+// the real program is one.
 //
-// The job does not set JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE. Closing the job
-// when the call is over would then also kill what claude started on purpose
-// and left running, such as the daemon that supervises background sessions.
-// Only Cancel, which Run calls when it gives up on the child, ends the job's
-// processes.
+// The job does not set JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE. Closing the job when
+// the call is over would then also kill what claude started on purpose and left
+// running, such as the daemon that supervises its background sessions.
 //
 // If the job cannot be created, or the child cannot join it, processTree
 // degrades to killing the child alone.
@@ -124,13 +119,13 @@ func newProcessTree(cmd *exec.Cmd) *processTree {
 // adopt moves the started process into the job. It is best effort: a process
 // that has exited cannot join, and then there is nothing left to stop.
 //
-// The child runs for a moment before it joins, and a descendant it starts in
-// that moment is outside the job and survives a kill. The window is small for
-// a program that is still loading. Closing it would take starting the child
-// suspended, which os/exec cannot do.
+// A descendant that the child starts before it joins is outside the job and
+// survives a kill. The window is small for a program that is still loading.
+// Closing it would take creating the child in the job, which os/exec cannot ask
+// for.
 //
-// Process IDs are not reused while cmd has not been waited for, so the ID
-// still names the child.
+// Process IDs are not reused while cmd has not been waited for, so the ID still
+// names the child.
 func (t *processTree) adopt(process *os.Process) {
 	if t.job == 0 {
 		return
@@ -143,7 +138,7 @@ func (t *processTree) adopt(process *os.Process) {
 	_ = windows.AssignProcessToJobObject(t.job, handle)
 }
 
-// close releases the job handle. The processes in the job keep running.
+// close leaves the processes in the job running.
 func (t *processTree) close() {
 	if t.job != 0 {
 		_ = windows.CloseHandle(t.job)

@@ -57,9 +57,6 @@ func TestStrip_KeepsTheRestOfTheUsersEnvironment(t *testing.T) {
 	}
 }
 
-// Claude Code on Windows finds a Git Bash installed somewhere unusual only
-// through CLAUDE_CODE_GIT_BASH_PATH, and it holds no credential, so every
-// claude Loadline runs keeps it.
 func TestStrip_KeepsTheGitBashPath(t *testing.T) {
 	tests := []struct {
 		name     string

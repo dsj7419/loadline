@@ -10,9 +10,9 @@ import (
 	"syscall"
 )
 
-// newCommand returns the command that runs the claude at path with args and env,
-// and that the end of ctx kills. The error is nil: only Windows, which runs
-// batch files in cmd.exe, refuses any.
+// newCommand returns the command that runs the claude at path with args and
+// env, and that the end of ctx kills. The error is nil: only on Windows can a
+// claude be refused here, a batch file.
 func newCommand(ctx context.Context, path string, args, env []string) (*exec.Cmd, error) {
 	// Callers pass fixed arguments and the path comes from Loadline's own
 	// configuration, so nothing here is attacker-controlled.
@@ -27,8 +27,8 @@ func newCommand(ctx context.Context, path string, args, env []string) (*exec.Cmd
 type processTree struct{}
 
 // newProcessTree starts cmd in a group of its own and makes its cancellation
-// kill the whole group. Only Cancel, which Run calls when it gives up on the
-// child, ends the group: what a child that exits by itself left running stays.
+// kill the whole group. Run calls Cancel only when it gives up on the child:
+// what a child that exits by itself left running stays.
 func newProcessTree(cmd *exec.Cmd) *processTree {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -42,8 +42,7 @@ func newProcessTree(cmd *exec.Cmd) *processTree {
 	return &processTree{}
 }
 
-// adopt does nothing: the child was in its own group from the start, so
-// there is no window in which a descendant escapes it.
+// adopt does nothing: the child was in its own group from the start.
 func (*processTree) adopt(*os.Process) {}
 
 // close does nothing: a process group has no handle to release.

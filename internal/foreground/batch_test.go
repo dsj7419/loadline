@@ -40,14 +40,11 @@ func TestCheckBatch(t *testing.T) {
 		})
 	}
 
-	// cmd.exe opens no path that begins with \\?\, the only kind to hold a
-	// question mark.
 	t.Run("a question mark in the path", func(t *testing.T) {
 		program := `\\?\C:\npm\claude.cmd`
 		assertRefusal(t, checkBatch("windows", program, nil), BatchError{Program: program, Arg: -1, Char: '?'})
 	})
 
-	// What cmd.exe reads as it is once each part of the line is in quotes.
 	t.Run("what a batch file takes", func(t *testing.T) {
 		args := []string{"a b", "(urgent)", "é", `C:\x\`, "", "why?", "a,b;c=d", "a@b", "a\u00a0b", "a\tb", "--resume", "fix it!", "a!OS!b"}
 		for _, program := range []string{
@@ -73,8 +70,6 @@ func assertRefusal(t *testing.T, err error, want BatchError) {
 	}
 }
 
-// The refusal is printed on a terminal. It counts arguments from 1, as a
-// person does, and does not repeat one, which can be a whole prompt.
 func TestBatchError_SaysWhereTheCharacterIs(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -102,8 +97,6 @@ func TestBatchError_SaysWhereTheCharacterIs(t *testing.T) {
 	}
 }
 
-// The refusal is printed on a terminal, and names what helps for a share and
-// for a folder on a drive.
 func TestWorkDirError_SaysWhatHelps(t *testing.T) {
 	for _, tc := range []struct{ name, dir, shown string }{
 		{name: "a share", dir: `\\srv\acme\harbor-api`, shown: `\\srv\acme\harbor-api`},

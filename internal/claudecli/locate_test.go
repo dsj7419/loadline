@@ -45,8 +45,8 @@ func (l lookup) set(t *testing.T) {
 	}
 }
 
-// shimIn writes a stand-in for claude in the folder at the path elem make
-// up, which it creates, and returns its path.
+// shimIn is writeShim for the folder at the path elem make up, which it
+// creates.
 func shimIn(t *testing.T, elem ...string) string {
 	t.Helper()
 	dir := filepath.Join(elem...)
@@ -109,8 +109,7 @@ func TestLocate(t *testing.T) {
 }
 
 // An entry of PATH that is not absolute leads to another folder from each
-// working folder, so what it finds is refused like any claude there, however
-// os/exec is told to treat it.
+// working folder.
 func TestLocate_RefusesAClaudeInTheWorkingFolder(t *testing.T) {
 	work, other := t.TempDir(), t.TempDir()
 	shimIn(t, work)
@@ -157,7 +156,6 @@ func TestLocate_TakesAnAbsoluteEntryAheadOfARelativeOne(t *testing.T) {
 	}
 }
 
-// The server's log and the doctor show these as they are.
 func TestLocate_RefusalsSayWhatToCorrect(t *testing.T) {
 	root := t.TempDir()
 	work := filepath.Join(root, "work")

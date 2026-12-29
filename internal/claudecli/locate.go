@@ -17,22 +17,22 @@ var (
 	// folder leads to, in that folder or elsewhere. The folder may be a
 	// project's, and where it leads is not the user's choice of claude.
 	ErrClaudeInWorkDir = errors.New("refused to run a claude found through the working folder")
-	// ErrFolderClaudePath is the refusal of a claudePath that is a folder, as
-	// that of a program's folder is.
+	// ErrFolderClaudePath is the refusal of a claudePath that is a folder, such
+	// as the one that claude is in.
 	ErrFolderClaudePath = errors.New("claudePath is a folder")
 )
 
 // Locate returns the absolute path of the claude to run for configured, the
-// config's claudePath: an absolute path as it is, whether or not anything is
-// there, and a name, or claude when it is empty, as PATH leads to it. The
-// error for a name that PATH does not lead to wraps exec.ErrNotFound. The path
-// of a folder is refused with ErrFolderClaudePath, unless Windows runs a program
-// for it, as claude.exe beside the folder claude.
+// config's claudePath. An absolute path stays as it is, whether or not anything
+// is there. A name, or claude when it is empty, is looked up on PATH, and the
+// error wraps exec.ErrNotFound when it is not there.
 //
-// Any other path depends on the working folder and is refused with
-// ErrRelativeClaudePath. So is, with ErrClaudeInWorkDir, a claude found in
-// the working folder, where Windows looks before PATH, or through an entry of
-// PATH that is not absolute. The text of each says what to correct.
+// A folder is refused with ErrFolderClaudePath, unless there is a program that
+// os/exec runs for its path, such as claude.exe beside the folder claude. A
+// path that depends on the working folder is refused with
+// ErrRelativeClaudePath. A claude in the working folder, where Windows looks
+// before PATH, or one that an entry of PATH that is not absolute leads to, is
+// refused with ErrClaudeInWorkDir. The text of each says what to correct.
 func Locate(configured string) (string, error) {
 	name := cmp.Or(configured, binaryName)
 	if filepath.IsAbs(name) {

@@ -8,8 +8,8 @@ import (
 	"github.com/dsj7419/loadline/internal/batchfile"
 )
 
-// Each name stands for the file that Windows runs for it, by the name that
-// cmd.exe finds it under too, or for itself where there is none.
+// Windows finds a file under more names than cmd.exe does. Each name here gives
+// the one that both know, or itself where there is no file.
 func TestFileRun(t *testing.T) {
 	t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
 	dir := t.TempDir()

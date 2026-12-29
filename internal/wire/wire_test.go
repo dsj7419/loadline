@@ -8,12 +8,11 @@ import (
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
-// This is the one test that repeats every value of the package, on purpose.
-// The server and its clients take them all from here, so a slip would be made
-// on both sides at once, and every test of the two together would still pass.
-// It would show only between two versions: the settings of an installed
-// Loadline name the old address, path and header, and its hooks call the old
-// paths. So a value here changes only together with a way for what is
+// The server and its clients take all these values from the package, so a slip
+// would be made on both sides at once, and every test of the two together would
+// still pass. It would show only between two versions: the settings of an
+// installed Loadline name the old address, path and header, and its hooks call
+// the old paths. So a value here changes only together with a way for what is
 // installed to go on working.
 func TestValues_StayWhatInstalledVersionsUse(t *testing.T) {
 	tests := []struct {
@@ -33,8 +32,6 @@ func TestValues_StayWhatInstalledVersionsUse(t *testing.T) {
 		{name: "StopPath", got: wire.StopPath, want: "/api/stop"},
 		{name: "TokenHeader", got: wire.TokenHeader, want: "X-Loadline-Token"},
 		{name: "OTLPHeaderPrefix", got: wire.OTLPHeaderPrefix(), want: "x-loadline-token="},
-		// By number: a name such as localhost resolves as the machine's hosts
-		// file says, which can point it at an address other machines reach.
 		{name: "ListenAddress", got: wire.ListenAddress(8289), want: "127.0.0.1:8289"},
 		{name: "ListenAddress of another port", got: wire.ListenAddress(65535), want: "127.0.0.1:65535"},
 		{name: "BaseURL", got: wire.BaseURL(8289), want: "http://127.0.0.1:8289"},
