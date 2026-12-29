@@ -968,6 +968,22 @@ func TestTies_FollowsALinkAsTheSystemDoes(t *testing.T) {
 	}
 }
 
+// Then the account's folder is itself in the main account's.
+func TestTies_FindsTheMainAccountsFolderAtTheRootThatTheAccountIsBelow(t *testing.T) {
+	f, l := fakeHome(t)
+	f.folder(l.Folder)
+	root := filepath.VolumeName(l.Home) + string(filepath.Separator)
+	f.folder(root)
+	f.link(l.Main, root)
+
+	got, err := Ties(l, nil, f)
+
+	want := Connections{Ties: []string{l.Folder + " leads to " + filepath.Join(l.Main, strings.TrimPrefix(l.Folder, root))}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Ties = %+v, %v; want %+v", got, err, want)
+	}
+}
+
 // A file that a cloud keeps is a reparse point as well, and leads nowhere else.
 func TestTies_LeavesOutWhatACloudKeeps(t *testing.T) {
 	f, l := fakeHome(t)

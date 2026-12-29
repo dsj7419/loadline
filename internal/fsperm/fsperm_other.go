@@ -307,12 +307,18 @@ func InProfile(string) (bool, error) { return false, nil }
 func PrivateHere(dir string) error { return Private(dir) }
 
 // Inspect tells what path itself is, a link not followed.
-func Inspect(path string) (Entry, error) {
-	info, err := os.Lstat(path)
+func Inspect(path string) (Entry, error) { return look(path, os.Lstat) }
+
+// follow is Follow.
+func follow(path string) (Entry, error) { return look(path, os.Stat) }
+
+// look tells what stat, os.Lstat or os.Stat, finds at path.
+func look(path string, stat func(string) (fs.FileInfo, error)) (Entry, error) {
+	info, err := stat(path)
 	if err != nil {
 		return Entry{}, fmt.Errorf("read %s: %w", path, err)
 	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
+	sys, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
 		return Entry{}, fmt.Errorf("read %s: the system gives no count of its names", path)
 	}
@@ -324,8 +330,8 @@ func Inspect(path string) (Entry, error) {
 		Link:    link,
 		Reparse: reparse,
 		Folder:  info.IsDir(),
-		Names:   uint64(stat.Nlink),                      //nolint:unconvert,nolintlint // Nlink is uint16 on macOS and uint64 on Linux
-		ID:      indexFileID(uint64(stat.Dev), stat.Ino), //nolint:gosec,unconvert,nolintlint // Dev is int32 on macOS and uint64 on Linux; a device number is never negative
+		Names:   uint64(sys.Nlink),                     //nolint:unconvert,nolintlint // Nlink is uint16 on macOS and uint64 on Linux
+		ID:      indexFileID(uint64(sys.Dev), sys.Ino), //nolint:gosec,unconvert,nolintlint // Dev is int32 on macOS and uint64 on Linux; a device number is never negative
 	}, nil
 }
 

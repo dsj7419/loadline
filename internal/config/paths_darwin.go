@@ -14,5 +14,5 @@ func platformDirs() (dataDir, configDir string, err error) {
 		return "", "", fmt.Errorf("locate Loadline directories: %w", err)
 	}
 	dir := filepath.Join(home, "Library", "Application Support", appDirName)
-	return dir, dir, nil
+	return dir, dir, requireAbs("HOME", home)
 }

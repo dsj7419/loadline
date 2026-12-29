@@ -22,15 +22,9 @@ const (
 // drive letter, and so no such path, it fails with ErrNoDriveLetter. Tests
 // replace it: no file system at hand fails to say.
 var finalPath = func(path string) (string, error) {
-	name, err := windows.UTF16PtrFromString(path)
+	handle, err := openFollowed(path)
 	if err != nil {
-		return "", fmt.Errorf("open %s: %w", path, err)
-	}
-	// No access is asked for: the handle only names the folder.
-	handle, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
-		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
-	if err != nil {
-		return "", fmt.Errorf("open %s: %w", path, err)
+		return "", err
 	}
 	defer func() { _ = windows.CloseHandle(handle) }()
 	final, dosErr := finalPathName(handle, volumeNameDOS)
@@ -45,6 +39,22 @@ var finalPath = func(path string) (string, error) {
 		return "", fmt.Errorf("resolve %s: %w", path, ErrNoDriveLetter)
 	}
 	return "", fmt.Errorf("resolve %s: %w", path, dosErr)
+}
+
+// openFollowed opens what path leads to, every link followed. It asks for no
+// access: CreateFile adds the right to read the attributes, which is all that a
+// look at the file takes.
+func openFollowed(path string) (windows.Handle, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return 0, fmt.Errorf("open %s: %w", path, err)
+	}
+	handle, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return 0, fmt.Errorf("open %s: %w", path, err)
+	}
+	return handle, nil
 }
 
 // finalPathName asks GetFinalPathNameByHandle for the path of the file handle

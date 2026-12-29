@@ -1105,15 +1105,21 @@ func TestApply_StopsWhenThePathLeadsElsewhere(t *testing.T) {
 // Where there is no settings file yet, the new file and the token in it are
 // in the folder that the path led to first.
 func TestApply_CleansUpInTheFolderThatThePathLedTo(t *testing.T) {
+	t.Run("the folder itself", func(t *testing.T) { cleansUpBelowALink(t, "") })
+	t.Run("a folder in it whose name ends in a blank", func(t *testing.T) { cleansUpBelowALink(t, "acct ") })
+}
+
+// cleansUpBelowALink has a link above the folder called below lead elsewhere
+// while Apply makes a settings file there.
+func cleansUpBelowALink(t *testing.T, below string) {
+	t.Helper()
 	root := t.TempDir()
 	before, after, link := filepath.Join(root, "before"), filepath.Join(root, "after"), filepath.Join(root, ".claude")
-	for _, dir := range []string{before, after} {
-		if err := os.Mkdir(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
+	// folders are those that hold the settings, before and after.
+	folders := []string{exactly(filepath.Join(before, below)), exactly(filepath.Join(after, below))}
+	makeFolders(t, filepath.Join(before, below), filepath.Join(after, below))
 	fspermtest.Junction(t, link, before)
-	path := filepath.Join(link, "settings.json")
+	path := filepath.Join(link, below, "settings.json")
 
 	var err error
 	deadlinetest.Waited(t, func() {
@@ -1123,7 +1129,7 @@ func TestApply_CleansUpInTheFolderThatThePathLedTo(t *testing.T) {
 				return
 			}
 			held = true
-			scanner := hold(t, onlyTemporary(t, before), windows.GENERIC_READ, windows.FILE_SHARE_READ)
+			scanner := hold(t, onlyTemporary(t, folders[0]), windows.GENERIC_READ, windows.FILE_SHARE_READ)
 			time.AfterFunc(scannedFor, func() {
 				if err := errors.Join(scanner.Close(), os.Remove(link)); err != nil {
 					t.Error(err)
@@ -1137,7 +1143,7 @@ func TestApply_CleansUpInTheFolderThatThePathLedTo(t *testing.T) {
 	if want := path + ": the file changed after it was read"; !errors.Is(err, jsonedit.ErrChangedSincePlan) || err.Error() != want {
 		t.Errorf("Apply = %v, want %s", err, want)
 	}
-	for _, dir := range []string{before, after} {
+	for _, dir := range folders {
 		if got := filetest.Names(t, dir); len(got) != 0 {
 			t.Errorf("%s holds %q, want nothing", dir, got)
 		}

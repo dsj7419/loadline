@@ -9,6 +9,8 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/token"
 )
@@ -55,6 +57,37 @@ func TestDefaultPaths_WindowsNeedsAppDataVariables(t *testing.T) {
 	}
 }
 
+// Before a separator, filepath.Abs drops a single dot, but neither a blank nor
+// two dots. File calls keep even that dot in a path that begins with \\?\.
+func TestDefaultPaths_WindowsLocationsAreSpelledAsTheyAreChecked(t *testing.T) {
+	for _, tc := range []struct{ folder, want string }{
+		{`D:\Users\example\AppData`, `D:\Users\example\AppData\loadline`},
+		{`\\server\share`, `\\server\share\loadline`},
+		{`D:\work.`, `D:\work\loadline`},
+		{`\\?\D:\work.`, `\\?\D:\work\loadline`},
+		{`D:\work `, `D:\work \loadline`},
+		{`D:\work..`, `D:\work..\loadline`},
+	} {
+		t.Run(tc.folder, func(t *testing.T) {
+			t.Setenv("LOADLINE_HOME", "")
+			t.Setenv("LOCALAPPDATA", tc.folder)
+			t.Setenv("APPDATA", tc.folder)
+
+			paths, err := config.DefaultPaths()
+			if err != nil {
+				t.Fatalf("DefaultPaths: %v", err)
+			}
+
+			if paths.DataDir != tc.want || filepath.Dir(paths.ConfigFile) != tc.want {
+				t.Errorf("DataDir = %q, ConfigFile = %q; want both in %q", paths.DataDir, paths.ConfigFile, tc.want)
+			}
+			if abs, err := filepath.Abs(paths.DataDir); err != nil || abs != paths.DataDir {
+				t.Errorf("filepath.Abs(DataDir) = %q, %v; want it left as it is, %q", abs, err, paths.DataDir)
+			}
+		})
+	}
+}
+
 // Windows takes a blank at the end of a path for part of the name only when the
 // path begins with \\?\.
 func TestDefaultPaths_WindowsTokenIsInTheFolderThatIsChecked(t *testing.T) {
@@ -92,5 +125,37 @@ func TestDefaultPaths_WindowsTokenIsInTheFolderThatIsChecked(t *testing.T) {
 	}
 	if note, err := os.ReadFile(beside + `\note.txt`); err != nil || string(note) != "someone's own" {
 		t.Errorf("note.txt holds %q, %v; want it untouched", note, err)
+	}
+}
+
+// hideFolder keeps the user from looking at folder until the test ends.
+func hideFolder(t *testing.T, folder string) {
+	t.Helper()
+	_ = fspermtest.Hide(t, folder)
+}
+
+// Windows drops a blank at the end of a path, so it takes the path of the folder
+// "acct " for that of "acct".
+func TestSameConfigDir_TellsAFolderWhoseNameEndsInABlankFromTheOneBesideIt(t *testing.T) {
+	top := t.TempDir()
+	beside, blank := makeFolder(t, top, "acct"), `\\?\`+filepath.Join(top, "acct ")
+	if err := os.Mkdir(blank, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(blank); err != nil {
+			t.Error(err)
+		}
+	})
+	first, second := filepath.Join(top, "first"), filepath.Join(top, "second")
+	fspermtest.Junction(t, first, blank)
+	fspermtest.Junction(t, second, blank)
+	key := func(path string) domain.ConfigDir { return config.ResolveConfigDir(path, top) }
+
+	if config.SameConfigDir(key(first), key(beside)) {
+		t.Error("SameConfigDir takes the two folders for one")
+	}
+	if !config.SameConfigDir(key(first), key(second)) {
+		t.Error("SameConfigDir takes two links to one folder for links to two")
 	}
 }
