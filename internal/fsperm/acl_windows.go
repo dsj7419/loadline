@@ -330,26 +330,6 @@ func PrivateHere(dir string) error {
 	return nil
 }
 
-// Transient reports whether err may be a refusal that passes in a moment.
-// Windows refuses to open a file whose deletion is pending, until the last
-// handle on it closes, with the same "access denied" as a file the user may
-// not open, and one that another process holds without sharing it with a
-// sharing violation. err does not tell which it is, so a caller tries again
-// for a short while and then takes err as it is.
-func Transient(err error) bool {
-	return errors.Is(err, windows.ERROR_ACCESS_DENIED) || errors.Is(err, windows.ERROR_SHARING_VIOLATION)
-}
-
-// Held reports whether err is how Windows refuses a rename over, or an open of,
-// a file another process holds for a moment: everything Transient takes, plus a
-// lock violation. The lock violation is the difference: Transient waits out a
-// pending deletion, which fails with access denied or a sharing violation but
-// never a lock violation, while a rename over a file a reader or antivirus
-// scanner holds does fail that way.
-func Held(err error) bool {
-	return Transient(err) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
-}
-
 // EntryExposure is Exposure for a file or folder inside a private folder:
 // on Windows an entry can carry access of its own besides what the folder
 // passes down.

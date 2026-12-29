@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/dsj7419/loadline/internal/filehold"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/termtext"
@@ -355,7 +356,7 @@ func Check(dir, top string) (string, error) {
 	dir = filepath.Clean(dir)
 	// A dir that Windows does not let the user look at is locked, and one
 	// that is a link is refused as that: lockout and refusal tell.
-	if _, err := lookAt(dir); err != nil && !fsperm.Transient(err) {
+	if _, err := lookAt(dir); err != nil && !filehold.Transient(err) {
 		return notMadeYet(dir, top, err)
 	}
 	problem, regainable, err := lockout(dir)

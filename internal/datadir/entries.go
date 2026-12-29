@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dsj7419/loadline/internal/filehold"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/jsonedit"
@@ -420,7 +421,7 @@ const (
 // Windows still refused the look once it had waited (settle). The look asks
 // for the right to read the file's attributes alone, which the right to
 // list its folder gives, whatever the file's own permissions say: only a
-// deletion still pending refuses it (fsperm.Transient).
+// deletion still pending refuses it (filehold.Transient).
 //
 // Every step on a temporary name keeps to one rule: its writer may rename,
 // link or delete the file at any moment, so a file that has gone, or is
@@ -433,7 +434,7 @@ const (
 // (temporaryRefusal), and one the look finds there is refused, never passed
 // over.
 func isGoneOrGoing(err error) bool {
-	return errors.Is(err, fs.ErrNotExist) || fsperm.Transient(err)
+	return errors.Is(err, fs.ErrNotExist) || filehold.Transient(err)
 }
 
 // temporaryRefusal tells what err, from a step on path, a temporary name,
@@ -444,7 +445,7 @@ func temporaryRefusal(path string, err error) (string, error) {
 	switch {
 	case err == nil, errors.Is(err, fs.ErrNotExist):
 		return "", nil
-	case !fsperm.Transient(err):
+	case !filehold.Transient(err):
 		return "", err
 	}
 	return keptOut(path)

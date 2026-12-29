@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/filehold"
 )
 
 // ErrInterrupted means the context ended while Apply or ReadWhenFree waited
@@ -85,7 +85,7 @@ func ReadWhenFree(ctx context.Context, path string) ([]byte, error) {
 	refused := false
 	read := func() (err error) {
 		data, err = os.ReadFile(filepath.Clean(path))
-		refused = refused || fsperm.Transient(err)
+		refused = refused || filehold.Transient(err)
 		return err
 	}
 	err := waitOut(ctx, readPace, read)
@@ -106,7 +106,7 @@ func ReadWhenFree(ctx context.Context, path string) ([]byte, error) {
 				"bring that file back or remove the link, and try again", path, target)
 		}
 		return nil, fmt.Errorf("read %s: %w", path, err)
-	case fsperm.Transient(err):
+	case filehold.Transient(err):
 		return nil, fmt.Errorf("read %s: another program may have it open, or you may not have the right to read it; "+
 			"nothing was written to it, so close that program or correct the file's permissions, and try again: %w", path, err)
 	default:
@@ -136,7 +136,7 @@ func replace(ctx context.Context, temp, path string, recheck func() error) error
 		}
 		err := rename(temp, path)
 		switch {
-		case !fsperm.Transient(err):
+		case !filehold.Transient(err):
 			return err
 		case isReadOnly(path):
 			return errReadOnly
@@ -153,7 +153,7 @@ func replace(ctx context.Context, temp, path string, recheck func() error) error
 		return err
 	case errors.Is(err, ErrInterrupted):
 		return fmt.Errorf("%s: %w", path, err)
-	case fsperm.Transient(err) && !errors.Is(err, errNewTextHeld):
+	case filehold.Transient(err) && !errors.Is(err, errNewTextHeld):
 		return fmt.Errorf("replace %s: another program may have it open, or you may not have the right to replace it; "+
 			"nothing was written to it, so close that program or correct the file's permissions, and try again: %w", path, err)
 	default:
@@ -169,7 +169,7 @@ func cleanUp(ctx context.Context, remove func() error) error {
 }
 
 // waitOut runs op, and runs it again after a pause while Windows refuses it in
-// a way that may pass (fsperm.Transient), until p's budget is spent. When ctx
+// a way that may pass (filehold.Transient), until p's budget is spent. When ctx
 // ends before or during a pause, waitOut returns ErrInterrupted at once. What
 // counts against the budget is the pauses, not the time that op takes, so a
 // slow computer gets as many tries as a fast one.
@@ -177,7 +177,7 @@ func waitOut(ctx context.Context, p pace, op func() error) error {
 	delay, paused := p.first, time.Duration(0)
 	for {
 		err := op()
-		if !fsperm.Transient(err) || paused+delay > p.budget {
+		if !filehold.Transient(err) || paused+delay > p.budget {
 			return err
 		}
 		if err := pause(ctx, delay); err != nil {

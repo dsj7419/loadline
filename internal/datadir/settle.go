@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/filehold"
 )
 
 const (
@@ -74,7 +74,7 @@ func settleWithin(budget time.Duration, op func() error) error {
 				return err
 			}
 			foundMoreNames = true
-		case !fsperm.Transient(err) || paused+delay >= budget:
+		case !filehold.Transient(err) || paused+delay >= budget:
 			return err
 		}
 		time.Sleep(delay)

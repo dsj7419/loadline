@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 
+	"github.com/dsj7419/loadline/internal/filehold"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
@@ -68,7 +69,7 @@ func shutOut(dir string) (locked, changeable bool, err error) {
 	switch {
 	case errors.Is(err, fs.ErrNotExist), err == nil && entry.Link:
 		return false, false, nil
-	case err != nil && !fsperm.Transient(err):
+	case err != nil && !filehold.Transient(err):
 		return false, false, err
 	case err == nil:
 		listable, err := fsperm.Listable(dir)
@@ -93,7 +94,7 @@ func shutOut(dir string) (locked, changeable bool, err error) {
 // changed to let the user back into it.
 func lookAt(dir string) (fspath.Entry, error) {
 	entry, err := inspect(dir)
-	if fsperm.Transient(err) {
+	if filehold.Transient(err) {
 		return fspath.InspectAsOwner(dir)
 	}
 	return entry, err

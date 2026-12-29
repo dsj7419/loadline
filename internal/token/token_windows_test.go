@@ -49,7 +49,7 @@ func TestRotateToken_WaitsOutAReaderThatHoldsTheFile(t *testing.T) {
 	}
 }
 
-// A rename over the token can fail with a lock violation, which fsperm.Held
+// A rename over the token can fail with a lock violation, which filehold.Held
 // names but Transient does not. Rotate must retry past it, as it would a
 // sharing or access-denied refusal, and then replace the token.
 func TestRotateToken_WaitsOutALockViolation(t *testing.T) {
