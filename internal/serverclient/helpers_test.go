@@ -1,4 +1,4 @@
-package forward_test
+package serverclient_test
 
 import (
 	"encoding/json"
@@ -23,7 +23,7 @@ const tokenHeader = "X-Loadline-Token" //nolint:gosec // G101: the name of the h
 var (
 	testToken = []byte("00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff")
 	t0        = time.Date(2026, time.November, 21, 18, 0, 0, 0, time.UTC)
-	configDir = filepath.Join(os.TempDir(), "loadline-forward-test", ".claude")
+	configDir = filepath.Join(os.TempDir(), "loadline-serverclient-test", ".claude")
 )
 
 // hookEnvelope returns a valid hook envelope.

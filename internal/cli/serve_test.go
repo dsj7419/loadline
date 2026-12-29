@@ -34,13 +34,13 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/poll"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/relay"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/spool"
 	"github.com/dsj7419/loadline/internal/token"
@@ -140,7 +140,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 // waitServing waits until the server client points at answers, allowing as
 // long as start allows Serve to listen.
-func waitServing(t *testing.T, what string, client forward.Client) {
+func waitServing(t *testing.T, what string, client serverclient.Client) {
 	t.Helper()
 	waitWithin(t, serveStartPatience, what, func() bool { return client.Healthy(t.Context()) })
 }
@@ -452,7 +452,7 @@ func (f *serveFixture) envelope(kind protocol.Kind, dir domain.ConfigDir, at tim
 
 func (f *serveFixture) send(path string, env protocol.Envelope) {
 	f.t.Helper()
-	client := forward.Client{BaseURL: wire.BaseURL(f.port), Token: f.token(), HTTP: f.http}
+	client := serverclient.Client{BaseURL: wire.BaseURL(f.port), Token: f.token(), HTTP: f.http}
 	if err := client.Send(f.t.Context(), path, env); err != nil {
 		f.t.Fatalf("send %s: %v", path, err)
 	}
@@ -609,7 +609,7 @@ func TestServe_SecondInstanceExitsQuietly(t *testing.T) {
 	// one opened outside it.
 	own := &http.Client{Transport: &http.Transport{Proxy: nil}}
 	t.Cleanup(own.CloseIdleConnections)
-	waitServing(t, "the first server to answer", forward.Client{BaseURL: wire.BaseURL(port), HTTP: own})
+	waitServing(t, "the first server to answer", serverclient.Client{BaseURL: wire.BaseURL(port), HTTP: own})
 	// While the connection the health check left open stays open, the
 	// bubble's clock stands still, so a wait after the check would hang the
 	// run. Ending the first server once start's patience has run out closes
@@ -837,7 +837,7 @@ func TestRunServe_TheServerSaysWhichReleaseItIs(t *testing.T) {
 	go func() {
 		done <- cli.RunServe(ctx, []string{"--no-open"}, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
 	}()
-	client := forward.Client{BaseURL: wire.BaseURL(port)}
+	client := serverclient.Client{BaseURL: wire.BaseURL(port)}
 	waitServing(t, "the server to answer", client)
 
 	info, answers := client.ServerInfo(t.Context())
@@ -1497,7 +1497,7 @@ func TestServe_LogsStartupShutdownAndFailuresOncePerMinute(t *testing.T) {
 func TestServe_DemoRefusesTheHooksSoTheySpool(t *testing.T) {
 	f := newServeFixture(t)
 	f.start(func(o *cli.ServeOptions) { o.Demo = true })
-	client := forward.Client{BaseURL: wire.BaseURL(f.port), Token: f.token(), HTTP: f.http}
+	client := serverclient.Client{BaseURL: wire.BaseURL(f.port), Token: f.token(), HTTP: f.http}
 
 	err := client.Send(t.Context(), wire.HookPath, f.envelope(protocol.KindHook, f.defaultDir(), t0,
 		`{"session_id":"real-1","hook_event_name":"SessionStart"}`))
@@ -1566,7 +1566,7 @@ func TestRunServe_DemoAndPortFlags(t *testing.T) {
 		done <- cli.RunServe(ctx, []string{"--demo", "--no-open", "--port", fmt.Sprint(port)},
 			console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
 	}()
-	client := forward.Client{BaseURL: wire.BaseURL(port)}
+	client := serverclient.Client{BaseURL: wire.BaseURL(port)}
 	waitServing(t, "the demo on the --port port", client)
 
 	token, err := token.Read(filepath.Join(home, "token"))

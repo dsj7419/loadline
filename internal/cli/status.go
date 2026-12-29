@@ -12,7 +12,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/termtext"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -52,7 +52,7 @@ func RunStatus(ctx context.Context, stdio console.IO, platform config.Platform) 
 		return console.Fail(stdio, err)
 	}
 
-	client := forward.Client{BaseURL: wire.BaseURL(cfg.Port), HTTP: serverHTTP, HealthTimeout: serverHealthTimeout}
+	client := serverclient.Client{BaseURL: wire.BaseURL(cfg.Port), HTTP: serverHTTP, HealthTimeout: serverHealthTimeout}
 	found := client.AskPort(ctx)
 	// Interrupted, the question tells nothing of the port.
 	if err := ctx.Err(); err != nil {

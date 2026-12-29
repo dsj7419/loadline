@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/sessionenv"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -332,7 +332,7 @@ func (s *sandbox) version() string {
 func (s *sandbox) subagents(t *testing.T) int {
 	t.Helper()
 	token := bytes.TrimSpace(readBytes(t, filepath.Join(s.loadlineHome, "token")))
-	client := forward.Client{BaseURL: wire.BaseURL(s.port), Token: token, HTTP: oneShot}
+	client := serverclient.Client{BaseURL: wire.BaseURL(s.port), Token: token, HTTP: oneShot}
 	body, err := client.Get(t.Context(), "/api/snapshot", 32<<20)
 	if err != nil {
 		return -1

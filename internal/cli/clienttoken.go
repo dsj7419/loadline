@@ -5,7 +5,7 @@ import (
 	"errors"
 	"io/fs"
 
-	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/token"
 )
@@ -24,7 +24,7 @@ func readOptionalToken(path string) ([]byte, error) {
 // clientToken gives the token to send to the server at client's address, or an
 // error when that server refuses it. Without a clear answer, the request that
 // follows says what is wrong.
-func clientToken(ctx context.Context, client forward.Client, path string, port int) ([]byte, error) {
+func clientToken(ctx context.Context, client serverclient.Client, path string, port int) ([]byte, error) {
 	tok, err := readOptionalToken(path)
 	if err != nil {
 		return nil, err

@@ -13,8 +13,8 @@ import (
 
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/exetest"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/procwatch"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -32,7 +32,7 @@ var stopKindNames = map[serverctl.Kind]string{
 
 // stopServer is serverctl.Stop. It returns what came of it by name, with why
 // it failed.
-func stopServer(ctx context.Context, client forward.Client, o serverctl.StopOptions) (string, error) {
+func stopServer(ctx context.Context, client serverclient.Client, o serverctl.StopOptions) (string, error) {
 	outcome := serverctl.Stop(ctx, client, o)
 	return stopKindNames[outcome.Kind], outcome.Err
 }
@@ -44,13 +44,13 @@ func cannotWatch(pid int) (*procwatch.Process, error) {
 
 func TestStopServer_Outcomes(t *testing.T) {
 	token := tokenFor(1)
-	ask := func(t *testing.T, client forward.Client) (string, error) {
+	ask := func(t *testing.T, client serverclient.Client) (string, error) {
 		t.Helper()
 		return stopServer(t.Context(), client, serverctl.StopOptions{Wait: hangBound})
 	}
 
 	t.Run("nothing answers", func(t *testing.T) {
-		client := forward.Client{BaseURL: wire.BaseURL(freePort(t)), Token: token, HealthTimeout: hangBound}
+		client := serverclient.Client{BaseURL: wire.BaseURL(freePort(t)), Token: token, HealthTimeout: hangBound}
 		if got, err := ask(t, client); got != "no server" || err != nil {
 			t.Errorf("StopServer = %s, %v; want no server", got, err)
 		}
@@ -308,11 +308,11 @@ func TestStop_FailsWhenItsContextEndsWhileItWaits(t *testing.T) {
 // A server that takes the request but never answers it holds neither question
 // up for more than 5 s.
 func TestStop_GivesUpOnARequestAfterFiveSeconds(t *testing.T) {
-	for name, ask := range map[string]func(ctx context.Context, client forward.Client) bool{
-		"asking it to stop": func(ctx context.Context, client forward.Client) bool {
+	for name, ask := range map[string]func(ctx context.Context, client serverclient.Client) bool{
+		"asking it to stop": func(ctx context.Context, client serverclient.Client) bool {
 			return serverctl.Stop(ctx, client, serverctl.StopOptions{Wait: time.Minute}).Kind == serverctl.Failed
 		},
-		"asking what it makes of the token": func(ctx context.Context, client forward.Client) bool {
+		"asking what it makes of the token": func(ctx context.Context, client serverclient.Client) bool {
 			return serverctl.AskToken(ctx, client) != serverctl.TokenRefused
 		},
 	} {

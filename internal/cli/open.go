@@ -10,7 +10,7 @@ import (
 	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/timer"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -76,7 +76,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
 	if err != nil {
 		return console.Fail(stdio, err)
 	}
-	client := forward.Client{BaseURL: wire.BaseURL(cfg.Port), HTTP: serverHTTP, HealthTimeout: serverHealthTimeout}
+	client := serverclient.Client{BaseURL: wire.BaseURL(cfg.Port), HTTP: serverHTTP, HealthTimeout: serverHealthTimeout}
 	found := client.AskPort(ctx)
 	// Interrupted, the question tells nothing of the port.
 	if err := ctx.Err(); err != nil {
@@ -134,7 +134,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
 // opens nothing in any browser and names the server as the cause. browser.Open
 // would refuse some of these URLs too, but only for a batch file, and blame the
 // browser setting.
-func loginCode(ctx context.Context, client forward.Client, port int) (string, error) {
+func loginCode(ctx context.Context, client serverclient.Client, port int) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, loginCodeTimeout)
 	defer cancel()
 	body, err := client.Post(ctx, wire.LoginCodePath, maxLoginCodeAnswer)

@@ -11,9 +11,9 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/procwatch"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/timer"
@@ -54,7 +54,7 @@ func Record(t *testing.T, history *store.SQLite, change func(tracker.Recorder)) 
 
 // SendCall sends the server the usage record of a call session made, which
 // ended at the time at and cost 1.5 dollars.
-func SendCall(t *testing.T, client forward.Client, session string, at time.Time) {
+func SendCall(t *testing.T, client serverclient.Client, session string, at time.Time) {
 	t.Helper()
 	sendCall(t, client, session, at)
 }

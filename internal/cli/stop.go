@@ -10,16 +10,16 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // serverHealthTimeout bounds each check of a command that a server answers.
 // Tests replace it.
-var serverHealthTimeout = forward.PatientTimeout
+var serverHealthTimeout = serverclient.PatientTimeout
 
-// serverHTTP sends the requests of status and open. Nil means forward's own
+// serverHTTP sends the requests of status and open. Nil means serverclient's own
 // client. Tests replace it.
 var serverHTTP *http.Client
 
@@ -54,7 +54,7 @@ func runStopCommand(ctx context.Context, args []string, stdio console.IO, platfo
 		return console.Fail(stdio, err)
 	}
 
-	client := forward.Client{BaseURL: wire.BaseURL(*port), Token: tok, HealthTimeout: serverHealthTimeout}
+	client := serverclient.Client{BaseURL: wire.BaseURL(*port), Token: tok, HealthTimeout: serverHealthTimeout}
 	outcome := stopServer(ctx, client, nil)
 	if code, handled := stopOutcomeFailure(stdio, *port, outcome); handled {
 		return code

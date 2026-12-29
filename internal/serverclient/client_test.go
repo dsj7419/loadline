@@ -1,4 +1,4 @@
-package forward_test
+package serverclient_test
 
 import (
 	"bufio"
@@ -20,10 +20,10 @@ import (
 
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/greettest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -60,7 +60,7 @@ func (rec *recorder) seen() []received {
 
 func TestClient_SendPostsTheEnvelopeWithTheToken(t *testing.T) {
 	rec := &recorder{status: http.StatusOK}
-	client := forward.Client{BaseURL: startServer(t, rec), Token: testToken}
+	client := serverclient.Client{BaseURL: startServer(t, rec), Token: testToken}
 	env := hookEnvelope()
 
 	if err := client.Send(t.Context(), wire.HookPath, env); err != nil {
@@ -97,7 +97,7 @@ func TestClient_SendIsAcceptedByTheServer(t *testing.T) {
 	sink := &recordingSink{}
 	ts.Config.Handler = server.New(server.Deps{State: sink, Token: testToken, Port: port}).Handler()
 	ts.Start()
-	client := forward.Client{BaseURL: wire.BaseURL(port), Token: testToken}
+	client := serverclient.Client{BaseURL: wire.BaseURL(port), Token: testToken}
 
 	if err := client.Send(t.Context(), wire.HookPath, hookEnvelope()); err != nil {
 		t.Fatalf("Send: %v", err)
@@ -121,7 +121,7 @@ func TestClient_SendFailsUnlessTheServerTakesTheEvent(t *testing.T) {
 		http.StatusInternalServerError,
 	} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
-			client := forward.Client{BaseURL: startServer(t, &recorder{status: status}), Token: testToken}
+			client := serverclient.Client{BaseURL: startServer(t, &recorder{status: status}), Token: testToken}
 
 			err := client.Send(t.Context(), wire.HookPath, hookEnvelope())
 
@@ -137,7 +137,7 @@ func TestClient_SendFailsUnlessTheServerTakesTheEvent(t *testing.T) {
 
 func TestClient_SendAcceptsAny2xx(t *testing.T) {
 	for _, status := range []int{http.StatusOK, http.StatusAccepted, http.StatusNoContent} {
-		client := forward.Client{BaseURL: startServer(t, &recorder{status: status}), Token: testToken}
+		client := serverclient.Client{BaseURL: startServer(t, &recorder{status: status}), Token: testToken}
 
 		if err := client.Send(t.Context(), wire.HookPath, hookEnvelope()); err != nil {
 			t.Errorf("Send on status %d: %v, want nil", status, err)
@@ -146,7 +146,7 @@ func TestClient_SendAcceptsAny2xx(t *testing.T) {
 }
 
 func TestClient_SendFailsWhenNothingListens(t *testing.T) {
-	client := forward.Client{BaseURL: closedPortURL(t), Token: testToken}
+	client := serverclient.Client{BaseURL: closedPortURL(t), Token: testToken}
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
 
@@ -194,7 +194,7 @@ func (r *deadlineRecorder) assertBound(t *testing.T, want time.Duration) {
 func TestClient_SendPostsWithTheContextsDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var rec deadlineRecorder
-		client := forward.Client{BaseURL: wire.BaseURL(1), Token: testToken, HTTP: &http.Client{Transport: &rec}}
+		client := serverclient.Client{BaseURL: wire.BaseURL(1), Token: testToken, HTTP: &http.Client{Transport: &rec}}
 		ctx, cancel := context.WithTimeout(t.Context(), 400*time.Millisecond)
 		defer cancel()
 
@@ -211,7 +211,7 @@ func TestClient_SendPostsWithTheContextsDeadline(t *testing.T) {
 func TestClient_SendStopsAtTheDeadline(t *testing.T) {
 	const deadline = 400 * time.Millisecond
 	// The answer comes, but long after Send should have given up on it.
-	client := forward.Client{BaseURL: startHungServer(t, 2*deadlinetest.Limit(deadline)), Token: testToken}
+	client := serverclient.Client{BaseURL: startHungServer(t, 2*deadlinetest.Limit(deadline)), Token: testToken}
 	// Started before the deadline is set, so that the deadline is counted
 	// in full.
 	start := time.Now()
@@ -233,7 +233,7 @@ func TestClient_SendDoesNotFollowRedirects(t *testing.T) {
 	redirect := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target+"/ingest/hook", http.StatusTemporaryRedirect)
 	})
-	client := forward.Client{BaseURL: startServer(t, redirect), Token: testToken}
+	client := serverclient.Client{BaseURL: startServer(t, redirect), Token: testToken}
 
 	err := client.Send(t.Context(), wire.HookPath, hookEnvelope())
 
@@ -257,7 +257,7 @@ func TestClient_SendReadsLittleOfTheAnswer(t *testing.T) {
 			}
 		}
 	})
-	client := forward.Client{BaseURL: startServer(t, endless), Token: testToken}
+	client := serverclient.Client{BaseURL: startServer(t, endless), Token: testToken}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 
@@ -304,7 +304,7 @@ func TestClient_Healthy(t *testing.T) {
 				w.WriteHeader(tt.status)
 				_, _ = io.WriteString(w, tt.body)
 			})
-			client := forward.Client{BaseURL: startServer(t, h)}
+			client := serverclient.Client{BaseURL: startServer(t, h)}
 
 			if got := client.Healthy(t.Context()); got != tt.want {
 				t.Errorf("Healthy() = %v, want %v", got, tt.want)
@@ -325,18 +325,18 @@ func TestClient_ServerInfo(t *testing.T) {
 	tests := []struct {
 		name string
 		body string
-		want forward.Info
+		want serverclient.Info
 		ok   bool
 	}{
-		{name: "a server", body: `{"app":"loadline","version":"1.2.3"}`, want: forward.Info{Version: "1.2.3"}, ok: true},
-		{name: "a demo", body: `{"app":"loadline","version":"1.2.3","demo":true}`, want: forward.Info{Version: "1.2.3", Demo: true}, ok: true},
+		{name: "a server", body: `{"app":"loadline","version":"1.2.3"}`, want: serverclient.Info{Version: "1.2.3"}, ok: true},
+		{name: "a demo", body: `{"app":"loadline","version":"1.2.3","demo":true}`, want: serverclient.Info{Version: "1.2.3", Demo: true}, ok: true},
 		{name: "a demo that is no boolean", body: `{"app":"loadline","version":"1.2.3","demo":"yes"}`},
 		{name: "another app's demo", body: `{"app":"other","version":"1.2.3","demo":true}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, tt.body) })
-			client := forward.Client{BaseURL: startServer(t, h)}
+			client := serverclient.Client{BaseURL: startServer(t, h)}
 
 			if got, ok := client.ServerInfo(t.Context()); got != tt.want || ok != tt.ok {
 				t.Errorf("ServerInfo() = %+v, %v; want %+v, %v", got, ok, tt.want, tt.ok)
@@ -352,9 +352,9 @@ func TestClient_ServerInfoAgainstTheServer(t *testing.T) {
 			ts.Config.Handler = server.New(server.Deps{State: &recordingSink{}, Port: port, Version: "1.2.3", Demo: demo}).Handler()
 			ts.Start()
 
-			got, ok := (forward.Client{BaseURL: wire.BaseURL(port)}).ServerInfo(t.Context())
+			got, ok := (serverclient.Client{BaseURL: wire.BaseURL(port)}).ServerInfo(t.Context())
 
-			if want := (forward.Info{Version: "1.2.3", Demo: demo}); !ok || got != want {
+			if want := (serverclient.Info{Version: "1.2.3", Demo: demo}); !ok || got != want {
 				t.Errorf("ServerInfo() = %+v, %v; want %+v", got, ok, want)
 			}
 		})
@@ -381,14 +381,14 @@ func TestShownVersion(t *testing.T) {
 		{name: "a second line", version: "x y\n0.1.1"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := forward.VersionForm(tt.version); got != tt.form {
+			if got := serverclient.VersionForm(tt.version); got != tt.form {
 				t.Errorf("VersionForm(%q) = %v, want %v", tt.version, got, tt.form)
 			}
 			want := "another version"
 			if tt.form {
 				want = tt.version
 			}
-			if got := forward.ShownVersion(tt.version); got != want {
+			if got := serverclient.ShownVersion(tt.version); got != want {
 				t.Errorf("ShownVersion(%q) = %q, want %q", tt.version, got, want)
 			}
 		})
@@ -400,7 +400,7 @@ func TestClient_HealthyAgainstTheServer(t *testing.T) {
 	ts.Config.Handler = server.New(server.Deps{State: &recordingSink{}, Port: port}).Handler()
 	ts.Start()
 
-	if !(forward.Client{BaseURL: wire.BaseURL(port)}).Healthy(t.Context()) {
+	if !(serverclient.Client{BaseURL: wire.BaseURL(port)}).Healthy(t.Context()) {
 		t.Error("Healthy() = false against a Loadline server, want true")
 	}
 }
@@ -431,9 +431,9 @@ func TestNoteAnswer(t *testing.T) {
 		"nothing":                        {url: closedPortURL(t)},
 	} {
 		t.Run(name, func(t *testing.T) {
-			client := forward.Client{BaseURL: tt.url, HealthTimeout: tt.timeout}
+			client := serverclient.Client{BaseURL: tt.url, HealthTimeout: tt.timeout}
 
-			ctx, answered := forward.NoteAnswer(t.Context())
+			ctx, answered := serverclient.NoteAnswer(t.Context())
 			healthy := client.Healthy(ctx)
 
 			if healthy != tt.healthy || answered() != tt.answered {
@@ -444,7 +444,7 @@ func TestNoteAnswer(t *testing.T) {
 }
 
 func TestClient_UnhealthyWhenNothingListens(t *testing.T) {
-	if (forward.Client{BaseURL: closedPortURL(t)}).Healthy(t.Context()) {
+	if (serverclient.Client{BaseURL: closedPortURL(t)}).Healthy(t.Context()) {
 		t.Error("Healthy() = true with no server, want false")
 	}
 }
@@ -453,13 +453,13 @@ func TestClient_UnhealthyWhenNothingListens(t *testing.T) {
 // without one, exactly.
 func TestClient_HealthyBoundsItsCheckByItsTimeout(t *testing.T) {
 	for name, tt := range map[string]struct{ healthTimeout, want time.Duration }{
-		"by default":                      {want: forward.DefaultHealthTimeout},
+		"by default":                      {want: serverclient.DefaultHealthTimeout},
 		"with a HealthTimeout of its own": {healthTimeout: 400 * time.Millisecond, want: 400 * time.Millisecond},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var rec deadlineRecorder
-				client := forward.Client{BaseURL: wire.BaseURL(1), HTTP: &http.Client{Transport: &rec}, HealthTimeout: tt.healthTimeout}
+				client := serverclient.Client{BaseURL: wire.BaseURL(1), HTTP: &http.Client{Transport: &rec}, HealthTimeout: tt.healthTimeout}
 
 				if client.Healthy(t.Context()) {
 					t.Error("Healthy() = true with nothing sent, want false")
@@ -475,7 +475,7 @@ func TestClient_HealthyBoundsItsCheckByItsTimeout(t *testing.T) {
 func TestClient_HealthyGivesUpOnAHungServer(t *testing.T) {
 	const deadline = 400 * time.Millisecond
 	// The answer comes, but long after Healthy should have given up on it.
-	client := forward.Client{BaseURL: startHungServer(t, 2*deadlinetest.Limit(deadline)), HealthTimeout: deadline}
+	client := serverclient.Client{BaseURL: startHungServer(t, 2*deadlinetest.Limit(deadline)), HealthTimeout: deadline}
 	start := time.Now()
 
 	healthy := client.Healthy(context.Background())
@@ -490,8 +490,8 @@ func TestClient_HealthyGivesUpOnAHungServer(t *testing.T) {
 // that a server answers, waits 150 ms at most, as the plan sets it: the hot
 // path can afford no more.
 func TestClient_DefaultHealthTimeoutIs150ms(t *testing.T) {
-	if forward.DefaultHealthTimeout != 150*time.Millisecond {
-		t.Errorf("Healthy waits %v by default, want 150ms", forward.DefaultHealthTimeout)
+	if serverclient.DefaultHealthTimeout != 150*time.Millisecond {
+		t.Errorf("Healthy waits %v by default, want 150ms", serverclient.DefaultHealthTimeout)
 	}
 }
 
@@ -507,17 +507,17 @@ func TestClient_HealthTimeoutLetsHealthyWaitLonger(t *testing.T) {
 		_, _ = io.WriteString(w, `{"app":"loadline"}`)
 	}))
 
-	if (forward.Client{BaseURL: slow}).Healthy(t.Context()) {
+	if (serverclient.Client{BaseURL: slow}).Healthy(t.Context()) {
 		t.Error("Healthy() = true after 400 ms with the default timeout, want false within its 150 ms")
 	}
-	if !(forward.Client{BaseURL: slow, HealthTimeout: 5 * time.Second}).Healthy(t.Context()) {
+	if !(serverclient.Client{BaseURL: slow, HealthTimeout: 5 * time.Second}).Healthy(t.Context()) {
 		t.Error("Healthy() = false with a 5 s HealthTimeout against a server answering in 400 ms, want true")
 	}
 }
 
 func TestClient_GetSendsTheTokenAndReturnsTheAnswer(t *testing.T) {
 	rec := &recorder{status: http.StatusOK}
-	client := forward.Client{BaseURL: startServer(t, rec), Token: testToken}
+	client := serverclient.Client{BaseURL: startServer(t, rec), Token: testToken}
 
 	body, err := client.Get(t.Context(), "/api/snapshot", 1<<10)
 
@@ -535,11 +535,11 @@ func TestClient_GetSendsTheTokenAndReturnsTheAnswer(t *testing.T) {
 
 func TestClient_GetFailsUnlessTheServerAnswers200(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusNoContent} {
-		client := forward.Client{BaseURL: startServer(t, &recorder{status: status}), Token: testToken}
+		client := serverclient.Client{BaseURL: startServer(t, &recorder{status: status}), Token: testToken}
 
 		body, err := client.Get(t.Context(), "/api/snapshot", 1<<10)
 
-		statusErr, ok := errors.AsType[*forward.StatusError](err)
+		statusErr, ok := errors.AsType[*serverclient.StatusError](err)
 		if !ok || statusErr.Code != status {
 			t.Errorf("Get against a %d = %q, %v; want a StatusError with that code", status, body, err)
 			continue
@@ -566,7 +566,7 @@ func TestClient_NamesARefusalByItsCodeAlone(t *testing.T) {
 		{name: "a code net/http has no words for", statusLine: "HTTP/1.1 599 " + hostile, want: "599"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			client := forward.Client{BaseURL: startStatusLineServer(t, tc.statusLine), Token: testToken}
+			client := serverclient.Client{BaseURL: startStatusLineServer(t, tc.statusLine), Token: testToken}
 
 			_, err := client.Post(t.Context(), "/api/stop", 1<<10)
 			sendErr := client.Send(t.Context(), wire.HookPath, hookEnvelope())
@@ -624,12 +624,12 @@ func TestClient_GetRefusesAnAnswerOverTheLimit(t *testing.T) {
 	big := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(bytes.Repeat([]byte("x"), 1<<10+1))
 	})
-	client := forward.Client{BaseURL: startServer(t, big), Token: testToken}
+	client := serverclient.Client{BaseURL: startServer(t, big), Token: testToken}
 
 	if _, err := client.Get(t.Context(), "/api/snapshot", 1<<10); err == nil || !strings.Contains(err.Error(), "1024 bytes") {
 		t.Errorf("Get = %v, want an error naming the 1024 byte limit", err)
 	}
-	exact := forward.Client{BaseURL: startServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	exact := serverclient.Client{BaseURL: startServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(bytes.Repeat([]byte("x"), 1<<10))
 	})), Token: testToken}
 	if body, err := exact.Get(t.Context(), "/api/snapshot", 1<<10); err != nil || len(body) != 1<<10 {
@@ -643,7 +643,7 @@ func TestClient_GetDoesNotFollowRedirects(t *testing.T) {
 	redirect := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target+"/api/snapshot", http.StatusFound)
 	})
-	client := forward.Client{BaseURL: startServer(t, redirect), Token: testToken}
+	client := serverclient.Client{BaseURL: startServer(t, redirect), Token: testToken}
 
 	if _, err := client.Get(t.Context(), "/api/snapshot", 1<<10); err == nil {
 		t.Error("Get succeeded through a redirect, want an error")
@@ -655,7 +655,7 @@ func TestClient_GetDoesNotFollowRedirects(t *testing.T) {
 
 func TestClient_PostSendsTheTokenAndNoBodyAndReturnsTheAnswer(t *testing.T) {
 	rec := &recorder{status: http.StatusOK}
-	client := forward.Client{BaseURL: startServer(t, rec), Token: testToken}
+	client := serverclient.Client{BaseURL: startServer(t, rec), Token: testToken}
 
 	body, err := client.Post(t.Context(), "/api/login-code", 1<<10)
 
@@ -673,7 +673,7 @@ func TestClient_PostSendsTheTokenAndNoBodyAndReturnsTheAnswer(t *testing.T) {
 
 func TestClient_PostFailsUnlessTheServerAnswers200(t *testing.T) {
 	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNoContent} {
-		client := forward.Client{BaseURL: startServer(t, &recorder{status: status}), Token: testToken}
+		client := serverclient.Client{BaseURL: startServer(t, &recorder{status: status}), Token: testToken}
 
 		if body, err := client.Post(t.Context(), "/api/login-code", 1<<10); err == nil || !strings.Contains(err.Error(), "post /api/login-code") {
 			t.Errorf("Post against a %d = %q, %v; want an error naming the request", status, body, err)
@@ -687,7 +687,7 @@ func TestClient_PostGetsALoginCodeFromTheServer(t *testing.T) {
 	ts, port := unstartedServer(t)
 	ts.Config.Handler = server.New(server.Deps{State: &recordingSink{}, Token: testToken, Port: port}).Handler()
 	ts.Start()
-	client := forward.Client{BaseURL: wire.BaseURL(port), Token: testToken}
+	client := serverclient.Client{BaseURL: wire.BaseURL(port), Token: testToken}
 
 	body, err := client.Post(t.Context(), "/api/login-code", 1<<10)
 	if err != nil {
@@ -720,24 +720,24 @@ func TestAskPort(t *testing.T) {
 		// ask returns the port's address, and the context to ask in.
 		ask     func(t *testing.T) (context.Context, string)
 		timeout time.Duration
-		want    forward.PortAnswer
+		want    serverclient.PortAnswer
 	}{
 		"a Loadline server": {
 			ask:     at(page(http.StatusOK, `{"app":"loadline","version":"0.1.1"}`)),
 			timeout: long,
-			want:    forward.PortAnswer{IsLoadline: true, Server: forward.Info{Version: "0.1.1"}},
+			want:    serverclient.PortAnswer{IsLoadline: true, Server: serverclient.Info{Version: "0.1.1"}},
 		},
-		"another app":                    {ask: at(page(http.StatusOK, `{"app":"other"}`)), timeout: long, want: forward.PortAnswer{IsOther: true}},
-		"a server without a health page": {ask: at(page(http.StatusNotFound, "")), timeout: long, want: forward.PortAnswer{IsOther: true}},
-		"a program that speaks no HTTP":  {ask: at(startRawServer(t, "-ERR unknown command\r\n")), timeout: long, want: forward.PortAnswer{IsOther: true}},
-		"a program that hangs up":        {ask: at(startRawServer(t, "")), timeout: long, want: forward.PortAnswer{IsOther: true}},
+		"another app":                    {ask: at(page(http.StatusOK, `{"app":"other"}`)), timeout: long, want: serverclient.PortAnswer{IsOther: true}},
+		"a server without a health page": {ask: at(page(http.StatusNotFound, "")), timeout: long, want: serverclient.PortAnswer{IsOther: true}},
+		"a program that speaks no HTTP":  {ask: at(startRawServer(t, "-ERR unknown command\r\n")), timeout: long, want: serverclient.PortAnswer{IsOther: true}},
+		"a program that hangs up":        {ask: at(startRawServer(t, "")), timeout: long, want: serverclient.PortAnswer{IsOther: true}},
 		"a program that greets before it is asked": {ask: func(t *testing.T) (context.Context, string) {
 			t.Helper()
 			listener := listen(t)
 			return greettest.Unheard(t, listener), "http://" + listener.Addr().String()
-		}, timeout: long, want: forward.PortAnswer{IsOther: true}},
-		"a program that hangs up, then answers":          {ask: at(hangUpOnce(t, `{"app":"other"}`)), timeout: long, want: forward.PortAnswer{IsOther: true}},
-		"a Loadline server where something just hung up": {ask: at(hangUpOnce(t, `{"app":"loadline"}`)), timeout: long, want: forward.PortAnswer{IsLoadline: true}},
+		}, timeout: long, want: serverclient.PortAnswer{IsOther: true}},
+		"a program that hangs up, then answers":          {ask: at(hangUpOnce(t, `{"app":"other"}`)), timeout: long, want: serverclient.PortAnswer{IsOther: true}},
+		"a Loadline server where something just hung up": {ask: at(hangUpOnce(t, `{"app":"loadline"}`)), timeout: long, want: serverclient.PortAnswer{IsLoadline: true}},
 		"a program that never ends its answer": {ask: func(t *testing.T) (context.Context, string) {
 			t.Helper()
 			url := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -749,8 +749,8 @@ func TestAskPort(t *testing.T) {
 			ctx, giveUp := context.WithCancel(t.Context())
 			t.Cleanup(giveUp)
 			return httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotFirstResponseByte: giveUp}), url
-		}, timeout: long, want: forward.PortAnswer{IsOther: true}},
-		"a program that says nothing": {ask: at(startHungServer(t, long)), want: forward.PortAnswer{IsSilent: true}},
+		}, timeout: long, want: serverclient.PortAnswer{IsOther: true}},
+		"a program that says nothing": {ask: at(startHungServer(t, long)), want: serverclient.PortAnswer{IsSilent: true}},
 		"a server that gives up its wait while it is asked": {ask: func(t *testing.T) (context.Context, string) {
 			t.Helper()
 			listener := listen(t)
@@ -761,7 +761,7 @@ func TestAskPort(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, url := tt.ask(t)
-			client := forward.Client{BaseURL: url, HealthTimeout: tt.timeout}
+			client := serverclient.Client{BaseURL: url, HealthTimeout: tt.timeout}
 
 			if got := client.AskPort(ctx); got != tt.want {
 				t.Errorf("AskPort() = %+v, want %+v", got, tt.want)
@@ -777,10 +777,10 @@ func TestAskPort(t *testing.T) {
 func TestAskPort_TellsATimeoutFromARefusalAndAHangUp(t *testing.T) {
 	for name, tt := range map[string]struct {
 		connects bool
-		want     forward.PortAnswer
+		want     serverclient.PortAnswer
 	}{
-		"no connection comes about":              {want: forward.PortAnswer{IsUnclear: true}},
-		"what takes the connection says nothing": {connects: true, want: forward.PortAnswer{IsSilent: true}},
+		"no connection comes about":              {want: serverclient.PortAnswer{IsUnclear: true}},
+		"what takes the connection says nothing": {connects: true, want: serverclient.PortAnswer{IsSilent: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -795,7 +795,7 @@ func TestAskPort_TellsATimeoutFromARefusalAndAHangUp(t *testing.T) {
 					<-ended.Done()
 					return nil, ended.Err()
 				}}
-				client := forward.Client{BaseURL: wire.BaseURL(1), HTTP: &http.Client{Transport: transport}}
+				client := serverclient.Client{BaseURL: wire.BaseURL(1), HTTP: &http.Client{Transport: transport}}
 
 				for range 100 {
 					if got := client.AskPort(t.Context()); got != tt.want {

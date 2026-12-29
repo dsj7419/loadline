@@ -1,7 +1,5 @@
-// Package forward carries envelopes from loadline hook and loadline tap to
-// the server on the loopback interface. Its client also calls the server's API
-// for the commands that report on it or open its dashboard.
-package forward
+// Package serverclient asks the running server over HTTP.
+package serverclient
 
 import (
 	"bytes"

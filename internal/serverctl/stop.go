@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/procwatch"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/timer"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -77,12 +77,12 @@ type StopOptions struct {
 // and let go of its binary. It goes by what the server answers, never by its
 // version: one without the route refuses the request with 404 or 405, and one
 // of another installation with 401.
-func Stop(ctx context.Context, client forward.Client, o StopOptions) Outcome {
+func Stop(ctx context.Context, client serverclient.Client, o StopOptions) Outcome {
 	if !client.Healthy(ctx) {
 		return Outcome{Kind: NoServer}
 	}
 	pid, err := askToStop(ctx, client)
-	var refused *forward.StatusError
+	var refused *serverclient.StatusError
 	switch {
 	case errors.As(err, &refused) && (refused.Code == http.StatusNotFound || refused.Code == http.StatusMethodNotAllowed):
 		return Outcome{Kind: CannotAsk}
@@ -111,7 +111,7 @@ const (
 // AskToken asks the server at client's address what it makes of client's
 // token, and stops nothing to find out: it asks for the server's diagnostics,
 // which every version gives for its own token alone.
-func AskToken(ctx context.Context, client forward.Client) TokenAnswer {
+func AskToken(ctx context.Context, client serverclient.Client) TokenAnswer {
 	ctx, cancel := context.WithTimeout(ctx, stopAskTimeout)
 	defer cancel()
 	_, err := client.Get(ctx, wire.DiagPath, maxDiagAnswer)
@@ -122,7 +122,7 @@ func AskToken(ctx context.Context, client forward.Client) TokenAnswer {
 // of the token: no error means it took it, a 401 that it refused it, and
 // anything else — a timeout, a hang-up, a 500 — that the answer is unknown.
 func TokenAnswerOf(err error) TokenAnswer {
-	var refused *forward.StatusError
+	var refused *serverclient.StatusError
 	switch {
 	case err == nil:
 		return TokenTaken
@@ -135,7 +135,7 @@ func TokenAnswerOf(err error) TokenAnswer {
 
 // askToStop asks the server to stop, and returns the process its answer
 // names.
-func askToStop(ctx context.Context, client forward.Client) (int, error) {
+func askToStop(ctx context.Context, client serverclient.Client) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, stopAskTimeout)
 	defer cancel()
 	body, err := client.Post(ctx, wire.StopPath, maxStopAnswer)
@@ -160,7 +160,7 @@ func askToStop(ctx context.Context, client forward.Client) (int, error) {
 // its ID later is taken for it. One the system will not let be watched is
 // taken to run on, as one that may not be signaled is on Unix: once the
 // server is silent, there is nothing more to learn of it.
-func awaitStop(ctx context.Context, client forward.Client, pid int, o StopOptions) Outcome {
+func awaitStop(ctx context.Context, client serverclient.Client, pid int, o StopOptions) Outcome {
 	process, err := o.Watch.Start(pid)
 	switch {
 	case errors.Is(err, procwatch.ErrCannotWatch):

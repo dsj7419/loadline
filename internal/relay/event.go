@@ -28,7 +28,7 @@ type Env struct {
 	Exe   string
 	Spawn func(exe string, args ...string) error
 	// HealthTimeout bounds the hook's check, on SessionStart, that a server
-	// answers. Zero means the forward client's 150 ms, which the hot path
+	// answers. Zero means serverclient's 150 ms, which the hot path
 	// can afford.
 	HealthTimeout time.Duration
 }

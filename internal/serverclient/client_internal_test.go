@@ -1,4 +1,4 @@
-package forward
+package serverclient
 
 import (
 	"net/http"
