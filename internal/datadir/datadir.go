@@ -461,13 +461,14 @@ func notMadeYet(dir, top string, unread error) (string, error) {
 		return "", unread
 	}
 	problem, err := refusal(dir, top)
+	refused := dir + " does not exist yet, and loadline install would refuse to make it: "
 	switch {
 	case err != nil:
-		return "", err
+		return "", fmt.Errorf("%s%w", refused, err)
 	case problem == "":
 		return "", unread
 	}
-	return dir + " does not exist yet, and loadline install would refuse to make it: " + problem, nil
+	return refused + problem, nil
 }
 
 // entryProblem reports path, one of Loadline's files or folders in the data

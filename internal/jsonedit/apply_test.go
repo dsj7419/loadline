@@ -309,10 +309,9 @@ func TestApply_WritesAHardLinkedFileAtItsOwnName(t *testing.T) {
 	}
 }
 
-// Apply resolves a settings file as filepath.EvalSymlinks does, as it always
-// has, and asks the system where the file is only when that fails. So a file
-// is still written where the system cannot say, such as on a volume without
-// a drive letter that the path names by its GUID name.
+// Where the system cannot say where a file is, such as on a volume without a
+// drive letter that the path names by its GUID name, the file's ID tells that
+// filepath.EvalSymlinks leads to it.
 func TestApply_WritesAFileTheSystemCannotPlace(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -351,10 +350,37 @@ func TestApply_WritesAFileTheSystemCannotPlace(t *testing.T) {
 	}
 }
 
-// Where filepath.EvalSymlinks resolves a settings file, Apply writes where it
-// leads, as it always has. What the system says serves only to notice that the
-// path leads elsewhere by now: here it names a file elsewhere from the start,
-// and that one goes untouched.
+// Two paths that lead to nothing are not two paths to one file.
+func TestApply_RefusesAFileThatGoesAwayWhileTheSystemCannotPlaceIt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	original := []byte(`{"model": "opus"}`)
+	filetest.Write(t, path, original)
+	asked := 0
+	jsonedit.SetFinalPath(t, func(path string) (string, error) {
+		// The second question comes after filepath.EvalSymlinks has found the file.
+		if asked++; asked == 2 {
+			if err := os.Remove(path); err != nil {
+				t.Error(err)
+			}
+		}
+		return "", fmt.Errorf("resolve %s: %w", path, fsperm.ErrNoDriveLetter)
+	})
+
+	backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
+
+	want := path + ": its real path cannot be found, so nothing was written to it: the volume has no drive letter"
+	if err == nil || err.Error() != want || backup != "" {
+		t.Errorf("Apply = %q, %v; want only the error %q", backup, err, want)
+	}
+	if got := filetest.Names(t, filepath.Dir(path)); len(got) != 0 {
+		t.Errorf("the folder holds %q, want nothing", got)
+	}
+}
+
+// Where filepath.EvalSymlinks leads to the file that was read, Apply writes
+// there. What the system says serves only to compare: whether the two lead to
+// one file, and whether the path leads elsewhere by now. Here it names a file
+// elsewhere each time, and that one goes untouched.
 func TestApply_WritesWhereEvalSymlinksLeadsNotWhereTheSystemSays(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	elsewhere := t.TempDir()

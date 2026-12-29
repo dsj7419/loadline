@@ -25,5 +25,5 @@ func requireEnv(name string) (string, error) {
 	if value == "" {
 		return "", fmt.Errorf("locate Loadline directories: %%%s%% is not set", name)
 	}
-	return value, nil
+	return value, requireAbs(name, value)
 }

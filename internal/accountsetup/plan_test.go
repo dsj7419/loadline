@@ -1086,6 +1086,16 @@ func TestOSFS_FollowsEveryLink(t *testing.T) {
 	}
 }
 
+// LinkDir can make no junction there, which would come out only once the links
+// before it are made.
+func TestOSFS_DoesNotFollowToAVolumeWithoutADriveLetter(t *testing.T) {
+	replace(t, &finalPath, func(string) (string, error) { return "", fsperm.ErrNoDriveLetter })
+
+	if got, err := (OSFS{}).Follow(t.TempDir()); !errors.Is(err, fsperm.ErrNoDriveLetter) || got != (fsperm.Entry{}) {
+		t.Errorf("Follow = %+v, %v; want fsperm.ErrNoDriveLetter", got, err)
+	}
+}
+
 // Windows ignores the case of a path, and its programs write it as they like.
 func TestPlan_AcceptsALinkWrittenInAnotherCase(t *testing.T) {
 	if runtime.GOOS != "windows" {
