@@ -34,5 +34,5 @@ func xdgDir(envName, fallback string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("locate Loadline directories: %w", err)
 	}
-	return filepath.Join(home, fallback), nil
+	return filepath.Join(home, fallback), requireAbs("HOME", home)
 }

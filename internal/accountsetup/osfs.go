@@ -11,7 +11,8 @@ import (
 
 // FS is what Plan, PlanRemoval, Ties and Classify look at the accounts' folders
 // through. Every path is absolute. The error for a path that does not exist
-// matches fs.ErrNotExist.
+// matches fs.ErrNotExist. A path that the system takes for another one gives an
+// error too, since the answer would be about that one.
 type FS interface {
 	// Inspect tells what path itself is, a link not followed.
 	Inspect(path string) (fsperm.Entry, error)
@@ -32,28 +33,51 @@ type FS interface {
 	SameFile(a, b string) (bool, error)
 }
 
+// finalPath is fsperm.FinalPath. Tests replace it: they cannot count on a folder
+// on a volume without a drive letter.
+var finalPath = fsperm.FinalPath
+
 // OSFS is the FS of this computer.
 type OSFS struct{}
 
-// Inspect is fsperm.Inspect.
-func (OSFS) Inspect(path string) (fsperm.Entry, error) { return fsperm.Inspect(path) }
+// readsAsWritten fails where the system takes path for another one. A separator
+// at the end of path does not matter.
+func readsAsWritten(path string) error { return fsperm.TakenForAnother(filepath.Clean(path)) }
 
-// Follow inspects the path that the system opens for path. It fails where
-// fsperm.FinalPath cannot name that path, as on a volume that Windows gives no
-// drive letter.
-func (OSFS) Follow(path string) (fsperm.Entry, error) {
-	final, err := fsperm.FinalPath(path)
-	if err != nil {
+// Inspect is fsperm.Inspect.
+func (OSFS) Inspect(path string) (fsperm.Entry, error) {
+	if err := readsAsWritten(path); err != nil {
 		return fsperm.Entry{}, err
 	}
-	return fsperm.Inspect(final)
+	return fsperm.Inspect(path)
+}
+
+// Follow is fsperm.Follow. It fails where fsperm.FinalPath cannot name what path
+// leads to, as on a volume that Windows gives no drive letter: no junction can be
+// made to that.
+func (OSFS) Follow(path string) (fsperm.Entry, error) {
+	if err := readsAsWritten(path); err != nil {
+		return fsperm.Entry{}, err
+	}
+	if _, err := finalPath(path); err != nil {
+		return fsperm.Entry{}, err
+	}
+	return fsperm.Follow(path)
 }
 
 // Target is fslink.Target.
-func (OSFS) Target(path string) (string, error) { return fslink.Target(path) }
+func (OSFS) Target(path string) (string, error) {
+	if err := readsAsWritten(path); err != nil {
+		return "", err
+	}
+	return fslink.Target(path)
+}
 
 // Names lists the folder. The system leaves out only "." and "..".
 func (OSFS) Names(path string) ([]string, error) {
+	if err := readsAsWritten(path); err != nil {
+		return nil, err
+	}
 	folder, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return nil, err
@@ -65,6 +89,9 @@ func (OSFS) Names(path string) ([]string, error) {
 // List reads the folder alone, and looks at nothing in it. On Windows a junction
 // is a link, and a file that a cloud keeps counts as one: it leads to itself.
 func (OSFS) List(path string) (folders, links []string, err error) {
+	if err := readsAsWritten(path); err != nil {
+		return nil, nil, err
+	}
 	entries, err := os.ReadDir(filepath.Clean(path))
 	if err != nil {
 		return nil, nil, err
@@ -81,7 +108,19 @@ func (OSFS) List(path string) (folders, links []string, err error) {
 }
 
 // ReadFile is os.ReadFile.
-func (OSFS) ReadFile(path string) ([]byte, error) { return os.ReadFile(filepath.Clean(path)) }
+func (OSFS) ReadFile(path string) ([]byte, error) {
+	if err := readsAsWritten(path); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(filepath.Clean(path))
+}
 
 // SameFile is fslink.SameFile.
-func (OSFS) SameFile(a, b string) (bool, error) { return fslink.SameFile(a, b) }
+func (OSFS) SameFile(a, b string) (bool, error) {
+	for _, path := range []string{a, b} {
+		if err := readsAsWritten(path); err != nil {
+			return false, err
+		}
+	}
+	return fslink.SameFile(a, b)
+}

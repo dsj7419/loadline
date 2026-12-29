@@ -36,7 +36,7 @@ type place struct {
 // an error, the way is known as far as to its last place.
 func wayFrom(fsys FS, from string) (way, error) {
 	w := way{from: from}
-	at, names := rootAndNames(from)
+	at, names := w.enter(fsys, from)
 	for links := 0; len(names) > 0; {
 		name := names[0]
 		names = names[1:]
@@ -72,11 +72,22 @@ func wayFrom(fsys FS, from string) (way, error) {
 			continue
 		}
 		var led []string
-		at, led = rootAndNames(target)
+		at, led = w.enter(fsys, target)
 		names = append(led, names...)
 	}
 	w.to = at
 	return w, nil
+}
+
+// enter goes to the root of the volume that path is on, and returns that and the
+// names after it. A root that cannot be looked at is left out: no folder is then
+// known to be that root either.
+func (w *way) enter(fsys FS, path string) (root string, names []string) {
+	root, names = rootAndNames(path)
+	if entry, err := fsys.Inspect(root); err == nil {
+		w.places = append(w.places, place{path: root, id: entry.ID})
+	}
+	return root, names
 }
 
 // rootAndNames parts path, which is absolute, into the root of its volume and
@@ -101,14 +112,16 @@ func (w way) into(id fsperm.FileID, name string) (string, bool) {
 		return "", false
 	}
 	folder := w.places[at].path
+	// The path of a root ends in a separator already.
+	within := strings.TrimSuffix(folder, string(filepath.Separator)) + string(filepath.Separator)
 	last := folder
 	for _, next := range append(slices.Clone(w.places[at+1:]), place{path: w.to}) {
-		if !strings.HasPrefix(next.path, folder+string(filepath.Separator)) {
+		if !strings.HasPrefix(next.path, within) {
 			break
 		}
 		last = next.path
 	}
-	led := name + strings.TrimPrefix(last, folder)
+	led := filepath.Join(name, strings.TrimPrefix(last, folder))
 	if last != w.to {
 		led += ", and from there to " + w.to
 	}
@@ -116,14 +129,15 @@ func (w way) into(id fsperm.FileID, name string) (string, bool) {
 }
 
 // waysFrom returns the way from each of links. It fails where Loadline cannot
-// follow a link that the system does follow. One that the system cannot follow
-// either is no way to anything that somebody could lose.
+// follow a link that the system does follow, or cannot ask whether it does, as
+// Windows takes the link's own path for another one. A link that the system cannot
+// follow either is no way to anything that somebody could lose.
 func waysFrom(fsys FS, links []string) ([]way, error) {
 	ways := make([]way, 0, len(links))
 	for _, link := range links {
 		w, err := wayFrom(fsys, link)
 		if err != nil {
-			if _, broken := fsys.Follow(link); broken == nil {
+			if _, broken := fsys.Follow(link); broken == nil || fsperm.TakenForAnother(link) != nil {
 				return nil, fmt.Errorf("cannot tell where %s leads: %w", link, err)
 			}
 		}

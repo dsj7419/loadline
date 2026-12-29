@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/rootcause"
 )
 
 // ErrChangedSincePlan means the file no longer holds the bytes an edit was
@@ -157,20 +158,58 @@ func needlessBackup(path string) string {
 	return fmt.Sprintf("its backup %s could not be removed; the file is as it was, so you can delete the backup", path)
 }
 
-// linkTarget returns the file that writing the file at path replaces: the one
-// at the end of every link on the way. It resolves path as
-// filepath.EvalSymlinks does, as Apply always has, and asks the system where
-// the file is only when that fails, as it does on Windows at a junction on
-// the way, such as one that moves a home or config folder to another drive.
-// The system cannot say for every path EvalSymlinks resolves, such as one
-// that names a volume without a drive letter by its GUID name. When neither
-// resolves path, the system's error is the one returned: it says why, and it
-// names path.
+// linkTarget returns where the file that path opens really is, at the end of
+// every link on the way, which is the path to replace it by. An answer counts
+// only if it leads to that file. The one of filepath.EvalSymlinks comes first,
+// as Apply has always resolved paths that way, and then the system's. On Windows
+// EvalSymlinks fails at a junction on the way, such as one that moves a home or
+// config folder to another drive. It also looks at each folder on the way by
+// itself, and Windows drops a blank at the end of a path, so it takes a folder
+// called "work " for one called "work" beside it.
+//
+// The system has no answer for some paths, such as one that names a volume
+// without a drive letter by its GUID name. If EvalSymlinks fails there too, the
+// system's error is the one returned: it says why, and it names path.
 func linkTarget(path string) (string, error) {
-	if target, err := filepath.EvalSymlinks(path); err == nil {
+	target, walkErr := filepath.EvalSymlinks(path)
+	if walkErr == nil && sameFile(target, path) {
 		return target, nil
 	}
-	return finalPath(path)
+	place, err := finalPath(path)
+	switch {
+	case err != nil && walkErr != nil:
+		return "", err
+	case err != nil:
+		// A message around two errors is its own root cause, so a caller that
+		// prints only that gives this reason too.
+		reason := errors.New("its real path cannot be found, so nothing was written to it")
+		return "", fmt.Errorf("%s: %w", path, fmt.Errorf("%w: %w", reason, rootcause.Of(err)))
+	case !sameFile(place, path):
+		return "", fmt.Errorf("%s: %w", path,
+			fmt.Errorf("the system gives %s as its path, which does not lead to it, so nothing was written to it", place))
+	default:
+		return place, nil
+	}
+}
+
+// sameFile reports whether a and b lead to one file under one name. Two hard
+// links are one file with one ID, and a rename replaces only the name it is
+// given, so the ID has to do only where the system cannot place them.
+func sameFile(a, b string) bool {
+	placeA, errA := finalPath(a)
+	placeB, errB := finalPath(b)
+	if errA == nil && errB == nil {
+		return placeA == placeB
+	}
+	entryA, errA := fsperm.Follow(a)
+	entryB, errB := fsperm.Follow(b)
+	return errA == nil && errB == nil && entryA.ID == entryB.ID
+}
+
+// folderOf returns the folder that holds the file at path. It ends in a
+// separator, without which Windows would drop a blank at the end of its name.
+func folderOf(path string) string {
+	return filepath.Dir(path) + string(filepath.Separator)
 }
 
 // realPath returns path without the links above it, or path itself where the
@@ -178,7 +217,7 @@ func linkTarget(path string) (string, error) {
 // filepath.EvalSymlinks, which leaves a junction as it is when nothing follows
 // it in the path.
 func realPath(path string) string {
-	dir, err := finalPath(filepath.Dir(path))
+	dir, err := finalPath(folderOf(path))
 	if err != nil {
 		return path
 	}
@@ -241,7 +280,7 @@ func writeBackup(ctx context.Context, path string, data []byte, mode fs.FileMode
 // that look newer than made. It knows them by the names writeBackup gives
 // them (IsBackup), so it never removes a file of any other name.
 func pruneBackups(path, made string) {
-	dir, base := filepath.Dir(path), filepath.Base(path)
+	dir, base := folderOf(path), filepath.Base(path)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -275,7 +314,7 @@ func pruneBackups(path, made string) {
 // temporary file over it, once recheck finds nothing changed.
 func writeAtomically(ctx context.Context, path string, data []byte, mode fs.FileMode, now time.Time, recheck func() error) error {
 	dir, base := filepath.Dir(path), filepath.Base(path)
-	removeLeftovers(dir, base, now)
+	removeLeftovers(folderOf(path), base, now)
 	temp, err := os.CreateTemp(dir, tempPrefix(base)+"*"+tempSuffix)
 	if err != nil {
 		return fmt.Errorf("create a temporary file beside %s: %w", path, err)

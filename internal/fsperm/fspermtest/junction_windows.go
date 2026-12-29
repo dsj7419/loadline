@@ -57,12 +57,17 @@ func junction(tb testing.TB, link, target string, set func(path string, buf []by
 func mountPointData(target string) (string, error) {
 	// The system follows the name letter for letter, so it has to be the whole
 	// path, with the separators Windows uses and without the prefix that only a
-	// program's own calls take.
-	abs, err := filepath.Abs(target)
-	if err != nil {
-		return "", err
+	// program's own calls take. Abs would take a dot or a blank off the end of a
+	// target that has the prefix, which is whole already.
+	held, whole := strings.CutPrefix(target, `\\?\`)
+	abs := target
+	if !whole {
+		var err error
+		if abs, err = filepath.Abs(target); err != nil {
+			return "", err
+		}
+		held = abs
 	}
-	held := strings.TrimPrefix(abs, `\\?\`)
 	if len(filepath.VolumeName(held)) != len("C:") {
 		return "", fmt.Errorf("%s is not on a drive letter", abs)
 	}

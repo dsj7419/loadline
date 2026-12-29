@@ -54,8 +54,8 @@ func (p Paths) ConfigInDataDir() bool {
 // instead. It creates nothing; callers create the directories they write to.
 func DefaultPaths() (Paths, error) {
 	if home := os.Getenv(homeEnv); home != "" {
-		if !filepath.IsAbs(home) {
-			return Paths{}, fmt.Errorf("%s must be an absolute path, got %q", homeEnv, home)
+		if err := requireAbs(homeEnv, home); err != nil {
+			return Paths{}, err
 		}
 		dir, err := AbsDir(home)
 		if err != nil {
@@ -68,7 +68,22 @@ func DefaultPaths() (Paths, error) {
 	if err != nil {
 		return Paths{}, err
 	}
+	if dataDir, err = AbsDir(dataDir); err == nil {
+		configDir, err = AbsDir(configDir)
+	}
+	if err != nil {
+		return Paths{}, fmt.Errorf("locate Loadline directories: %w", err)
+	}
 	return layout(dataDir, configDir), nil
+}
+
+// requireAbs refuses dir, which the environment variable envName holds, when
+// it is relative: each command would look for it below the folder it runs in.
+func requireAbs(envName, dir string) error {
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("%s must be an absolute path, got %q", envName, dir)
+	}
+	return nil
 }
 
 func layout(dataDir, configDir string) Paths {
@@ -104,23 +119,12 @@ func SameConfigDir(a, b domain.ConfigDir) bool {
 	if a == b {
 		return true
 	}
-	first, err := folderID(string(a))
+	first, err := fsperm.Follow(string(a))
 	if err != nil {
 		return false
 	}
-	second, err := folderID(string(b))
-	return err == nil && first == second
-}
-
-// folderID returns the ID of the folder that path leads to. os.SameFile would
-// not do: it compares half of the number that ReFS gives a file.
-func folderID(path string) (fsperm.FileID, error) {
-	final, err := finalPath(path)
-	if err != nil {
-		return fsperm.FileID{}, err
-	}
-	entry, err := fsperm.Inspect(final)
-	return entry.ID, err
+	second, err := fsperm.Follow(string(b))
+	return err == nil && first.ID == second.ID
 }
 
 // absConfigDir returns dir as AbsDir does, or <home>/.claude when dir is empty.
