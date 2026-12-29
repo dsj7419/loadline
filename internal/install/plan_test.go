@@ -461,6 +461,20 @@ func TestPlan_StatusLineForms(t *testing.T) {
 	}
 }
 
+// A status line in the bash form, which install wrote before, must survive an
+// upgrade wherever Claude Code uses bash: rewritten into the PowerShell form, it
+// is a syntax error there.
+func TestPlan_AnUpgradeKeepsTheWorkingStatusLine(t *testing.T) {
+	working := `"` + goldenExe + `" tap | ~/.claude/statusline.sh`
+	settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, working) + `}}`)
+
+	out, _, _ := plan(t, settings, options(install.ShellBash))
+
+	if got := statusCommand(t, out); got != working {
+		t.Errorf("install made the status line %q, want it left as %q", got, working)
+	}
+}
+
 func TestPlan_ReportsTheStatusLineItAdds(t *testing.T) {
 	_, changes, _ := plan(t, []byte(`{}`), options(install.ShellBash))
 

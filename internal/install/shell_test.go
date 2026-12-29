@@ -819,13 +819,14 @@ func TestDetectShell_InsideMSYS2ItsOwnGitCountsAsIn010(t *testing.T) {
 	}
 }
 
-// A working status line in the Git Bash form, which install wrote before,
-// must survive an upgrade typed in an MSYS shell: Git Bash, or Claude Code's
-// own Bash tool, where 0.1.0 wrote it so too, and MSYS2's shell on a machine
-// whose only Git is MSYS2's, with its usr\bin on the Windows PATH. Rewritten
-// into the PowerShell form, it is a syntax error under the bash Claude Code
-// uses.
-func TestPlan_AnUpgradeTypedInAnMSYSShellKeepsTheWorkingStatusLine(t *testing.T) {
+// Install writes the status line for the shell it finds, so an upgrade typed in
+// an MSYS shell has to find the bash that Claude Code uses: in Git Bash or
+// Claude Code's own Bash tool, and in MSYS2's shell on a machine whose only Git
+// is MSYS2's, with its usr\bin on the Windows PATH.
+// TestPlan_AnUpgradeKeepsTheWorkingStatusLine holds what it writes for that bash.
+func TestDetectShell_AnUpgradeTypedInAnMSYSShellFindsBash(t *testing.T) {
+	settings := []byte(`{"statusLine": {"type": "command", ` +
+		`"command": "\"C:/Users/example/AppData/Local/loadline/bin/loadline.exe\" tap | ~/.claude/statusline.sh"}}`)
 	for _, tc := range []struct {
 		name  string
 		files []string
@@ -847,16 +848,10 @@ func TestPlan_AnUpgradeTypedInAnMSYSShellKeepsTheWorkingStatusLine(t *testing.T)
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			const exe = "C:/Users/example/AppData/Local/loadline/bin/loadline.exe"
-			working := `"` + exe + `" tap | ~/.claude/statusline.sh`
-			settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, working) + `}}`)
-			shell := install.DetectShellOn("windows", install.SettingsEnv(settings, func(name string) string { return tc.env[name] }),
-				onWindowsDisk(tc.files))
+			getenv := install.SettingsEnv(settings, func(name string) string { return tc.env[name] })
 
-			out, _, _ := plan(t, settings, install.Options{Exe: exe, Port: 8289, Token: "token", Shell: shell})
-
-			if got := statusCommand(t, out); got != working {
-				t.Errorf("install made the status line %q, want it left as %q", got, working)
+			if got := install.DetectShellOn("windows", getenv, onWindowsDisk(tc.files)); got != install.ShellBash {
+				t.Errorf("install chose shell %d, want %d (bash)", got, install.ShellBash)
 			}
 		})
 	}
