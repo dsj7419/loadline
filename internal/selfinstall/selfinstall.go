@@ -198,9 +198,6 @@ var rename = os.Rename
 // loader of a hook that has just started from the old one.
 var renameBudget = 2 * time.Second
 
-// maxRenameDelay caps the pause between attempts.
-const maxRenameDelay = 100 * time.Millisecond
-
 // replaceFile renames temp over target. Windows refuses to replace a binary
 // that is running, for as long as it runs, so a refusal is not worth waiting
 // out: target is moved aside instead, and temp takes its place. Elsewhere
@@ -282,18 +279,10 @@ func moveAside(target string, deadline time.Time) (string, error) {
 	return "", fmt.Errorf("%w; %s to -%d are taken too", err, asideName(target, 1), maxAsideNames)
 }
 
-// renameRetrying renames from to to, trying again after a growing pause
-// while the failure is retryable and deadline allows, and at least once.
+// renameRetrying renames from to to, waiting until deadline for a hold to
+// pass. retryable tells which errors come from one.
 func renameRetrying(from, to string, deadline time.Time, retryable func(error) bool) error {
-	delay := time.Millisecond
-	for {
-		err := rename(from, to)
-		if err == nil || !retryable(err) || !time.Now().Add(delay).Before(deadline) {
-			return err
-		}
-		time.Sleep(delay)
-		delay = min(2*delay, maxRenameDelay)
-	}
+	return filehold.WaitOut(deadline, retryable, func() error { return rename(from, to) })
 }
 
 // Aside returns the binaries that upgrades moved aside in the bin

@@ -17,14 +17,14 @@ func SetBeforePublish(t *testing.T, f func(temp string)) {
 }
 
 // SetRotateBudget shortens how long Rotate waits out a hold on the token file,
-// and the longest pause between tries, so a test can reach the give-up without
-// waiting out the whole default budget. It lasts the rest of the test.
-func SetRotateBudget(t *testing.T, budget, maxDelay time.Duration) {
+// so a test can reach the give-up without waiting out the whole default
+// budget. It lasts the rest of the test.
+func SetRotateBudget(t *testing.T, budget time.Duration) {
 	t.Helper()
 
-	previousBudget, previousDelay := rotateBudget, maxRotateDelay
-	rotateBudget, maxRotateDelay = budget, maxDelay
-	t.Cleanup(func() { rotateBudget, maxRotateDelay = previousBudget, previousDelay })
+	previous := rotateBudget
+	rotateBudget = budget
+	t.Cleanup(func() { rotateBudget = previous })
 }
 
 // SetRenameToken replaces how Rotate renames the new token over the old file,

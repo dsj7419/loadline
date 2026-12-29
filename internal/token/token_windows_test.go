@@ -88,7 +88,7 @@ func TestRotateToken_GivesUpWhenAHoldOutlastsTheBudget(t *testing.T) {
 	if _, err := token.Ensure(path); err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
-	token.SetRotateBudget(t, 40*time.Millisecond, 8*time.Millisecond)
+	token.SetRotateBudget(t, 40*time.Millisecond)
 	var calls atomic.Int32
 	token.SetRenameToken(t, func(string, string) error {
 		calls.Add(1)

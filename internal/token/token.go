@@ -27,8 +27,6 @@ var (
 	// in moments; the budget covers an antivirus scanner's brief hold. Tests
 	// shorten it.
 	rotateBudget = 2 * time.Second
-	// maxRotateDelay caps the pause between those tries.
-	maxRotateDelay = 100 * time.Millisecond
 	// renameToken renames the new token's temporary file over the old one.
 	// Tests replace it to drive the retry a Windows hold triggers.
 	renameToken = os.Rename
@@ -106,25 +104,11 @@ func Rotate(path string) ([]byte, error) {
 		_ = os.Remove(tempPath)
 	}()
 
-	if err := renameOverToken(tempPath, clean); err != nil {
+	err = filehold.WaitOut(time.Now().Add(rotateBudget), filehold.Held, func() error { return renameToken(tempPath, clean) })
+	if err != nil {
 		return nil, fmt.Errorf("replace the token file: %w", err)
 	}
 	return token, nil
-}
-
-// renameOverToken renames from over to, trying again after a growing pause
-// while a hold on to refuses it and rotateBudget allows, and at least once.
-func renameOverToken(from, to string) error {
-	deadline := time.Now().Add(rotateBudget)
-	delay := time.Millisecond
-	for {
-		err := renameToken(from, to)
-		if err == nil || !filehold.Held(err) || !time.Now().Add(delay).Before(deadline) {
-			return err
-		}
-		time.Sleep(delay)
-		delay = min(2*delay, maxRotateDelay)
-	}
 }
 
 func readToken(path string) ([]byte, error) {
