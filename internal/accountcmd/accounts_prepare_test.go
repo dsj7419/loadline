@@ -74,13 +74,13 @@ func TestAccountsAdd_SendsToInstallForALockedDataDirectoryApartFromTheConfig(t *
 	before := f.tree()
 	fspermtest.LockOut(t, f.loadlineHome)
 	_, denied := os.Stat(program)
-	add := []string{"add", "ops", "--purpose", "on call", "--no-mcp", "--yes"}
-
-	refused := f.run("", add...)
+	add := []string{"add", "ops", "--purpose", "on call", "--no-mcp"}
 
 	want := fmt.Sprintf("loadline: read %s: %v; run loadline install, which lets you back in or says what keeps you out\n", program, denied)
-	if refused.code != 1 || refused.stderr != want || refused.stdout != "" {
-		t.Errorf("accounts add = %d, stdout %q, stderr:\n%s\nwant 1, nothing, and:\n%s", refused.code, refused.stdout, refused.stderr, want)
+	for _, flag := range []string{"--dry-run", "--yes"} {
+		if got := f.run("", append(add, flag)...); got.code != 1 || got.stderr != want || got.stdout != "" {
+			t.Errorf("accounts add %s = %d, stdout %q, stderr:\n%s\nwant 1, nothing, and:\n%s", flag, got.code, got.stdout, got.stderr, want)
+		}
 	}
 	if _, err := os.Stat(program); !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("after accounts add, looking at the installed program gives %v; want the data directory as it was, locked", err)
@@ -94,10 +94,65 @@ func TestAccountsAdd_SendsToInstallForALockedDataDirectoryApartFromTheConfig(t *
 	}
 	f.wantTree(before)
 
-	if got := f.run("", add...); got.code != 0 || got.stderr != "" {
+	if got := f.run("", append(add, "--yes")...); got.code != 0 || got.stderr != "" {
 		t.Errorf("accounts add after loadline install = %d, stderr %q; want it to go ahead", got.code, got.stderr)
 	}
 	if _, err := f.config().AccountByLabel("Ops"); err != nil {
 		t.Errorf("the config does not list the account: %v", err)
+	}
+}
+
+// wantRefused checks that the command args ends with a refusal that holds says,
+// that its dry run says the same, and that neither changes anything.
+func (f *accountsFixture) wantRefused(says string, args ...string) {
+	f.t.Helper()
+	before := f.tree()
+	f.wantRefusedAlike(says, args...)
+	f.wantTree(before)
+}
+
+// wantRefusedAlike is wantRefused for a data directory whose files the test
+// cannot read either, to compare them.
+func (f *accountsFixture) wantRefusedAlike(says string, args ...string) {
+	f.t.Helper()
+	dry := f.run("", append(args, "--dry-run")...)
+	got := f.run("", append(args, "--yes")...)
+
+	if got.code != 1 || !strings.Contains(got.stderr, says) {
+		f.t.Errorf("accounts %s = %d, stderr %q; want 1, and it to say %q", args[0], got.code, got.stderr, says)
+	}
+	if dry != got {
+		f.t.Errorf("the dry run of accounts %s gives %+v, and the command %+v; want the same", args[0], dry, got)
+	}
+}
+
+func TestAccounts_ADryRunIsRefusedTheDataDirectoryAsTheCommandIs(t *testing.T) {
+	f := newAccountsFixture(t)
+	f.mustRun("add", "ops", "--purpose", "on call", "--no-mcp")
+	if err := os.WriteFile(filepath.Join(f.loadlineHome, "notes.txt"), []byte("not Loadline's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.wantRefused("holds notes.txt, which is not Loadline's", "add", "work", "--purpose", "client work", "--no-mcp")
+	f.wantRefused("holds notes.txt, which is not Loadline's", "remove", "ops")
+}
+
+// Only the command itself lets the user back in, so its dry run cannot read the
+// config.
+func TestAccounts_ADryRunSaysThatTheCommandOpensALockedDataDirectory(t *testing.T) {
+	f := newAccountsFixture(t)
+	f.installThisProgram()
+	f.mustRun("add", "ops", "--purpose", "on call", "--no-mcp")
+	fspermtest.LockOut(t, f.loadlineHome)
+	_, denied := os.ReadFile(f.configFile())
+	for _, args := range [][]string{{"add", "work", "--purpose", "client work", "--no-mcp", "--dry-run"}, {"remove", "ops", "--dry-run"}} {
+		got := f.run("", args...)
+
+		want := fmt.Sprintf("loadline: read config %s: %v; loadline accounts %s puts this right first, or says what keeps you out\n", f.configFile(), denied, args[0])
+		if got.code != 1 || got.stderr != want || got.stdout != "" {
+			t.Errorf("accounts %s = %d, stdout %q, stderr:\n%s\nwant 1, nothing, and:\n%s", args[0], got.code, got.stdout, got.stderr, want)
+		}
+		if _, err := os.ReadFile(f.configFile()); !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("after the dry run of accounts %s, reading the config gives %v; want the data directory locked as it was", args[0], err)
+		}
 	}
 }

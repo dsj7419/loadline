@@ -93,7 +93,7 @@ func TestInstall_RepairsADataDirThatKeepsTheConfigFromTheUser(t *testing.T) {
 
 	dry := run(t, "install", "--config-dir", dir, "--dry-run")
 
-	if want := fmt.Sprintf("loadline: read config %s: %v; loadline install puts this right first\n", path, denied); dry.code != 1 || dry.stderr != want {
+	if want := fmt.Sprintf("loadline: read config %s: %v; loadline install puts this right first, or says what keeps you out\n", path, denied); dry.code != 1 || dry.stderr != want {
 		t.Errorf("the dry run = %d, stderr:\n%s\nwant 1 and:\n%s", dry.code, dry.stderr, want)
 	}
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {

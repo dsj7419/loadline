@@ -72,17 +72,27 @@ func SecureIfPresent(dir, top string) (note string, err error) {
 	return DroppedSpoolNote(dropped), err
 }
 
-// SecureLetsRead reports whether Secure, where it goes ahead, can let the user
-// read path, one of Loadline's files in the data directory that they are kept
-// out of. On Windows it clears what keeps them out of each of those files.
-// Elsewhere it changes the mode of the directory alone, which helps when that
-// is what hides the file.
-func SecureLetsRead(path string) bool {
+// SecureLetsRead reports whether err, from reading path, one of Loadline's files
+// in the data directory, is a refusal that Secure, where it goes ahead, can undo.
+// On Windows it clears what keeps the user out of each of those files. Elsewhere
+// it changes the mode of the directory alone, which helps when that is what hides
+// the file.
+func SecureLetsRead(path string, err error) bool {
+	if !errors.Is(err, fs.ErrPermission) {
+		return false
+	}
 	if runtime.GOOS == "windows" {
 		return true
 	}
-	_, err := os.Lstat(path)
+	_, err = os.Lstat(path)
 	return errors.Is(err, fs.ErrPermission)
+}
+
+// PutRightFirst is the error for a dry run of command that err ends, where
+// SecureLetsRead holds: the command itself secures the data directory before it
+// reads there, and may find then that it cannot.
+func PutRightFirst(err error, command string) error {
+	return fmt.Errorf("%w; %s puts this right first, or says what keeps you out", err, command)
 }
 
 // DroppedSpoolNote is the sentence a command shows when securing the data

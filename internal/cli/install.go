@@ -99,10 +99,10 @@ func checkAndRepairDataDir(out *console.Printer, platform config.Platform, paths
 	// config that this lets the user read is left until then.
 	if _, err := loadServerConfig(platform, paths); err != nil {
 		switch {
-		case !errors.Is(err, fs.ErrPermission) || !paths.ConfigInDataDir() || !datadir.SecureLetsRead(paths.ConfigFile):
+		case !paths.ConfigInDataDir() || !datadir.SecureLetsRead(paths.ConfigFile, err):
 			return err
 		case dryRun:
-			return fmt.Errorf("%w; loadline install puts this right first", err)
+			return datadir.PutRightFirst(err, "loadline install")
 		}
 	}
 	if dryRun {

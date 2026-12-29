@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// Making the data directory private changes its mode and none in it, so install
-// is no help with a bin or a program whose own mode keeps the user out.
+// Install lets the user back into the data directory alone, so it is no help with
+// a bin or a program that keeps them out itself.
 func TestAccountsAdd_SendsNobodyToInstallForAModeItLeaves(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("no mode keeps root out")
@@ -46,5 +46,20 @@ func TestAccountsAdd_SendsNobodyToInstallForAModeItLeaves(t *testing.T) {
 				t.Errorf("accounts add = %d, stderr:\n%s\nwant 1 and:\n%s", got.code, got.stderr, want)
 			}
 		})
+	}
+}
+
+// Neither the command nor its dry run can read a config whose own mode keeps the
+// user out, so the dry run does not promise it.
+func TestAccounts_ADryRunPromisesNothingForAConfigThatStaysClosed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("no mode keeps root out")
+	}
+	f := newAccountsFixture(t)
+	if err := os.Chmod(f.configFile(), 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "ops", "--purpose", "on call", "--no-mcp"}, {"remove", "ops"}} {
+		f.wantRefusedAlike("permission denied", args...)
 	}
 }

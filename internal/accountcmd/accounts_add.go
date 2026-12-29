@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,12 +30,16 @@ const installedIsAnotherProgram = "The installed Loadline is another version, wh
 // replace it, and until it does, the installed version may not read what this
 // writes to config.json. A dry run, and a config apart from the data directory,
 // leave a locked data directory locked, with the installed program out of reach.
-func refuseIfAnotherInstalled(dataDir string, report accountReport) (int, bool) {
-	another, err := installedIsAnother(dataDir)
-	// Outside Windows, install changes the mode of the data directory alone, which
-	// does not help with a bin or a program that keeps the user out itself.
-	if errors.Is(err, fs.ErrPermission) && datadir.SecureLetsRead(filepath.Dir(install.InstalledPath(dataDir))) {
-		err = fmt.Errorf("%w; run loadline install, which lets you back in or says what keeps you out", err)
+func (f addFlags) refuseIfAnotherInstalled(paths config.Paths, report accountReport) (int, bool) {
+	another, err := installedIsAnother(paths.DataDir)
+	// Outside Windows, install lets the user back into the data directory alone,
+	// which does not help with a bin or a program that keeps them out itself.
+	if datadir.SecureLetsRead(filepath.Dir(install.InstalledPath(paths.DataDir)), err) {
+		if *f.dryRun && paths.ConfigInDataDir() {
+			err = f.putRightFirst(err)
+		} else {
+			err = fmt.Errorf("%w; run loadline install, which lets you back in or says what keeps you out", err)
+		}
 	}
 	if err != nil {
 		return report.endsWith(err), false
@@ -91,10 +94,10 @@ func runAccountsAdd(ctx context.Context, args []string, stdio console.IO, platfo
 	if err != nil {
 		return report.endsWith(err)
 	}
-	if code, ok := prepareDataDirForConfig(paths, platform.TrustFrom, *flags.dryRun, report); !ok {
+	if code, ok := flags.prepareDataDir(paths, platform.TrustFrom, report); !ok {
 		return code
 	}
-	if code, ok := refuseIfAnotherInstalled(paths.DataDir, report); !ok {
+	if code, ok := flags.refuseIfAnotherInstalled(paths, report); !ok {
 		return code
 	}
 	m, err := loadAccountMap(ctx, platform)
