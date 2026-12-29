@@ -54,7 +54,7 @@ var accountsHeldCases = []accountsHeld{
 	},
 	{
 		name: "add replaces the account's settings", args: []string{"add", "b", "--no-mcp", "--yes"}, settings: true, hold: openToRead, accounts: 2,
-		says: "loadline: FILE" + waitInterrupted + "\nloadline: the account is not set up yet, and CONFIG is as it was." + goesOn,
+		says: "loadline: FILE" + waitInterrupted + "\nloadline: the account is not changed as planned yet, and CONFIG is as it was." + goesOn,
 	},
 	{
 		name: "add enters the account", args: []string{"add", "c", "--purpose", "x", "--no-mcp", "--yes"}, hold: openToRead, accounts: 3,

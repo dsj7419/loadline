@@ -353,21 +353,31 @@ func TestAccountsAdd_AdoptsTheReferenceSetup(t *testing.T) {
 
 // Nothing of Loadline's needs to be there before the first account is added.
 func TestAccountsAdd_MakesTheFirstConfig(t *testing.T) {
-	f := newAccountsFixture(t)
-	f.loadlineHome = filepath.Join(f.home, "new", "loadline")
-	t.Setenv("LOADLINE_HOME", f.loadlineHome)
+	for name, inDataDir := range map[string]bool{"in the data directory": true, "apart from it": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newAccountsFixture(t)
+			f.loadlineHome = filepath.Join(f.home, "new", "loadline")
+			t.Setenv("LOADLINE_HOME", f.loadlineHome)
+			if !inDataDir {
+				f.lookForConfigIn(f.path("new/settings"))
+			}
 
-	got := f.run("", "add", "b", "--purpose", "Client work", "--yes")
+			got := f.run("", "add", "b", "--purpose", "Client work", "--yes")
 
-	if got.code != 0 || got.stderr != "" {
-		t.Errorf("add = %d, stderr %q; want 0 and none", got.code, got.stderr)
-	}
-	content, err := os.ReadFile(f.configFile())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := gjson.GetBytes(content, "accounts.0.purpose").String(); got != "Client work" {
-		t.Errorf("the config is %s; want the account in it", content)
+			if got.code != 0 || got.stderr != "" {
+				t.Errorf("add = %d, stderr %q; want 0 and none", got.code, got.stderr)
+			}
+			content, err := os.ReadFile(f.configFile())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := gjson.GetBytes(content, "accounts.0.purpose").String(); got != "Client work" {
+				t.Errorf("the config is %s; want the account in it", content)
+			}
+			if _, err := os.Stat(f.loadlineHome); (err == nil) != inDataDir {
+				t.Errorf("looking at the data directory gives %v; want it made: %t", err, inDataDir)
+			}
+		})
 	}
 }
 

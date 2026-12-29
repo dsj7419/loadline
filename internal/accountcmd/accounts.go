@@ -129,6 +129,9 @@ type accountMap struct {
 	file    string
 	content []byte
 	cfg     config.Config
+	// dataDir is the data directory, or empty when config.json is apart from it,
+	// and trustFrom the platform's TrustFrom.
+	dataDir, trustFrom string
 }
 
 // loadAccountMap reads the config. Nothing is changed yet when ctx ends while it
@@ -143,6 +146,9 @@ func loadAccountMap(ctx context.Context, platform config.Platform) (accountMap, 
 		return accountMap{}, err
 	}
 	m := accountMap{home: home, file: paths.ConfigFile}
+	if paths.ConfigInDataDir() {
+		m.dataDir, m.trustFrom = paths.DataDir, platform.TrustFrom
+	}
 	m.content, err = jsonedit.ReadWhenFree(ctx, m.file)
 	switch {
 	case errors.Is(err, jsonedit.ErrInterrupted):
@@ -191,16 +197,28 @@ func (f changeFlags) putRightFirst(err error) error {
 	return datadir.PutRightFirst(err, "loadline "+f.Name())
 }
 
+// makeDir makes the folder of config.json where it is missing. Somebody else can
+// have made the data directory since it was judged, while the question waited, so
+// it is secured again, as install does once the user has agreed. Events dropped
+// here are not counted, as in install: the user's own spool was made private
+// before the question.
+func (m accountMap) makeDir() error {
+	if m.dataDir != "" {
+		_, err := datadir.Secure(m.dataDir, m.trustFrom)
+		return err
+	}
+	if err := fsperm.MkdirAll(filepath.Dir(m.file)); err != nil {
+		return fmt.Errorf("%s: %w", m.file, err)
+	}
+	return nil
+}
+
 // replace writes edited over the config that m holds, unless an interrupt came
-// before it.
+// before it. The folder is there: makeDir has made it, or the config was read
+// from it.
 func (m accountMap) replace(ctx context.Context, edited []byte) error {
 	if ctx.Err() != nil {
 		return accountsetup.ErrInterrupted
-	}
-	if m.content == nil {
-		if err := fsperm.MkdirAll(filepath.Dir(m.file)); err != nil {
-			return fmt.Errorf("%s: %w", m.file, err)
-		}
 	}
 	_, err := jsonedit.Apply(ctx, m.file, m.content, edited, time.Now())
 	return err
