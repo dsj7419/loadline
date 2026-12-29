@@ -155,6 +155,8 @@ All notable changes to Loadline are recorded here. The format follows
   The server now does not start until that is put right, and `loadline doctor` names the link or the
   drive. The hooks and the status line go on with the defaults, as with any config they cannot read.
   (#27)
+- `--config-dir` reads a leading `~/` or `~\` as your home folder, as `config.json` does. Command
+  Prompt passes the `~` on as it is, and the command then looked for a folder of that name.
 - When a `settings.json` that `loadline install`, `loadline accounts` or `loadline token rotate`
   would edit is a link whose target is gone, Loadline refuses and names the link and where it
   pointed, as `loadline doctor` does too, so you can bring that file back or remove the link. It used
