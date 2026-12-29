@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/onpath"
 	"github.com/dsj7419/loadline/internal/selfinstall"
 )
 
@@ -307,8 +307,8 @@ func (a accountAddition) launcherStarts() bool {
 	if !accountsetup.HasLaunchers(a.layout, accountsetup.OSFS{}) {
 		return false
 	}
-	found, err := exec.LookPath(a.layout.LauncherName())
-	if err != nil {
+	found, ok := onpath.Find(a.layout.LauncherName())
+	if !ok {
 		return false
 	}
 	folder, err := os.Stat(filepath.Dir(found))

@@ -529,6 +529,23 @@ func TestAccountsAdd_NamesNoCommandThatStartsSomethingElse(t *testing.T) {
 	})
 }
 
+// A terminal opened elsewhere does not look in the folder that add runs in.
+func TestAccountsAdd_NamesTheLauncherOnPATHWhateverTheWorkingFolderHolds(t *testing.T) {
+	f := newAccountsFixture(t)
+	f.write("work/"+filepath.Base(accountsetup.Launchers(f.layout())[0].Path), "mine")
+	t.Chdir(f.path("work"))
+	// Some shells set it, and Windows then skips the working folder by itself.
+	const skipWorkDir = "NoDefaultCurrentDirectoryInExePath"
+	t.Setenv(skipWorkDir, "")
+	if err := os.Unsetenv(skipWorkDir); err != nil {
+		t.Fatal(err)
+	}
+
+	got := f.mustRun("add", "b", "--purpose", "x")
+
+	wantHas(t, "stdout", got.stdout, "Next: run 'claude-b' and sign in with this account's email.\n")
+}
+
 func TestAccountsAdd_KeepsAHistoryOfTheAccountsOwn(t *testing.T) {
 	f := newAccountsFixture(t)
 	f.write(".claude-b/history.jsonl", "account b's prompts\n")
