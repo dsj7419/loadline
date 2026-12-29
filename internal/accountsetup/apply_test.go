@@ -94,8 +94,8 @@ func TestApply_KeepsEveryFileAndGoesOnFromAnyStep(t *testing.T) {
 		make  func(t *testing.T) Layout
 		steps int
 	}{
-		"a new account":              {newHome, 9},
-		"an account's folder in use": {usedByHand, 13},
+		"a new account":              {newHome, 10},
+		"an account's folder in use": {usedByHand, 14},
 	} {
 		if steps := mustPlanSteps(t, home.make(t)); len(steps) != home.steps {
 			t.Fatalf("%s: the steps are %q; want %d", name, lines(steps), home.steps)

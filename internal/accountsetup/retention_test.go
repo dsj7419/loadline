@@ -193,8 +193,8 @@ func TestApply_LinksNoTranscriptsBeforeTheAccountKeepsThemLongEnough(t *testing.
 		make  func(t *testing.T) Layout
 		steps int
 	}{
-		"a new account":              {newHome, 10},
-		"an account's folder in use": {usedByHand, 14},
+		"a new account":              {newHome, 11},
+		"an account's folder in use": {usedByHand, 15},
 		"an account whose links were made by hand": {func(t *testing.T) Layout {
 			t.Helper()
 			l := newHome(t)

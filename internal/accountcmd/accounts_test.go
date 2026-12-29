@@ -173,7 +173,7 @@ func newAccountsFixture(t *testing.T) *accountsFixture {
 		t.Fatal(err)
 	}
 	for name, content := range map[string]string{
-		"skills/x.md": "a skill", "agents/pilot.md": "an agent", "commands/dock.md": "a command", "plugins/config.json": "{}",
+		"skills/x.md": "a skill", "agents/pilot.md": "an agent", "commands/dock.md": "a command", "rules/tide.md": "a rule", "plugins/config.json": "{}",
 		"projects/harbor-api/session.jsonl": "a transcript", "file-history/session/1": "a file",
 		"history.jsonl": "a prompt\n", "CLAUDE.md": "Be brief.\n", "settings.json": `{"model": "opus"}`,
 		".credentials.json": "the main account's sign-in",

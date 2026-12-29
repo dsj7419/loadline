@@ -47,7 +47,7 @@ const (
 // cmd.exe reads a comment too, so those here have to pass isCmdComment.
 const (
 	cmdText = `@echo off
-rem Claude Code on account UPPER: its own sign-in in %USERPROFILE%\.claude-NAME, everything else shared with %USERPROFILE%\.claude.
+rem Claude Code on account UPPER: its own sign-in in %USERPROFILE%\.claude-NAME; skills, agents, commands, rules, plugins, CLAUDE.md, settings, prompt history, transcripts and file history shared with %USERPROFILE%\.claude.
 rem A --settings of your own takes the place of the shared settings.json: Claude Code reads the last one alone.
 rem Made by loadline accounts add; loadline accounts remove NAME takes it away.
 setlocal
@@ -61,7 +61,7 @@ exit /b %ERRORLEVEL%
 CLAUDE_CONFIG_DIR="$USERPROFILE\\.claude-NAME" exec "$USERPROFILE\\.local\\bin\\claude.exe" --settings "$USERPROFILE\\.claude\\settings.json" "$@"
 `
 	unixText = `#!/bin/sh
-# Claude Code on account UPPER: its own sign-in in ~/.claude-NAME, everything else shared with ~/.claude. Made by loadline accounts add.
+# Claude Code on account UPPER: its own sign-in in ~/.claude-NAME; skills, agents, commands, rules, plugins, CLAUDE.md, settings, prompt history, transcripts and file history shared with ~/.claude. Made by loadline accounts add.
 # A --settings of your own takes the place of the shared settings.json: Claude Code reads the last one alone.
 CLAUDE_CONFIG_DIR="$HOME/.claude-NAME" exec "$HOME/.local/bin/claude" --settings "$HOME/.claude/settings.json" "$@"
 `

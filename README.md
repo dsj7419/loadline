@@ -394,7 +394,8 @@ A launcher that starts the second account with `--settings ~/.claude/settings.js
 it the first account's wiring, and needs no install of its own.
 
 `loadline accounts add` sets up a second account that shares the main one's skills, agents,
-commands, plugins, `CLAUDE.md`, settings, prompt history and transcripts, and signs in for itself:
+commands, rules, plugins, `CLAUDE.md`, settings, prompt history, transcripts and file history, and
+signs in for itself:
 
 ```sh
 loadline accounts add work --purpose "Client work"
@@ -402,7 +403,7 @@ loadline accounts add work --purpose "Client work"
 
 The history is shared because it belongs to your projects and not to an account: when you assign a
 project to another account, or have started a session on the wrong one, the project keeps its
-transcripts and its prompt history.
+transcripts, its prompt history and the file history that `/rewind` uses.
 
 It makes `~/.claude-work`, whose folders are links to those in `~/.claude`, and beside Claude Code's
 native install in `~/.local/bin` the launcher `claude-work`, which starts `claude` on that account. It
@@ -419,6 +420,9 @@ shows every step and asks first; `--dry-run` only shows them.
   longer value there keeps nothing longer: the main account's sessions delete the shared transcripts
   after their own time. To keep them longer, raise `cleanupPeriodDays` in `~/.claude/settings.json`.
   The same goes for an account whose links you made by hand.
+- **Your own instructions need their links.** From Claude Code 2.1.347 on, an account with a folder of
+  its own no longer reads `~/.claude/CLAUDE.md` and `~/.claude/rules` by itself. If you made such an
+  account by hand, `loadline accounts add` with its name shows what is missing, and adds it.
 - **MCP servers come without their sign-ins.** If a server asks for one, run `/mcp` in the account.
   The keys and tokens that a server's definition holds do come along: `claude` keeps them in
   `~/.claude-work/.claude.json`.
