@@ -38,24 +38,25 @@ type mcpCopy struct {
 }
 
 // planMCPCopy finds the servers that the account lacks. Whatever is wrong with
-// them, the rest of the account can be set up.
-func planMCPCopy(ctx context.Context, m accountMap, layout accountsetup.Layout) mcpCopy {
+// them, the rest of the account can be set up, so the only error is that of a
+// claude that is too old to take any.
+func planMCPCopy(ctx context.Context, m accountMap, layout accountsetup.Layout) (mcpCopy, error) {
 	var c mcpCopy
-	unreadable := func(err error) mcpCopy {
+	unreadable := func(err error) (mcpCopy, error) {
 		c.warnings = append(c.warnings, fmt.Sprintf("MCP servers are not copied: %v. Run the command again once that is right; %s", err, leaveOutNote))
 		c.again = true
-		return c
+		return c, nil
 	}
 	main := filepath.Join(m.home, stateFile)
 	servers, err := accountsetup.ReadMCPServers(ctx, main)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		c.notes = append(c.notes, "No MCP servers are copied: there is no "+main+".")
-		return c
+		return c, nil
 	case err != nil:
 		return unreadable(err)
 	case len(servers) == 0:
-		return c
+		return c, nil
 	}
 	own, err := accountsetup.ReadMCPServers(ctx, filepath.Join(layout.Folder, stateFile))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -69,16 +70,34 @@ func planMCPCopy(ctx context.Context, m accountMap, layout accountsetup.Layout) 
 		c.warnings = append(c.warnings, "these MCP servers are not copied, because claude takes no such name: "+strings.Join(refused, ", "))
 	}
 	if len(missing) == 0 {
-		return c
+		return c, nil
 	}
 	if err := checkClaudeIsThere(m.cfg.ClaudePath); err != nil {
 		c.warnings = append(c.warnings, fmt.Sprintf("%s not copied: %v (config.json is %s). Then run the command again; %s",
 			serversAre(missing), err, m.file, leaveOutNote))
 		c.again = true
-		return c
+		return c, nil
+	}
+	if err := checkClaudeTakesServers(ctx, claudecli.NewExec(m.cfg, m.home)); err != nil {
+		return c, err
 	}
 	c.steps, c.servers = accountsetup.PlanMCP(servers, own), servers
-	return c
+	return c, nil
+}
+
+// checkClaudeTakesServers fails when claude is too old to add an MCP server. One
+// whose version cannot be told is tried: what the account has then tells.
+func checkClaudeTakesServers(ctx context.Context, claude claudecli.Exec) error {
+	out, err := claude.PrintVersion(ctx)
+	if err != nil {
+		return nil //nolint:nilerr // Adding the servers says what is wrong with this claude.
+	}
+	version, ok := claudecli.ParseVersion(out)
+	if !ok || version.Supported() {
+		return nil
+	}
+	return fmt.Errorf("this claude is %s, and adding MCP servers takes %s or later. Nothing was changed. Update Claude Code and run the command again; --no-mcp leaves the servers out",
+		version, claudecli.MinVersion)
 }
 
 func serversAre(names []string) string {
@@ -182,7 +201,7 @@ func sayMissing(report accountReport, m accountMap, missing, copied []string, re
 	}
 	again := "to add the MCP servers that are missing"
 	if met[claudecli.MCPAddExited] {
-		report.say("what claude said is not shown, because that can hold keys. One possible reason is that this claude is too old to take a server that way: try claude update")
+		report.say("what claude said is not shown, because that can hold keys. To see it, add the server to this account yourself with claude mcp add-json, from stdin")
 		again = "once that is right"
 	}
 	if met[claudecli.MCPAddNotStarted] {

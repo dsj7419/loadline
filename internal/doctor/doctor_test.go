@@ -666,13 +666,13 @@ func TestDoctor_OldClaudeFails(t *testing.T) {
 		err    error
 		want   string
 	}{
-		{name: "an older patch", output: "2.1.299 (Claude Code)\n", want: "2.1.299 is older than 2.1.300; update Claude Code"},
-		{name: "an older minor", output: "2.0.999 (Claude Code)\n", want: "2.0.999 is older than 2.1.300; update Claude Code"},
-		{name: "an older major", output: "1.99.999\n", want: "1.99.999 is older than 2.1.300; update Claude Code"},
+		{name: "an older patch", output: "2.1.326 (Claude Code)\n", want: "2.1.326 is older than 2.1.327; update Claude Code"},
+		{name: "an older minor", output: "2.0.999 (Claude Code)\n", want: "2.0.999 is older than 2.1.327; update Claude Code"},
+		{name: "an older major", output: "1.99.999\n", want: "1.99.999 is older than 2.1.327; update Claude Code"},
 		{
 			name:   "a pre-release of the oldest supported",
-			output: "2.1.300-rc.1 (Claude Code)\n",
-			want:   "2.1.300-rc.1 is older than 2.1.300; update Claude Code",
+			output: "2.1.327-rc.1 (Claude Code)\n",
+			want:   "2.1.327-rc.1 is older than 2.1.327; update Claude Code",
 		},
 		{
 			name: "not on PATH",
@@ -721,12 +721,12 @@ func TestDoctor_OldClaudeFails(t *testing.T) {
 
 func TestDoctor_SupportedClaudePasses(t *testing.T) {
 	tests := []struct{ output, want string }{
-		{output: "2.1.300 (Claude Code)\n", want: "2.1.300"},
+		{output: "2.1.327 (Claude Code)\n", want: "2.1.327"},
 		{output: "2.1.1000 (Claude Code)\n", want: "2.1.1000"},
 		{output: "2.2.0\n", want: "2.2.0"},
 		{output: "10.0.0\n", want: "10.0.0"},
 		{output: "  2.1.330-beta.1 (Claude Code)\r\n", want: "2.1.330-beta.1"},
-		{output: "2.1.301-rc.1\n", want: "2.1.301-rc.1"},
+		{output: "2.1.328-rc.1\n", want: "2.1.328-rc.1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.output, func(t *testing.T) {

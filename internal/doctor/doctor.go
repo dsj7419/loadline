@@ -13,10 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -147,13 +145,6 @@ const (
 		"set CLAUDE_CODE_GIT_BASH_PATH"
 )
 
-// minClaude is the oldest Claude Code that Loadline works with.
-var minClaude = version{release: [3]int{2, 1, 300}}
-
-// leadingVersion matches the version `claude --version` starts with, such as
-// 2.1.330 in "2.1.330 (Claude Code)", with its pre-release label if any.
-var leadingVersion = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?`)
-
 // Run runs every check and returns their outcomes in order: claude, the data
 // directory, the token, each settings file, what the accounts share, the binary,
 // the server and each feed. A failed check never keeps a later one from
@@ -208,57 +199,16 @@ func checkClaude(ctx context.Context, claudeVersion func(context.Context) (strin
 		return Check{Name: name, Status: Fail, Detail: fmt.Sprintf("failed: %v", err)}
 	}
 
-	v, ok := parseVersion(out)
+	v, ok := claudecli.ParseVersion(out)
 	if !ok {
 		first, _, _ := strings.Cut(strings.TrimSpace(out), "\n")
 		return Check{Name: name, Status: Fail, Detail: fmt.Sprintf("claude --version printed %q, which holds no version",
 			strings.TrimSpace(first))}
 	}
-	if v.less(minClaude) {
-		return Check{Name: name, Status: Fail, Detail: fmt.Sprintf("%s is older than %s; update Claude Code", v, minClaude)}
+	if !v.Supported() {
+		return Check{Name: name, Status: Fail, Detail: fmt.Sprintf("%s is older than %s; update Claude Code", v, claudecli.MinVersion)}
 	}
 	return Check{Name: name, Status: OK, Detail: v.String()}
-}
-
-// version is a major, minor and patch number, and the label of a
-// pre-release, such as rc.1.
-type version struct {
-	release [3]int
-	pre     string
-}
-
-func parseVersion(out string) (version, bool) {
-	match := leadingVersion.FindStringSubmatch(strings.TrimSpace(out))
-	if match == nil {
-		return version{}, false
-	}
-	v := version{pre: match[4]}
-	for i, part := range match[1:4] {
-		n, err := strconv.Atoi(part)
-		if err != nil {
-			return version{}, false
-		}
-		v.release[i] = n
-	}
-	return v, true
-}
-
-// less reports whether v comes before than. A pre-release comes before the
-// release it leads up to; two pre-releases of one release are not ordered,
-// as the minimum Loadline compares with is a release.
-func (v version) less(than version) bool {
-	if c := slices.Compare(v.release[:], than.release[:]); c != 0 {
-		return c < 0
-	}
-	return v.pre != "" && than.pre == ""
-}
-
-func (v version) String() string {
-	text := fmt.Sprintf("%d.%d.%d", v.release[0], v.release[1], v.release[2])
-	if v.pre != "" {
-		text += "-" + v.pre
-	}
-	return text
 }
 
 // checkDataDir fails unless the data directory is the user's alone: anyone

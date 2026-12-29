@@ -109,7 +109,9 @@ func runAccountsAdd(ctx context.Context, args []string, stdio console.IO, platfo
 		return report.exit(console.ExitFailure)
 	}
 	if !*flags.noMCP {
-		addition.mcp = planMCPCopy(ctx, m, layout)
+		if addition.mcp, err = planMCPCopy(ctx, m, layout); err != nil {
+			return report.endsWith(err)
+		}
 	}
 	return addition.carryOut(ctx, report, *flags.dryRun, *flags.yes)
 }

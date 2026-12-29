@@ -33,6 +33,9 @@ import (
 // how it was called.
 const mcpCallsVar = "LOADLINE_TEST_MCP_CALLS"
 
+// claudeVersionVar has such a claude print another version than its own.
+const claudeVersionVar = "LOADLINE_TEST_CLAUDE_VERSION"
+
 // The MCP servers that such a claude does not add as it is asked to.
 const (
 	refusedServer = "refused" // it exits 1
@@ -55,7 +58,17 @@ func playMCPClaude() {
 	if calls == "" || !hermetictest.AsClaude() {
 		return
 	}
-	code, err := addMCPServer(calls)
+	version := cmp.Or(os.Getenv(claudeVersionVar), "2.1.358 (Claude Code)")
+	if slices.Equal(os.Args[1:], []string{"--version"}) {
+		fmt.Println(version)
+		// Beside the folder of the calls, which holds one file for each server.
+		if err := os.WriteFile(calls+"-version", nil, 0o600); err != nil { //nolint:gosec // G703: a file of the test's own
+			fmt.Fprintln(os.Stderr, "stand-in for claude:", err)
+			os.Exit(99)
+		}
+		os.Exit(0)
+	}
+	code, err := addMCPServer(calls, version)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "stand-in for claude:", err)
 		code = 99
@@ -63,7 +76,7 @@ func playMCPClaude() {
 	os.Exit(code)
 }
 
-func addMCPServer(calls string) (int, error) {
+func addMCPServer(calls, version string) (int, error) {
 	input, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		return 0, err
@@ -82,6 +95,12 @@ func addMCPServer(calls string) (int, error) {
 	}
 	if err := os.WriteFile(filepath.Join(calls, fmt.Sprintf("%02d", len(made))), encoded, 0o600); err != nil { //nolint:gosec // G703: a file of the test's own
 		return 0, err
+	}
+	// Before 2.1.327, claude takes no definition from its stdin, and - is none.
+	var patch int
+	if n, _ := fmt.Sscanf(version, "2.1.%d", &patch); n == 1 && patch < 327 && call.Args[5] == "-" {
+		_, _ = fmt.Fprintln(os.Stderr, "Invalid configuration: : Invalid input")
+		return 1, nil
 	}
 	name := call.Args[4]
 	if name == refusedServer {

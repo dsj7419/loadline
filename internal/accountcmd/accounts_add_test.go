@@ -694,9 +694,9 @@ func (f *accountsFixture) setServers(names ...string) {
 // What claude answers says little. The account's own file says what it has.
 func TestAccountsAdd_SaysWhichServersTheAccountHas(t *testing.T) {
 	const (
-		again  = "loadline: run the command again to add the MCP servers that are missing, or with --no-mcp, which leaves them out\n"
-		tooOld = "loadline: what claude said is not shown, because that can hold keys. " +
-			"One possible reason is that this claude is too old to take a server that way: try claude update\n" +
+		again   = "loadline: run the command again to add the MCP servers that are missing, or with --no-mcp, which leaves them out\n"
+		unshown = "loadline: what claude said is not shown, because that can hold keys. " +
+			"To see it, add the server to this account yourself with claude mcp add-json, from stdin\n" +
 			"loadline: run the command again once that is right, or with --no-mcp, which leaves them out\n"
 	)
 	notThere := func(name, why string) string {
@@ -713,13 +713,13 @@ func TestAccountsAdd_SaysWhichServersTheAccountHas(t *testing.T) {
 			"one is refused",
 			[]string{"dock", refusedServer},
 			1, "This account has the MCP server dock now.\n" + signInsLine,
-			notThere(refusedServer, "claude exited 1 adding MCP server refused") + tooOld,
+			notThere(refusedServer, "claude exited 1 adding MCP server refused") + unshown,
 		},
 		{
 			"two fail for two reasons",
 			[]string{lostServer, refusedServer},
 			1, "",
-			notThere(lostServer, "claude ended as if it had added it") + notThere(refusedServer, "claude exited 1 adding MCP server refused") + tooOld,
+			notThere(lostServer, "claude ended as if it had added it") + notThere(refusedServer, "claude exited 1 adding MCP server refused") + unshown,
 		},
 		{"one is lost", []string{lostServer}, 1, "", notThere(lostServer, "claude ended as if it had added it") + again},
 		{"another session was first", []string{takenServer}, 0, oneServerLine + "This account has the MCP server taken now.\n" + signInsLine, ""},
@@ -767,7 +767,60 @@ func TestAccountsAdd_SaysWhenItCannotTellWhichServersTheAccountHas(t *testing.T)
 	wantLacks(t, "stdout", got.stdout, "This account has")
 }
 
-// Only a claude that ran and exited can be too old.
+// A claude that cannot take the servers is found out before the account is made,
+// whether or not there is a question to answer.
+func TestAccountsAdd_RefusesAClaudeTooOldForTheServers(t *testing.T) {
+	const updateFirst = "loadline: this claude is 2.1.326, and adding MCP servers takes 2.1.327 or later. Nothing was changed. " +
+		"Update Claude Code and run the command again; --no-mcp leaves the servers out\n"
+	f := newAccountsFixture(t)
+	t.Setenv(claudeVersionVar, "2.1.326 (Claude Code)")
+	before := f.tree()
+
+	for _, flags := range [][]string{{"--yes"}, {"--dry-run"}, nil} {
+		got := f.run("y\n", append([]string{"add", "b", "--purpose", "x"}, flags...)...)
+		if got.code != 1 || got.stdout != "" {
+			t.Errorf("add %q = %d, stdout %q; want 1 and none", flags, got.code, got.stdout)
+		}
+		mustEqual(t, "stderr", got.stderr, updateFirst)
+		f.wantTree(before)
+	}
+	if calls := f.mcpCalls(); len(calls) > 0 {
+		t.Errorf("claude was asked to add servers: %+v", calls)
+	}
+
+	f.mustRun("add", "b", "--purpose", "x", "--no-mcp")
+	t.Setenv(claudeVersionVar, "2.1.327 (Claude Code)")
+	f.mustRun("add", "b")
+	f.wantServersAdded("dock", "harbor")
+}
+
+func TestAccountsAdd_AsksForNoVersionWithoutServersToCopy(t *testing.T) {
+	f := newAccountsFixture(t)
+	asked := func() bool {
+		_, err := os.Stat(f.calls + "-version")
+		return err == nil
+	}
+	f.mustRun("add", "b", "--purpose", "x", "--no-mcp")
+	f.write(".claude-b/.claude.json", f.read(".claude.json"))
+	f.mustRun("add", "b")
+	if asked() {
+		t.Error("claude was asked for its version though no server is missing")
+	}
+	f.write(".claude-b/.claude.json", "{}")
+	f.mustRun("add", "b")
+	if !asked() {
+		t.Error("claude was not asked for its version before it was given servers")
+	}
+}
+
+// A claude that prints no version is tried, and what the account has then tells.
+func TestAccountsAdd_TriesAClaudeOfUnknownVersion(t *testing.T) {
+	f := newAccountsFixture(t)
+	t.Setenv(claudeVersionVar, "a build of my own")
+	f.mustRun("add", "b", "--purpose", "x")
+	f.wantServersAdded("dock", "harbor")
+}
+
 func TestAccountsAdd_SaysWhenClaudeDoesNotStart(t *testing.T) {
 	f := newAccountsFixture(t)
 	f.setServers("dock")

@@ -11,7 +11,7 @@ prompts, responses or code.
 
 ## Install
 
-Loadline needs Claude Code 2.1.300 or later, on Windows, macOS or Linux.
+Loadline needs Claude Code 2.1.327 or later, on Windows, macOS or Linux.
 
 1. Download the archive for your system from the
    [releases page](https://github.com/dsj7419/loadline/releases) and extract it. Each archive and
@@ -481,7 +481,7 @@ tooltip says how many days it covers.
 Run `loadline doctor`. It checks, and marks each line ✔, ! or ✖:
 
 - **config:** the config file can be read.
-- **claude:** `claude` runs and is 2.1.300 or later.
+- **claude:** `claude` runs and is 2.1.327 or later.
 - **data directory:** the data directory and Loadline's files in it admit only you, none of those
   files is a link, no folder above the directory can be deleted or renamed by anyone else, and on
   Windows no cloud service keeps it in sync.

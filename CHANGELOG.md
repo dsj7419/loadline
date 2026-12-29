@@ -48,6 +48,10 @@ All notable changes to Loadline are recorded here. The format follows
 
 ### Changed
 
+- Loadline needs Claude Code 2.1.327 or later, where it took 2.1.300 before, and `loadline doctor`
+  fails for an older one. That is the first version to which `loadline accounts add` can give your MCP
+  servers without their keys on a command line. With an older one it stops before it changes anything;
+  `--no-mcp` leaves the servers out.
 - When the data directory or a settings file lets other users in, `loadline doctor` and the server's
   refusal now add that, once it is made private again, you should run `loadline token rotate`, since
   whoever it let in may have read the token. (#63)
