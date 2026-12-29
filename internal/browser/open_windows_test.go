@@ -228,8 +228,8 @@ func TestOpen_ABatchFileIsRefusedOrIsWhatRuns(t *testing.T) {
 			}
 			select {
 			case <-reaped:
-			case <-time.After(launchtest.ReapLimit()):
-				t.Fatalf("what Open(%q) started still ran %v later", pref, launchtest.ReapLimit())
+			case <-time.After(launchtest.ReapLimit):
+				t.Fatalf("what Open(%q) started still ran %v later", pref, launchtest.ReapLimit)
 			}
 			if args, err := os.ReadFile(other); err == nil {
 				t.Errorf("cmd.exe ran %s, with %q", tc.standIn, args)
@@ -273,8 +273,8 @@ func TestOpen_AMissingBrowserIsAnErrorWhateverIsBesideIt(t *testing.T) {
 				}
 				select {
 				case <-reaped:
-				case <-time.After(launchtest.ReapLimit()):
-					t.Fatalf("what Open(%q) started still ran %v later", pref, launchtest.ReapLimit())
+				case <-time.After(launchtest.ReapLimit):
+					t.Fatalf("what Open(%q) started still ran %v later", pref, launchtest.ReapLimit)
 				}
 				if args, err := os.ReadFile(ran); err == nil {
 					t.Errorf("%s ran, with %q", tc.beside, args)
@@ -381,8 +381,8 @@ func TestOpen_ABatchFileHoweverItIsNamedGetsNoProfile(t *testing.T) {
 			} else {
 				select {
 				case <-reaped:
-				case <-time.After(launchtest.ReapLimit()):
-					t.Fatalf("what Open(%q) started still ran %v later", pref, launchtest.ReapLimit())
+				case <-time.After(launchtest.ReapLimit):
+					t.Fatalf("what Open(%q) started still ran %v later", pref, launchtest.ReapLimit)
 				}
 			}
 			args, err := os.ReadFile(ran)

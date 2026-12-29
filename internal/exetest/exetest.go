@@ -79,18 +79,13 @@ func Play(parts map[string]func() (exitCode int)) {
 	}
 }
 
-// NoExitDelay has a process of a test binary that is built with the race
-// detector exit at once. It would first wait a second for races in what still
-// runs, and some tests start such processes by the hundred. As includes it; a
-// stand-in for claude plays no part and needs it by itself.
-const NoExitDelay = "GORACE=atexit_sleep_ms=0"
-
 // As returns what a process of the test binary needs in its environment to play
 // part and to end as another program would, at once and without a word. A program
 // that starts the process for the test, such as a shell, hands it on.
 func As(t *testing.T, part string) []string {
 	t.Helper()
-	env := []string{NextPart(part), NoExitDelay}
+	// hermetictest.Seal has GORACE say that a process exits at once.
+	env := []string{NextPart(part), "GORACE=" + os.Getenv("GORACE")}
 	// Built for coverage, it would say on stderr that it has no folder for its
 	// counters. go test has one for the test, and counts all it finds there. A
 	// test binary that is run by hand has none.

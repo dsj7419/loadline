@@ -183,7 +183,9 @@ type Sealed struct {
 // home directory, Claude Code's config dir and Loadline's files the folder's,
 // and writes a Loadline config there that names a port nothing listens on
 // and the stand-in. A test that wants Loadline's files or Claude Code's
-// config dir elsewhere still sets its own.
+// config dir elsewhere still sets its own. Under the race detector, what the
+// test binary starts exits at once; a test that gives it an environment of its
+// own hands GORACE on.
 //
 // Seal changes the process's environment, so it belongs in TestMain, before
 // any test runs. In the stand-in it does not return, as StandIn does not.
@@ -211,6 +213,11 @@ func (s *Sealed) seal() error {
 		"USERPROFILE":       home,
 		"CLAUDE_CONFIG_DIR": filepath.Join(home, ".claude"),
 		"LOADLINE_HOME":     loadlineHome,
+		// Built with the race detector, a process that succeeds waits a second
+		// before it exits, for races in what still runs. A program that the test
+		// binary stands in for doesn't, and some tests start hundreds. The test
+		// binary has read its own options by now, and still waits.
+		"GORACE": os.Getenv("GORACE") + " atexit_sleep_ms=0",
 	}
 	folders := []string{bin, home, loadlineHome}
 	// Where Loadline keeps its files when LOADLINE_HOME is unset, as some

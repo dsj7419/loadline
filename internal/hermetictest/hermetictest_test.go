@@ -25,7 +25,7 @@ func TestMain(m *testing.M) {
 
 // sealedVars are the variables Seal sets on this system.
 func sealedVars() []string {
-	vars := []string{"PATH", "HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "LOADLINE_HOME"}
+	vars := []string{"PATH", "GORACE", "HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "LOADLINE_HOME"}
 	switch runtime.GOOS {
 	case "windows":
 		return append(vars, "LOCALAPPDATA", "APPDATA")
@@ -145,7 +145,7 @@ func TestSeal_PointsTheHomeAndLoadlineAtTheSealedFolder(t *testing.T) {
 	if err != nil || !inside(home, dir) {
 		t.Errorf("UserHomeDir = %q, %v; want a folder in %s", home, err, dir)
 	}
-	for _, name := range slices.DeleteFunc(sealedVars(), func(name string) bool { return name == "PATH" }) {
+	for _, name := range slices.DeleteFunc(sealedVars(), func(name string) bool { return name == "PATH" || name == "GORACE" }) {
 		if value := os.Getenv(name); !inside(value, dir) {
 			t.Errorf("%s = %q, want a folder in %s", name, value, dir)
 		}
@@ -166,6 +166,26 @@ func TestSeal_PointsTheHomeAndLoadlineAtTheSealedFolder(t *testing.T) {
 	if cfg.Port == defaultPort || cfg.ClaudePath != hermetictest.Claude(t) {
 		t.Errorf("the sealed config names port %d and claude %q; want a port other than the default %d, and the stand-in %s",
 			cfg.Port, cfg.ClaudePath, defaultPort, hermetictest.Claude(t))
+	}
+}
+
+// What a test starts ends at once, whatever else the user has the race detector
+// do. Of an option that is there twice, the detector takes the last.
+func TestSeal_AddsNoExitDelayToTheOptionsOfTheRaceDetector(t *testing.T) {
+	for name, users := range map[string]string{
+		"no options":         "",
+		"other options":      "halt_on_error=1 log_path=races",
+		"a delay of its own": "atexit_sleep_ms=500",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("GORACE", users)
+
+			seal(t)
+
+			if got, want := os.Getenv("GORACE"), users+" atexit_sleep_ms=0"; got != want {
+				t.Errorf("GORACE = %q, want %q", got, want)
+			}
+		})
 	}
 }
 
