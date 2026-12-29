@@ -152,8 +152,9 @@ type SessionView struct {
 	Mismatch bool `json:"mismatch"`
 	// PID is 0 when the process is unknown or has exited.
 	PID int `json:"pid"`
-	// Exited says that the session's process has gone. Of a failed background
-	// session it is taken for granted after a restart, until a poll tells.
+	// Exited says that the session's process has gone and that the session does
+	// not go on by itself (see domain.Session). Of a failed background session
+	// it is taken for granted after a restart, until a poll tells.
 	Exited    bool      `json:"exited"`
 	StartedAt time.Time `json:"startedAt"`
 	StateAt   time.Time `json:"stateAt"`

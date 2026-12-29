@@ -44,11 +44,11 @@ func (t *Tracker) assign(e *sessionEntry) {
 // beginsProcess reports whether e, which made after of the session before, is
 // the first sign of a process that has begun the session or resumed it. Its
 // start hook says so, and without that hook, a poll that finds a session which
-// had finished running in another process than it was last known in. In the same
+// no longer ran in another process than it was last known in. In the same
 // process it was only lost for a while, and has been where it was all along.
 func beginsProcess(e domain.Event, before, after domain.Session) bool {
 	h, ok := e.(domain.Hook)
-	return ok && h.StartsProcess() || !isLive(before) && isLive(after) && after.PID != before.PID
+	return ok && h.StartsProcess() || !runs(before) && runs(after) && after.PID != before.PID
 }
 
 // lookUp has the physical path of the folder reported looked up, and says

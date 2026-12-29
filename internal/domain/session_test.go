@@ -132,6 +132,14 @@ func liveBackground(sec int, bgState, status string) domain.Poll {
 	return p
 }
 
+// blockedOn is a background session's entry while a prompt is open in its
+// process.
+func blockedOn(sec int, waitingFor string) domain.Poll {
+	p := liveBackground(sec, "blocked", "waiting")
+	p.WaitingFor = waitingFor
+	return p
+}
+
 func pollOnB(p domain.Poll) domain.Poll {
 	p.Dir = dirB
 	return p
@@ -560,16 +568,126 @@ func TestApply(t *testing.T) {
 			want:   wantIn(domain.StateParked, 20),
 		},
 		{
-			name:   "blocked background without a process is parked",
+			// agent-view.md: "blocked always means the session needs something
+			// from you before it can continue."
+			name:   "blocked background without a process needs you",
 			start:  sessionIn(domain.StateWorking, 10),
 			events: []domain.Event{background(20, "blocked")},
-			want:   wantIn(domain.StateParked, 20),
+			want:   wantNeedsYou(20, ""),
 		},
 		{
-			name:   "blocked background with a live process follows its status",
+			name:   "blocked background waiting on a prompt needs you",
 			start:  sessionIn(domain.StateWorking, 10),
 			events: []domain.Event{liveBackground(20, "blocked", "waiting")},
 			want:   wantNeedsYou(20, ""),
+		},
+		{
+			name:   "blocked background with an idle process needs you",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{liveBackground(20, "blocked", "idle")},
+			want:   wantNeedsYou(20, ""),
+		},
+		{
+			name:   "blocked background with a busy process needs you",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{liveBackground(20, "blocked", "busy")},
+			want:   wantNeedsYou(20, ""),
+		},
+		{
+			name:   "blocked background says what it waits for",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{blockedOn(20, "sandbox request")},
+			want:   wantNeedsYou(20, "sandbox request"),
+		},
+		{
+			name:   "blocked background waits since it was first seen blocked",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{blockedOn(20, "input needed"), liveBackground(25, "blocked", "idle"), background(30, "blocked")},
+			want:   wantNeedsYou(20, ""),
+		},
+		{
+			// It comes a minute after a turn ended, with a question or without.
+			name:   "idle_prompt leaves a blocked background waiting",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{liveBackground(20, "blocked", "idle"), notification(80, "idle_prompt")},
+			want:   wantNeedsYou(20, ""),
+		},
+		{
+			name:   "Stop leaves a blocked background waiting",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{liveBackground(20, "blocked", "idle"), hook(30, "Stop")},
+			want:   wantNeedsYou(20, ""),
+		},
+		{
+			name:   "an error that only the user can clear needs you",
+			start:  sessionIn(domain.StateError, 10),
+			events: []domain.Event{liveBackground(20, "blocked", "idle")},
+			want:   wantNeedsYou(20, ""),
+		},
+		{
+			name:   "blocked background is done once it has its answer",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{background(20, "blocked"), background(30, "done")},
+			want:   wantIn(domain.StateParked, 30),
+		},
+		{
+			// agent-view.md: "or the session is between steps of work it drives
+			// on its own".
+			name:   "working background without a process is at work",
+			start:  sessionIn(domain.StateStarting, 10),
+			events: []domain.Event{background(20, "working")},
+			want:   wantIn(domain.StateWorking, 20),
+		},
+		{
+			name:   "working background with an idle process is at work",
+			start:  sessionIn(domain.StateStarting, 10),
+			events: []domain.Event{liveBackground(20, "working", "idle")},
+			want:   wantIn(domain.StateWorking, 20),
+		},
+		{
+			name:  "working background stays at work from step to step",
+			start: sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{
+				liveBackground(20, "working", "busy"), hook(30, "Stop"), liveBackground(31, "working", "idle"),
+				notification(90, "idle_prompt"), liveBackground(91, "working", "idle"), hook(300, "UserPromptSubmit"),
+			},
+			want: wantIn(domain.StateWorking, 10),
+		},
+		{
+			name:   "Stop leaves a working background at work",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{liveBackground(20, "working", "busy"), hook(30, "Stop")},
+			want:   wantIn(domain.StateWorking, 10),
+		},
+		{
+			name:   "idle_prompt leaves a working background at work",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{liveBackground(20, "working", "idle"), notification(80, "idle_prompt")},
+			want:   wantIn(domain.StateWorking, 10),
+		},
+		{
+			name:   "Stop ends a background's compaction",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{liveBackground(15, "working", "busy"), hook(20, "PreCompact"), hook(30, "Stop")},
+			want:   wantIn(domain.StateIdle, 30),
+		},
+		{
+			name:   "background is idle once its work is done",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{liveBackground(20, "working", "busy"), hook(30, "Stop"), liveBackground(31, "done", "idle")},
+			want:   wantIn(domain.StateIdle, 31),
+		},
+		{
+			name:   "working background waiting on a prompt needs you",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{liveBackground(20, "working", "waiting")},
+			want:   wantNeedsYou(20, ""),
+		},
+		{
+			name:   "an error stands while a working background's process is idle",
+			start:  sessionIn(domain.StateError, 10),
+			events: []domain.Event{liveBackground(20, "working", "idle")},
+			want:   wantIn(domain.StateError, 10),
 		},
 		{
 			name:   "background with a live process is not parked",
@@ -646,10 +764,10 @@ func TestApply(t *testing.T) {
 			want:   wantIn(domain.StateParked, 30),
 		},
 		{
-			name:   "blocked background session is parked after its end",
+			name:   "blocked background session needs you after its end",
 			start:  endedAt(20),
 			events: []domain.Event{background(30, "blocked")},
-			want:   wantIn(domain.StateParked, 30),
+			want:   wantNeedsYou(30, ""),
 		},
 		{
 			name:   "failed background session is an error after its end",
@@ -664,9 +782,15 @@ func TestApply(t *testing.T) {
 			want:   wantEnded(20, "prompt_input_exit"),
 		},
 		{
-			name:   "background session without a verdict stays ended",
+			name:   "background session between steps is at work after its end",
 			start:  endedAt(20),
 			events: []domain.Event{background(30, "working")},
+			want:   wantIn(domain.StateWorking, 30),
+		},
+		{
+			name:   "background session in an unknown state stays ended",
+			start:  endedAt(20),
+			events: []domain.Event{background(30, "queued")},
 			want:   wantEnded(20, "prompt_input_exit"),
 		},
 		{
@@ -726,6 +850,12 @@ func TestApply(t *testing.T) {
 			start:  sessionIn(domain.StateParked, 10),
 			events: []domain.Event{absent(100)},
 			want:   wantIn(domain.StateParked, 10),
+		},
+		{
+			name:   "absent ends a blocked background once its record is gone",
+			start:  fresh(),
+			events: []domain.Event{background(20, "blocked"), absent(100)},
+			want:   wantLost(100),
 		},
 		{
 			name:   "absent leaves an ended session alone",
@@ -1349,6 +1479,7 @@ func contradicts(e domain.Event, s domain.Session) bool {
 			return false
 		}
 		return e.PID == 0 || e.StartedAt.After(s.WaitSince) || e.Status == "busy" || e.Status == "idle" ||
+			e.Kind == domain.KindBackground && e.BgState == "blocked" && e.Status != "waiting" ||
 			e.Status == "waiting" && e.WaitingFor == "input needed" && s.WaitTool != "AskUserQuestion"
 	default:
 		return false

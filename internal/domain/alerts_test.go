@@ -604,22 +604,42 @@ func TestAlerts_AnExitedSessionRaisesNone(t *testing.T) {
 	}
 }
 
-// The dashboard lets the user dismiss a session whose process has gone, and
-// relies on it that no alert is lost with it: it has none of any kind, however
-// full its context and whatever it last waited on.
-func TestAlerts_ASessionWithoutAProcessHasNone(t *testing.T) {
+// The dashboard lets the user dismiss a session that has exited, and relies on
+// it that no alert is lost with it: it has none of any kind, however full its
+// context and whatever it last waited on.
+func TestAlerts_ASessionThatHasExitedHasNone(t *testing.T) {
 	waiting := withContext(applyAll(fresh(), liveBackground(20, "working", "waiting")), 100)
 	if got := kindsOf(evaluate(domain.AlertInput{Sessions: []domain.Session{waiting}})); !slices.Equal(got, []domain.AlertKind{domain.AlertNeedsYou, domain.AlertContextHigh}) {
 		t.Fatalf("waiting in its process: alerts %v, want needs_you and context_high", got)
 	}
 	for bgState, state := range map[string]domain.State{
-		"failed": domain.StateError, "done": domain.StateParked, "blocked": domain.StateParked, "stopped": domain.StateEnded,
+		"failed": domain.StateError, "done": domain.StateParked, "stopped": domain.StateEnded,
 	} {
 		gone := applyAll(waiting, background(25, bgState))
 		got := evaluate(domain.AlertInput{Sessions: []domain.Session{gone}})
 		if gone.State != state || !gone.Exited || len(got) != 0 {
 			t.Errorf("listed as %s without a process: %v, exited %t, alerts %v; want %v, exited and no alert", bgState, gone.State, gone.Exited, got, state)
 		}
+	}
+}
+
+func TestAlerts_ABlockedBackgroundSessionNeedsYou(t *testing.T) {
+	for name, tc := range map[string]struct {
+		listed domain.Poll
+		want   string
+	}{
+		"in no process":               {background(20, "blocked"), "3f1c7a52 needs you"},
+		"in an idle process":          {liveBackground(20, "blocked", "idle"), "3f1c7a52 needs you"},
+		"in a busy process":           {liveBackground(20, "blocked", "busy"), "3f1c7a52 needs you"},
+		"with a prompt that is named": {blockedOn(20, "worker request"), "3f1c7a52 needs you: worker request"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := applyAll(fresh(), tc.listed)
+			got := evaluate(domain.AlertInput{Sessions: []domain.Session{s}})
+			if len(got) != 1 || got[0].Kind != domain.AlertNeedsYou || got[0].Message != tc.want || !got[0].Since.Equal(at(20)) {
+				t.Errorf("alerts %+v, want one since 20s: %q", got, tc.want)
+			}
+		})
 	}
 }
 

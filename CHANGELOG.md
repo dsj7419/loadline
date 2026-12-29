@@ -123,7 +123,12 @@ All notable changes to Loadline are recorded here. The format follows
   of its old process ID. A failed background session without a process raises no alerts, and leaves
   the dashboard a day after it failed, as parked and ended sessions do. It does not come back when
   the server starts again. After an hour it moves from **Needs you** to **Ended**, still marked as
-  failed. (#77)
+  failed. It doesn't keep the server running any more. (#77)
+- A background session that Claude Code lists as `blocked`, waiting for something from you, is shown
+  under **Needs you** and raises the alert, with or without a process, for as long as it is listed.
+  It used to be shown as parked, or as idle in a process that did nothing, and not at all when it had
+  begun more than a day before. One that is between two steps of its work, such as the rounds of a
+  `/loop`, is shown as working. It was shown as idle, your turn, or could stay at **Starting**.
 - A session whose process has exited can be dismissed from the dashboard: **Dismiss** hides it until
   its state changes or the dashboard sees it run again. A line below the sessions says how many are
   dismissed, and shows them, each with a **Restore** button. The browser remembers a dismissal over a

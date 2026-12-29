@@ -20,10 +20,11 @@ const (
 	// StateStarting is a session that is running but has not yet shown what
 	// it is doing.
 	StateStarting State = iota
-	// StateWorking is a session running a turn.
+	// StateWorking is a session running a turn, or a background session between
+	// two steps of its work.
 	StateWorking
 	// StateNeedsYou is a session blocked on the user: a permission prompt, a
-	// question or a dialog. WaitReason says which.
+	// question or a dialog. WaitReason says which, where Claude Code does.
 	StateNeedsYou
 	// StateIdle is a session waiting for the next prompt.
 	StateIdle
@@ -228,16 +229,21 @@ type Session struct {
 	// Lost marks a session that ended because it vanished from the poll
 	// and its status line went quiet, rather than through SessionEnd.
 	Lost bool
-	// Exited marks a session whose process has gone. An ended session always
-	// has, a parked one or one in StateError may have, and a session in any
-	// other state has not. PID keeps the process it last ran in, until the
-	// session runs again. The history does not keep it.
+	// Exited marks a session whose process has gone and that does not go on by
+	// itself. An ended session always has exited, a parked one or one in
+	// StateError may have, and a session in any other state has not: a blocked
+	// or working background session without a process gets another, and its PID
+	// is 0. PID keeps the process an exited session last ran in, until it runs
+	// again. The history does not keep Exited.
 	Exited bool
 	// exitPresumed marks an Exited that nothing has shown yet. The history
 	// does not say whether the process of a failed background session lives
 	// on, so after a restart it is taken to have gone until an event settles
 	// that.
 	exitPresumed bool
+	// listedWithoutProcess marks a background session whose newest sign is a
+	// poll that listed it without a process. The history does not keep it.
+	listedWithoutProcess bool
 	// Subagents is the number of subagents running.
 	Subagents int
 	// running and stopped are the IDs of the subagents counted as running,

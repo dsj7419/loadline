@@ -95,6 +95,11 @@ func TestAgents_MapsFixture(t *testing.T) {
 			Kind: domain.KindBackground, PID: 41004, Status: "busy", BgState: "working",
 			Name: "docs-scan", Cwd: demo, StartedAt: time.UnixMilli(1795293900456),
 		},
+		{
+			At: pollTime, Dir: testDir, Session: "bbbbbbbb-0000-4000-8000-000000000003",
+			Kind: domain.KindBackground, BgState: "blocked",
+			Name: "login-expired", Cwd: demo, StartedAt: time.UnixMilli(1795207500789),
+		},
 	}
 	if len(polls) != len(want) {
 		t.Fatalf("got %d polls, want %d: %+v", len(polls), len(want), polls)

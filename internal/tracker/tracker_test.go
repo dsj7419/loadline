@@ -451,7 +451,7 @@ func TestApplyPoll_LiveEntryWinsOverItsRecord(t *testing.T) {
 
 func TestApplyPoll_LongFinishedRecordsCreateNoSession(t *testing.T) {
 	dayAndAnHourAgo := at(0).Add(-25 * time.Hour)
-	for _, bgState := range []string{"done", "blocked", "stopped", "failed"} {
+	for _, bgState := range []string{"done", "stopped", "failed"} {
 		t.Run(bgState, func(t *testing.T) {
 			h := newHarness(t, tracker.Config{})
 			h.tr.ApplyPoll(dirA, at(0), []domain.Poll{
@@ -473,19 +473,66 @@ func TestApplyPoll_LongFinishedRecordsCreateNoSession(t *testing.T) {
 	}
 }
 
-func TestApplyPoll_WorkingRecordIsShownHowEverOld(t *testing.T) {
-	// A background session still at work is no finished record.
-	h := newHarness(t, tracker.Config{})
-	h.tr.ApplyPoll(dirA, at(0), []domain.Poll{backgroundRecord(0, s1, "working", at(0).Add(-72*time.Hour))})
-	if _, ok := findSession(h.tr.Snapshot(), s1); !ok {
-		t.Error("a background session started three days ago and still working is not shown")
+// agent-view.md, "List sessions as JSON": background sessions that are working
+// or blocked are listed without a process too, and neither is finished.
+func TestApplyPoll_AnOpenRecordIsShownHoweverOld(t *testing.T) {
+	for bgState, want := range map[string]domain.State{"working": domain.StateWorking, "blocked": domain.StateNeedsYou} {
+		t.Run(bgState, func(t *testing.T) {
+			h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+			for _, d := range []time.Duration{0, time.Hour, 72 * time.Hour} {
+				h.clock.Set(at(0).Add(d))
+				record := backgroundRecord(0, s1, bgState, at(0).Add(-72*time.Hour))
+				record.At = h.clock.Now()
+				h.tr.ApplyPoll(dirA, record.At, []domain.Poll{record})
+				if got := h.session(s1); got.State != want || !got.StateAt.Equal(at(0)) || got.Exited || got.PID != 0 {
+					t.Errorf("after %v: %v since %s, exited %t, pid %d; want %v since %s, not exited, in no process",
+						d, got.State, got.StateAt, got.Exited, got.PID, want, at(0))
+				}
+			}
+		})
+	}
+}
+
+// Each poll lists the wait again, and a notification that the turn is over
+// comes a minute into it.
+func TestTracker_ABlockedSessionAlertsOncePerWait(t *testing.T) {
+	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+	blocked := func(sec int) {
+		p := backgroundRecord(sec, s1, "blocked", at(-60))
+		p.PID, p.Status = pidA, "idle"
+		h.clock.Set(at(sec))
+		h.tr.ApplyPoll(dirA, at(sec), []domain.Poll{p})
+	}
+	blocked(0)
+	for sec := 20; sec <= 120; sec += 5 {
+		if sec == 60 {
+			idle := hook(sec, s1, "Notification")
+			idle.NotificationType = "idle_prompt"
+			h.clock.Set(at(sec))
+			h.tr.Apply(idle)
+		} else {
+			blocked(sec)
+		}
+		if got := needsYouSince(h.tr.Snapshot()); !slices.Equal(got, []time.Time{at(0)}) {
+			t.Fatalf("at %d s: alerts for waiting since %v, want the one since %s", sec, got, at(0))
+		}
+	}
+}
+
+func TestTracker_ABlockedSessionWhoseRecordGoesNoLongerAlerts(t *testing.T) {
+	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+	h.tr.ApplyPoll(dirA, at(0), []domain.Poll{backgroundRecord(0, s1, "blocked", at(-60))})
+	h.clock.Set(at(60))
+	h.tr.ApplyPoll(dirA, at(60), nil)
+	if got := h.session(s1); got.State != domain.StateEnded || len(h.tr.Snapshot().Alerts) != 0 {
+		t.Errorf("its record gone: %v, alerts %+v; want it ended and none", got.State, h.tr.Snapshot().Alerts)
 	}
 }
 
 func TestApplyPoll_ExpiredRecordIsNotRecreated(t *testing.T) {
 	// `claude agents --all` keeps listing a finished background session after
 	// it has left the view.
-	for _, bgState := range []string{"done", "blocked", "failed"} {
+	for _, bgState := range []string{"done", "failed"} {
 		t.Run(bgState, func(t *testing.T) {
 			h := newHarness(t, tracker.Config{})
 			startedAt := at(0).Add(-time.Hour)
@@ -1806,24 +1853,78 @@ func TestTracker_HasLiveAndKnownDirs(t *testing.T) {
 	}
 }
 
-func TestTracker_HasLiveIn(t *testing.T) {
+// A blocked session can wait for days, and a failed one is shown for one. Claude
+// Code starts a process for either that goes on, and until then there is nothing
+// to watch. Its account's folder is still asked about, so that it can be missed.
+func TestTracker_ASessionListedWithoutAProcessIsNotLive(t *testing.T) {
+	inProcess := func(bgState string) domain.Poll {
+		p := backgroundRecord(10, s1, bgState, at(-60))
+		p.PID, p.Status = pidB, "busy"
+		return p
+	}
+	unnamed := hook(10, s1, "PreToolUse")
+	unnamed.PID = 0
+
+	for _, bgState := range []string{"blocked", "working", "failed", "queued"} {
+		for name, goesOn := range map[string]func(*tracker.Tracker){
+			"a poll shows its process":        func(tr *tracker.Tracker) { tr.ApplyPoll(dirA, at(10), []domain.Poll{inProcess(bgState)}) },
+			"a hook that names no process":    func(tr *tracker.Tracker) { tr.Apply(unnamed) },
+			"a hook that names a new process": func(tr *tracker.Tracker) { tr.Apply(inProcessB(hook(10, s1, "UserPromptSubmit"))) },
+		} {
+			t.Run(bgState+", then "+name, func(t *testing.T) {
+				h := newHarness(t, tracker.Config{})
+				h.tr.Apply(hook(0, s1, "UserPromptSubmit"))
+				if !h.tr.HasLive() || !h.tr.HasOpenIn(dirA) {
+					t.Fatal("a session at work in its process does not count as live")
+				}
+				h.tr.ApplyPoll(dirA, at(5), []domain.Poll{backgroundRecord(5, s1, bgState, at(-60))})
+				h.session(s1)
+				if h.tr.HasLive() || !h.tr.HasOpenIn(dirA) {
+					t.Errorf("listed without a process: live %t, open in its account %t; want it shown, and open alone",
+						h.tr.HasLive(), h.tr.HasOpenIn(dirA))
+				}
+				goesOn(h.tr)
+				if !h.tr.HasLive() || !h.tr.HasOpenIn(dirA) {
+					t.Error("it runs again and does not count as live")
+				}
+			})
+		}
+	}
+}
+
+// Not every Claude Code names the process its hooks come from. An interactive
+// session is listed only while its process runs, whether that is named or not.
+func TestTracker_ASessionWhoseProcessIsNotKnownIsLive(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	unnamed := hook(0, s1, "UserPromptSubmit")
+	unnamed.PID = 0
+	h.tr.Apply(unnamed)
+	listed := busyPoll(5, s1)
+	listed.PID = 0
+	h.tr.ApplyPoll(dirA, at(5), []domain.Poll{listed})
+	if got := h.session(s1); got.PID != 0 || !h.tr.HasLive() || !h.tr.HasOpenIn(dirA) {
+		t.Errorf("pid %d, live %t, open in its account %t; want 0, and both", got.PID, h.tr.HasLive(), h.tr.HasOpenIn(dirA))
+	}
+}
+
+func TestTracker_HasOpenIn(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	parked := backgroundRecord(0, s1, "done", at(-60))
 	parked.Dir = dirB
 	h.tr.ApplyPoll(dirB, at(0), []domain.Poll{parked})
 	h.tr.Apply(hook(1, s2, "SessionStart"))
 
-	if !h.tr.HasLiveIn(dirA) {
-		t.Errorf("%s holds a starting session, but HasLiveIn says no", dirA)
+	if !h.tr.HasOpenIn(dirA) {
+		t.Errorf("%s holds a starting session, but HasOpenIn says no", dirA)
 	}
-	if h.tr.HasLiveIn(dirB) {
-		t.Errorf("%s holds only a parked session, but HasLiveIn says yes", dirB)
+	if h.tr.HasOpenIn(dirB) {
+		t.Errorf("%s holds only a parked session, but HasOpenIn says yes", dirB)
 	}
-	if h.tr.HasLiveIn("/home/dev/.claude-unknown") {
+	if h.tr.HasOpenIn("/home/dev/.claude-unknown") {
 		t.Error("a dir the tracker never saw has a live session")
 	}
 	h.tr.Apply(sessionEnd(2, s2, "prompt_input_exit"))
-	if h.tr.HasLiveIn(dirA) {
-		t.Errorf("%s holds only an ended session, but HasLiveIn says yes", dirA)
+	if h.tr.HasOpenIn(dirA) {
+		t.Errorf("%s holds only an ended session, but HasOpenIn says yes", dirA)
 	}
 }

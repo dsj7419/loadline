@@ -206,7 +206,9 @@ func TestSession_AWaitForSomethingElseForgetsThePrompt(t *testing.T) {
 		"a question, and an agent needs input":          {question, notification(30, "agent_needs_input"), "AskUserQuestion"},
 		"a question, and the sandbox asks":              {question, waiting(30, "sandbox request"), ""},
 		"listed without a process":                      {permission, exited(30), ""},
-		"listed without a process, in the background":   {permission, background(30, "working"), ""},
+		"listed without a process, in the background":   {permission, background(30, "blocked"), ""},
+		"listed as blocked, in an idle process":         {permission, liveBackground(30, "blocked", "idle"), ""},
+		"listed as blocked, still on the permission":    {permission, blockedOn(30, "permission prompt"), "Bash"},
 		"listed with a process younger than the prompt": {applyAll(fresh(), hookFrom(0, permissionRequest(20, "Bash"))), startedAt(25, waiting(30, "permission prompt")), ""},
 		"listed with a process as old as the prompt":    {permission, startedAt(20, waiting(30, "permission prompt")), "Bash"},
 	} {
@@ -294,7 +296,7 @@ func TestSession_LeavingNeedsYouClearsWhatItWaitedOn(t *testing.T) {
 		"a busy poll":                        {poll(30, "busy"), domain.StateWorking},
 		"an idle poll":                       {poll(30, "idle"), domain.StateIdle},
 		"its process gone, finished":         {background(30, "done"), domain.StateParked},
-		"its process gone, blocked":          {background(30, "blocked"), domain.StateParked},
+		"its process gone, at work":          {background(30, "working"), domain.StateWorking},
 		"its process gone, failed":           {background(30, "failed"), domain.StateError},
 		"its process gone, stopped":          {background(30, "stopped"), domain.StateEnded},
 		"missing from the poll for too long": {absent(60), domain.StateEnded},
@@ -350,6 +352,23 @@ func TestSession_LeavingNeedsYouClearsTheTarget(t *testing.T) {
 			if got := domain.Apply(asked, event).WaitTarget; got != "" {
 				t.Errorf("WaitTarget = %q, want it cleared on leaving the prompt", got)
 			}
+		})
+	}
+}
+
+// A background session can go on or wait once its turn is over, but not on what
+// it asked in that turn.
+func TestSession_ABackgroundSessionWaitsOnNothingItsLastTurnAsked(t *testing.T) {
+	asked := applyAll(working(), liveBackground(15, "working", "busy"), permissionRequest(20, "Bash"))
+	if asked.WaitTool != "Bash" {
+		t.Fatalf("it waits on %q, want its prompt", asked.WaitTool)
+	}
+	for name, e := range map[string]domain.Event{
+		"Stop":        hook(30, "Stop"),
+		"idle_prompt": notification(30, "idle_prompt"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertWaitsOnNothing(t, domain.Apply(asked, e), domain.StateNeedsYou)
 		})
 	}
 }

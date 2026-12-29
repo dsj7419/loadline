@@ -45,5 +45,14 @@
     "name": "docs-scan",
     "status": "busy",
     "state": "working"
+  },
+  {
+    "id": "bg000003",
+    "cwd": "C:\\Users\\example\\projects\\demo",
+    "kind": "background",
+    "startedAt": 1795207500789,
+    "sessionId": "bbbbbbbb-0000-4000-8000-000000000003",
+    "name": "login-expired",
+    "state": "blocked"
   }
 ]

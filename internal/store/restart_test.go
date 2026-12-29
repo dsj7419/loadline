@@ -594,6 +594,43 @@ func TestRestart_KeepsALivingSessionThatFailedOverADayAgo(t *testing.T) {
 	})
 }
 
+// A blocked session without a process keeps no server up. Each server that
+// starts meanwhile shows it in the wait that has alerted already, until its
+// answer starts a process, whose hooks say so.
+func TestRestart_ABlockedSessionWaitsOnSinceItsFirstPoll(t *testing.T) {
+	s, _ := openStore(t)
+	listed := func(sec, pid int, status string) func(*tracker.Tracker) {
+		return func(tr *tracker.Tracker) {
+			tr.ApplyPoll(dirA, at(sec), []domain.Poll{backgroundEntry(sec, pid, "blocked", status)})
+			if live := pid != 0; tr.HasLive() != live || !tr.HasOpenIn(dirA) {
+				t.Errorf("at %d s, in process %d: live %t, open in its account %t; want %t, and open", sec, pid, tr.HasLive(), tr.HasOpenIn(dirA), live)
+			}
+		}
+	}
+	run(t, s, 5, listed(5, 4242, "idle"))
+	for _, sec := range []int{65, 2 * days} {
+		v := run(t, s, sec, listed(sec, 0, ""))
+		if len(v.Sessions) != 1 || v.Sessions[0].State != domain.StateNeedsYou || v.Sessions[0].PID != 0 {
+			t.Fatalf("at %d s: sessions %+v, want it waiting, in no process", sec, v.Sessions)
+		}
+		if len(v.Alerts) != 1 || v.Alerts[0].Kind != domain.AlertNeedsYou || !v.Alerts[0].Since.Equal(at(5)) {
+			t.Errorf("at %d s: alerts %+v, want the one since %s", sec, v.Alerts, at(5))
+		}
+	}
+
+	const answered = 2*days + 60
+	v := run(t, s, answered, func(tr *tracker.Tracker) {
+		tr.Apply(domain.Hook{At: at(answered - 1), Dir: dirA, Session: s1, PID: 4343, Name: "SessionStart", Source: "resume"})
+		tr.Apply(domain.Hook{At: at(answered), Dir: dirA, Session: s1, PID: 4343, Name: "UserPromptSubmit"})
+		if !tr.HasLive() {
+			t.Error("answered, it does not count as live")
+		}
+	})
+	if len(v.Sessions) != 1 || v.Sessions[0].State != domain.StateWorking || v.Sessions[0].PID != 4343 || len(v.Alerts) != 0 {
+		t.Errorf("answered: sessions %+v and alerts %+v, want it at work in process 4343, and none", v.Sessions, v.Alerts)
+	}
+}
+
 // While no poll succeeds, no run shows the session and each keeps it, so the
 // first poll that lists its process finds all it had.
 func TestRestart_KeepsAFailedSessionUntilAPollSucceeds(t *testing.T) {
@@ -784,7 +821,7 @@ func TestRestart_ShowsNoOldFailureUntilItsProcessShows(t *testing.T) {
 		}
 		run(t, s, days, func(tr *tracker.Tracker) {
 			assertNothingShown(t, "a day later", tr.Snapshot())
-			if tr.HasLive() || tr.HasLiveIn(dirA) {
+			if tr.HasLive() || tr.HasOpenIn(dirA) {
 				t.Error("old failures count as live, which would keep the server up for good")
 			}
 			if got := tr.KnownDirs(); !slices.Equal(got, []domain.ConfigDir{dirA}) {
