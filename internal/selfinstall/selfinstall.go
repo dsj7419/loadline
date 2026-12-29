@@ -1,4 +1,5 @@
-package install
+// Package selfinstall puts the running loadline where the hooks run it.
+package selfinstall
 
 import (
 	"bytes"
@@ -22,10 +23,10 @@ import (
 // binary.
 const executableMode fs.FileMode = 0o700
 
-// InstalledPath returns where SelfInstall puts the binary,
-// <dataDir>/bin/loadline (loadline.exe on Windows), with forward slashes as
-// settings need. It creates nothing.
-func InstalledPath(dataDir string) string {
+// Path returns where Install puts the binary, <dataDir>/bin/loadline
+// (loadline.exe on Windows), with forward slashes as settings need. It creates
+// nothing.
+func Path(dataDir string) string {
 	return filepath.ToSlash(installTarget(dataDir))
 }
 
@@ -37,12 +38,11 @@ func installTarget(dataDir string) string {
 	return filepath.Join(dataDir, "bin", name)
 }
 
-// SelfInstall copies the binary at src, normally the running one, to
-// InstalledPath(dataDir), which settings refer to, so hooks keep working
-// wherever the downloaded copy goes. It does nothing when the installed copy
-// is already identical, and returns InstalledPath(dataDir). Otherwise it
-// first makes the bin directory private to the user, and refuses one that
-// is a link, which the copy would follow.
+// Install copies the binary at src, normally the running one, to Path(dataDir),
+// which settings refer to, so hooks keep working wherever the downloaded copy
+// goes. It does nothing when the installed copy is already identical, and
+// returns Path(dataDir). Otherwise it first makes the bin directory private to
+// the user, and refuses one that is a link, which the copy would follow.
 //
 // The copy is written to a temporary file and renamed over the target. Unix
 // replaces an executable that is running, so a rename it refuses is an error.
@@ -52,7 +52,7 @@ func installTarget(dataDir string) string {
 // one, or to the first free loadline.exe.old-<n> when the older one is still
 // running too, and the rename is tried again. RemoveAside removes what was
 // moved aside once nothing runs it.
-func SelfInstall(src, dataDir string) (string, error) {
+func Install(src, dataDir string) (string, error) {
 	target := installTarget(dataDir)
 	same, err := sameContent(src, target)
 	if err != nil {
@@ -87,7 +87,7 @@ func SelfInstall(src, dataDir string) (string, error) {
 	return filepath.ToSlash(target), nil
 }
 
-// Pending is what is left for SelfInstall to do.
+// Pending is what is left for Install to do.
 type Pending int
 
 const (
@@ -99,8 +99,8 @@ const (
 	Replace
 )
 
-// PlanSelfInstall reports what SelfInstall would do with src, writing nothing.
-func PlanSelfInstall(src, dataDir string) (Pending, error) {
+// Plan reports what Install would do with src, writing nothing.
+func Plan(src, dataDir string) (Pending, error) {
 	target := installTarget(dataDir)
 	same, err := sameContent(src, target)
 	if err != nil || same {
@@ -296,12 +296,12 @@ func renameRetrying(from, to string, deadline time.Time, retryable func(error) b
 	}
 }
 
-// AsideBinaries returns the binaries that upgrades moved aside in the bin
+// Aside returns the binaries that upgrades moved aside in the bin
 // folder of dataDir, in the order moveAside names them: each regular file
 // named as moveAside names one. It looks on every system, since earlier
 // versions could move one aside on any. It changes nothing. It refuses a bin
 // folder that is a link, since what it leads to is not Loadline's.
-func AsideBinaries(dataDir string) ([]string, error) {
+func Aside(dataDir string) ([]string, error) {
 	target := installTarget(dataDir)
 	if err := datadir.CheckLink(filepath.Dir(target)); err != nil {
 		return nil, err
@@ -325,14 +325,14 @@ func AsideBinaries(dataDir string) ([]string, error) {
 // remove is os.Remove. Tests replace it to make a removal fail.
 var remove = os.Remove
 
-// RemoveAside removes the binaries AsideBinaries finds, and returns those it
+// RemoveAside removes the binaries Aside finds, and returns those it
 // removed. Windows refuses to delete a binary while it runs, as an old
 // server or hook may for long after the upgrade, so one held is left for a
 // later run without a word. Any other failure is returned, once the rest
 // are removed, for the caller to report: this is housekeeping, which never
 // makes an install or a server fail.
 func RemoveAside(dataDir string) ([]string, error) {
-	found, err := AsideBinaries(dataDir)
+	found, err := Aside(dataDir)
 	failures := []error{err}
 	var removed []string
 	for _, path := range found {

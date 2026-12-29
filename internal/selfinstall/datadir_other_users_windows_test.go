@@ -1,4 +1,4 @@
-package install_test
+package selfinstall_test
 
 // Attacks on the data directory by another user of the computer: through
 // the folders above it, in the moment it is created, and through what an
@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/token"
 )
 
@@ -61,9 +61,9 @@ func TestSelfInstall_NoFolderLoadlineCreatesOnTheWayCanBeMovedAside(t *testing.T
 	if _, err := token.Ensure(filepath.Join(home, "token")); err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
-	exe, err := install.SelfInstall(testExe(t), home)
+	exe, err := selfinstall.Install(testExe(t), home)
 	if err != nil {
-		t.Fatalf("SelfInstall: %v", err)
+		t.Fatalf("Install: %v", err)
 	}
 
 	tools := filepath.Join(parent, "tools")
@@ -166,7 +166,7 @@ func TestEnsureToken_NothingCanBePlantedBeforeTheDataDirectoryIsPrivate(t *testi
 }
 
 // A bin that is a junction, as one left in a data directory that was open
-// before: SelfInstall must not write the binary every hook runs through it,
+// before: Install must not write the binary every hook runs through it,
 // into a folder outside the data directory with an access list of its own.
 func TestSelfInstall_RefusesABinJunction(t *testing.T) {
 	home := filepath.Join(permissiveParent(t), "loadline")
@@ -179,13 +179,13 @@ func TestSelfInstall_RefusesABinJunction(t *testing.T) {
 	}
 	fspermtest.Junction(t, filepath.Join(home, "bin"), theirs)
 
-	_, err := install.SelfInstall(testExe(t), home)
+	_, err := selfinstall.Install(testExe(t), home)
 
 	if err == nil || !strings.Contains(err.Error(), "is a link") {
-		t.Errorf("SelfInstall = %v, want it refused: bin is a link", err)
+		t.Errorf("Install = %v, want it refused: bin is a link", err)
 	}
 	if entries, _ := os.ReadDir(theirs); len(entries) > 0 {
-		t.Errorf("SelfInstall wrote %d entries into %s, where the bin junction points", len(entries), theirs)
+		t.Errorf("Install wrote %d entries into %s, where the bin junction points", len(entries), theirs)
 	}
 }
 

@@ -24,12 +24,12 @@ import (
 	"github.com/dsj7419/loadline/internal/demo"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fspath"
-	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/logfile"
 	"github.com/dsj7419/loadline/internal/loopback"
 	"github.com/dsj7419/loadline/internal/poll"
 	"github.com/dsj7419/loadline/internal/projectmap"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/server"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
@@ -124,7 +124,7 @@ type ServeOptions struct {
 	// system at hand refuses locks.
 	acquire func(ctx context.Context, path string, wait time.Duration, after timer.AfterFunc) (*serverlock.Lock, error)
 	// removeAside removes the binaries earlier upgrades moved aside in dataDir.
-	// Nil means install.RemoveAside, which nothing on disk makes fail on
+	// Nil means selfinstall.RemoveAside, which nothing on disk makes fail on
 	// demand.
 	removeAside func(dataDir string) ([]string, error)
 	// physicalPath returns the path a session's folder really has, with every
@@ -338,7 +338,7 @@ func historyHeldError(lockPath string, port int) error {
 func removeAsideAndLog(log *slog.Logger, o ServeOptions) {
 	removeAside := o.removeAside
 	if removeAside == nil {
-		removeAside = install.RemoveAside
+		removeAside = selfinstall.RemoveAside
 	}
 	removed, err := removeAside(o.Paths.DataDir)
 	for _, path := range removed {

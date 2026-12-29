@@ -10,7 +10,7 @@ import (
 	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/timer"
@@ -104,7 +104,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
 		// Why a server does not start goes to its log alone, where the user of
 		// open does not look. In a data directory that keeps the user out, only
 		// the server can tell, once it has let them back in.
-		if err := mayStartServer(ctx, o.Paths); err != nil && !install.SecureLetsCompare(o.Paths.DataDir, err) {
+		if err := mayStartServer(ctx, o.Paths); err != nil && !selfinstall.SecureLetsCompare(o.Paths.DataDir, err) {
 			return console.Fail(stdio, err)
 		}
 		start := serverctl.StartOptions{Exe: o.Exe, Spawn: o.Spawn, After: o.After, Wait: serverStartWait}

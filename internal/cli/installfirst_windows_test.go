@@ -13,7 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/store"
 )
 
@@ -22,7 +22,7 @@ import (
 // icacls /inheritance:r /T leaves them.
 func lockOutOfAll(t *testing.T, paths config.Paths) {
 	t.Helper()
-	program := filepath.FromSlash(install.InstalledPath(paths.DataDir))
+	program := filepath.FromSlash(selfinstall.Path(paths.DataDir))
 	for _, path := range []string{program, filepath.Dir(program)} {
 		if _, err := os.Stat(path); err != nil {
 			continue
@@ -72,7 +72,7 @@ func TestServe_TheInstalledProgramStartsWithoutAComparison(t *testing.T) {
 	}
 	putOldHistory(t, paths)
 	installThis(t, paths)
-	program := filepath.FromSlash(install.InstalledPath(paths.DataDir))
+	program := filepath.FromSlash(selfinstall.Path(paths.DataDir))
 	fspermtest.Unreadable(t, program)
 	cmd := exec.CommandContext(t.Context(), program) //nolint:gosec // G204: a copy of this test binary
 	cmd.Env = append(append(os.Environ(), exetest.As(t, serveUntilReady)...), fmt.Sprintf("%s=%s", trustVar, cli.SealedPlatform.TrustFrom))

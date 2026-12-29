@@ -1,6 +1,6 @@
 //go:build unix
 
-package install_test
+package selfinstall_test
 
 import (
 	"errors"
@@ -12,12 +12,12 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 )
 
 // On Unix a copy that has lost its execute bit cannot be run, so install
-// treats it as different even when its bytes match: PlanSelfInstall reports the
-// replacement, and SelfInstall puts an executable binary back.
+// treats it as different even when its bytes match: Plan reports the
+// replacement, and Install puts an executable binary back.
 func TestSelfInstall_ReplacesANonExecutableBinary(t *testing.T) {
 	dataDir := t.TempDir()
 	src := writeBinary(t, "loadline v1")
@@ -27,8 +27,8 @@ func TestSelfInstall_ReplacesANonExecutableBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got, err := install.PlanSelfInstall(src, dataDir); got != install.Replace || err != nil {
-		t.Errorf("PlanSelfInstall = %d, %v; want Replace (%d) of the non-executable binary", got, err, install.Replace)
+	if got, err := selfinstall.Plan(src, dataDir); got != selfinstall.Replace || err != nil {
+		t.Errorf("Plan = %d, %v; want Replace (%d) of the non-executable binary", got, err, selfinstall.Replace)
 	}
 
 	selfInstall(t, src, dataDir)
@@ -51,17 +51,17 @@ func TestReplaceFile_OnUnixARefusedRenameIsAnError(t *testing.T) {
 	selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
 	target := filepath.Join(dataDir, "bin", binaryName())
 	var renamed []string
-	install.SetRename(t, func(from, to string) error {
+	selfinstall.SetRename(t, func(from, to string) error {
 		renamed = append(renamed, filepath.Base(from)+" -> "+filepath.Base(to))
 		if len(renamed) == 1 {
 			// Without the names os.Rename would give, so that the one in the
-			// error comes from SelfInstall.
+			// error comes from Install.
 			return syscall.EACCES
 		}
 		return os.Rename(from, to)
 	})
 
-	_, err := install.SelfInstall(writeBinary(t, "loadline v2"), dataDir)
+	_, err := selfinstall.Install(writeBinary(t, "loadline v2"), dataDir)
 
 	if !errors.Is(err, syscall.EACCES) || !strings.Contains(err.Error(), target) {
 		t.Errorf("err = %v, want the refusal, naming %s", err, target)

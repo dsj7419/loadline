@@ -1,4 +1,4 @@
-package install_test
+package selfinstall_test
 
 import (
 	"bytes"
@@ -18,7 +18,7 @@ import (
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 )
 
 // runningCopy writes the test binary to path and runs it until the test
@@ -46,7 +46,7 @@ func TestSelfInstall_RenamesARunningTargetAside(t *testing.T) {
 	got := selfInstall(t, writeBinary(t, "loadline v2"), dataDir)
 
 	if got != filepath.ToSlash(target) {
-		t.Errorf("SelfInstall = %s, want %s", got, filepath.ToSlash(target))
+		t.Errorf("Install = %s, want %s", got, filepath.ToSlash(target))
 	}
 	if content := filetest.Read(t, target); string(content) != "loadline v2" {
 		t.Errorf("target holds %d bytes, want the new binary", len(content))
@@ -71,7 +71,7 @@ func TestSelfInstall_FindsAnotherNameWhenTheOldBinaryRunsToo(t *testing.T) {
 	got := selfInstall(t, writeBinary(t, "loadline v3"), dataDir)
 
 	if got != filepath.ToSlash(target) {
-		t.Errorf("SelfInstall = %s, want %s", got, filepath.ToSlash(target))
+		t.Errorf("Install = %s, want %s", got, filepath.ToSlash(target))
 	}
 	if content := filetest.Read(t, target); string(content) != "loadline v3" {
 		t.Errorf("target holds %d bytes, want the new binary", len(content))
@@ -80,7 +80,7 @@ func TestSelfInstall_FindsAnotherNameWhenTheOldBinaryRunsToo(t *testing.T) {
 		t.Errorf("%s.old-2 holds %d bytes, want the running binary", target, len(aside))
 	}
 	if taken := filetest.Read(t, target+".old-1"); string(taken) != "taken" {
-		t.Error("SelfInstall replaced a name that was already taken")
+		t.Error("Install replaced a name that was already taken")
 	}
 }
 
@@ -122,12 +122,12 @@ func TestSelfInstall_WaitsOutABriefHoldOnTheRunningBinary(t *testing.T) {
 			selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
 			target := filepath.Join(dataDir, "bin", "loadline.exe")
 			held := &heldFiles{target: target, errno: errno, holds: 3}
-			install.SetRename(t, held.rename)
+			selfinstall.SetRename(t, held.rename)
 
 			got := selfInstall(t, writeBinary(t, "loadline v2"), dataDir)
 
 			if got != filepath.ToSlash(target) {
-				t.Errorf("SelfInstall = %s, want %s", got, filepath.ToSlash(target))
+				t.Errorf("Install = %s, want %s", got, filepath.ToSlash(target))
 			}
 			if content := filetest.Read(t, target); string(content) != "loadline v2" {
 				t.Errorf("target holds %q, want the new binary", content)
@@ -136,7 +136,7 @@ func TestSelfInstall_WaitsOutABriefHoldOnTheRunningBinary(t *testing.T) {
 				t.Errorf(".old holds %q, want the previous binary", aside)
 			}
 			if held.holds != 0 {
-				t.Errorf("SelfInstall gave up with %d holds left; calls %q", held.holds, held.calls)
+				t.Errorf("Install gave up with %d holds left; calls %q", held.holds, held.calls)
 			}
 		})
 	}
@@ -146,22 +146,22 @@ func TestSelfInstall_GivesUpOnAHoldThatOutlastsTheBudget(t *testing.T) {
 	dataDir := t.TempDir()
 	selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
 	target := filepath.Join(dataDir, "bin", "loadline.exe")
-	install.SetRename(t, (&heldFiles{
+	selfinstall.SetRename(t, (&heldFiles{
 		target: target, errno: windows.ERROR_SHARING_VIOLATION, holds: -1,
 	}).rename)
 	const budget = 50 * time.Millisecond
-	install.SetRenameBudget(t, budget)
+	selfinstall.SetRenameBudget(t, budget)
 	src := writeBinary(t, "loadline v2")
 
 	var err error
-	waited := deadlinetest.Waited(t, func() { _, err = install.SelfInstall(src, dataDir) })
+	waited := deadlinetest.Waited(t, func() { _, err = selfinstall.Install(src, dataDir) })
 
 	if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 		t.Errorf("err = %v, want the sharing violation", err)
 	}
 	// It spends its budget waiting, and gives up rather than pause past it.
 	if waited <= budget/2 || waited > budget {
-		t.Errorf("SelfInstall waited %v before it gave up, want most of its %v budget and no more", waited, budget)
+		t.Errorf("Install waited %v before it gave up, want most of its %v budget and no more", waited, budget)
 	}
 	if content := filetest.Read(t, target); string(content) != "loadline v1" {
 		t.Errorf("target holds %q, want the previous binary untouched", content)
@@ -176,9 +176,9 @@ func TestSelfInstall_DoesNotWaitOnOtherErrors(t *testing.T) {
 	selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
 	target := filepath.Join(dataDir, "bin", "loadline.exe")
 	held := &heldFiles{target: target, errno: windows.ERROR_INVALID_PARAMETER, holds: -1}
-	install.SetRename(t, held.rename)
+	selfinstall.SetRename(t, held.rename)
 
-	_, err := install.SelfInstall(writeBinary(t, "loadline v2"), dataDir)
+	_, err := selfinstall.Install(writeBinary(t, "loadline v2"), dataDir)
 
 	if !errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 		t.Errorf("err = %v, want the invalid-parameter error", err)
@@ -193,7 +193,7 @@ func TestSelfInstall_PutsThePreviousBinaryBackWhenTheNewOneCannotMoveIn(t *testi
 	selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
 	target := filepath.Join(dataDir, "bin", "loadline.exe")
 	moved := false
-	install.SetRename(t, func(from, to string) error {
+	selfinstall.SetRename(t, func(from, to string) error {
 		if to == target && strings.HasSuffix(from, ".tmp") {
 			// Over the running binary first, then into its emptied place.
 			if moved {
@@ -205,7 +205,7 @@ func TestSelfInstall_PutsThePreviousBinaryBackWhenTheNewOneCannotMoveIn(t *testi
 		return os.Rename(from, to)
 	})
 
-	if _, err := install.SelfInstall(writeBinary(t, "loadline v2"), dataDir); !errors.Is(err, windows.ERROR_DISK_FULL) {
+	if _, err := selfinstall.Install(writeBinary(t, "loadline v2"), dataDir); !errors.Is(err, windows.ERROR_DISK_FULL) {
 		t.Fatalf("err = %v, want the disk-full error", err)
 	}
 
@@ -256,10 +256,10 @@ func TestSelfInstall_FirstInstallWaitsOutABriefHoldOnTheNewCopy(t *testing.T) {
 			dataDir := t.TempDir()
 			target := filepath.Join(dataDir, "bin", "loadline.exe")
 			scripted := &refusals{held: map[string][]syscall.Errno{target: errnos}}
-			install.SetRename(t, scripted.rename)
+			selfinstall.SetRename(t, scripted.rename)
 
-			if _, err := install.SelfInstall(writeBinary(t, "loadline v1"), dataDir); err != nil {
-				t.Fatalf("SelfInstall gave up after %d rename(s) on a brief hold: %v", scripted.attempts[target], err)
+			if _, err := selfinstall.Install(writeBinary(t, "loadline v1"), dataDir); err != nil {
+				t.Fatalf("Install gave up after %d rename(s) on a brief hold: %v", scripted.attempts[target], err)
 			}
 			if content := filetest.Read(t, target); string(content) != "loadline v1" {
 				t.Errorf("target holds %q, want the new binary", content)
@@ -293,10 +293,10 @@ func TestSelfInstall_WaitsOutAccessDeniedOnAFreshName(t *testing.T) {
 				filetest.Write(t, target+".old", []byte("an older binary that still runs"))
 				scripted.running[target+".old"] = true
 			}
-			install.SetRename(t, scripted.rename)
+			selfinstall.SetRename(t, scripted.rename)
 
-			if _, err := install.SelfInstall(writeBinary(t, "loadline v2"), dataDir); err != nil {
-				t.Fatalf("SelfInstall gave up on access denied at a fresh name: %v", err)
+			if _, err := selfinstall.Install(writeBinary(t, "loadline v2"), dataDir); err != nil {
+				t.Fatalf("Install gave up on access denied at a fresh name: %v", err)
 			}
 			if content := filetest.Read(t, target); string(content) != "loadline v2" {
 				t.Errorf("target holds %q, want the new binary", content)
@@ -324,9 +324,9 @@ func TestSelfInstall_TriesAHundredNamesForTheRunningBinary(t *testing.T) {
 			for n := 1; n <= taken; n++ {
 				filetest.Write(t, fmt.Sprintf("%s.old-%d", target, n), []byte("taken"))
 			}
-			install.SetRename(t, (&refusals{running: map[string]bool{target: true, target + ".old": true}}).rename)
+			selfinstall.SetRename(t, (&refusals{running: map[string]bool{target: true, target + ".old": true}}).rename)
 
-			_, err := install.SelfInstall(writeBinary(t, "loadline v2"), dataDir)
+			_, err := selfinstall.Install(writeBinary(t, "loadline v2"), dataDir)
 
 			if taken == 100 {
 				if err == nil || !strings.Contains(err.Error(), ".old-1 to -100 are taken") {
@@ -338,7 +338,7 @@ func TestSelfInstall_TriesAHundredNamesForTheRunningBinary(t *testing.T) {
 				return
 			}
 			if err != nil {
-				t.Fatalf("SelfInstall: %v", err)
+				t.Fatalf("Install: %v", err)
 			}
 			if aside := filetest.Read(t, target+".old-100"); string(aside) != "loadline v1" {
 				t.Errorf(".old-100 holds %q, want the previous binary", aside)
@@ -357,7 +357,7 @@ func TestSelfInstall_PausesLongerBeforeEachAttempt(t *testing.T) {
 	selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
 	target := filepath.Join(dataDir, "bin", "loadline.exe")
 	attempts := 0
-	install.SetRename(t, func(from, to string) error {
+	selfinstall.SetRename(t, func(from, to string) error {
 		switch {
 		case from == target:
 			attempts++
@@ -367,9 +367,9 @@ func TestSelfInstall_PausesLongerBeforeEachAttempt(t *testing.T) {
 		}
 		return os.Rename(from, to)
 	})
-	install.SetRenameBudget(t, 50*time.Millisecond)
+	selfinstall.SetRenameBudget(t, 50*time.Millisecond)
 
-	if _, err := install.SelfInstall(writeBinary(t, "loadline v2"), dataDir); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+	if _, err := selfinstall.Install(writeBinary(t, "loadline v2"), dataDir); !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
 		t.Fatalf("err = %v, want the sharing violation", err)
 	}
 
@@ -390,18 +390,18 @@ func TestSelfInstall_MovesPastARunningOldAtOnce(t *testing.T) {
 	target := filepath.Join(dataDir, "bin", "loadline.exe")
 	filetest.Write(t, target+".old", []byte("an older binary that still runs"))
 	scripted := &refusals{running: map[string]bool{target: true, target + ".old": true}}
-	install.SetRename(t, scripted.rename)
-	install.SetRenameBudget(t, 2*time.Second)
+	selfinstall.SetRename(t, scripted.rename)
+	selfinstall.SetRenameBudget(t, 2*time.Second)
 	src := writeBinary(t, "loadline v2")
 
 	var err error
-	waited := deadlinetest.Waited(t, func() { _, err = install.SelfInstall(src, dataDir) })
+	waited := deadlinetest.Waited(t, func() { _, err = selfinstall.Install(src, dataDir) })
 
 	if err != nil {
-		t.Fatalf("SelfInstall: %v", err)
+		t.Fatalf("Install: %v", err)
 	}
 	if waited != 0 {
-		t.Errorf("SelfInstall waited %v, want it to move past the running .old at once", waited)
+		t.Errorf("Install waited %v, want it to move past the running .old at once", waited)
 	}
 	if n := scripted.attempts[target+".old"]; n != 1 {
 		t.Errorf("tried .old %d times, want once", n)
@@ -416,7 +416,7 @@ func TestSelfInstall_SaysWhereThePreviousBinaryIsWhenPuttingItBackFails(t *testi
 	selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
 	target := filepath.Join(dataDir, "bin", "loadline.exe")
 	aside := target + ".old"
-	install.SetRename(t, func(from, to string) error {
+	selfinstall.SetRename(t, func(from, to string) error {
 		switch {
 		case from == target:
 			return os.Rename(from, to)
@@ -430,7 +430,7 @@ func TestSelfInstall_SaysWhereThePreviousBinaryIsWhenPuttingItBackFails(t *testi
 		}
 	})
 
-	_, err := install.SelfInstall(writeBinary(t, "loadline v2"), dataDir)
+	_, err := selfinstall.Install(writeBinary(t, "loadline v2"), dataDir)
 
 	if !errors.Is(err, windows.ERROR_DISK_FULL) || !errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
 		t.Errorf("err = %v, want both the failed install and the failed rollback", err)
@@ -452,7 +452,7 @@ func TestRemoveAside_KeepsABinaryThatIsRunning(t *testing.T) {
 	running := runningCopy(t, target+".old")
 	filetest.Write(t, target+".old-1", []byte("a binary nothing runs"))
 
-	removed, err := install.RemoveAside(dataDir)
+	removed, err := selfinstall.RemoveAside(dataDir)
 
 	if err != nil || !slices.Equal(removed, []string{target + ".old-1"}) {
 		t.Errorf("RemoveAside = %q, %v; want only %s.old-1 and no error for the binary that runs", removed, err, target)
@@ -478,11 +478,11 @@ func TestRemoveAside_LeavesAHeldBinaryForLater(t *testing.T) {
 				t.Fatal(err)
 			}
 			filetest.Write(t, target+".old", []byte("a held binary"))
-			install.SetRemove(t, func(path string) error {
+			selfinstall.SetRemove(t, func(path string) error {
 				return &fs.PathError{Op: "remove", Path: path, Err: errno}
 			})
 
-			removed, err := install.RemoveAside(dataDir)
+			removed, err := selfinstall.RemoveAside(dataDir)
 
 			if err != nil || len(removed) != 0 {
 				t.Errorf("RemoveAside = %q, %v; want nothing removed and no error", removed, err)

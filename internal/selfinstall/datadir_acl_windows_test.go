@@ -1,4 +1,4 @@
-package install_test
+package selfinstall_test
 
 // Under LOADLINE_HOME on a drive other than the profile's, such as D:\, whose
 // default access list lets every signed-in user modify what is created below
@@ -14,7 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/token"
 )
 
@@ -64,7 +64,7 @@ func TestSelfInstall_TheBinaryIsWritableOnlyByTheUser(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	exe, err := install.SelfInstall(src, dir)
+	exe, err := selfinstall.Install(src, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestSelfInstall_AnUpgradeMakesAnOlderBinDirPrivate(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := install.SelfInstall(src, dir); err != nil {
+	if _, err := selfinstall.Install(src, dir); err != nil {
 		t.Fatal(err)
 	}
 

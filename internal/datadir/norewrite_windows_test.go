@@ -18,10 +18,10 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/logfile"
 	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/spool"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/token"
@@ -42,7 +42,7 @@ func usedHome(t *testing.T) (home, top string) {
 		if err := os.WriteFile(src, []byte(binary), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := install.SelfInstall(src, home); err != nil {
+		if _, err := selfinstall.Install(src, home); err != nil {
 			t.Fatalf("install %s: %v", binary, err)
 		}
 	}

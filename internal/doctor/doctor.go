@@ -28,6 +28,7 @@ import (
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/pathkey"
 	"github.com/dsj7419/loadline/internal/rootcause"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -534,7 +535,7 @@ func checkBinary(d Deps) Check {
 		return Check{Name: name, Status: Fail, Detail: err.Error()}
 	case !info.Mode().IsRegular():
 		return Check{Name: name, Status: Fail, Detail: path + " is not a file; " + installHint}
-	case !install.Executable(info.Mode()):
+	case !selfinstall.Executable(info.Mode()):
 		return Check{Name: name, Status: Fail, Detail: path + " is not executable; " + installHint}
 	}
 	switch another, err := d.ReplacesBinary(); {

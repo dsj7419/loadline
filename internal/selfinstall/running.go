@@ -1,4 +1,4 @@
-package install
+package selfinstall
 
 import (
 	"fmt"
@@ -53,5 +53,5 @@ func planRunning(dataDir string) (Pending, error) {
 	if err != nil {
 		return Nothing, fmt.Errorf("find the running binary: %w", err)
 	}
-	return PlanSelfInstall(src, dataDir)
+	return Plan(src, dataDir)
 }

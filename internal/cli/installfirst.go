@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/dsj7419/loadline/internal/config"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/store"
 )
 
@@ -20,10 +20,10 @@ import (
 func mayStartServer(ctx context.Context, paths config.Paths) error {
 	// Nearly every server is the installed program, started by a hook, so that
 	// is asked first, and the comparison, which reads both programs, last.
-	if install.RunsInstalled(paths.DataDir) || store.SchemaStays(ctx, paths.DBFile) {
+	if selfinstall.RunsInstalled(paths.DataDir) || store.SchemaStays(ctx, paths.DBFile) {
 		return nil
 	}
-	another, err := install.AnotherInstalled(paths.DataDir)
+	another, err := selfinstall.AnotherInstalled(paths.DataDir)
 	if err != nil {
 		return fmt.Errorf("the installed Loadline cannot be compared with this one, "+
 			"and may not be able to read the history that this one writes: %w", err)
