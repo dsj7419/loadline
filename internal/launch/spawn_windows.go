@@ -18,7 +18,7 @@ func serverAttr() *syscall.SysProcAttr {
 	}
 }
 
-// browserAttr starts a browser as it is: a windowed program uses no console,
+// windowedAttr starts a browser as it is: a windowed program uses no console,
 // and one told to start hidden keeps its first window hidden, as does the
 // URL handler, which passes that on to the browser it starts.
-func browserAttr() *syscall.SysProcAttr { return nil }
+func windowedAttr() *syscall.SysProcAttr { return nil }

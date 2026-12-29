@@ -10,7 +10,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/dsj7419/loadline/internal/exetest"
-	"github.com/dsj7419/loadline/internal/launch"
 )
 
 // wantServerHidden: Unix has no window to hide.
@@ -26,10 +25,10 @@ func inspect(r *helperReport) {
 // the process that started it waits for it, and the server that opened it
 // may run for hours. A zombie still answers signal 0, so only a reaped
 // browser is gone to it.
-func TestOpenBrowser_LeavesNoZombie(t *testing.T) {
+func TestStartWindowed_LeavesNoZombie(t *testing.T) {
 	c := expectChild(t, false)
-	if err := c.openBrowser(dashboardURL, launch.Browser{Pref: exetest.Path(t)}); err != nil {
-		t.Fatalf("OpenBrowser: %v", err)
+	if err := c.startWindowed(exetest.Path(t)); err != nil {
+		t.Fatalf("StartWindowed: %v", err)
 	}
 	report := c.read(t)
 	c.waitExit(t)

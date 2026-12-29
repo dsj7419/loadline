@@ -159,7 +159,7 @@ func TestOpen_RefusesAnUnknownBrowser(t *testing.T) {
 // race-enabled binary on a loaded machine does, so a test's end waits on
 // reaped rather than on the browser saying so. That holds only if reaped is
 // closed once the reaper has waited for the browser, and never before.
-func TestOpenBrowser_ClosesReapedOnlyOnceTheBrowserHasExited(t *testing.T) {
+func TestStartWindowed_ClosesReapedOnlyOnceTheBrowserHasExited(t *testing.T) {
 	// Registered first, so that it runs last, once the child's own cleanup
 	// has waited on reaped. This browser lingers past goleak's retries, so a
 	// reaper still waiting for it is found.
@@ -167,8 +167,8 @@ func TestOpenBrowser_ClosesReapedOnlyOnceTheBrowserHasExited(t *testing.T) {
 	c := expectChild(t, false)
 	t.Setenv(lingerEnv, "1")
 
-	if err := c.openBrowser(dashboardURL, launch.Browser{Pref: exetest.Path(t)}); err != nil {
-		t.Fatalf("OpenBrowser: %v", err)
+	if err := c.startWindowed(exetest.Path(t)); err != nil {
+		t.Fatalf("StartWindowed: %v", err)
 	}
 
 	c.read(t)

@@ -16,10 +16,10 @@ func TestServerCommand_LeadsASessionOfItsOwn(t *testing.T) {
 	assertNullStreamsInHome(t, cmd)
 }
 
-func TestBrowserCommand_LeadsASessionOfItsOwn(t *testing.T) {
-	cmd, err := browserCommand("xdg-open", "http://127.0.0.1:8289/")
+func TestWindowedCommand_LeadsASessionOfItsOwn(t *testing.T) {
+	cmd, err := windowedCommand("xdg-open", "http://127.0.0.1:8289/")
 	if err != nil {
-		t.Fatalf("browserCommand: %v", err)
+		t.Fatalf("windowedCommand: %v", err)
 	}
 
 	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setsid {
