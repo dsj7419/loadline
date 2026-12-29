@@ -1,4 +1,6 @@
-package forward
+// Package spool keeps the events that the server did not take until it takes
+// them.
+package spool
 
 import (
 	"cmp"
@@ -57,11 +59,11 @@ var (
 	testHookBeforePublish func()
 )
 
-// Spool keeps the hook events the server did not take, one file per event,
+// Queue keeps the hook events the server did not take, one file per event,
 // until a drain delivers them. Every hook is its own process, so several may
 // put to one spool at once, and a drain may run meanwhile: a file appears
 // whole under its final name or not at all.
-type Spool struct {
+type Queue struct {
 	Dir string
 	// MaxFiles caps the events kept; a put beyond it deletes the oldest.
 	// Zero means DefaultMaxFiles.
@@ -79,7 +81,7 @@ type spooled struct {
 // Put stores env, then deletes the oldest events while the spool holds more
 // than MaxFiles. An error means env was not stored; trimming is best effort,
 // since another process may be deleting or reading the same files.
-func (s Spool) Put(env protocol.Envelope) error {
+func (s Queue) Put(env protocol.Envelope) error {
 	if err := env.Validate(); err != nil {
 		return fmt.Errorf("spool event: %w", err)
 	}
@@ -137,7 +139,7 @@ func writeFile(dir, name string, data []byte) error {
 // that puts left behind. A file it cannot delete was taken by a drain or
 // another trim, or is open in another process, which Windows refuses to
 // delete; the next put tries again.
-func (s Spool) trim() {
+func (s Queue) trim() {
 	files, orphans, err := s.scan()
 	if err != nil {
 		return
@@ -159,7 +161,7 @@ func (s Spool) trim() {
 // is moved to the bad directory, out of the way, and the drain goes on.
 // Drain also deletes the temporary files that puts left behind. It returns
 // how many events fn took.
-func (s Spool) Drain(fn func(protocol.Envelope) error) (int, error) {
+func (s Queue) Drain(fn func(protocol.Envelope) error) (int, error) {
 	files, orphans, err := s.scan()
 	if err != nil {
 		return 0, err
@@ -207,7 +209,7 @@ func (s Spool) Drain(fn func(protocol.Envelope) error) (int, error) {
 // event and publishing it leaves one, as Claude Code does to the hooks still
 // running when a `claude -p` session ends. Other files, such as a put's
 // temporary file while the put runs and the bad directory, are neither.
-func (s Spool) scan() (files []spooled, orphans []string, err error) {
+func (s Queue) scan() (files []spooled, orphans []string, err error) {
 	if err := datadir.CheckLink(s.Dir); err != nil {
 		return nil, nil, err
 	}
@@ -250,7 +252,7 @@ func isOrphan(entry fs.DirEntry) bool {
 
 // remove deletes the named files, as far as it can: one that another process
 // holds open, or that a drain or a trim took first, is left to the next try.
-func (s Spool) remove(names []string) {
+func (s Queue) remove(names []string) {
 	for _, name := range names {
 		_ = os.Remove(filepath.Join(s.Dir, name))
 	}
@@ -308,7 +310,7 @@ func readEnvelope(path string) (protocol.Envelope, error) {
 }
 
 // quarantine moves a spool file into the bad directory.
-func (s Spool) quarantine(name string) error {
+func (s Queue) quarantine(name string) error {
 	bad := filepath.Join(s.Dir, badDirName)
 	if err := fsperm.MkdirAll(bad); err != nil {
 		return fmt.Errorf("create %s directory: %w", badDirName, err)

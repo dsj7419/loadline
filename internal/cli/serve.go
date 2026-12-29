@@ -34,6 +34,7 @@ import (
 	"github.com/dsj7419/loadline/internal/server"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/spool"
 	"github.com/dsj7419/loadline/internal/timer"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
@@ -415,7 +416,7 @@ type instance struct {
 
 	tracker *tracker.Tracker
 	srv     *server.Server
-	spool   forward.Spool
+	spool   spool.Queue
 	// configured holds the config dirs of the accounts the config names.
 	// configured, dropped, poller and prober are nil in demo mode.
 	configured []domain.ConfigDir
@@ -446,7 +447,7 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, project
 		failures:  newFailureLog(log, clock),
 		opener:    newDashboardOpener(o, cfg),
 		stopAsked: make(chan struct{}),
-		spool:     forward.Spool{Dir: o.Paths.SpoolDir, MaxFiles: forward.DefaultMaxFiles},
+		spool:     spool.Queue{Dir: o.Paths.SpoolDir, MaxFiles: spool.DefaultMaxFiles},
 	}
 
 	trackerCfg := tracker.Config{
@@ -742,7 +743,7 @@ func (s *instance) drain(ctx context.Context) int {
 		}
 		if err := s.srv.ApplySpooledHook(env); err != nil {
 			undeliverable++
-			return fmt.Errorf("%w: %w", forward.ErrUndeliverable, err)
+			return fmt.Errorf("%w: %w", spool.ErrUndeliverable, err)
 		}
 		return nil
 	})

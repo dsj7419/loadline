@@ -16,10 +16,10 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/datadir"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/spool"
 )
 
 func hookEvent(t *testing.T) protocol.Envelope {
@@ -116,7 +116,7 @@ func TestSecure_TakesOffACreatorGroupEntryOnTheSpool(t *testing.T) {
 
 	var event string
 	asMemberOfUsers(t, func() {
-		if err := (forward.Spool{Dir: spoolDir}).Put(hookEvent(t)); err != nil {
+		if err := (spool.Queue{Dir: spoolDir}).Put(hookEvent(t)); err != nil {
 			t.Fatalf("Put: %v", err)
 		}
 		events, err := filepath.Glob(filepath.Join(spoolDir, "1700000000*.json"))
@@ -181,7 +181,7 @@ func TestSecure_TakesOffADenyEntryThatLocksTheUserOut(t *testing.T) {
 	t.Cleanup(func() {
 		fspermtest.SetAccessList(t, spoolDir, "D:P(A;OICI;FA;;;"+user+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
 	})
-	if err := (forward.Spool{Dir: spoolDir}).Put(hookEvent(t)); err == nil {
+	if err := (spool.Queue{Dir: spoolDir}).Put(hookEvent(t)); err == nil {
 		t.Fatal("the deny entry did not keep a put out; the test proves nothing")
 	}
 
@@ -189,7 +189,7 @@ func TestSecure_TakesOffADenyEntryThatLocksTheUserOut(t *testing.T) {
 		t.Fatalf("Secure: %v", err)
 	}
 
-	if err := (forward.Spool{Dir: spoolDir}).Put(hookEvent(t)); err != nil {
+	if err := (spool.Queue{Dir: spoolDir}).Put(hookEvent(t)); err != nil {
 		t.Errorf("after Secure, a hook still cannot spool an event: %v\n%s is %s", err, spoolDir, fspermtest.AccessList(t, spoolDir))
 	}
 }
@@ -257,7 +257,7 @@ func TestSecure_RestoresWhatTheDataDirectoryPassesDown(t *testing.T) {
 		true:  "(A;OICIID;FA;;;" + user + ")(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)",
 	}
 	read := func(path string) error { _, err := os.ReadFile(path); return err }
-	putEvent := func(path string) error { return forward.Spool{Dir: path}.Put(hookEvent(t)) }
+	putEvent := func(path string) error { return spool.Queue{Dir: path}.Put(hookEvent(t)) }
 	for name, tt := range map[string]struct {
 		path, list string
 		folder     bool
@@ -372,7 +372,7 @@ func TestSecure_PutsBackAListThatHoldsOneTrusteeTwice(t *testing.T) {
 		return fspermtest.AllowEntry(t, sid, flags, fspermtest.FullControl, padding)
 	}
 	read := func(path string) error { _, err := os.ReadFile(path); return err }
-	putEvent := func(path string) error { return forward.Spool{Dir: path}.Put(hookEvent(t)) }
+	putEvent := func(path string) error { return spool.Queue{Dir: path}.Put(hookEvent(t)) }
 	for name, tt := range map[string]struct {
 		path    string
 		flags   byte
@@ -432,7 +432,7 @@ func TestSecure_TakesACopyOfThePrivateListOnAFolderForLoadlinesOwn(t *testing.T)
 	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
-	if err := (forward.Spool{Dir: spoolDir}).Put(hookEvent(t)); err != nil {
+	if err := (spool.Queue{Dir: spoolDir}).Put(hookEvent(t)); err != nil {
 		t.Fatal(err)
 	}
 

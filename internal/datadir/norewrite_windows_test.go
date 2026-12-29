@@ -16,13 +16,13 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/datadir"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/logfile"
 	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/spool"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/token"
 )
@@ -46,7 +46,7 @@ func usedHome(t *testing.T) (home, top string) {
 			t.Fatalf("install %s: %v", binary, err)
 		}
 	}
-	queue := forward.Spool{Dir: filepath.Join(home, "spool")}
+	queue := spool.Queue{Dir: filepath.Join(home, "spool")}
 	for i := range 3 {
 		event := hookEvent(t)
 		event.At = time.Unix(1_700_000_000, int64(i))

@@ -14,9 +14,9 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/spool"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
@@ -92,7 +92,7 @@ func TestTracked_EventTimeOutsideTheCalendarIsRefusedAndTheStateStillServes(t *t
 // to the envelope's checks, and the state still serves.
 func TestTracked_SpooledEventTimeOutsideTheCalendarIsSetAside(t *testing.T) {
 	srv, _ := trackedServer(t, fixedClock(t0))
-	queue := forward.Spool{Dir: filepath.Join(t.TempDir(), "spool")}
+	queue := spool.Queue{Dir: filepath.Join(t.TempDir(), "spool")}
 	if err := os.MkdirAll(queue.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestTracked_SpooledEventTimeOutsideTheCalendarIsSetAside(t *testing.T) {
 
 	drained, err := queue.Drain(func(env protocol.Envelope) error {
 		if err := srv.ApplySpooledHook(env); err != nil {
-			return fmt.Errorf("%w: %w", forward.ErrUndeliverable, err)
+			return fmt.Errorf("%w: %w", spool.ErrUndeliverable, err)
 		}
 		return nil
 	})

@@ -61,7 +61,7 @@ func (rec *recorder) seen() []received {
 func TestClient_SendPostsTheEnvelopeWithTheToken(t *testing.T) {
 	rec := &recorder{status: http.StatusOK}
 	client := forward.Client{BaseURL: startServer(t, rec), Token: testToken}
-	env := envelopeAt(1, t0)
+	env := hookEnvelope()
 
 	if err := client.Send(t.Context(), wire.HookPath, env); err != nil {
 		t.Fatalf("Send: %v", err)
@@ -99,7 +99,7 @@ func TestClient_SendIsAcceptedByTheServer(t *testing.T) {
 	ts.Start()
 	client := forward.Client{BaseURL: wire.BaseURL(port), Token: testToken}
 
-	if err := client.Send(t.Context(), wire.HookPath, envelopeAt(1, t0)); err != nil {
+	if err := client.Send(t.Context(), wire.HookPath, hookEnvelope()); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
 
@@ -123,7 +123,7 @@ func TestClient_SendFailsUnlessTheServerTakesTheEvent(t *testing.T) {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			client := forward.Client{BaseURL: startServer(t, &recorder{status: status}), Token: testToken}
 
-			err := client.Send(t.Context(), wire.HookPath, envelopeAt(1, t0))
+			err := client.Send(t.Context(), wire.HookPath, hookEnvelope())
 
 			if err == nil {
 				t.Fatalf("Send succeeded on status %d, want an error", status)
@@ -139,7 +139,7 @@ func TestClient_SendAcceptsAny2xx(t *testing.T) {
 	for _, status := range []int{http.StatusOK, http.StatusAccepted, http.StatusNoContent} {
 		client := forward.Client{BaseURL: startServer(t, &recorder{status: status}), Token: testToken}
 
-		if err := client.Send(t.Context(), wire.HookPath, envelopeAt(1, t0)); err != nil {
+		if err := client.Send(t.Context(), wire.HookPath, hookEnvelope()); err != nil {
 			t.Errorf("Send on status %d: %v, want nil", status, err)
 		}
 	}
@@ -150,7 +150,7 @@ func TestClient_SendFailsWhenNothingListens(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
 
-	if err := client.Send(ctx, wire.HookPath, envelopeAt(1, t0)); err == nil {
+	if err := client.Send(ctx, wire.HookPath, hookEnvelope()); err == nil {
 		t.Fatal("Send succeeded with no server, want an error")
 	}
 }
@@ -198,7 +198,7 @@ func TestClient_SendPostsWithTheContextsDeadline(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 400*time.Millisecond)
 		defer cancel()
 
-		if err := client.Send(ctx, wire.HookPath, envelopeAt(1, t0)); err == nil {
+		if err := client.Send(ctx, wire.HookPath, hookEnvelope()); err == nil {
 			t.Error("Send = nil with nothing sent, want an error")
 		}
 
@@ -218,7 +218,7 @@ func TestClient_SendStopsAtTheDeadline(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), deadline)
 	defer cancel()
 
-	err := client.Send(ctx, wire.HookPath, envelopeAt(1, t0))
+	err := client.Send(ctx, wire.HookPath, hookEnvelope())
 
 	deadlinetest.AssertGaveUpAt(t, "Send", time.Since(start), deadline)
 	if err == nil {
@@ -235,7 +235,7 @@ func TestClient_SendDoesNotFollowRedirects(t *testing.T) {
 	})
 	client := forward.Client{BaseURL: startServer(t, redirect), Token: testToken}
 
-	err := client.Send(t.Context(), wire.HookPath, envelopeAt(1, t0))
+	err := client.Send(t.Context(), wire.HookPath, hookEnvelope())
 
 	if err == nil {
 		t.Error("Send succeeded through a redirect, want an error")
@@ -261,7 +261,7 @@ func TestClient_SendReadsLittleOfTheAnswer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 
-	if err := client.Send(ctx, wire.HookPath, envelopeAt(1, t0)); err != nil {
+	if err := client.Send(ctx, wire.HookPath, hookEnvelope()); err != nil {
 		t.Errorf("Send: %v, want nil without reading the whole answer", err)
 	}
 }
@@ -569,7 +569,7 @@ func TestClient_NamesARefusalByItsCodeAlone(t *testing.T) {
 			client := forward.Client{BaseURL: startStatusLineServer(t, tc.statusLine), Token: testToken}
 
 			_, err := client.Post(t.Context(), "/api/stop", 1<<10)
-			sendErr := client.Send(t.Context(), wire.HookPath, envelopeAt(1, t0))
+			sendErr := client.Send(t.Context(), wire.HookPath, hookEnvelope())
 
 			if want := "post /api/stop: the server answered " + tc.want; err == nil || err.Error() != want {
 				t.Errorf("Post = %v, want %q", err, want)

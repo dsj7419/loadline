@@ -1,4 +1,4 @@
-package forward_test
+package spool_test
 
 import (
 	"encoding/json"
@@ -16,18 +16,18 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/spool"
 )
 
 var spoolName = regexp.MustCompile(`^[0-9]+-[0-9a-f]{8}\.json$`)
 
-func newSpool(t *testing.T, maxFiles int) forward.Spool {
+func newSpool(t *testing.T, maxFiles int) spool.Queue {
 	t.Helper()
-	return forward.Spool{Dir: filepath.Join(t.TempDir(), "spool"), MaxFiles: maxFiles}
+	return spool.Queue{Dir: filepath.Join(t.TempDir(), "spool"), MaxFiles: maxFiles}
 }
 
-func put(t *testing.T, s forward.Spool, env protocol.Envelope) {
+func put(t *testing.T, s spool.Queue, env protocol.Envelope) {
 	t.Helper()
 	if err := s.Put(env); err != nil {
 		t.Fatalf("Put(%s): %v", env.ID, err)
@@ -54,7 +54,7 @@ func names(t *testing.T, dir string) []string {
 }
 
 // drainIDs drains s and returns the IDs delivered, in order.
-func drainIDs(t *testing.T, s forward.Spool) []string {
+func drainIDs(t *testing.T, s spool.Queue) []string {
 	t.Helper()
 	var ids []string
 	n, err := s.Drain(func(env protocol.Envelope) error {
@@ -154,7 +154,7 @@ func TestSpool_PutFailsWhenTheDirectoryCannotBeMade(t *testing.T) {
 	if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
 		t.Fatalf("write blocker: %v", err)
 	}
-	s := forward.Spool{Dir: filepath.Join(blocker, "spool")}
+	s := spool.Queue{Dir: filepath.Join(blocker, "spool")}
 
 	if err := s.Put(envelopeAt(1, t0)); err == nil {
 		t.Error("Put succeeded under a regular file, want an error")
@@ -180,8 +180,8 @@ func TestSpool_DrainOldestFirstAndCap(t *testing.T) {
 }
 
 func TestSpool_DefaultCapIs5000(t *testing.T) {
-	if forward.DefaultMaxFiles != 5000 {
-		t.Errorf("DefaultMaxFiles = %d, want 5000", forward.DefaultMaxFiles)
+	if spool.DefaultMaxFiles != 5000 {
+		t.Errorf("DefaultMaxFiles = %d, want 5000", spool.DefaultMaxFiles)
 	}
 }
 
@@ -257,7 +257,7 @@ func TestSpool_EventFnCanNeverTakeIsMovedToBad(t *testing.T) {
 
 	n, err := s.Drain(func(env protocol.Envelope) error {
 		if env.ID == id(2) {
-			return fmt.Errorf("payload has no session: %w", forward.ErrUndeliverable)
+			return fmt.Errorf("payload has no session: %w", spool.ErrUndeliverable)
 		}
 		delivered = append(delivered, env.ID)
 		return nil
@@ -305,7 +305,7 @@ func TestSpool_DrainIgnoresOtherFiles(t *testing.T) {
 
 // writeTemp leaves a put's temporary file in s, last written age ago, as a
 // hook killed between writing its event and publishing it does.
-func writeTemp(t *testing.T, s forward.Spool, name string, age time.Duration) {
+func writeTemp(t *testing.T, s spool.Queue, name string, age time.Duration) {
 	t.Helper()
 	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -327,13 +327,13 @@ func writeTemp(t *testing.T, s forward.Spool, name string, age time.Duration) {
 func TestSpool_OrphanedTemporaryFilesOverAnHourOldAreRemoved(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		sweep func(*testing.T, forward.Spool)
+		sweep func(*testing.T, spool.Queue)
 	}{
-		{"by a put", func(t *testing.T, s forward.Spool) {
+		{"by a put", func(t *testing.T, s spool.Queue) {
 			t.Helper()
 			put(t, s, envelopeAt(2, t0.Add(time.Second)))
 		}},
-		{"by a drain", func(t *testing.T, s forward.Spool) {
+		{"by a drain", func(t *testing.T, s spool.Queue) {
 			t.Helper()
 			drainIDs(t, s)
 		}},
