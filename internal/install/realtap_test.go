@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
-	"github.com/dsj7419/loadline/internal/install"
 )
 
 // nonReaders are status-line commands that never read their input, so the
@@ -42,7 +42,7 @@ func TestBashForm_RealTapBeforeOriginalsThatNeverRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	o := options(install.ShellBash)
+	o := options(claudeshell.Bash)
 	o.Exe = filepath.ToSlash(exe)
 	// The tap sends nothing of an input without a session, so it needs no
 	// server, and it must write nothing to the home it is given. Its config

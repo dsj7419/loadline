@@ -1,4 +1,4 @@
-package install_test
+package claudeshell_test
 
 import (
 	"runtime"
@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/claudeshell"
 )
 
 func TestDetectShell(t *testing.T) {
@@ -21,73 +21,73 @@ func TestDetectShell(t *testing.T) {
 		goos  string
 		env   map[string]string
 		files []string
-		want  install.Shell
+		want  claudeshell.Shell
 	}{
-		{name: "linux", goos: "linux", want: install.ShellBash},
-		{name: "macOS", goos: "darwin", want: install.ShellBash},
-		{name: "linux ignores Windows settings", goos: "linux", env: windowsEnv, want: install.ShellBash},
-		{name: "windows without Git", goos: "windows", env: windowsEnv, want: install.ShellPowerShell},
+		{name: "linux", goos: "linux", want: claudeshell.Bash},
+		{name: "macOS", goos: "darwin", want: claudeshell.Bash},
+		{name: "linux ignores Windows settings", goos: "linux", env: windowsEnv, want: claudeshell.Bash},
+		{name: "windows without Git", goos: "windows", env: windowsEnv, want: claudeshell.PowerShell},
 		{
 			name:  "windows with CLAUDE_CODE_GIT_BASH_PATH",
 			goos:  "windows",
 			env:   map[string]string{"CLAUDE_CODE_GIT_BASH_PATH": `E:\git\bin\bash.exe`},
 			files: []string{`E:\git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows with CLAUDE_CODE_GIT_BASH_PATH naming sh in any case",
 			goos:  "windows",
 			env:   map[string]string{"CLAUDE_CODE_GIT_BASH_PATH": `E:/git/bin/SH.EXE`},
 			files: []string{`E:/git/bin/SH.EXE`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows with CLAUDE_CODE_GIT_BASH_PATH naming bash without .exe",
 			goos:  "windows",
 			env:   map[string]string{"CLAUDE_CODE_GIT_BASH_PATH": `E:\msys\usr\bin\bash`},
 			files: []string{`E:\msys\usr\bin\bash`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name: "windows with CLAUDE_CODE_GIT_BASH_PATH naming a missing file",
 			goos: "windows",
 			env:  map[string]string{"CLAUDE_CODE_GIT_BASH_PATH": `E:\git\bin\bash.exe`},
-			want: install.ShellPowerShell,
+			want: claudeshell.PowerShell,
 		},
 		{
 			name:  "windows with CLAUDE_CODE_GIT_BASH_PATH naming another shell",
 			goos:  "windows",
 			env:   map[string]string{"CLAUDE_CODE_GIT_BASH_PATH": `E:\tools\zsh.exe`},
 			files: []string{`E:\tools\zsh.exe`},
-			want:  install.ShellPowerShell,
+			want:  claudeshell.PowerShell,
 		},
 		{
 			name:  "windows with an invalid CLAUDE_CODE_GIT_BASH_PATH but Git installed",
 			goos:  "windows",
 			env:   map[string]string{"CLAUDE_CODE_GIT_BASH_PATH": `E:\nowhere\bash.exe`, "ProgramFiles": `C:\Program Files`},
 			files: []string{`C:\Program Files\Git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows with Git in Program Files",
 			goos:  "windows",
 			env:   windowsEnv,
 			files: []string{`C:\Program Files\Git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows with 32-bit Git",
 			goos:  "windows",
 			env:   windowsEnv,
 			files: []string{`C:\Program Files (x86)\Git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows with Git in Program Files, whatever ProgramFiles says",
 			goos:  "windows",
 			env:   map[string]string{"ProgramFiles": `D:\Program Files`, "ProgramFiles(x86)": `D:\Program Files (x86)`},
 			files: []string{`C:\Program Files\Git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			// Claude Code looks only at the literal C:\Program Files\Git and
@@ -97,7 +97,7 @@ func TestDetectShell(t *testing.T) {
 			goos:  "windows",
 			env:   map[string]string{"ProgramFiles": `D:\Program Files`},
 			files: []string{`D:\Program Files\Git\bin\bash.exe`},
-			want:  install.ShellPowerShell,
+			want:  claudeshell.PowerShell,
 		},
 		{
 			// Claude Code looks only at the literal C:\Program Files\Git and
@@ -107,21 +107,21 @@ func TestDetectShell(t *testing.T) {
 			goos:  "windows",
 			env:   windowsEnv,
 			files: []string{`C:\Users\example\AppData\Local\Programs\Git\bin\bash.exe`},
-			want:  install.ShellPowerShell,
+			want:  claudeshell.PowerShell,
 		},
 		{
 			name:  "windows with Git on PATH",
 			goos:  "windows",
 			env:   windowsEnv,
 			files: []string{`D:\Tools\Git\cmd\git.exe`, `D:\Tools\Git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows with git on PATH but no bash beside it",
 			goos:  "windows",
 			env:   windowsEnv,
 			files: []string{`D:\Tools\Git\cmd\git.exe`},
-			want:  install.ShellPowerShell,
+			want:  claudeshell.PowerShell,
 		},
 		{
 			name: "windows where only the first git on PATH counts",
@@ -131,7 +131,7 @@ func TestDetectShell(t *testing.T) {
 				`D:\Tools\Git\cmd\git.exe`,
 				`E:\Git\cmd\git.exe`, `E:\Git\bin\bash.exe`,
 			},
-			want: install.ShellPowerShell,
+			want: claudeshell.PowerShell,
 		},
 		{
 			name: "windows skips a root-relative PATH entry for the next git, with bash beside it",
@@ -141,7 +141,7 @@ func TestDetectShell(t *testing.T) {
 				`\cmd\git.exe`, `\bin\bash.exe`,
 				`D:\Tools\Git\cmd\git.exe`, `D:\Tools\Git\bin\bash.exe`,
 			},
-			want: install.ShellBash,
+			want: claudeshell.Bash,
 		},
 		{
 			name: "windows skips a root-relative PATH entry for the next git, without bash beside it",
@@ -151,14 +151,14 @@ func TestDetectShell(t *testing.T) {
 				`\cmd\git.exe`, `\bin\bash.exe`,
 				`D:\Tools\Git\cmd\git.exe`,
 			},
-			want: install.ShellPowerShell,
+			want: claudeshell.PowerShell,
 		},
 		{
 			name:  "windows skips a deeper root-relative PATH entry",
 			goos:  "windows",
 			env:   map[string]string{"PATH": `\Tools\Git\cmd`},
 			files: []string{`\Tools\Git\cmd\git.exe`, `\Tools\Git\bin\bash.exe`},
-			want:  install.ShellPowerShell,
+			want:  claudeshell.PowerShell,
 		},
 		{
 			// Git is there when the entry is read from the root of the
@@ -170,7 +170,7 @@ func TestDetectShell(t *testing.T) {
 				`Tools\Git\cmd\git.exe`, `Tools\Git\bin\bash.exe`,
 				`\Tools\Git\cmd\git.exe`, `\Tools\Git\bin\bash.exe`,
 			},
-			want: install.ShellPowerShell,
+			want: claudeshell.PowerShell,
 		},
 		{
 			// Git is there when the root is the folder current on D:, and
@@ -182,21 +182,21 @@ func TestDetectShell(t *testing.T) {
 				`D:Tools\Git\cmd\git.exe`, `D:Tools\Git\bin\bash.exe`,
 				`D:\Tools\Git\cmd\git.exe`, `D:\Tools\Git\bin\bash.exe`,
 			},
-			want: install.ShellPowerShell,
+			want: claudeshell.PowerShell,
 		},
 		{
 			name:  "windows with git at the root of a drive on PATH",
 			goos:  "windows",
 			env:   map[string]string{"PATH": `E:\`},
 			files: []string{`E:\git.exe`, `E:\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows with Git on a share on PATH",
 			goos:  "windows",
 			env:   map[string]string{"PATH": `\\host\share\Git\cmd\`},
 			files: []string{`\\host\share\Git\cmd\git.exe`, `\\host\share\Git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		// Windows takes a drive letter in either case, from a to z.
 		{
@@ -204,49 +204,49 @@ func TestDetectShell(t *testing.T) {
 			goos:  "windows",
 			env:   map[string]string{"PATH": `a:\Git\cmd`},
 			files: []string{`a:\Git\cmd\git.exe`, `a:\Git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows with Git on PATH on drive z:",
 			goos:  "windows",
 			env:   map[string]string{"PATH": `z:\Git\cmd`},
 			files: []string{`z:\Git\cmd\git.exe`, `z:\Git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows with Git on PATH on drive A:",
 			goos:  "windows",
 			env:   map[string]string{"PATH": `A:\Git\cmd`},
 			files: []string{`A:\Git\cmd\git.exe`, `A:\Git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows with Git on PATH on drive Z:",
 			goos:  "windows",
 			env:   map[string]string{"PATH": `Z:\Git\cmd`},
 			files: []string{`Z:\Git\cmd\git.exe`, `Z:\Git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows with Git on PATH under a path with the long-path prefix",
 			goos:  "windows",
 			env:   map[string]string{"PATH": `\\?\C:\Tools\Git\cmd`},
 			files: []string{`\\?\C:\Tools\Git\cmd\git.exe`, `\\?\C:\Tools\Git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows resolves dots in a PATH entry as Windows does",
 			goos:  "windows",
 			env:   map[string]string{"PATH": `D:/Tools/Git/mingw64/../cmd/.`},
 			files: []string{`D:\Tools\Git\cmd\git.exe`, `D:\Tools\Git\bin\bash.exe`},
-			want:  install.ShellBash,
+			want:  claudeshell.Bash,
 		},
 		{
 			name:  "windows with bash only somewhere unknown",
 			goos:  "windows",
 			env:   windowsEnv,
 			files: []string{`C:\msys64\usr\bin\bash.exe`},
-			want:  install.ShellPowerShell,
+			want:  claudeshell.PowerShell,
 		},
 		{
 			// Outside an MSYS shell, Git's own folders on PATH are where
@@ -258,7 +258,7 @@ func TestDetectShell(t *testing.T) {
 				`D:\Git\mingw64\bin\git.exe`, `D:\Git\usr\bin\msys-2.0.dll`,
 				`D:\Git\cmd\git.exe`, `D:\Git\bin\bash.exe`,
 			},
-			want: install.ShellPowerShell,
+			want: claudeshell.PowerShell,
 		},
 	}
 	for _, tt := range tests {
@@ -273,7 +273,7 @@ func TestDetectShell(t *testing.T) {
 				return false
 			}
 
-			if got := install.DetectShellOn(tt.goos, getenv, exists); got != tt.want {
+			if got := claudeshell.DetectOn(tt.goos, getenv, exists); got != tt.want {
 				t.Errorf("detectShell = %d, want %d", got, tt.want)
 			}
 		})
@@ -368,63 +368,63 @@ func TestDetectShell_TheTerminalInstallRunsInDoesNotChangeTheShell(t *testing.T)
 		// started from an MSYS shell.
 		windowsPath string
 		msys        map[string]string
-		want        install.Shell
+		want        claudeshell.Shell
 	}{
 		{
 			name:        "Git installed for the user, with its cmd folder later on PATH",
 			files:       gitForWindows(userGit),
 			windowsPath: userGitPath,
 			msys:        inGitBash(userGit, userGitPath),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "Git installed for the user, with its Unix tools on PATH as well",
 			files:       gitForWindows(userGit),
 			windowsPath: userGitPath + `;` + userGit + `\mingw64\bin;` + userGit + `\usr\bin`,
 			msys:        inGitBash(userGit, userGitPath+`;`+userGit+`\mingw64\bin;`+userGit+`\usr\bin`),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "a portable Git on another drive, with its bin folder on PATH",
 			files:       gitForWindows(`D:\PortableGit`),
 			windowsPath: windowsPath + `;D:\PortableGit\bin`,
 			msys:        inGitBash(`D:\PortableGit`, windowsPath+`;D:\PortableGit\bin`),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "Git installed for the user, not on PATH",
 			files:       gitForWindows(userGit),
 			windowsPath: windowsPath,
 			msys:        inGitBash(userGit, windowsPath),
-			want:        install.ShellPowerShell,
+			want:        claudeshell.PowerShell,
 		},
 		{
 			name:        "Git Bash without EXEPATH",
 			files:       gitForWindows(userGit),
 			windowsPath: userGitPath,
 			msys:        withoutExePath,
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "Git Bash started from Git Bash",
 			files:       gitForWindows(userGit),
 			windowsPath: userGitPath,
 			msys:        gitBashInGitBash,
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "Git Bash's folders written with other slashes, case and trailing separators",
 			files:       gitForWindows(userGit),
 			windowsPath: userGitPath,
 			msys:        spelledOtherwise,
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "Git Bash on ARM64, whose environment is CLANGARM64",
 			files:       append(gitForWindows(userGit), userGit+`\clangarm64\bin\git.exe`),
 			windowsPath: userGitPath,
 			msys:        onARM64,
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			// MSYS2's own git, in usr\bin, has bash.exe in the folder that
@@ -433,34 +433,34 @@ func TestDetectShell_TheTerminalInstallRunsInDoesNotChangeTheShell(t *testing.T)
 			files:       msys2WithGit,
 			windowsPath: msys2UsrBinPath,
 			msys:        inMSYS2(msys2UsrBinPath),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "the same, in MSYS2's default shell, which shows a minimal Windows PATH",
 			files:       msys2WithGit,
 			windowsPath: msys2UsrBinPath,
 			msys:        inMSYS2Default,
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "MSYS2 with its MinGW git, beside a Git for Windows installed for the user",
 			files:       append([]string{`C:\msys64\ucrt64\bin\git.exe`, `C:\msys64\usr\bin\bash.exe`, `C:\msys64\usr\bin\msys-2.0.dll`}, gitForWindows(userGit)...),
 			windowsPath: userGitPath,
 			msys:        inMSYS2(userGitPath),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			exists := onWindowsDisk(tt.files)
 
-			fromWindows := install.DetectShellOn("windows", func(name string) string {
+			fromWindows := claudeshell.DetectOn("windows", func(name string) string {
 				if name == "PATH" {
 					return tt.windowsPath
 				}
 				return ""
 			}, exists)
-			fromMSYS := install.DetectShellOn("windows", func(name string) string { return tt.msys[name] }, exists)
+			fromMSYS := claudeshell.DetectOn("windows", func(name string) string { return tt.msys[name] }, exists)
 
 			if fromWindows != tt.want {
 				t.Errorf("typed in PowerShell, install chose shell %d, want %d", fromWindows, tt.want)
@@ -516,24 +516,24 @@ func TestDetectShell_OneMachineOneAnswer(t *testing.T) {
 		files       []string
 		windowsPath string
 		msys        map[string]string
-		want        install.Shell
+		want        claudeshell.Shell
 		// wantInShell is the answer inside the MSYS shell where it differs
 		// from want, the answer everywhere else.
-		wantInShell install.Shell
+		wantInShell claudeshell.Shell
 	}{
 		{
 			name:        "Git installed for the user, its cmd folder on PATH",
 			files:       perUser,
 			windowsPath: gitPath,
 			msys:        inGitBash(userGit, behindGitLauncher(userGit, gitPath)),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "the same, in a Git Bash that is not a login shell",
 			files:       perUser,
 			windowsPath: gitPath,
 			msys:        onlyPath(behindGitLauncher(userGit, gitPath)),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			// git puts the folder of its own commands in front of the rest,
@@ -542,28 +542,28 @@ func TestDetectShell_OneMachineOneAnswer(t *testing.T) {
 			files:       perUser,
 			windowsPath: gitPath,
 			msys:        onlyPath(userGit + `\mingw64\libexec\git-core;` + behindGitLauncher(userGit, gitPath)),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "Git installed for the user, its Unix tools on PATH as well",
 			files:       perUser,
 			windowsPath: unixTools,
 			msys:        inGitBash(userGit, behindGitLauncher(userGit, unixTools)),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "Git's mingw64\\bin put ahead of its cmd on PATH, behind System32",
 			files:       perUser,
 			windowsPath: mingwFirst,
 			msys:        inGitBash(userGit, behindGitLauncher(userGit, mingwFirst)),
-			want:        install.ShellPowerShell,
+			want:        claudeshell.PowerShell,
 		},
 		{
 			name:        "Git's mingw64\\bin and cmd put ahead of System32",
 			files:       perUser,
 			windowsPath: mingwAhead,
 			msys:        inGitBash(userGit, behindGitLauncher(userGit, mingwAhead)),
-			want:        install.ShellPowerShell,
+			want:        claudeshell.PowerShell,
 		},
 		{
 			name:        "Git Bash on ARM64, whose environment is CLANGARM64",
@@ -573,42 +573,42 @@ func TestDetectShell_OneMachineOneAnswer(t *testing.T) {
 				"MSYSTEM": "CLANGARM64",
 				"PATH":    userGit + `\clangarm64\bin;` + userGit + `\usr\local\bin;` + userGit + `\usr\bin;` + gitPath,
 			},
-			want: install.ShellBash,
+			want: claudeshell.Bash,
 		},
 		{
 			name:        "a portable Git, not on PATH",
 			files:       gitForWindows(portableGit),
 			windowsPath: windowsPath,
 			msys:        inGitBash(portableGit, behindGitLauncher(portableGit, windowsPath)),
-			want:        install.ShellPowerShell,
+			want:        claudeshell.PowerShell,
 		},
 		{
 			name:        "a portable Git, its cmd folder on PATH",
 			files:       gitForWindows(portableGit),
 			windowsPath: windowsPath + `;` + portableGit + `\cmd`,
 			msys:        inGitBash(portableGit, behindGitLauncher(portableGit, windowsPath+`;`+portableGit+`\cmd`)),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "an MSYS2 shell started from Git Bash",
 			files:       withMSYS2,
 			windowsPath: gitPath,
 			msys:        inMSYS2(inGitBash(userGit, gitPath)["PATH"]),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "Git Bash started from an MSYS2 shell",
 			files:       withMSYS2,
 			windowsPath: gitPath,
 			msys:        inGitBash(userGit, inMSYS2(gitPath)["PATH"]),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "Scoop's shims for every user ahead of System32, Git installed for the user behind it",
 			files:       withShims,
 			windowsPath: shimsAhead,
 			msys:        inGitBash(userGit, behindGitLauncher(userGit, shimsAhead)),
-			want:        install.ShellPowerShell,
+			want:        claudeshell.PowerShell,
 		},
 		{
 			// Neither a usr\bin without the MSYS runtime nor another
@@ -617,28 +617,28 @@ func TestDetectShell_OneMachineOneAnswer(t *testing.T) {
 			files:       append(gitForWindows(userGit), scoopShims+`\git.exe`, `C:\Tools\sync\bin\msys-2.0.dll`),
 			windowsPath: scoopShims + `;C:\Tools\unix\usr\bin;C:\Tools\sync\bin;` + gitPath,
 			msys:        inGitBash(userGit, behindGitLauncher(userGit, scoopShims+`;C:\Tools\unix\usr\bin;C:\Tools\sync\bin;`+gitPath)),
-			want:        install.ShellPowerShell,
+			want:        claudeshell.PowerShell,
 		},
 		{
 			name:        "System32 put in front of PATH by .bashrc",
 			files:       perUser,
 			windowsPath: gitPath,
 			msys:        system32InFront,
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "the same, in a Git Bash started from Git Bash",
 			files:       perUser,
 			windowsPath: gitPath,
 			msys:        inFront(`C:\Windows\System32\`, inGitBash(userGit, system32InFront["PATH"])),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "a git without bash put in front of PATH by .bashrc",
 			files:       append(gitForWindows(userGit), profileGit+`\git.exe`),
 			windowsPath: gitPath,
 			msys:        inFront(profileGit, inGitBash(userGit, gitPath)),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			// A user's PATH that was saved with the machine's in it names
@@ -647,14 +647,14 @@ func TestDetectShell_OneMachineOneAnswer(t *testing.T) {
 			files:       perUser,
 			windowsPath: gitPath + `;` + userGit + `\usr\bin;` + windowsPath,
 			msys:        inGitBash(userGit, behindGitLauncher(userGit, gitPath+`;`+userGit+`\usr\bin;`+windowsPath)),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "System32 twice on PATH, Git's usr\\bin between them, its cmd after",
 			files:       perUser,
 			windowsPath: windowsPath + `;` + userGit + `\usr\bin;` + gitPath,
 			msys:        inGitBash(userGit, behindGitLauncher(userGit, windowsPath+`;`+userGit+`\usr\bin;`+gitPath)),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			// PATH names no System32 that can be found, so the shell's own
@@ -664,28 +664,28 @@ func TestDetectShell_OneMachineOneAnswer(t *testing.T) {
 			files:       withMSYS2,
 			windowsPath: `%SystemRoot%\system32;` + userGit + `\cmd;C:\msys64\usr\bin`,
 			msys:        inGitBash(userGit, behindGitLauncher(userGit, `%SystemRoot%\system32;`+userGit+`\cmd;C:\msys64\usr\bin`)),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "MSYS2 alone, its git from pacman, its usr\\bin on PATH",
 			files:       msys2WithGit,
 			windowsPath: msys2Path,
 			msys:        inMSYS2(msys2Path),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "the same, in MSYS2's default shell, which shows a minimal PATH",
 			files:       msys2WithGit,
 			windowsPath: msys2Path,
 			msys:        inMSYS2Default,
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			name:        "the same, with MSYS2_PATH_TYPE=strict, which shows nothing of PATH",
 			files:       msys2WithGit,
 			windowsPath: msys2Path,
 			msys:        onlyPath(`C:\msys64\mingw64\bin;C:\msys64\usr\local\bin;C:\msys64\usr\bin;C:\msys64\usr\bin`),
-			want:        install.ShellBash,
+			want:        claudeshell.Bash,
 		},
 		{
 			// MSYS2's default shell cannot tell this machine from the one
@@ -694,8 +694,8 @@ func TestDetectShell_OneMachineOneAnswer(t *testing.T) {
 			files:       msys2WithGit,
 			windowsPath: windowsPath,
 			msys:        inMSYS2Default,
-			want:        install.ShellPowerShell,
-			wantInShell: install.ShellBash,
+			want:        claudeshell.PowerShell,
+			wantInShell: claudeshell.Bash,
 		},
 		{
 			// That shell does not show the folder the user's Git is in.
@@ -703,8 +703,8 @@ func TestDetectShell_OneMachineOneAnswer(t *testing.T) {
 			files:       withMSYS2,
 			windowsPath: gitPath,
 			msys:        inMSYS2Default,
-			want:        install.ShellBash,
-			wantInShell: install.ShellPowerShell,
+			want:        claudeshell.Bash,
+			wantInShell: claudeshell.PowerShell,
 		},
 		{
 			// PATH itself has a usr\bin of Git's ahead of System32, as a
@@ -714,8 +714,8 @@ func TestDetectShell_OneMachineOneAnswer(t *testing.T) {
 			files:       withShims,
 			windowsPath: hiddenShims,
 			msys:        inGitBash(userGit, behindGitLauncher(userGit, hiddenShims)),
-			want:        install.ShellPowerShell,
-			wantInShell: install.ShellBash,
+			want:        claudeshell.PowerShell,
+			wantInShell: claudeshell.Bash,
 		},
 	}
 	for _, tt := range tests {
@@ -726,8 +726,8 @@ func TestDetectShell_OneMachineOneAnswer(t *testing.T) {
 				wantInShell = tt.want
 			}
 
-			fromWindows := install.DetectShellOn("windows", readsPath(tt.windowsPath), exists)
-			fromMSYS := install.DetectShellOn("windows", func(name string) string { return tt.msys[name] }, exists)
+			fromWindows := claudeshell.DetectOn("windows", readsPath(tt.windowsPath), exists)
+			fromMSYS := claudeshell.DetectOn("windows", func(name string) string { return tt.msys[name] }, exists)
 
 			if fromWindows != tt.want {
 				t.Errorf("typed in PowerShell, install chose shell %d, want %d", fromWindows, tt.want)
@@ -759,27 +759,27 @@ func TestDetectShell_InAnMSYSShellFindsSystem32(t *testing.T) {
 		name       string
 		systemRoot string
 		system32   string
-		want       install.Shell
+		want       claudeshell.Shell
 	}{
-		{name: "as Windows writes it", systemRoot: `C:\Windows`, system32: `C:\Windows\System32`, want: install.ShellPowerShell},
-		{name: "in another case", systemRoot: `C:\WINDOWS`, system32: `c:\windows\SYSTEM32`, want: install.ShellPowerShell},
-		{name: "with slashes and one at the end", systemRoot: `C:\Windows`, system32: `C:/Windows/System32/`, want: install.ShellPowerShell},
-		{name: "in quotes", systemRoot: `C:\Windows`, system32: `"C:\Windows\System32\"`, want: install.ShellPowerShell},
-		{name: "Windows on another drive", systemRoot: `D:\Windows\`, system32: `D:\Windows\System32`, want: install.ShellPowerShell},
-		{name: "SystemRoot not set", system32: `C:\Windows\System32`, want: install.ShellPowerShell},
-		{name: "SystemRoot relative", systemRoot: `Windows`, system32: `C:\Windows\System32`, want: install.ShellPowerShell},
-		{name: "SystemRoot without a drive", systemRoot: `\Windows`, system32: `C:\Windows\System32`, want: install.ShellPowerShell},
-		{name: "another drive's System32", systemRoot: `C:\Windows`, system32: `D:\Windows\System32`, want: install.ShellBash},
-		{name: "a variable left in it", systemRoot: `C:\Windows`, system32: `%SystemRoot%\System32`, want: install.ShellBash},
-		{name: "Sysnative", systemRoot: `C:\Windows`, system32: `C:\Windows\Sysnative`, want: install.ShellBash},
-		{name: "a folder below it", systemRoot: `C:\Windows`, system32: `C:\Windows\System32\Wbem`, want: install.ShellBash},
+		{name: "as Windows writes it", systemRoot: `C:\Windows`, system32: `C:\Windows\System32`, want: claudeshell.PowerShell},
+		{name: "in another case", systemRoot: `C:\WINDOWS`, system32: `c:\windows\SYSTEM32`, want: claudeshell.PowerShell},
+		{name: "with slashes and one at the end", systemRoot: `C:\Windows`, system32: `C:/Windows/System32/`, want: claudeshell.PowerShell},
+		{name: "in quotes", systemRoot: `C:\Windows`, system32: `"C:\Windows\System32\"`, want: claudeshell.PowerShell},
+		{name: "Windows on another drive", systemRoot: `D:\Windows\`, system32: `D:\Windows\System32`, want: claudeshell.PowerShell},
+		{name: "SystemRoot not set", system32: `C:\Windows\System32`, want: claudeshell.PowerShell},
+		{name: "SystemRoot relative", systemRoot: `Windows`, system32: `C:\Windows\System32`, want: claudeshell.PowerShell},
+		{name: "SystemRoot without a drive", systemRoot: `\Windows`, system32: `C:\Windows\System32`, want: claudeshell.PowerShell},
+		{name: "another drive's System32", systemRoot: `C:\Windows`, system32: `D:\Windows\System32`, want: claudeshell.Bash},
+		{name: "a variable left in it", systemRoot: `C:\Windows`, system32: `%SystemRoot%\System32`, want: claudeshell.Bash},
+		{name: "Sysnative", systemRoot: `C:\Windows`, system32: `C:\Windows\Sysnative`, want: claudeshell.Bash},
+		{name: "a folder below it", systemRoot: `C:\Windows`, system32: `C:\Windows\System32\Wbem`, want: claudeshell.Bash},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			env := inGitBash(userGit, tt.system32+`;`+userGit+`\mingw64\bin;`+userGit+`\cmd`)
 			env["SystemRoot"] = tt.systemRoot
 
-			got := install.DetectShellOn("windows", func(name string) string { return env[name] }, onWindowsDisk(gitForWindows(userGit)))
+			got := claudeshell.DetectOn("windows", func(name string) string { return env[name] }, onWindowsDisk(gitForWindows(userGit)))
 
 			if got != tt.want {
 				t.Errorf("install chose shell %d, want %d", got, tt.want)
@@ -798,22 +798,22 @@ func TestDetectShell_InAnMSYSShellFindsSystem32(t *testing.T) {
 func TestDetectShell_InsideMSYS2ItsOwnGitCountsAsIn010(t *testing.T) {
 	const windowsPath = `C:\Windows\system32;C:\Windows`
 	exists := onWindowsDisk(msys2WithGit)
-	fromWindows := install.DetectShellOn("windows", func(name string) string {
+	fromWindows := claudeshell.DetectOn("windows", func(name string) string {
 		if name == "PATH" {
 			return windowsPath
 		}
 		return ""
 	}, exists)
-	if fromWindows != install.ShellPowerShell {
-		t.Errorf("typed in PowerShell, install chose shell %d, want PowerShell (%d)", fromWindows, install.ShellPowerShell)
+	if fromWindows != claudeshell.PowerShell {
+		t.Errorf("typed in PowerShell, install chose shell %d, want PowerShell (%d)", fromWindows, claudeshell.PowerShell)
 	}
 	for name, env := range map[string]map[string]string{
 		"MSYS2's default shell":                         inMSYS2Default,
 		"a UCRT64 shell that inherits the Windows PATH": inMSYS2(windowsPath),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := install.DetectShellOn("windows", func(name string) string { return env[name] }, exists); got != install.ShellBash {
-				t.Errorf("install chose shell %d, want Git Bash (%d), as 0.1.0 did", got, install.ShellBash)
+			if got := claudeshell.DetectOn("windows", func(name string) string { return env[name] }, exists); got != claudeshell.Bash {
+				t.Errorf("install chose shell %d, want Git Bash (%d), as 0.1.0 did", got, claudeshell.Bash)
 			}
 		})
 	}
@@ -848,10 +848,10 @@ func TestDetectShell_AnUpgradeTypedInAnMSYSShellFindsBash(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			getenv := install.SettingsEnv(settings, func(name string) string { return tc.env[name] })
+			getenv := claudeshell.SettingsEnv(settings, func(name string) string { return tc.env[name] })
 
-			if got := install.DetectShellOn("windows", getenv, onWindowsDisk(tc.files)); got != install.ShellBash {
-				t.Errorf("install chose shell %d, want %d (bash)", got, install.ShellBash)
+			if got := claudeshell.DetectOn("windows", getenv, onWindowsDisk(tc.files)); got != claudeshell.Bash {
+				t.Errorf("install chose shell %d, want %d (bash)", got, claudeshell.Bash)
 			}
 		})
 	}
@@ -870,8 +870,8 @@ func TestDetectShell_ReadsADoubledSeparatorAfterAShareHostAsOne(t *testing.T) {
 	}
 	exists := func(path string) bool { return slices.Contains(files, oneSeparatorEach(path)) }
 
-	if got := install.DetectShellOn("windows", getenv, exists); got != install.ShellBash {
-		t.Errorf("detectShell = %d, want %d (Git Bash)", got, install.ShellBash)
+	if got := claudeshell.DetectOn("windows", getenv, exists); got != claudeshell.Bash {
+		t.Errorf("detectShell = %d, want %d (Git Bash)", got, claudeshell.Bash)
 	}
 }
 
@@ -921,8 +921,8 @@ func TestDetectShell_SkipsAPathEntryThatNamesNoFolder(t *testing.T) {
 				return slices.Contains(files, path)
 			}
 
-			if got := install.DetectShellOn("windows", getenv, exists); got != install.ShellBash {
-				t.Errorf("detectShell = %d, want %d (Git Bash)", got, install.ShellBash)
+			if got := claudeshell.DetectOn("windows", getenv, exists); got != claudeshell.Bash {
+				t.Errorf("detectShell = %d, want %d (Git Bash)", got, claudeshell.Bash)
 			}
 		})
 	}
@@ -935,42 +935,42 @@ func TestDetectShell_ReadsTheSettingsEnvFirst(t *testing.T) {
 		name     string
 		settings string
 		process  map[string]string
-		want     install.Shell
+		want     claudeshell.Shell
 	}{
 		{
 			name:     "set only in the settings file",
 			settings: `{"env": {"CLAUDE_CODE_GIT_BASH_PATH": "E:\\git\\bin\\bash.exe"}}`,
-			want:     install.ShellBash,
+			want:     claudeshell.Bash,
 		},
 		{
 			name:     "set in the settings file under another case",
 			settings: `{"env": {"claude_code_git_bash_path": "E:\\git\\bin\\bash.exe"}}`,
-			want:     install.ShellBash,
+			want:     claudeshell.Bash,
 		},
 		{
 			name:     "the settings file overrides the environment",
 			settings: `{"env": {"CLAUDE_CODE_GIT_BASH_PATH": "E:\\nowhere\\bash.exe"}}`,
 			process:  map[string]string{"CLAUDE_CODE_GIT_BASH_PATH": bash},
-			want:     install.ShellPowerShell,
+			want:     claudeshell.PowerShell,
 		},
 		{
 			name:     "the environment applies when the settings file does not set it",
 			settings: `{"env": {"EDITOR": "vim"}}`,
 			process:  map[string]string{"CLAUDE_CODE_GIT_BASH_PATH": bash},
-			want:     install.ShellBash,
+			want:     claudeshell.Bash,
 		},
 		{
 			name:     "unreadable settings leave the environment",
 			settings: `{"env": `,
 			process:  map[string]string{"CLAUDE_CODE_GIT_BASH_PATH": bash},
-			want:     install.ShellBash,
+			want:     claudeshell.Bash,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			getenv := install.SettingsEnv([]byte(tt.settings), func(key string) string { return tt.process[key] })
+			getenv := claudeshell.SettingsEnv([]byte(tt.settings), func(key string) string { return tt.process[key] })
 
-			if got := install.DetectShellOn("windows", getenv, exists); got != tt.want {
+			if got := claudeshell.DetectOn("windows", getenv, exists); got != tt.want {
 				t.Errorf("shell = %d, want %d", got, tt.want)
 			}
 		})
@@ -1177,7 +1177,7 @@ func TestRelativeGitEntries(t *testing.T) {
 				return slices.Contains(tt.files, path)
 			}
 
-			got := install.RelativeGitEntries(getenv, exists, tt.workDir)
+			got := claudeshell.RelativeGitEntries(getenv, exists, tt.workDir)
 
 			if !slices.Equal(got, tt.want) {
 				t.Errorf("RelativeGitEntries = %q, want %q", got, tt.want)
@@ -1187,14 +1187,14 @@ func TestRelativeGitEntries(t *testing.T) {
 }
 
 func TestDetectShell_UsesThisSystem(t *testing.T) {
-	want := install.ShellBash
+	want := claudeshell.Bash
 	if runtime.GOOS == "windows" {
-		want = install.ShellPowerShell
+		want = claudeshell.PowerShell
 	}
 
-	got := install.DetectShell(func(string) string { return "" }, func(string) bool { return false })
+	got := claudeshell.Detect(func(string) string { return "" }, func(string) bool { return false })
 
 	if got != want {
-		t.Errorf("DetectShell with no Git = %d, want %d on %s", got, want, runtime.GOOS)
+		t.Errorf("Detect with no Git = %d, want %d on %s", got, want, runtime.GOOS)
 	}
 }

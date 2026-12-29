@@ -19,6 +19,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
@@ -31,7 +32,7 @@ type Options struct {
 	// Token authenticates the OpenTelemetry exporter to the ingest endpoint.
 	Token string
 	// Shell is the shell Claude Code runs the status line with.
-	Shell Shell
+	Shell claudeshell.Shell
 }
 
 // TokenPlaceholder is the Token to plan with when there is none to read:
@@ -121,7 +122,7 @@ func (o Options) validate() error {
 	}) {
 		return fmt.Errorf("token must be a non-empty word without commas")
 	}
-	if o.Shell != ShellBash && o.Shell != ShellPowerShell {
+	if o.Shell != claudeshell.Bash && o.Shell != claudeshell.PowerShell {
 		return fmt.Errorf("unknown shell %d", o.Shell)
 	}
 	return nil

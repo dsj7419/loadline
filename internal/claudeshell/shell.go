@@ -1,4 +1,5 @@
-package install
+// Package claudeshell tells which shell Claude Code runs a command with.
+package claudeshell
 
 import (
 	"bytes"
@@ -18,16 +19,16 @@ type Shell uint8
 // The zero Shell is not valid, so that a caller has to choose one: a command
 // quoted for the wrong shell breaks the user's status line.
 const (
-	// ShellBash is Git Bash on Windows and the shell everywhere else.
-	ShellBash Shell = iota + 1
-	// ShellPowerShell is what Claude Code uses on Windows without Git Bash.
-	ShellPowerShell
+	// Bash is Git Bash on Windows and the shell everywhere else.
+	Bash Shell = iota + 1
+	// PowerShell is what Claude Code uses on Windows without Git Bash.
+	PowerShell
 )
 
-// DetectShell reports the shell Claude Code uses on this system. getenv
+// Detect reports the shell Claude Code uses on this system. getenv
 // reads an environment variable, and should see the settings file's env
 // through SettingsEnv; exists reports whether a file exists.
-func DetectShell(getenv func(string) string, exists func(string) bool) Shell {
+func Detect(getenv func(string) string, exists func(string) bool) Shell {
 	return detectShell(runtime.GOOS, getenv, exists)
 }
 
@@ -62,12 +63,12 @@ func SettingsEnv(settings []byte, getenv func(string) string) func(string) strin
 // otherwise.
 func detectShell(goos string, getenv func(string) string, exists func(string) bool) Shell {
 	if goos != "windows" {
-		return ShellBash
+		return Bash
 	}
 	if GitBashBeforePath(getenv, exists) || gitBashOnPath(getenv, exists) {
-		return ShellBash
+		return Bash
 	}
-	return ShellPowerShell
+	return PowerShell
 }
 
 // GitBashBeforePath reports whether Claude Code on Windows finds Git Bash
@@ -75,7 +76,7 @@ func detectShell(goos string, getenv func(string) string, exists func(string) bo
 // bash or sh, or when Git Bash is at C:\Program Files\Git\bin\bash.exe or
 // C:\Program Files (x86)\Git\bin\bash.exe. Claude Code passes over a
 // CLAUDE_CODE_GIT_BASH_PATH that names anything else. getenv and exists are
-// as DetectShell takes them.
+// as Detect takes them.
 func GitBashBeforePath(getenv func(string) string, exists func(string) bool) bool {
 	if bash := getenv("CLAUDE_CODE_GIT_BASH_PATH"); isBashName(bash) && exists(bash) {
 		return true

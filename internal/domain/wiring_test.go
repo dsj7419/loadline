@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/install"
 )
@@ -57,7 +58,7 @@ func TestApply_ActsOnTheHooksInstallWiresAndNoOthers(t *testing.T) {
 func wiredHooks(t *testing.T) map[string][]string {
 	t.Helper()
 	planned, _, _, err := install.Plan([]byte(`{}`), install.Options{
-		Exe: "/opt/loadline/bin/loadline", Port: 1, Token: "token", Shell: install.ShellBash,
+		Exe: "/opt/loadline/bin/loadline", Port: 1, Token: "token", Shell: claudeshell.Bash,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -16,6 +16,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/install"
 )
 
@@ -93,7 +94,7 @@ func TestBashForm_WrapsAllButPlainCommands(t *testing.T) {
 	for _, tc := range bashFormCases {
 		settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, tc.original) + `}}`)
 
-		out, _, _ := plan(t, settings, options(install.ShellBash))
+		out, _, _ := plan(t, settings, options(claudeshell.Bash))
 
 		want := map[int]string{
 			plainForm:   `"` + goldenExe + `" tap | ` + tc.original,
@@ -108,9 +109,9 @@ func TestBashForm_WrapsAllButPlainCommands(t *testing.T) {
 
 func TestUsesPowerShellWrapper(t *testing.T) {
 	own := []byte(`{"statusLine": {"type": "command", "command": "my-status"}}`)
-	wrapped, _, _ := plan(t, own, options(install.ShellPowerShell))
-	printing, _, _ := plan(t, []byte(`{}`), options(install.ShellPowerShell))
-	piped, _, _ := plan(t, own, options(install.ShellBash))
+	wrapped, _, _ := plan(t, own, options(claudeshell.PowerShell))
+	printing, _, _ := plan(t, []byte(`{}`), options(claudeshell.PowerShell))
+	piped, _, _ := plan(t, own, options(claudeshell.Bash))
 
 	tests := []struct {
 		name     string
@@ -212,7 +213,7 @@ func TestBashForm_KeepsTheOriginalsMeaning(t *testing.T) {
 	if err := os.WriteFile(tapStandIn, []byte("#!/bin/sh\nexec cat\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	o := options(install.ShellBash)
+	o := options(claudeshell.Bash)
 	o.Exe = filepath.ToSlash(tapStandIn)
 	env := standInHome(t, shellPaths)
 
