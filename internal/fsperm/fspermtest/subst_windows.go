@@ -48,6 +48,17 @@ func Subst(tb testing.TB, folder string) (root string) {
 	return ""
 }
 
+// AwayDrive returns the root of a drive that is not there, as D:\. Subst takes the
+// free letters from the other end, so it gives this one only when it has no other.
+func AwayDrive(tb testing.TB) (root string) {
+	tb.Helper()
+	free := freeLetters(tb)
+	if len(free) == 0 {
+		skiptest.OutsideCI(tb, "no drive letter is free")
+	}
+	return free[len(free)-1] + `:\`
+}
+
 // freeLetters returns the drive letters from D on that name no drive now, nor
 // a network drive that Windows connects again once it is used. The last come
 // first, as Windows gives new disks the first.
