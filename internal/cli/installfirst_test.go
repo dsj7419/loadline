@@ -27,7 +27,12 @@ var anotherInstalled = "another version of Loadline is installed, which may not 
 // installAnother makes the installed program another than the running one.
 func installAnother(t *testing.T, paths config.Paths) {
 	t.Helper()
-	writeAllFiles(t, map[string]string{filepath.FromSlash(install.InstalledPath(paths.DataDir)): "an earlier loadline"})
+	program := filepath.FromSlash(install.InstalledPath(paths.DataDir))
+	writeAllFiles(t, map[string]string{program: "an earlier loadline"})
+	// As install leaves it: doctor has another line for one that cannot be run.
+	if err := os.Chmod(program, 0o700); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // installThis installs the running program.
