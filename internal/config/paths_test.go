@@ -211,10 +211,17 @@ func TestSameConfigDir(t *testing.T) {
 			t.Errorf("SameConfigDir(%q, %q) = %t, want %t", tc.a, tc.b, got, tc.want)
 		}
 	}
+}
 
-	config.SetFinalPath(t, func(string) (string, error) { return "", errors.New("made-up fault of the drive") })
-	if !config.SameConfigDir(key(usual), key(usual)) || config.SameConfigDir(key(linked), key(usual)) {
-		t.Error("with folders that cannot be looked at, SameConfigDir goes by more than the keys")
+func TestSameConfigDir_GoesByTheKeysAloneWhereAFolderCannotBeLookedAt(t *testing.T) {
+	top := t.TempDir()
+	hidden, linked := makeFolder(t, top, "holder", "hidden"), filepath.Join(top, "linked")
+	fspermtest.LinkFolder(t, linked, hidden)
+	hideFolder(t, hidden)
+	key := func(path string) domain.ConfigDir { return config.ResolveConfigDir(path, top) }
+
+	if !config.SameConfigDir(key(hidden), key(hidden)) || config.SameConfigDir(key(linked), key(hidden)) {
+		t.Error("SameConfigDir goes by more than the keys")
 	}
 }
 

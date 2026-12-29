@@ -69,17 +69,40 @@ func Inspect(path string) (Entry, error) {
 		return Entry{}, fmt.Errorf("read %s: %w", path, err)
 	}
 	defer func() { _ = windows.CloseHandle(handle) }()
+	entry, err := entryOf(handle)
+	if err != nil {
+		return Entry{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	return entry, nil
+}
+
+// follow is Follow.
+func follow(path string) (Entry, error) {
+	handle, err := openFollowed(path)
+	if err != nil {
+		return Entry{}, err
+	}
+	defer func() { _ = windows.CloseHandle(handle) }()
+	entry, err := entryOf(handle)
+	if err != nil {
+		return Entry{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	return entry, nil
+}
+
+// entryOf tells what handle, which may read its attributes, is open on.
+func entryOf(handle windows.Handle) (Entry, error) {
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
-		return Entry{}, fmt.Errorf("read %s: %w", path, err)
+		return Entry{}, err
 	}
 	id, err := readFileID(handle)
 	if err != nil {
-		return Entry{}, fmt.Errorf("read %s: %w", path, err)
+		return Entry{}, err
 	}
 	reparse, tag, err := reparseOf(handle, info.FileAttributes)
 	if err != nil {
-		return Entry{}, fmt.Errorf("read %s: %w", path, err)
+		return Entry{}, err
 	}
 	return Entry{
 		Link:    isLink(reparse),

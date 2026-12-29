@@ -187,7 +187,8 @@ type Movable struct {
 }
 
 // resolve is Resolved. Tests replace it: no file system at hand fails to say
-// where a path leads, and few computers have a volume without a drive letter.
+// where a path leads, and they cannot count on a folder on a volume without a
+// drive letter.
 var resolve = Resolved
 
 // MovableAncestor looks at dir and the folders above it that already exist,
@@ -199,7 +200,7 @@ var resolve = Resolved
 // that are not there yet are left out: Loadline creates them private. One
 // that is there but cannot be looked at, for any reason but that, is refused,
 // since Loadline cannot tell whether someone else could move the data
-// directory aside through it. So is one that takenForAnother refuses, whether
+// directory aside through it. So is one that cannotJudge refuses, whether
 // or not it is there.
 //
 // A folder is not safe when it belongs to anyone else, who may always
@@ -289,15 +290,25 @@ func cannotLookAt(folder string, err error) error {
 	return &sentenceError{sentence: sentence, cause: err}
 }
 
-// takenForAnother refuses folder when filepath.Abs would change its path, since
-// a check by that path can be one of another folder. Windows drops a blank at
-// the end of a path, but not one before the name of what the folder holds.
-func takenForAnother(folder string) error {
-	taken, err := filepath.Abs(folder)
-	if err != nil || taken == folder {
+// cannotJudge refuses folder, the data directory or one above it, when a check by
+// its path can be one of another folder (TakenForAnother).
+func cannotJudge(folder string) error {
+	if err := TakenForAnother(folder); err != nil {
+		return errors.New(err.Error() + cannotTell)
+	}
+	return nil
+}
+
+// TakenForAnother returns an error, which says why, when filepath.Abs would
+// change path, which is absolute and clean: a call with that path can then be
+// about another file or folder. Windows drops a blank at the end of a path, but
+// not one before the name of what the folder holds.
+func TakenForAnother(path string) error {
+	taken, err := filepath.Abs(path)
+	if err != nil || taken == path {
 		return err
 	}
-	sentence := `takes "` + folder + `" for "` + taken + `"` + cannotTell
+	sentence := `takes "` + path + `" for "` + taken + `"`
 	// NUL, in whatever folder, is taken for \\.\NUL.
 	if device := strings.HasPrefix(taken, `\\.\`); !device {
 		sentence = "drops the blanks and dots at the end of a name and " + sentence
@@ -320,7 +331,7 @@ func (e *sentenceError) Unwrap() error { return e.cause }
 // movableChain judges dir and the folders above it, as MovableAncestor
 // does, by the names in dir alone.
 func movableChain(dir, top string) (Movable, error) {
-	if err := takenForAnother(dir); err != nil {
+	if err := cannotJudge(dir); err != nil {
 		return Movable{}, err
 	}
 	// The data directory's own inspectability is not judged here: Loadline
@@ -355,7 +366,7 @@ func movableChain(dir, top string) (Movable, error) {
 		}
 		// Every folder between dir and top is judged here, as the one that
 		// holds the folder below it, before it is judged as itself.
-		if err := takenForAnother(parent); err != nil {
+		if err := cannotJudge(parent); err != nil {
 			return Movable{}, err
 		}
 		there, err := exists(parent)
@@ -432,6 +443,13 @@ func exists(path string) (bool, error) {
 // filepath.EvalSymlinks cannot stand in for it on Windows: it fails at a
 // junction on the way, which it takes for neither a folder nor a link.
 func FinalPath(path string) (string, error) { return finalPath(path) }
+
+// Follow tells what path leads to, every link followed, as Inspect tells what
+// path itself is. It opens path once and asks about what it has opened: the name
+// that FinalPath gives for that can be one that Windows takes for another
+// (TakenForAnother). Whether two paths lead to one file, their IDs tell, where
+// os.SameFile compares only half of the number that ReFS gives a file.
+func Follow(path string) (Entry, error) { return follow(path) }
 
 // Resolved returns path, made absolute, as the system resolves it: every
 // link in it followed and, on Windows, each short 8.3 name in its long form
