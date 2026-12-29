@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/install"
 )
 
@@ -29,7 +30,7 @@ func TestApply_KeepsTheTokenPrivate(t *testing.T) {
 		Exe:   "/home/u/.local/state/loadline/bin/loadline",
 		Port:  8289,
 		Token: strings.Repeat("ab", 32),
-		Shell: install.ShellBash,
+		Shell: claudeshell.Bash,
 	}
 	installed, _, _, err := install.Plan(original, o)
 	if err != nil {

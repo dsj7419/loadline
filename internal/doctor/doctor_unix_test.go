@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/doctor"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
@@ -28,7 +28,7 @@ func TestSymlinked_FollowsARelativeLinkBelowALinkedFolder(t *testing.T) {
 	configDir := filepath.Join(home, ".claude")
 	fspermtest.Symlink(t, configDir, filepath.Join("..", "claude-config"))
 	settings := filepath.Join(configDir, "settings.json")
-	w.install(settings, `{}`, install.ShellBash)
+	w.install(settings, `{}`, claudeshell.Bash)
 	w.deps.SettingsFiles = []string{settings}
 	resolved := pathtest.RealDir(t, claude)
 

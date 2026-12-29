@@ -22,6 +22,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/batchfile"
 	"github.com/dsj7419/loadline/internal/claudecli"
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
@@ -78,7 +79,7 @@ type Deps struct {
 	PortGuessed bool
 	// Shell reports the shell Claude Code runs the status line of a settings
 	// file with.
-	Shell func(settings []byte) install.Shell
+	Shell func(settings []byte) claudeshell.Shell
 	// Version is this loadline's own, which a server left running from
 	// another install does not name.
 	Version string
@@ -334,12 +335,12 @@ func relativeGit(path string, settings []byte, d Deps) []Check {
 	if runtime.GOOS != "windows" {
 		return nil
 	}
-	getenv := install.SettingsEnv(settings, d.Getenv)
-	if install.GitBashBeforePath(getenv, d.IsFile) {
+	getenv := claudeshell.SettingsEnv(settings, d.Getenv)
+	if claudeshell.GitBashBeforePath(getenv, d.IsFile) {
 		return nil
 	}
 	var checks []Check
-	for _, entry := range install.RelativeGitEntries(getenv, d.IsFile, d.WorkDir) {
+	for _, entry := range claudeshell.RelativeGitEntries(getenv, d.IsFile, d.WorkDir) {
 		checks = append(checks, Check{Name: "status line " + path, Status: Warn, Detail: fmt.Sprintf(relativeGitNote, entry)})
 	}
 	return checks

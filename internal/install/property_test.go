@@ -14,6 +14,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/install"
 )
 
@@ -309,7 +310,7 @@ func TestPlanRevert_GeneratedSettings(t *testing.T) {
 	for i := range 400 {
 		o := options(pick(g, shells))
 		o.Exe = pick(g, []string{goldenExe, spacedExe, otherExe})
-		g.canonical = o.Shell == install.ShellPowerShell
+		g.canonical = o.Shell == claudeshell.PowerShell
 		l := g.layout()
 		input := l.render(g.settings())
 
@@ -372,9 +373,9 @@ func FuzzPlan(f *testing.F) {
 		if !json.Valid(bytes.TrimPrefix(settings, []byte(utf8BOM))) {
 			return
 		}
-		o := options(install.ShellBash)
+		o := options(claudeshell.Bash)
 		if powershell {
-			o.Shell = install.ShellPowerShell
+			o.Shell = claudeshell.PowerShell
 		}
 
 		out, _, _, err := install.Plan(settings, o)

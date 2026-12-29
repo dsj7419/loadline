@@ -9,6 +9,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
@@ -282,7 +283,7 @@ func TestRevert_KeepsTheOriginalEncodingInTheBashForms(t *testing.T) {
 		`"status.sh --plain"`,
 	} {
 		settings := []byte(`{"statusLine": {"type": "command", "command": ` + command + `}}`)
-		installed, _, _ := plan(t, settings, options(install.ShellBash))
+		installed, _, _ := plan(t, settings, options(claudeshell.Bash))
 
 		got, _ := revert(t, installed, goldenExe)
 
@@ -302,7 +303,7 @@ func TestRevert_RestoresThePowerShellOriginal(t *testing.T) {
 	}
 	for command, want := range tests {
 		settings := []byte(`{"statusLine": {"type": "command", "command": ` + command + `}}`)
-		installed, _, _ := plan(t, settings, options(install.ShellPowerShell))
+		installed, _, _ := plan(t, settings, options(claudeshell.PowerShell))
 
 		got, _ := revert(t, installed, goldenExe)
 
@@ -314,7 +315,7 @@ func TestRevert_RestoresThePowerShellOriginal(t *testing.T) {
 
 func TestRevert_RemovesOnlyOwnEnv(t *testing.T) {
 	settings := []byte(`{"env": {"EDITOR": "vim", "OTEL_RESOURCE_ATTRIBUTES": "team=a"}}`)
-	installed, _, _ := plan(t, []byte(`{"env": {"EDITOR": "vim", "OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=old", "OTEL_RESOURCE_ATTRIBUTES": "team=a"}}`), options(install.ShellBash))
+	installed, _, _ := plan(t, []byte(`{"env": {"EDITOR": "vim", "OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=old", "OTEL_RESOURCE_ATTRIBUTES": "team=a"}}`), options(claudeshell.Bash))
 
 	got, _ := revert(t, installed, goldenExe)
 
@@ -386,7 +387,7 @@ func TestPlanAndRevert_LeaveHeadersThatOnlyMentionLoadline(t *testing.T) {
 		t.Run(headers, func(t *testing.T) {
 			settings := []byte(`{"env": {"OTEL_EXPORTER_OTLP_LOGS_HEADERS": ` + jsonQuote(t, headers) + `, "OTEL_LOGS_EXPORTER": "otlp"}}`)
 
-			installed, changes, warnings := plan(t, settings, options(install.ShellBash))
+			installed, changes, warnings := plan(t, settings, options(claudeshell.Bash))
 
 			if got, want := gjson.GetBytes(installed, "env").Raw, gjson.GetBytes(settings, "env").Raw; got != want {
 				t.Errorf("Plan changed env to %s, want the user's %s", got, want)

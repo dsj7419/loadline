@@ -1,4 +1,4 @@
-package install_test
+package claudeshell_test
 
 import (
 	"math/rand/v2"
@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/claudeshell"
 )
 
 // windowsPathCase is a generated Windows PATH and the machine it is on.
@@ -118,7 +118,7 @@ func (g pathGenerator) msysShell(windowsPath string) (path string, inMSYS2Shell 
 // describes. TestDetectShell_OneMachineOneAnswer holds the answers of both.
 func TestDetectShell_AWindowsPathGivesOneAnswerWithOrWithoutMSYSTEM(t *testing.T) {
 	g := pathGenerator{r: rand.New(rand.NewPCG(2026, 1225))} //nolint:gosec // G404: a fixed seed makes every run check the same cases
-	compared := map[install.Shell]int{}
+	compared := map[claudeshell.Shell]int{}
 	const cases = 5000
 	for i := range cases {
 		c := g.windowsPath()
@@ -126,12 +126,12 @@ func TestDetectShell_AWindowsPathGivesOneAnswerWithOrWithoutMSYSTEM(t *testing.T
 		shellPath, inMSYS2Shell := g.msysShell(windowsPath)
 		exists := onWindowsDisk(c.files())
 
-		fromWindows := install.DetectShellOn("windows", readsPath(windowsPath), exists)
-		if c.looksLikeAnotherMachine() || inMSYS2Shell && c.msys2Git && fromWindows == install.ShellPowerShell {
+		fromWindows := claudeshell.DetectOn("windows", readsPath(windowsPath), exists)
+		if c.looksLikeAnotherMachine() || inMSYS2Shell && c.msys2Git && fromWindows == claudeshell.PowerShell {
 			continue
 		}
 		compared[fromWindows]++
-		fromMSYS := install.DetectShellOn("windows", func(name string) string {
+		fromMSYS := claudeshell.DetectOn("windows", func(name string) string {
 			return map[string]string{"MSYSTEM": "MINGW64", "PATH": shellPath}[name]
 		}, exists)
 
@@ -140,7 +140,7 @@ func TestDetectShell_AWindowsPathGivesOneAnswerWithOrWithoutMSYSTEM(t *testing.T
 				i, windowsPath, fromWindows, shellPath, fromMSYS)
 		}
 	}
-	if compared[install.ShellBash] < cases/4 || compared[install.ShellPowerShell] < cases/4 {
+	if compared[claudeshell.Bash] < cases/4 || compared[claudeshell.PowerShell] < cases/4 {
 		t.Errorf("compared %v answers of %d cases, want at least a quarter for each shell", compared, cases)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
@@ -42,7 +43,7 @@ func TestPlanAndRevert_SayWhatIsWrongWithTheSettings(t *testing.T) {
 		{name: "env of the wrong type", settings: `{"env": "OTEL"}`, want: "unusable settings file: env must be an object", planOnly: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, _, err := install.Plan([]byte(tc.settings), options(install.ShellBash))
+			_, _, _, err := install.Plan([]byte(tc.settings), options(claudeshell.Bash))
 			assertRefusal(t, "Plan", err, tc.want, install.ErrInvalidSettings, jsonedit.ErrInvalid)
 			if tc.planOnly {
 				return

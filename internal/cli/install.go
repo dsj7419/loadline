@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/datadir"
@@ -311,8 +312,8 @@ func installPlanner(opts install.Options) planner {
 
 // statusLineShell is the shell Claude Code will run the status line of
 // settings with, which the file's own env can change.
-func statusLineShell(settings []byte) install.Shell {
-	return install.DetectShell(install.SettingsEnv(settings, os.Getenv), isFile)
+func statusLineShell(settings []byte) claudeshell.Shell {
+	return claudeshell.Detect(claudeshell.SettingsEnv(settings, os.Getenv), isFile)
 }
 
 // prepareInstall makes the data directory private, copies the running binary

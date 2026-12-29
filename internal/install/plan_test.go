@@ -15,6 +15,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/costtest"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
@@ -33,9 +34,9 @@ const (
 	utf8BOM = "\uFEFF"
 )
 
-var shells = []install.Shell{install.ShellBash, install.ShellPowerShell}
+var shells = []claudeshell.Shell{claudeshell.Bash, claudeshell.PowerShell}
 
-func options(shell install.Shell) install.Options {
+func options(shell claudeshell.Shell) install.Options {
 	return install.Options{Exe: goldenExe, Port: goldenPort, Token: goldenToken, Shell: shell}
 }
 
@@ -94,7 +95,7 @@ func TestPlan_Golden(t *testing.T) {
 		t.Run(filepath.Base(input), func(t *testing.T) {
 			want := filetest.Read(t, goldenOutput(input))
 
-			got, _, _ := plan(t, filetest.Read(t, input), options(install.ShellBash))
+			got, _, _ := plan(t, filetest.Read(t, input), options(claudeshell.Bash))
 
 			if !bytes.Equal(got, want) {
 				t.Errorf("Plan output differs from %s:\n%s", goldenOutput(input), jsonedit.Diff("want", want, got))
@@ -104,7 +105,7 @@ func TestPlan_Golden(t *testing.T) {
 }
 
 func TestPlan_ReportsEachChange(t *testing.T) {
-	_, changes, warnings := plan(t, filetest.Read(t, "testdata/settings_owner.in.json"), options(install.ShellBash))
+	_, changes, warnings := plan(t, filetest.Read(t, "testdata/settings_owner.in.json"), options(claudeshell.Bash))
 
 	want := []install.Change{
 		{Path: "hooks.SessionStart", Action: install.ActionAdd},
@@ -151,7 +152,7 @@ func TestPlan_ReportsEachChange(t *testing.T) {
 // A hook's change says what it adds and, for an event a matcher narrows,
 // which matcher.
 func TestPlan_DescribesEachHookWithItsMatcher(t *testing.T) {
-	_, changes, _ := plan(t, []byte(`{}`), options(install.ShellBash))
+	_, changes, _ := plan(t, []byte(`{}`), options(claudeshell.Bash))
 
 	want := map[string]string{
 		"hooks.Stop":         "async loadline hook",
@@ -195,8 +196,8 @@ func TestPlan_Idempotent(t *testing.T) {
 
 func TestPlan_DifferentExeUpdatesInPlace(t *testing.T) {
 	original := filetest.Read(t, "testdata/settings_owner.in.json")
-	installed, _, _ := plan(t, original, options(install.ShellBash))
-	moved := options(install.ShellBash)
+	installed, _, _ := plan(t, original, options(claudeshell.Bash))
+	moved := options(claudeshell.Bash)
 	moved.Exe = otherExe
 
 	out, changes, _ := plan(t, installed, moved)
@@ -223,7 +224,7 @@ func TestPlan_DifferentExeUpdatesInPlace(t *testing.T) {
 
 func TestHookExes(t *testing.T) {
 	owner := filetest.Read(t, "testdata/settings_owner.in.json")
-	installed, _, _ := plan(t, owner, options(install.ShellBash))
+	installed, _, _ := plan(t, owner, options(claudeshell.Bash))
 	// One hook run by another binary, as a half-finished move would leave it.
 	mixed := []byte(`{"hooks": {
 		"SessionStart": [{"hooks": [{"type": "command", "command": "` + goldenExe + `", "args": ["hook"], "async": true}]}],
@@ -257,8 +258,8 @@ func TestHookExes(t *testing.T) {
 }
 
 func TestPlan_NewPortAndTokenUpdateOnlyTheirKeys(t *testing.T) {
-	installed, _, _ := plan(t, filetest.Read(t, "testdata/settings_owner.in.json"), options(install.ShellBash))
-	changed := options(install.ShellBash)
+	installed, _, _ := plan(t, filetest.Read(t, "testdata/settings_owner.in.json"), options(claudeshell.Bash))
+	changed := options(claudeshell.Bash)
 	changed.Port = 9123
 	changed.Token = otherToken
 
@@ -286,11 +287,11 @@ func TestPlan_NewPortAndTokenUpdateOnlyTheirKeys(t *testing.T) {
 func TestPlan_ExePathWithSpaces(t *testing.T) {
 	original := filetest.Read(t, "testdata/settings_owner.in.json")
 	tests := []struct {
-		shell install.Shell
+		shell claudeshell.Shell
 		want  string
 	}{
-		{install.ShellBash, `"C:/Users/John Smith/AppData/Local/loadline/bin/loadline.exe" tap | bash ~/.claude/statusline.sh`},
-		{install.ShellPowerShell, `& "C:/Users/John Smith/AppData/Local/loadline/bin/loadline.exe" tap --run-b64 '` + b64("bash ~/.claude/statusline.sh") + `'`},
+		{claudeshell.Bash, `"C:/Users/John Smith/AppData/Local/loadline/bin/loadline.exe" tap | bash ~/.claude/statusline.sh`},
+		{claudeshell.PowerShell, `& "C:/Users/John Smith/AppData/Local/loadline/bin/loadline.exe" tap --run-b64 '` + b64("bash ~/.claude/statusline.sh") + `'`},
 	}
 	for _, tt := range tests {
 		o := options(tt.shell)
@@ -326,127 +327,127 @@ func TestPlan_StatusLineForms(t *testing.T) {
 	tests := []struct {
 		name     string
 		settings string
-		shell    install.Shell
+		shell    claudeshell.Shell
 		want     string
 	}{
 		{
 			name:     "no status line, bash",
 			settings: `{}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap --print`,
 		},
 		{
 			name:     "no status line, PowerShell",
 			settings: `{}`,
-			shell:    install.ShellPowerShell,
+			shell:    claudeshell.PowerShell,
 			want:     `& "` + goldenExe + `" tap --print`,
 		},
 		{
 			name:     "PowerShell gets the text of the file's escapes, a pair among them, wherever they are",
 			settings: "{\"statusLine\": {\"type\": \"command\", \"command\": \"echo \\ud83d\\ude00 caf\\u00e9 \\ud83d\\ude00\"}}",
-			shell:    install.ShellPowerShell,
+			shell:    claudeshell.PowerShell,
 			want:     `& "` + goldenExe + `" tap --run-b64 '` + b64("echo 😀 café 😀") + `'`,
 		},
 		{
 			name:     "PowerShell gets the text of an escape that ends the command",
 			settings: "{\"statusLine\": {\"type\": \"command\", \"command\": \"echo caf\\u00e9\"}}",
-			shell:    install.ShellPowerShell,
+			shell:    claudeshell.PowerShell,
 			want:     `& "` + goldenExe + `" tap --run-b64 '` + b64("echo café") + `'`,
 		},
 		{
 			name:     "PowerShell gets the original out of band, whatever its quotes",
 			settings: `{"statusLine": {"type": "command", "command": "echo 'it''s' \"q\" ‘a’ $x"}}`,
-			shell:    install.ShellPowerShell,
+			shell:    claudeshell.PowerShell,
 			want:     `& "` + goldenExe + `" tap --run-b64 '` + b64(`echo 'it''s' "q" ‘a’ $x`) + `'`,
 		},
 		{
 			name:     "another program in typographic quotes is the user's own",
 			settings: `{"statusLine": {"type": "command", "command": "& ‘C:/x/other.exe’ --print"}}`,
-			shell:    install.ShellPowerShell,
+			shell:    claudeshell.PowerShell,
 			want:     `& "` + goldenExe + `" tap --run-b64 '` + b64(`& ‘C:/x/other.exe’ --print`) + `'`,
 		},
 		{
 			name:     "so is one in typographic quotes the file writes as escapes",
 			settings: `{"statusLine": {"type": "command", "command": "& \u2018C:/x/other.exe\u2019 --print"}}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap | ( ( & ‘C:/x/other.exe’ --print` + "\n) )",
 		},
 		{
 			name:     "another program in single quotes is the user's own",
 			settings: `{"statusLine": {"type": "command", "command": "'C:/x/other.exe' --flag"}}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap | 'C:/x/other.exe' --flag`,
 		},
 		{
 			name:     "a plain command follows the pipe as it is",
 			settings: `{"statusLine": {"type": "command", "command": "FOO=bar npx -y ccstatusline@latest --theme \"dark mode\" ~/x,y:1+2%"}}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap | FOO=bar npx -y ccstatusline@latest --theme "dark mode" ~/x,y:1+2%`,
 		},
 		{
 			name:     "a command that starts with a blank is the user's own, whatever it ends in",
 			settings: `{"statusLine": {"type": "command", "command": " cat ~/notes/loadline"}}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap |  cat ~/notes/loadline`,
 		},
 		{
 			name:     "a list is wrapped so the pipe feeds all of it",
 			settings: `{"statusLine": {"type": "command", "command": "jq -r '.model' 2>/dev/null && echo \"ok\" | tr a-z A-Z"}}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap | ( ( jq -r '.model' 2>/dev/null && echo "ok" | tr a-z A-Z` + "\n) )",
 		},
 		{
 			name:     "a reserved first word is wrapped",
 			settings: `{"statusLine": {"type": "command", "command": "time status.sh"}}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap | ( ( time status.sh` + "\n) )",
 		},
 		{
 			name:     "a script of several lines is wrapped",
 			settings: `{"statusLine": {"type": "command", "command": "read line\necho \"$line\""}}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap | ( ( read line` + "\n" + `echo "$line"` + "\n) )",
 		},
 		{
 			name:     "an old plain prefix is replaced, not doubled",
 			settings: `{"statusLine": {"type": "command", "command": "\"D:/old/loadline.exe\" tap | my-status"}}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap | my-status`,
 		},
 		{
 			name:     "an old wrapped prefix is replaced, not doubled",
 			settings: `{"statusLine": {"type": "command", "command": "\"D:/old/loadline.exe\" tap | ( ( a && b\n) )"}}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap | ( ( a && b` + "\n) )",
 		},
 		{
 			name:     "an earlier build's group becomes the wrap",
 			settings: `{"statusLine": {"type": "command", "command": "\"D:/old/loadline.exe\" tap | { a && b\n}"}}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap | ( ( a && b` + "\n) )",
 		},
 		{
 			name:     "a list behind an old plain prefix gets wrapped",
 			settings: `{"statusLine": {"type": "command", "command": "\"D:/old/loadline.exe\" tap | a && b"}}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap | ( ( a && b` + "\n) )",
 		},
 		{
 			name:     "a bash prefix becomes the PowerShell form",
 			settings: `{"statusLine": {"type": "command", "command": "\"D:/old/loadline.exe\" tap | { echo it's && x\n}"}}`,
-			shell:    install.ShellPowerShell,
+			shell:    claudeshell.PowerShell,
 			want:     `& "` + goldenExe + `" tap --run-b64 '` + b64("echo it's && x") + `'`,
 		},
 		{
 			name:     "the PowerShell form becomes the bash prefix",
 			settings: `{"statusLine": {"type": "command", "command": "& \"D:/old/loadline.exe\" tap --run-b64 '` + b64("echo it's; x") + `'"}}`,
-			shell:    install.ShellBash,
+			shell:    claudeshell.Bash,
 			want:     `"` + goldenExe + `" tap | ( ( echo it's; x` + "\n) )",
 		},
 		{
 			name:     "an old print command keeps printing",
 			settings: `{"statusLine": {"type": "command", "command": "\"D:/old/loadline\" tap --print"}}`,
-			shell:    install.ShellPowerShell,
+			shell:    claudeshell.PowerShell,
 			want:     `& "` + goldenExe + `" tap --print`,
 		},
 	}
@@ -468,7 +469,7 @@ func TestPlan_AnUpgradeKeepsTheWorkingStatusLine(t *testing.T) {
 	working := `"` + goldenExe + `" tap | ~/.claude/statusline.sh`
 	settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, working) + `}}`)
 
-	out, _, _ := plan(t, settings, options(install.ShellBash))
+	out, _, _ := plan(t, settings, options(claudeshell.Bash))
 
 	if got := statusCommand(t, out); got != working {
 		t.Errorf("install made the status line %q, want it left as %q", got, working)
@@ -476,7 +477,7 @@ func TestPlan_AnUpgradeKeepsTheWorkingStatusLine(t *testing.T) {
 }
 
 func TestPlan_ReportsTheStatusLineItAdds(t *testing.T) {
-	_, changes, _ := plan(t, []byte(`{}`), options(install.ShellBash))
+	_, changes, _ := plan(t, []byte(`{}`), options(claudeshell.Bash))
 
 	want := install.Change{Path: "statusLine", Action: install.ActionAdd, Detail: `"` + goldenExe + `" tap --print`}
 	if !slices.Contains(changes, want) {
@@ -485,7 +486,7 @@ func TestPlan_ReportsTheStatusLineItAdds(t *testing.T) {
 }
 
 func TestPlan_NewStatusLineRefreshesEveryTenSeconds(t *testing.T) {
-	out, _, _ := plan(t, []byte(`{}`), options(install.ShellBash))
+	out, _, _ := plan(t, []byte(`{}`), options(claudeshell.Bash))
 
 	if got := gjson.GetBytes(out, "statusLine.refreshInterval").Raw; got != "10" {
 		t.Errorf("refreshInterval = %s, want 10", got)
@@ -498,7 +499,7 @@ func TestPlan_NewStatusLineRefreshesEveryTenSeconds(t *testing.T) {
 func TestPlan_KeepsStatusLineSettings(t *testing.T) {
 	settings := []byte(`{"statusLine": {"type": "command", "command": "status.sh", "padding": 2, "refreshInterval": 3}}`)
 
-	out, _, _ := plan(t, settings, options(install.ShellBash))
+	out, _, _ := plan(t, settings, options(claudeshell.Bash))
 
 	if got := gjson.GetBytes(out, "statusLine.padding").Raw; got != "2" {
 		t.Errorf("padding = %s, want 2", got)
@@ -548,7 +549,7 @@ func TestPlan_SkipsAHereDocumentAGroupWouldBreak(t *testing.T) {
 	} {
 		settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, original) + `}}`)
 
-		out, changes, warnings := plan(t, settings, options(install.ShellBash))
+		out, changes, warnings := plan(t, settings, options(claudeshell.Bash))
 
 		if got := statusCommand(t, out); got != original {
 			t.Errorf("status line = %q, want %q left alone", got, original)
@@ -560,9 +561,9 @@ func TestPlan_SkipsAHereDocumentAGroupWouldBreak(t *testing.T) {
 	}
 
 	// A here-string is a single word, and PowerShell has no here-documents.
-	for original, shell := range map[string]install.Shell{
-		`cat <<< "a here-string"`: install.ShellBash,
-		"cat <<EOF\nx\nEOF":       install.ShellPowerShell,
+	for original, shell := range map[string]claudeshell.Shell{
+		`cat <<< "a here-string"`: claudeshell.Bash,
+		"cat <<EOF\nx\nEOF":       claudeshell.PowerShell,
 	} {
 		settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, original) + `}}`)
 		var out []byte
@@ -587,7 +588,7 @@ func b64(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s
 func TestPlan_WrapsWithAReadableNewline(t *testing.T) {
 	settings := []byte(`{"statusLine": {"type": "command", "command": "a && b"}}`)
 
-	out, _, _ := plan(t, settings, options(install.ShellBash))
+	out, _, _ := plan(t, settings, options(claudeshell.Bash))
 
 	if raw := gjson.GetBytes(out, "statusLine.command").Raw; !strings.HasSuffix(raw, `( ( a && b\n) )"`) {
 		t.Errorf("statusLine.command = %s, want the wrap closed after an escaped \\n", raw)
@@ -602,7 +603,7 @@ func TestPlan_UpgradesAnEarlierBuildsGroup(t *testing.T) {
 	const original = `trap 'echo bye' EXIT; printf '%s\u0021' \"$(cat)\"`
 	settings := []byte(`{"statusLine": {"type": "command", "command": "\"` + goldenExe + `\" tap | { ` + original + `\n}"}}`)
 
-	out, changes, _ := plan(t, settings, options(install.ShellBash))
+	out, changes, _ := plan(t, settings, options(claudeshell.Bash))
 
 	want := `"` + goldenExe + `" tap | ( ( trap 'echo bye' EXIT; printf '%s!' "$(cat)"` + "\n) )"
 	if got := statusCommand(t, out); got != want {
@@ -687,7 +688,7 @@ func TestPlan_SkipsAnOriginalEndingInABackslash(t *testing.T) {
 	for _, original := range []string{`status.sh --wide \`, `echo a\\`, `echo a\\\`} {
 		settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, original) + `}}`)
 
-		out, changes, warnings := plan(t, settings, options(install.ShellBash))
+		out, changes, warnings := plan(t, settings, options(claudeshell.Bash))
 
 		if got := statusCommand(t, out); got != original {
 			t.Errorf("status line = %q, want %q left alone", got, original)
@@ -713,7 +714,7 @@ func TestPlan_AnEmptyCommandBehindTheTapPrefixPrints(t *testing.T) {
 			out, changes, _ := plan(t, settings, options(shell))
 
 			want := `"` + goldenExe + `" tap --print`
-			if shell == install.ShellPowerShell {
+			if shell == claudeshell.PowerShell {
 				want = "& " + want
 			}
 			if got := statusCommand(t, out); got != want {
@@ -797,7 +798,7 @@ func TestPlan_SkipsUserOTel(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			out, changes, warnings := plan(t, []byte(tt.settings), options(install.ShellBash))
+			out, changes, warnings := plan(t, []byte(tt.settings), options(claudeshell.Bash))
 
 			before := gjson.Get(tt.settings, "env").Raw
 			if got := gjson.GetBytes(out, "env").Raw; got != before {
@@ -827,7 +828,7 @@ func TestPlan_SkipsUserOTel(t *testing.T) {
 func TestPlan_ManagesOwnOTelNextToOtherKeys(t *testing.T) {
 	settings := []byte(`{"env": {"OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=stale", "OTEL_RESOURCE_ATTRIBUTES": "team=a"}}`)
 
-	out, changes, warnings := plan(t, settings, options(install.ShellBash))
+	out, changes, warnings := plan(t, settings, options(claudeshell.Bash))
 
 	if len(warnings) != 0 {
 		t.Errorf("warnings = %q, want none", warnings)
@@ -845,7 +846,7 @@ func TestPlan_ManagesOwnOTelNextToOtherKeys(t *testing.T) {
 
 func TestPlan_NeverEnablesContentLogging(t *testing.T) {
 	for _, input := range goldenInputs(t) {
-		out, _, _ := plan(t, filetest.Read(t, input), options(install.ShellBash))
+		out, _, _ := plan(t, filetest.Read(t, input), options(claudeshell.Bash))
 
 		if bytes.Contains(out, []byte("OTEL_LOG_")) {
 			t.Errorf("%s: output sets an OTEL_LOG_* key", input)
@@ -866,7 +867,7 @@ func TestPlan_PreservesCRLFAndBOM(t *testing.T) {
 			hasBOM := bytes.HasPrefix(input, []byte(utf8BOM))
 			usesCRLF := bytes.Contains(input, []byte("\r\n"))
 
-			out, _, _ := plan(t, input, options(install.ShellBash))
+			out, _, _ := plan(t, input, options(claudeshell.Bash))
 
 			if got := bytes.HasPrefix(out, []byte(utf8BOM)); got != hasBOM {
 				t.Errorf("output starts with a BOM: %v, want %v", got, hasBOM)
@@ -901,7 +902,7 @@ func TestPlan_FollowsCompactAndInlineLayouts(t *testing.T) {
 	t.Run("a file on one line stays on one line", func(t *testing.T) {
 		input := []byte(`{"model":"opus","env":{"EDITOR":"vim"}}`)
 
-		out, _, _ := plan(t, input, options(install.ShellBash))
+		out, _, _ := plan(t, input, options(claudeshell.Bash))
 
 		if bytes.ContainsAny(out, "\r\n") {
 			t.Errorf("output spans several lines:\n%s", out)
@@ -916,7 +917,7 @@ func TestPlan_FollowsCompactAndInlineLayouts(t *testing.T) {
 	t.Run("an object on one line in a formatted file stays on its line", func(t *testing.T) {
 		input := []byte("{\n  \"env\": {\"EDITOR\": \"vim\"}\n}\n")
 
-		out, _, _ := plan(t, input, options(install.ShellBash))
+		out, _, _ := plan(t, input, options(claudeshell.Bash))
 
 		want := "\n  \"env\": {\"EDITOR\": \"vim\", \"CLAUDE_CODE_ENABLE_TELEMETRY\": \"1\", \"OTEL_LOGS_EXPORTER\": \"otlp\","
 		if !bytes.Contains(out, []byte(want)) {
@@ -938,7 +939,7 @@ func TestPlan_RepairsOwnHandlerInPlace(t *testing.T) {
   }
 }`)
 
-	out, changes, _ := plan(t, settings, options(install.ShellBash))
+	out, changes, _ := plan(t, settings, options(claudeshell.Bash))
 
 	if !hasChange(changes, "hooks.Stop", install.ActionUpdate) {
 		t.Errorf("changes %+v do not update hooks.Stop", changes)
@@ -962,7 +963,7 @@ func TestPlan_FindsOwnHandlerInsideAUserGroup(t *testing.T) {
 	settings := []byte(`{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "notify.sh"}, ` +
 		`{"type": "command", "command": "` + goldenExe + `", "args": ["hook"], "async": true}]}]}}`)
 
-	out, changes, _ := plan(t, settings, options(install.ShellBash))
+	out, changes, _ := plan(t, settings, options(claudeshell.Bash))
 
 	if hasChange(changes, "hooks.Stop", install.ActionAdd) || hasChange(changes, "hooks.Stop", install.ActionUpdate) {
 		t.Errorf("changes %+v touch hooks.Stop, which is already wired", changes)
@@ -985,7 +986,7 @@ func TestPlan_ResetsAChangedMatcherOnLoadlineOnlyGroup(t *testing.T) {
 		"Notification": [{"matcher": "permission_prompt", "hooks": [` + loadline + `, {"type": "command", "command": "notify.sh"}]}]
 	}}`)
 
-	out, changes, _ := plan(t, settings, options(install.ShellBash))
+	out, changes, _ := plan(t, settings, options(claudeshell.Bash))
 
 	if got := gjson.GetBytes(out, "hooks.PreToolUse.0.matcher").Str; got != "AskUserQuestion" {
 		t.Errorf("PreToolUse matcher = %q, want it set back to AskUserQuestion", got)
@@ -1026,7 +1027,7 @@ func TestPlan_RejectsInvalidJSON(t *testing.T) {
 		`{"hooks": {"Stop": [{"hooks": []}, {"matcher": "a", "hooks": [], "matcher": "b"}]}}`,
 	} {
 		t.Run(settings, func(t *testing.T) {
-			out, changes, _, err := install.Plan([]byte(settings), options(install.ShellBash))
+			out, changes, _, err := install.Plan([]byte(settings), options(claudeshell.Bash))
 
 			if !errors.Is(err, install.ErrInvalidSettings) {
 				t.Errorf("err = %v, want ErrInvalidSettings", err)
@@ -1050,7 +1051,7 @@ func TestPlan_DuplicateKeyErrorNamesTheKeyAndItsPath(t *testing.T) {
 		`{"env": {"EDITOR": "vim", "OTEL_LOGS_EXPORTER": "otlp", "EDITOR": "code"}, "x": 1}`: {`"EDITOR"`, "env"},
 	}
 	for settings, want := range tests {
-		_, _, _, err := install.Plan([]byte(settings), options(install.ShellBash))
+		_, _, _, err := install.Plan([]byte(settings), options(claudeshell.Bash))
 
 		if err == nil || !strings.Contains(err.Error(), want.key) || !strings.Contains(err.Error(), want.where) {
 			t.Errorf("Plan(%s) err = %v, want it to name %s in %s", settings, err, want.key, want.where)
@@ -1059,7 +1060,7 @@ func TestPlan_DuplicateKeyErrorNamesTheKeyAndItsPath(t *testing.T) {
 }
 
 func TestPlan_RejectsUnsafeOptions(t *testing.T) {
-	valid := options(install.ShellBash)
+	valid := options(claudeshell.Bash)
 	tests := map[string]func(*install.Options){
 		"relative exe":          func(o *install.Options) { o.Exe = "bin/loadline.exe" },
 		"backslashes":           func(o *install.Options) { o.Exe = `C:\loadline\loadline.exe` },
@@ -1095,7 +1096,7 @@ func TestPlan_RejectsUnsafeOptions(t *testing.T) {
 
 func TestPlan_AcceptsAbsoluteSlashPaths(t *testing.T) {
 	for _, exe := range []string{goldenExe, otherExe, "//server/share/loadline.exe", "c:/loadline.exe", "A:/loadline.exe", "z:/loadline.exe"} {
-		o := options(install.ShellBash)
+		o := options(claudeshell.Bash)
 		o.Exe = exe
 
 		if _, _, _, err := install.Plan([]byte(`{}`), o); err != nil {
@@ -1110,13 +1111,13 @@ func nested(depth int) string {
 }
 
 func TestPlan_RefusesSettingsNestedTooDeep(t *testing.T) {
-	if _, _, _, err := install.Plan([]byte(nested(512)), options(install.ShellBash)); err != nil {
+	if _, _, _, err := install.Plan([]byte(nested(512)), options(claudeshell.Bash)); err != nil {
 		t.Errorf("Plan refused 512 levels: %v", err)
 	}
 	// The bound itself, with the smallest input over it. Without the bound a
 	// far deeper input would only exhaust memory, so the test stops here
 	// before trying one.
-	_, _, _, err := install.Plan([]byte(nested(513)), options(install.ShellBash))
+	_, _, _, err := install.Plan([]byte(nested(513)), options(claudeshell.Bash))
 	if !errors.Is(err, install.ErrInvalidSettings) || !strings.Contains(err.Error(), "512") {
 		t.Fatalf("depth 513: err = %v, want ErrInvalidSettings naming the 512 limit", err)
 	}
@@ -1127,7 +1128,7 @@ func TestPlan_RefusesSettingsNestedTooDeep(t *testing.T) {
 	// Far deeper input is refused by the bound too, and the bound is what
 	// the refusal names, ahead of a key given twice.
 	deepAfterTwice := `{"x": 1, "x": ` + nested(50000) + `}`
-	if _, _, _, err := install.Plan([]byte(deepAfterTwice), options(install.ShellBash)); !errors.Is(err, install.ErrInvalidSettings) || !strings.Contains(err.Error(), "512") {
+	if _, _, _, err := install.Plan([]byte(deepAfterTwice), options(claudeshell.Bash)); !errors.Is(err, install.ErrInvalidSettings) || !strings.Contains(err.Error(), "512") {
 		t.Errorf("depth 50000: err = %v, want ErrInvalidSettings naming the 512 limit, ahead of the key given twice", err)
 	}
 	// The bound is checked before the walk over the document, whose cost
@@ -1138,7 +1139,7 @@ func TestPlan_RefusesSettingsNestedTooDeep(t *testing.T) {
 	// now and then, which costs a refusal an allocation more, and the count
 	// is the process's, which goroutines that earlier tests left can add to.
 	// So each count is the least of three, and the two may differ by one.
-	o := options(install.ShellBash)
+	o := options(claudeshell.Bash)
 	refusing := func(depth int) float64 {
 		input := []byte(nested(depth))
 		plan := func() { _, _, _, _ = install.Plan(input, o) }
@@ -1153,20 +1154,20 @@ func TestPlan_RefusesSettingsNestedTooDeep(t *testing.T) {
 	}
 	// Brackets inside strings are not nesting.
 	deepInText := `{"x": "` + strings.Repeat("[{", 1000) + `"}`
-	if _, _, _, err := install.Plan([]byte(deepInText), options(install.ShellBash)); err != nil {
+	if _, _, _, err := install.Plan([]byte(deepInText), options(claudeshell.Bash)); err != nil {
 		t.Errorf("Plan refused brackets inside a string: %v", err)
 	}
 	// Nor are brackets that have closed: arrays side by side, however many,
 	// nest no deeper than one of them.
 	wide := `{"x": [` + strings.Repeat("[], ", 600) + `[]]}`
-	if _, _, _, err := install.Plan([]byte(wide), options(install.ShellBash)); err != nil {
+	if _, _, _, err := install.Plan([]byte(wide), options(claudeshell.Bash)); err != nil {
 		t.Errorf("Plan refused 601 arrays side by side: %v", err)
 	}
 }
 
 func TestPlan_AcceptsEveryPortFromOneTo65535(t *testing.T) {
 	for _, port := range []int{1, 65535} {
-		o := options(install.ShellBash)
+		o := options(claudeshell.Bash)
 		o.Port = port
 
 		out, _, _ := plan(t, []byte(`{}`), o)
@@ -1190,7 +1191,7 @@ func TestPlan_WritesAPowerShellFormOfExactlyTheLimit(t *testing.T) {
 	for original, fits := range map[string]bool{longest: true, longest + "x": false} {
 		settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, original) + `}}`)
 
-		out, _, warnings := plan(t, settings, options(install.ShellPowerShell))
+		out, _, warnings := plan(t, settings, options(claudeshell.PowerShell))
 
 		if tapped := statusCommand(t, out) != original; tapped != fits {
 			t.Errorf("%d bytes: tapped = %v, want %v", len(original), tapped, fits)
@@ -1208,7 +1209,7 @@ func TestPlan_FollowsAFileThatStartsWithALineBreak(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			input := []byte(newline + "{" + newline + `  "model": "opus"` + newline + "}" + newline)
 
-			out, _, _ := plan(t, input, options(install.ShellBash))
+			out, _, _ := plan(t, input, options(claudeshell.Bash))
 
 			crlfs, lineFeeds := bytes.Count(out, []byte("\r\n")), bytes.Count(out, []byte("\n"))
 			if newline == "\r\n" && crlfs != lineFeeds || newline == "\n" && crlfs != 0 {
@@ -1226,7 +1227,7 @@ func TestPlan_FollowsAFileThatStartsWithALineBreak(t *testing.T) {
 func TestPlan_CopiesTheIndentOfTheFirstLineWithContent(t *testing.T) {
 	input := []byte("{\n    \n  \"model\": \"opus\"\n}\n")
 
-	out, _, _ := plan(t, input, options(install.ShellBash))
+	out, _, _ := plan(t, input, options(claudeshell.Bash))
 
 	if want := "\n  \"hooks\": {\n    \"SessionStart\": [\n      {\n"; !bytes.Contains(out, []byte(want)) {
 		t.Errorf("output lacks %q, the file's two-space indent:\n%s", want, out)
@@ -1240,7 +1241,7 @@ func TestPlan_SkipsAPowerShellOriginalTooLongToPass(t *testing.T) {
 		original := "Write-Output '" + strings.Repeat("x", length) + "'"
 		settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, original) + `}}`)
 
-		out, changes, warnings := plan(t, settings, options(install.ShellPowerShell))
+		out, changes, warnings := plan(t, settings, options(claudeshell.PowerShell))
 
 		if tapped := statusCommand(t, out) != original; tapped != fits {
 			t.Errorf("%d characters: tapped = %v, want %v", length, tapped, fits)
@@ -1249,7 +1250,7 @@ func TestPlan_SkipsAPowerShellOriginalTooLongToPass(t *testing.T) {
 			len(warnings) != 1 || !strings.Contains(warnings[0], "8000")) {
 			t.Errorf("%d characters: changes %+v and warnings %q, want a skip naming the limit", length, changes, warnings)
 		}
-		bashOut, _, _ := plan(t, settings, options(install.ShellBash))
+		bashOut, _, _ := plan(t, settings, options(claudeshell.Bash))
 		if statusCommand(t, bashOut) == original {
 			t.Errorf("%d characters: the bash form was skipped too", length)
 		}

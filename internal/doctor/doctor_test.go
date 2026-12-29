@@ -23,6 +23,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/batchfile"
 	"github.com/dsj7419/loadline/internal/claudecli"
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/doctor"
 	"github.com/dsj7419/loadline/internal/domain"
@@ -174,12 +175,12 @@ func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 	w.listener.Start()
 	t.Cleanup(w.listener.Close)
 
-	w.install(w.settings, `{}`, install.ShellBash)
+	w.install(w.settings, `{}`, claudeshell.Bash)
 	w.deps = doctor.Deps{
 		SettingsFiles: []string{w.settings},
 		Exe:           w.exe,
 		Port:          w.port,
-		Shell:         func([]byte) install.Shell { return install.ShellBash },
+		Shell:         func([]byte) claudeshell.Shell { return claudeshell.Bash },
 		Client:        serverclient.Client{BaseURL: wire.BaseURL(w.port), HTTP: w.http},
 		ClaudeVersion: func(context.Context) (string, error) { return "2.1.330 (Claude Code)\n", nil },
 		TokenFile:     w.tokenFile,
@@ -224,7 +225,7 @@ func (w *world) read(path string) []byte {
 }
 
 // install writes settings to path as loadline install leaves them for shell.
-func (w *world) install(path, settings string, shell install.Shell) {
+func (w *world) install(path, settings string, shell claudeshell.Shell) {
 	w.t.Helper()
 	w.installWith(path, settings, install.Options{Exe: w.exe, Port: w.port, Token: token, Shell: shell})
 }
@@ -406,14 +407,14 @@ func TestDoctor_NotWired(t *testing.T) {
 		{
 			name: "installed for another port",
 			prepare: func(w *world, path string) {
-				w.installWith(path, `{}`, install.Options{Exe: w.exe, Port: w.port - 1, Token: token, Shell: install.ShellBash})
+				w.installWith(path, `{}`, install.Options{Exe: w.exe, Port: w.port - 1, Token: token, Shell: claudeshell.Bash})
 			},
 			detail: fixed("not wired: install would change env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT; run loadline install"),
 		},
 		{
 			name: "installed for another binary",
 			prepare: func(w *world, path string) {
-				w.installWith(path, `{}`, install.Options{Exe: oldExe, Port: w.port, Token: token, Shell: install.ShellBash})
+				w.installWith(path, `{}`, install.Options{Exe: oldExe, Port: w.port, Token: token, Shell: claudeshell.Bash})
 			},
 			detail: func(w *world) string {
 				return "not wired: its hooks run " + oldExe + " instead of " + w.exe + "; install would change " +
@@ -445,7 +446,7 @@ func TestDoctor_NotWired(t *testing.T) {
 
 func TestDoctor_SkippedTelemetryWarns(t *testing.T) {
 	w := newWorld(t)
-	w.install(w.settings, `{"env": {"OTEL_LOGS_EXPORTER": "console"}}`, install.ShellBash)
+	w.install(w.settings, `{"env": {"OTEL_LOGS_EXPORTER": "console"}}`, claudeshell.Bash)
 
 	got := w.run()
 
@@ -476,8 +477,8 @@ func TestDoctor_PowerShellWrapperWarns(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
-			w.install(w.settings, tt.settings, install.ShellPowerShell)
-			w.deps.Shell = func([]byte) install.Shell { return install.ShellPowerShell }
+			w.install(w.settings, tt.settings, claudeshell.PowerShell)
+			w.deps.Shell = func([]byte) claudeshell.Shell { return claudeshell.PowerShell }
 
 			got := w.run()
 
@@ -497,19 +498,19 @@ func TestDoctor_DetectsTheShellOfEachFile(t *testing.T) {
 	w := newWorld(t)
 	own := `"statusLine": {"type": "command", "command": "my-status"}`
 	powerShell := filepath.Join(t.TempDir(), "settings.json")
-	w.install(powerShell, `{"model": "on-powershell", `+own+`}`, install.ShellPowerShell)
-	w.install(w.settings, `{`+own+`}`, install.ShellBash)
+	w.install(powerShell, `{"model": "on-powershell", `+own+`}`, claudeshell.PowerShell)
+	w.install(w.settings, `{`+own+`}`, claudeshell.Bash)
 	w.deps.SettingsFiles = []string{powerShell, w.settings}
 	var mu sync.Mutex
 	var seen [][]byte
-	w.deps.Shell = func(settings []byte) install.Shell {
+	w.deps.Shell = func(settings []byte) claudeshell.Shell {
 		mu.Lock()
 		seen = append(seen, slices.Clone(settings))
 		mu.Unlock()
 		if strings.Contains(string(settings), `"on-powershell"`) {
-			return install.ShellPowerShell
+			return claudeshell.PowerShell
 		}
-		return install.ShellBash
+		return claudeshell.Bash
 	}
 
 	got := w.run()
@@ -636,7 +637,7 @@ func TestDoctor_WarnsOfARelativeGitOnPath(t *testing.T) {
 			if settings == "" {
 				settings = `{}`
 			}
-			w.install(w.settings, settings, install.ShellBash)
+			w.install(w.settings, settings, claudeshell.Bash)
 			w.deps.Getenv = func(key string) string { return tt.env[key] }
 			w.deps.IsFile = func(path string) bool { return slices.Contains(tt.files, path) }
 			w.deps.WorkDir = workDir
@@ -1464,7 +1465,7 @@ func TestDoctor_DataDirThatCannotBeReadFails(t *testing.T) {
 func TestDoctor_SymlinkedSettingsWarn(t *testing.T) {
 	w := newWorld(t)
 	target := filepath.Join(t.TempDir(), "dotfiles", "settings.json")
-	w.install(target, `{}`, install.ShellBash)
+	w.install(target, `{}`, claudeshell.Bash)
 	link := filepath.Join(t.TempDir(), "settings.json")
 	fspermtest.Symlink(t, link, target)
 	w.deps.SettingsFiles = []string{link}
@@ -1612,7 +1613,7 @@ func TestSymlinked_WarnsOfALinkFurtherAboveTheSettings(t *testing.T) {
 				linkFolder(t, below(l[0]), below(l[1]))
 			}
 			settings := below(tt.settings)
-			w.install(settings, `{}`, install.ShellBash)
+			w.install(settings, `{}`, claudeshell.Bash)
 			w.deps.SettingsFiles = []string{settings}
 
 			got := w.run()
@@ -1640,7 +1641,7 @@ func TestSymlinked_StillWarnsFirstOfTheFileAndItsFolder(t *testing.T) {
 		root := t.TempDir()
 		linkFolder(t, filepath.Join(root, "home"), filepath.Join(root, "dotfiles", "home"))
 		target := filepath.Join(root, "elsewhere", "settings.json")
-		w.install(target, `{}`, install.ShellBash)
+		w.install(target, `{}`, claudeshell.Bash)
 		settings := filepath.Join(root, "home", ".claude", "settings.json")
 		if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
 			t.Fatal(err)
@@ -1672,7 +1673,7 @@ func TestSymlinked_StillWarnsFirstOfTheFileAndItsFolder(t *testing.T) {
 		claude := filepath.Join(root, "elsewhere", "claude")
 		linkFolder(t, configDir, claude)
 		settings := filepath.Join(configDir, "settings.json")
-		w.install(settings, `{}`, install.ShellBash)
+		w.install(settings, `{}`, claudeshell.Bash)
 		w.deps.SettingsFiles = []string{settings}
 		resolved := pathtest.RealDir(t, claude)
 

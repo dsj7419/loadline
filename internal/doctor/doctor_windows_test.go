@@ -8,10 +8,10 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/doctor"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
@@ -24,7 +24,7 @@ func TestDoctor_ALinkedConfigDirWarnsLikeALinkedFile(t *testing.T) {
 	configDir := filepath.Join(t.TempDir(), ".claude")
 	linkFolder(t, configDir, dotfiles)
 	settings := filepath.Join(configDir, "settings.json")
-	w.install(settings, `{}`, install.ShellBash)
+	w.install(settings, `{}`, claudeshell.Bash)
 	w.deps.SettingsFiles = []string{settings}
 	resolved := pathtest.RealDir(t, dotfiles)
 
@@ -164,13 +164,13 @@ func TestDoctor_InGitBashLeavesAWorkingStatusLineAlone(t *testing.T) {
 			`C:\Windows\system32;C:\Windows;` + git + `\cmd`,
 	}
 	w := newWorld(t)
-	w.install(w.settings, `{"statusLine": {"type": "command", "command": "~/.claude/statusline.sh"}}`, install.ShellBash)
+	w.install(w.settings, `{"statusLine": {"type": "command", "command": "~/.claude/statusline.sh"}}`, claudeshell.Bash)
 	w.deps.Getenv = func(name string) string { return env[name] }
 	w.deps.IsFile = func(path string) bool { return slices.Contains(files, path) }
 	w.deps.WorkDir = `C:\Users\example`
 	// As the doctor command wires it: the shell install would choose here.
-	w.deps.Shell = func(settings []byte) install.Shell {
-		return install.DetectShell(install.SettingsEnv(settings, w.deps.Getenv), w.deps.IsFile)
+	w.deps.Shell = func(settings []byte) claudeshell.Shell {
+		return claudeshell.Detect(claudeshell.SettingsEnv(settings, w.deps.Getenv), w.deps.IsFile)
 	}
 
 	got := w.run()

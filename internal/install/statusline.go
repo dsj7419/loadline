@@ -13,6 +13,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
@@ -105,9 +106,9 @@ const (
 // original gets the print form, never an empty wrap. When the command
 // cannot be built it returns instead why, as a phrase that follows
 // "statusLine.command".
-func (t tapCommand) literal(exe string, shell Shell) (string, string) {
+func (t tapCommand) literal(exe string, shell claudeshell.Shell) (string, string) {
 	launcher := `"` + exe + `"`
-	if shell == ShellPowerShell {
+	if shell == claudeshell.PowerShell {
 		launcher = powerShellCall + launcher
 	}
 	original := text(t.original)
@@ -121,7 +122,7 @@ func (t tapCommand) literal(exe string, shell Shell) (string, string) {
 		// but comments does not parse, and the print form would lose the
 		// user's lines, so it stays as it is for uninstall to restore.
 		return "", "holds only comments, which Loadline no longer wraps; uninstall restores them"
-	case shell == ShellPowerShell:
+	case shell == claudeshell.PowerShell:
 		command := launcher + runB64Open + base64.RawURLEncoding.EncodeToString([]byte(original)) + runB64Close
 		if utf16Len(command) > maxPowerShellCommand {
 			return "", fmt.Sprintf("would be longer than the %d characters a Windows command line safely holds "+
