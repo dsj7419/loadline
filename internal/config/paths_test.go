@@ -98,6 +98,29 @@ func TestDefaultPaths_RelativeLoadlineHomeIsRejected(t *testing.T) {
 	}
 }
 
+// The XDG specification has a relative value ignored, so then HOME is the cause.
+func TestDefaultPaths_RelativePlatformLocationIsRejected(t *testing.T) {
+	relative := map[string]string{"HOME": "home"}
+	if runtime.GOOS == "windows" {
+		relative = map[string]string{"LOCALAPPDATA": "Local", "APPDATA": `\Roaming`}
+	}
+	for variable, value := range relative {
+		t.Run(variable, func(t *testing.T) {
+			t.Setenv("LOADLINE_HOME", "")
+			t.Setenv("XDG_STATE_HOME", "state")
+			t.Setenv("XDG_CONFIG_HOME", "config")
+			t.Setenv(variable, value)
+
+			paths, err := config.DefaultPaths()
+
+			want := fmt.Sprintf("%s must be an absolute path, got %q", variable, value)
+			if paths != (config.Paths{}) || err == nil || err.Error() != want {
+				t.Errorf("DefaultPaths = %+v, %v; want the error %s", paths, err, want)
+			}
+		})
+	}
+}
+
 // Windows drops a blank at the end of a path, but keeps it before a name that
 // is joined to the path, and those are two folders.
 func TestDefaultPaths_LoadlineHomeIsTheFolderItsFilesAreIn(t *testing.T) {

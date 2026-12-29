@@ -304,30 +304,33 @@ func TestMovableAncestor_NamesAFolderThatReallyHoldsTheDirectory(t *testing.T) {
 	})
 }
 
-// filepath.Abs takes the separator off the end of a path, but on Windows not a
-// blank before it. Made absolute again, the path loses the blank too and names
-// the folder beside this one. Without the separator it loses the blank the
-// first time.
-func TestMovableAncestor_DoesNotMakeThePathAbsoluteTwice(t *testing.T) {
-	top := t.TempDir()
-	if err := Private(top); err != nil {
-		t.Fatal(err)
-	}
-	holder, beside := filepath.Join(top, "real"), filepath.Join(top, "loadline")
-	target := filepath.Join(holder, "Local")
-	for _, folder := range []string{target, beside} {
-		if err := MkdirAll(folder); err != nil {
-			t.Fatal(err)
+// The path of a volume's root ends in a separator, and that of a share is as
+// good without one.
+func TestTakenForAnother_PassesEachFolderOfAnOrdinaryPath(t *testing.T) {
+	for _, dir := range []string{
+		`D:\loadline`, `D:\my work\v1.2\ x\.config\loadline`, `D:\ACMEWO~1\loadline`, `D:\nullify\loadline`,
+		`\\server\share`, `\\server\share\loadline`, `\\server\share \work\loadline`,
+		`\\?\D:\work\loadline`, `\\?\UNC\server\share\work\loadline`, `\\?\Volume{0a1b2c3d-0000-0000-0000-100000000000}\work\loadline`,
+	} {
+		for folder := dir; ; folder = filepath.Dir(folder) {
+			if err := takenForAnother(folder); err != nil {
+				t.Errorf("takenForAnother(%s) = %v; want none", folder, err)
+			}
+			if filepath.Dir(folder) == folder {
+				break
+			}
 		}
 	}
-	fspermtest.Grant(t, holder, fileDeleteChild, windows.NO_INHERITANCE)
-	link := `\\?\` + beside + " "
-	fspermtest.Junction(t, link, target)
+}
 
-	got, err := MovableAncestor(link+`\`, `\\?\`+top)
+// A path that the system resolves can have a name that ends in a single dot,
+// which Windows drops before a separator too.
+func TestTakenForAnother_SaysWhyOfADotBeforeASeparator(t *testing.T) {
+	err := takenForAnother(`D:\open.\loadline`)
 
-	if want := mustFinalPath(t, holder); err != nil || got.Folder != want {
-		t.Errorf("MovableAncestor = %+v, %v; want %s refused, which holds the junction's target", got, err, want)
+	want := `Windows drops the blanks and dots at the end of a name and takes "D:\open.\loadline" for "D:\open\loadline"` + cannotTell
+	if err == nil || err.Error() != want {
+		t.Errorf("takenForAnother = %v; want %s", err, want)
 	}
 }
 

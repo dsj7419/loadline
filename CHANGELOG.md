@@ -272,6 +272,10 @@ All notable changes to Loadline are recorded here. The format follows
   Windows looks before `PATH`, or behind a `PATH` entry that is not absolute. `GODEBUG` set to
   `execerrdot=0` used to allow that. `loadline.log` and `loadline doctor` name what was refused and
   say what to set. (#135)
+- A data directory or `config.json` below a relative `HOME`, `LOCALAPPDATA` or `APPDATA` was another
+  one from each folder Loadline ran in, and is now refused, as a relative `LOADLINE_HOME` already was.
+- On Windows, when `APPDATA` begins with `\\?\` and ends in a dot, `config.json` is read from the
+  folder without the dot. One in the other folder stays there and is no longer used.
 - On Windows, a `claude.cmd`, such as npm's, runs with a bracket, a comma, a semicolon or an equals
   sign in its path, as in `C:\Tools(x64)`, however `claudePath` leads to it. Before, with
   `claudePath` empty or an absolute path, `cmd.exe`, which runs it, could end its path there and run
@@ -333,6 +337,8 @@ All notable changes to Loadline are recorded here. The format follows
   put its files into another. When `--config-dir` ended in a blank and a separator, it checked one
   folder and looked for `settings.json` in another. Now both are the folder without the blank. A
   data directory in the other one stays there and is no longer used.
+- On Windows, a data directory is refused when the name of a folder above it ends in a blank. The
+  check of who else could move that folder aside looked at another folder instead.
 - Loadline is built with Go 1.27.5, which fixes two faults in Go's `net/http`, GO-2026-7051 and
   GO-2026-7052. The hooks, the status line and the commands use that package to reach the server.
   (#105)

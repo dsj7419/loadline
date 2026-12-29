@@ -9,6 +9,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // The kinds of allow entry an access list can hold besides the plain one,
@@ -126,6 +128,26 @@ func LockOut(tb testing.TB, dir string) {
 	tb.Cleanup(func() { SetAccessList(tb, dir, usual) })
 	SetAccessListAsIs(tb, folder, "D:P(A;;0x1200a0;;;"+user+")")
 	tb.Cleanup(func() { SetAccessList(tb, folder, usual) })
+}
+
+// Hide keeps everyone, administrators too, from looking at folder, which the
+// test created in a folder of its own, until the test ends, and returns how
+// os.Stat fails there. A path still leads through folder, and every signed-in
+// user may delete or rename what it holds.
+func Hide(tb testing.TB, folder string) error {
+	tb.Helper()
+	// folder denies reading its attributes, and the one above it lists nothing.
+	// Either alone lets os.Stat learn them from the other.
+	holder, usual := filepath.Dir(folder), "D:P(A;OICI;FA;;;"+UserSID(tb)+")"
+	SetAccessListAsIs(tb, folder, "D:P(D;;LO;;;WD)(A;OICI;FA;;;AU)")
+	tb.Cleanup(func() { SetAccessList(tb, folder, usual) })
+	SetAccessListAsIs(tb, holder, "D:P(A;;0x1200a6;;;WD)")
+	tb.Cleanup(func() { SetAccessList(tb, holder, usual) })
+	_, err := os.Stat(folder)
+	if err == nil {
+		skiptest.OutsideCI(tb, "this account can look at the folder all the same, so the test proves nothing")
+	}
+	return err
 }
 
 // PrivateInAnotherOrder stores on path, a file the test created in a

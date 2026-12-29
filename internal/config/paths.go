@@ -54,8 +54,8 @@ func (p Paths) ConfigInDataDir() bool {
 // instead. It creates nothing; callers create the directories they write to.
 func DefaultPaths() (Paths, error) {
 	if home := os.Getenv(homeEnv); home != "" {
-		if !filepath.IsAbs(home) {
-			return Paths{}, fmt.Errorf("%s must be an absolute path, got %q", homeEnv, home)
+		if err := requireAbs(homeEnv, home); err != nil {
+			return Paths{}, err
 		}
 		dir, err := AbsDir(home)
 		if err != nil {
@@ -68,7 +68,22 @@ func DefaultPaths() (Paths, error) {
 	if err != nil {
 		return Paths{}, err
 	}
+	if dataDir, err = AbsDir(dataDir); err == nil {
+		configDir, err = AbsDir(configDir)
+	}
+	if err != nil {
+		return Paths{}, fmt.Errorf("locate Loadline directories: %w", err)
+	}
 	return layout(dataDir, configDir), nil
+}
+
+// requireAbs refuses dir, which the environment variable envName holds, when
+// it is relative: each command would look for it below the folder it runs in.
+func requireAbs(envName, dir string) error {
+	if !filepath.IsAbs(dir) {
+		return fmt.Errorf("%s must be an absolute path, got %q", envName, dir)
+	}
+	return nil
 }
 
 func layout(dataDir, configDir string) Paths {

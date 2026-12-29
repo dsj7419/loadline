@@ -140,6 +140,30 @@ func TestMovableAncestor_NamesAFolderOthersCanWriteWithoutTheStickyBit(t *testin
 	}
 }
 
+// Only Windows takes such a name for another one.
+func TestMovableAncestor_JudgesAFolderByItsModeWhateverItsNameEndsIn(t *testing.T) {
+	for _, name := range []string{"shared ", "shared..", "NUL"} {
+		top := t.TempDir()
+		folder := filepath.Join(top, name)
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(folder, "loadline ")
+
+		if got, err := fsperm.MovableAncestor(dir, top); err != nil || got != (fsperm.Movable{}) {
+			t.Errorf("MovableAncestor(%q) = %+v, %v; want none in a private folder", dir, got, err)
+		}
+
+		if err := os.Chmod(folder, 0o777); err != nil {
+			t.Fatal(err)
+		}
+		want := folder + " lets group and others rename the folders in it (mode 0777, without the sticky bit)"
+		if got, err := fsperm.MovableAncestor(dir, top); err != nil || got.Problem != want {
+			t.Errorf("MovableAncestor(%q) = %+v, %v; want %q", dir, got, err, want)
+		}
+	}
+}
+
 // A symbolic link on the way puts the data directory in the folders that
 // hold the link's target, which are judged too.
 func TestMovableAncestor_JudgesTheFoldersThatReallyHoldTheDirectory(t *testing.T) {

@@ -55,6 +55,37 @@ func TestDefaultPaths_WindowsNeedsAppDataVariables(t *testing.T) {
 	}
 }
 
+// Before a separator, filepath.Abs drops a single dot, but neither a blank nor
+// two dots. File calls keep even that dot in a path that begins with \\?\.
+func TestDefaultPaths_WindowsLocationsAreSpelledAsTheyAreChecked(t *testing.T) {
+	for _, tc := range []struct{ folder, want string }{
+		{`D:\Users\example\AppData`, `D:\Users\example\AppData\loadline`},
+		{`\\server\share`, `\\server\share\loadline`},
+		{`D:\work.`, `D:\work\loadline`},
+		{`\\?\D:\work.`, `\\?\D:\work\loadline`},
+		{`D:\work `, `D:\work \loadline`},
+		{`D:\work..`, `D:\work..\loadline`},
+	} {
+		t.Run(tc.folder, func(t *testing.T) {
+			t.Setenv("LOADLINE_HOME", "")
+			t.Setenv("LOCALAPPDATA", tc.folder)
+			t.Setenv("APPDATA", tc.folder)
+
+			paths, err := config.DefaultPaths()
+			if err != nil {
+				t.Fatalf("DefaultPaths: %v", err)
+			}
+
+			if paths.DataDir != tc.want || filepath.Dir(paths.ConfigFile) != tc.want {
+				t.Errorf("DataDir = %q, ConfigFile = %q; want both in %q", paths.DataDir, paths.ConfigFile, tc.want)
+			}
+			if abs, err := filepath.Abs(paths.DataDir); err != nil || abs != paths.DataDir {
+				t.Errorf("filepath.Abs(DataDir) = %q, %v; want it left as it is, %q", abs, err, paths.DataDir)
+			}
+		})
+	}
+}
+
 // Windows takes a blank at the end of a path for part of the name only when the
 // path begins with \\?\.
 func TestDefaultPaths_WindowsTokenIsInTheFolderThatIsChecked(t *testing.T) {
