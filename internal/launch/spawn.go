@@ -1,5 +1,4 @@
-// Package launch starts Loadline's server apart from the hook, status line
-// or terminal that asks for it, and opens the dashboard in a browser.
+// Package launch starts a program that outlives the one that starts it.
 package launch
 
 import (
@@ -36,9 +35,10 @@ func SpawnDetached(exe string, args ...string) error {
 // see, such as a browser, and returns once it has started. The program runs in
 // the home directory, with none of the caller's standard streams and none of
 // the Claude variables of a session whose hook started the caller. Unlike
-// Command, StartWindowed does not refuse a batch file whose path or arguments
-// hold a character cmd.exe would act on. reaped is closed once the program has
-// exited and been reaped, which a caller that must not outlive it can wait for.
+// browser.Command, StartWindowed does not refuse a batch file whose path or
+// arguments hold a character cmd.exe would act on. reaped is closed once the
+// program has exited and been reaped, which a caller that must not outlive it
+// can wait for.
 func StartWindowed(name string, args ...string) (reaped <-chan struct{}, err error) {
 	cmd, err := windowedCommand(name, args...)
 	if err != nil {

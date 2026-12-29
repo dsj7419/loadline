@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/hermetictest"
-	"github.com/dsj7419/loadline/internal/launch"
 )
 
 // serverStartWait is how long open waits for a server it started to answer.
@@ -55,15 +55,15 @@ func newOpenFixture(t *testing.T) *openFixture {
 
 // configureBrowser writes a config that has the fixture's server open the
 // dashboard in browser, in an app window, with the keys in more besides.
-func (f *openFixture) configureBrowser(browser, more string) {
+func (f *openFixture) configureBrowser(program, more string) {
 	f.t.Helper()
-	f.writeConfig(fmt.Sprintf(`{"port":%d,"browser":%q,"appWindow":true%s}`, f.port, browser, more))
+	f.writeConfig(fmt.Sprintf(`{"port":%d,"browser":%q,"appWindow":true%s}`, f.port, program, more))
 }
 
 // inOwnProfile is the configured browser, opening the dashboard in its own
 // profile.
-func (f *openFixture) inOwnProfile() launch.Browser {
-	return launch.Browser{Pref: f.browser, AppWindow: true, ProfileDir: f.paths.BrowserProfileDir}
+func (f *openFixture) inOwnProfile() browser.Browser {
+	return browser.Browser{Pref: f.browser, AppWindow: true, ProfileDir: f.paths.BrowserProfileDir}
 }
 
 func (f *openFixture) options(spawn func(string, ...string) error) cli.OpenOptions {
@@ -95,7 +95,7 @@ func runOpen(ctx context.Context, o cli.OpenOptions) openResult {
 
 // assertOpenedSignedIn checks that want was opened once, at a login URL
 // that signs it in to the server.
-func (f *openFixture) assertOpenedSignedIn(t *testing.T, want launch.Browser) {
+func (f *openFixture) assertOpenedSignedIn(t *testing.T, want browser.Browser) {
 	t.Helper()
 	urls, browsers := f.opens.opened()
 	if len(urls) != 1 {
@@ -154,7 +154,7 @@ func TestOpen_OpensTheDashboardInItsOwnProfile(t *testing.T) {
 		t.Fatalf("open = %d, stderr %q; want 0", got.code, got.stderr)
 	}
 	profile := filepath.Join(os.Getenv("LOADLINE_HOME"), "browser")
-	f.assertOpenedSignedIn(t, launch.Browser{Pref: f.browser, AppWindow: true, ProfileDir: profile})
+	f.assertOpenedSignedIn(t, browser.Browser{Pref: f.browser, AppWindow: true, ProfileDir: profile})
 	assertPrivateProfile(t, profile)
 }
 
@@ -168,7 +168,7 @@ func TestOpen_UsesTheDefaultProfileWhenTheConfigSaysSo(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Fatalf("open = %d, stderr %q; want 0", got.code, got.stderr)
 	}
-	f.assertOpenedSignedIn(t, launch.Browser{Pref: f.browser, AppWindow: true})
+	f.assertOpenedSignedIn(t, browser.Browser{Pref: f.browser, AppWindow: true})
 	assertNoProfile(t, f.paths.BrowserProfileDir)
 }
 
@@ -177,13 +177,13 @@ func TestOpen_UsesTheDefaultProfileWhenTheConfigSaysSo(t *testing.T) {
 // Firefox is installed here or not, which gives way to the system default,
 // no profile is made.
 func TestOpen_MakesNoProfileForFirefox(t *testing.T) {
-	for name, browser := range map[string]string{
+	for name, program := range map[string]string{
 		"by name": "firefox",
 		"by path": filepath.Join(t.TempDir(), "Mozilla Firefox", "firefox.exe"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newOpenFixture(t)
-			f.configureBrowser(browser, "")
+			f.configureBrowser(program, "")
 			f.start()
 
 			got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
@@ -191,7 +191,7 @@ func TestOpen_MakesNoProfileForFirefox(t *testing.T) {
 			if got.code != 0 || got.stderr != "" {
 				t.Fatalf("open = %d, stderr %q; want 0", got.code, got.stderr)
 			}
-			f.assertOpenedSignedIn(t, launch.Browser{Pref: browser, AppWindow: true})
+			f.assertOpenedSignedIn(t, browser.Browser{Pref: program, AppWindow: true})
 			assertNoProfile(t, f.paths.BrowserProfileDir)
 		})
 	}
@@ -208,7 +208,7 @@ func TestOpen_FallsBackToTheDefaultProfileWhenTheProfileIsRefused(t *testing.T) 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
 
 	assertWarnedOnce(t, got, f.paths.BrowserProfileDir+" is not private, so the dashboard's browser profile there cannot be trusted")
-	f.assertOpenedSignedIn(t, launch.Browser{Pref: f.browser, AppWindow: true})
+	f.assertOpenedSignedIn(t, browser.Browser{Pref: f.browser, AppWindow: true})
 }
 
 // The browser keeps the dashboard's sign-in in its profile, which is in the
@@ -224,7 +224,7 @@ func TestOpen_FallsBackToTheDefaultProfileWhenTheDataDirectoryIsRefused(t *testi
 	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
 
 	assertWarnedOnce(t, got, f.paths.DataDir+" holds notes.txt, which is not Loadline's")
-	f.assertOpenedSignedIn(t, launch.Browser{Pref: f.browser, AppWindow: true})
+	f.assertOpenedSignedIn(t, browser.Browser{Pref: f.browser, AppWindow: true})
 	assertNoProfile(t, f.paths.BrowserProfileDir)
 }
 

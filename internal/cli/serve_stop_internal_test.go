@@ -20,11 +20,11 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/forward"
-	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/logfile"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -141,7 +141,7 @@ func TestInstance_WaitsForItsWorkersUpToTheirLimit(t *testing.T) {
 					Paths: r.paths, Home: r.home, Runner: claude, Ready: func(string) { close(ready) },
 					Clock:    func() time.Time { return restartT0.Add(time.Since(began)) },
 					BootTime: func() (time.Time, error) { return restartT0, nil },
-					Open:     func(string, launch.Browser) error { opened.Store(true); return nil },
+					Open:     func(string, browser.Browser) error { opened.Store(true); return nil },
 				}
 				var logged bytes.Buffer
 				log := slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
@@ -167,12 +167,12 @@ func TestInstance_WaitsForItsWorkersUpToTheirLimit(t *testing.T) {
 						askToStop()
 					}
 				}}
-				s.opener.browser = func() (launch.Browser, error) {
+				s.opener.browser = func() (browser.Browser, error) {
 					if slices.Contains(tt.hang, "profile") {
 						<-held
-						return launch.Browser{}, errors.New("no profile here")
+						return browser.Browser{}, errors.New("no profile here")
 					}
-					return launch.Browser{}, nil
+					return browser.Browser{}, nil
 				}
 				returned := make(chan error, 1)
 				go func() { returned <- s.run(ctx, &connListener{conns: make(chan net.Conn), closed: make(chan struct{})}) }()
@@ -267,7 +267,7 @@ func TestInstance_NamesEveryWorkerItLeavesBehindAndNoneDoesHarmLater(t *testing.
 			Paths: r.paths, Home: r.home, Runner: hungClaude{hang: []string{"agents", "auth"}, release: held},
 			Clock: clock.now, Ready: func(string) { close(ready) },
 			BootTime: func() (time.Time, error) { return restartT0, nil },
-			Open:     func(string, launch.Browser) error { opened.Store(true); return nil },
+			Open:     func(string, browser.Browser) error { opened.Store(true); return nil },
 		}
 		logs, err := logfile.Open(logPath, logMaxBytes, logKeep)
 		if err != nil {
@@ -279,9 +279,9 @@ func TestInstance_NamesEveryWorkerItLeavesBehindAndNoneDoesHarmLater(t *testing.
 			t.Fatalf("the history did not open:\n%s", readLog(t))
 		}
 		s.history.db = hungPrune{historyDB: s.history.db, release: held}
-		s.opener.browser = func() (launch.Browser, error) {
+		s.opener.browser = func() (browser.Browser, error) {
 			<-held
-			return launch.Browser{}, nil
+			return browser.Browser{}, nil
 		}
 		ctx, stop := context.WithCancel(t.Context())
 		defer stop()

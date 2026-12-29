@@ -1,4 +1,5 @@
-package launch
+// Package browser opens the dashboard in the browser that the config asks for.
+package browser
 
 import (
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/dsj7419/loadline/internal/batchfile"
+	"github.com/dsj7419/loadline/internal/launch"
 )
 
 // The browsers a config can name.
@@ -116,16 +118,10 @@ func commandOn(goos, url string, b Browser, find func(name string) (string, bool
 	return name, args, nil
 }
 
-// TakesProfile reports whether Open starts b, with the browsers installed
-// here, as a Chromium app window: the one window that opens in ProfileDir.
-// It answers as Command decides, so that a caller makes a profile folder
-// ready only for a browser that opens in it.
-func TakesProfile(b Browser) bool {
-	return takesProfile(b, installed)
-}
-
-// takesProfile is TakesProfile, with find saying where each browser is
-// installed.
+// takesProfile reports whether Open starts b, with the browsers that find
+// finds, as a Chromium app window: the one window that opens in ProfileDir.
+// It answers as Command decides, so that a profile folder is made ready only
+// for a browser that opens in it.
 func takesProfile(b Browser, find func(name string) (string, bool)) bool {
 	_, kind := resolve(b, find)
 	return kind == chromiumKind && b.AppWindow
@@ -300,13 +296,13 @@ func Open(url string, b Browser) error {
 	return err
 }
 
-// openBrowser is Open, and also returns what StartWindowed does.
+// openBrowser is Open, and also returns what launch.StartWindowed does.
 func openBrowser(url string, b Browser) (reaped <-chan struct{}, err error) {
 	name, args, err := Command(url, b, installed)
 	if err != nil {
 		return nil, err
 	}
-	return StartWindowed(name, args...)
+	return launch.StartWindowed(name, args...)
 }
 
 // firstInstalled returns the first of candidates that is an executable:

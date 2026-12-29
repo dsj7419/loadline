@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/launch"
+	"github.com/dsj7419/loadline/internal/browser"
 )
 
 // snapBrowser is the path of a link to a snap that is not installed.
@@ -31,21 +31,21 @@ func snapRefusal(path string) string {
 // lets no browser in.
 func TestOpen_ASnapThatCannotUseTheProfileOpensInTheNormalOne(t *testing.T) {
 	f := newOpenFixture(t)
-	browser := snapBrowser(t)
-	f.configureBrowser(browser, "")
+	program := snapBrowser(t)
+	f.configureBrowser(program, "")
 	f.start()
 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
 
-	assertWarnedOnce(t, got, snapRefusal(browser))
-	f.assertOpenedSignedIn(t, launch.Browser{Pref: browser, AppWindow: true})
+	assertWarnedOnce(t, got, snapRefusal(program))
+	f.assertOpenedSignedIn(t, browser.Browser{Pref: program, AppWindow: true})
 	assertNoProfile(t, f.paths.BrowserProfileDir)
 }
 
 func TestOpen_ASnapThatCanUseTheProfileOpensInIt(t *testing.T) {
 	f := newOpenFixture(t)
-	browser := snapBrowser(t)
-	f.configureBrowser(browser, "")
+	program := snapBrowser(t)
+	f.configureBrowser(program, "")
 	f.start()
 	t.Setenv("HOME", filepath.Dir(f.paths.DataDir))
 
@@ -54,7 +54,7 @@ func TestOpen_ASnapThatCanUseTheProfileOpensInIt(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Fatalf("open = %d, stderr %q; want 0 and no warning", got.code, got.stderr)
 	}
-	f.assertOpenedSignedIn(t, launch.Browser{Pref: browser, AppWindow: true, ProfileDir: f.paths.BrowserProfileDir})
+	f.assertOpenedSignedIn(t, browser.Browser{Pref: program, AppWindow: true, ProfileDir: f.paths.BrowserProfileDir})
 	assertPrivateProfile(t, f.paths.BrowserProfileDir)
 }
 
@@ -70,8 +70,8 @@ func TestOpen_ASnapThatNeedsNoProfileSaysNothing(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newOpenFixture(t)
-			browser := snapBrowser(t)
-			f.writeConfig(fmt.Sprintf(`{"port":%d,"browser":%q,%s}`, f.port, browser, tc.keys))
+			program := snapBrowser(t)
+			f.writeConfig(fmt.Sprintf(`{"port":%d,"browser":%q,%s}`, f.port, program, tc.keys))
 			f.start()
 
 			got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
@@ -79,7 +79,7 @@ func TestOpen_ASnapThatNeedsNoProfileSaysNothing(t *testing.T) {
 			if got.code != 0 || got.stderr != "" {
 				t.Fatalf("open = %d, stderr %q; want 0 and no warning", got.code, got.stderr)
 			}
-			f.assertOpenedSignedIn(t, launch.Browser{Pref: browser, AppWindow: tc.appWindow})
+			f.assertOpenedSignedIn(t, browser.Browser{Pref: program, AppWindow: tc.appWindow})
 			assertNoProfile(t, f.paths.BrowserProfileDir)
 		})
 	}
@@ -89,8 +89,8 @@ func TestOpen_ASnapThatNeedsNoProfileSaysNothing(t *testing.T) {
 // user's to delete.
 func TestOpen_ASnapThatCannotUseTheProfileLeavesAnEarlierOneAlone(t *testing.T) {
 	f := newOpenFixture(t)
-	browser := snapBrowser(t)
-	f.configureBrowser(browser, "")
+	program := snapBrowser(t)
+	f.configureBrowser(program, "")
 	f.start()
 	plantProfileNotMadePrivate(t, f.paths.BrowserProfileDir)
 	kept := filepath.Join(f.paths.BrowserProfileDir, "Local State")
@@ -100,8 +100,8 @@ func TestOpen_ASnapThatCannotUseTheProfileLeavesAnEarlierOneAlone(t *testing.T) 
 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
 
-	assertWarnedOnce(t, got, snapRefusal(browser))
-	f.assertOpenedSignedIn(t, launch.Browser{Pref: browser, AppWindow: true})
+	assertWarnedOnce(t, got, snapRefusal(program))
+	f.assertOpenedSignedIn(t, browser.Browser{Pref: program, AppWindow: true})
 	if data, err := os.ReadFile(kept); err != nil || string(data) != "{}" {
 		t.Errorf("the profile's file holds %q, %v; want it as it was", data, err)
 	}

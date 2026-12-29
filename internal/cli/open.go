@@ -7,10 +7,10 @@ import (
 	"os"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/forward"
-	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/timer"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -40,8 +40,8 @@ type OpenOptions struct {
 	Exe string
 	// Spawn starts the server. Nil means launch.SpawnDetached.
 	Spawn func(exe string, args ...string) error
-	// Open opens the dashboard's URL in a browser. Nil means launch.Open.
-	Open func(url string, b launch.Browser) error
+	// Open opens the dashboard's URL in a browser. Nil means browser.Open.
+	Open func(url string, b browser.Browser) error
 	// After schedules the wait for a server that is starting. Nil means
 	// wall-clock timers.
 	After timer.AfterFunc
@@ -109,7 +109,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
 	}
 	// Before the login code is asked for, so that none of the minute it is
 	// valid for goes on making the profile ready.
-	browser, err := dashboardBrowser(cfg, o.Paths)
+	chosen, err := browser.Prepare(cfg, o.Paths)
 	if err != nil {
 		_, _ = fmt.Fprintf(stdio.Err, "loadline: warning: opening the dashboard in the browser's default profile: %v\n", err)
 	}
@@ -120,9 +120,9 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
 
 	open := o.Open
 	if open == nil {
-		open = launch.Open
+		open = browser.Open
 	}
-	if err := open(wire.LoginURL(cfg.Port, code), browser); err != nil {
+	if err := open(wire.LoginURL(cfg.Port, code), chosen); err != nil {
 		return console.Fail(stdio, fmt.Errorf("open the dashboard: %w", err))
 	}
 	return console.ExitOK
@@ -131,8 +131,8 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
 // loginCode asks the server on port for a login code, and takes only one of
 // the form a Loadline server mints. Whatever answers on the port chooses the
 // code, so one of another form did not come from Loadline. Refusing it here
-// opens nothing in any browser and names the server as the cause. Launch would
-// refuse some of these URLs too, but only for a batch file, and blame the
+// opens nothing in any browser and names the server as the cause. browser.Open
+// would refuse some of these URLs too, but only for a batch file, and blame the
 // browser setting.
 func loginCode(ctx context.Context, client forward.Client, port int) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, loginCodeTimeout)

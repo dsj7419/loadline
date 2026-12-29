@@ -55,7 +55,7 @@ func (*LineError) Unwrap() error { return syscall.E2BIG }
 //
 // There the path is in quotes, and so is each argument that needs them, the
 // quotes stay on, and an exclamation mark stands for itself. So this refuses
-// less than package launch does, which leaves the line to os/exec: a blank, a
+// less than package browser does, which leaves the line to os/exec: a blank, a
 // bracket, a comma, an @ or a ! is safe here, in the path and in an argument.
 //
 // It holds for the line, and not for what the batch file does with it. One that

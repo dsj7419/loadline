@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/accounts"
+	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
@@ -25,7 +26,6 @@ import (
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
-	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/logfile"
 	"github.com/dsj7419/loadline/internal/loopback"
 	"github.com/dsj7419/loadline/internal/poll"
@@ -111,8 +111,8 @@ type ServeOptions struct {
 	// Ready, when set, is called with the address the server listens on
 	// once it is serving.
 	Ready func(addr string)
-	// Open opens the dashboard's URL in a browser. Nil means launch.Open.
-	Open func(url string, b launch.Browser) error
+	// Open opens the dashboard's URL in a browser. Nil means browser.Open.
+	Open func(url string, b browser.Browser) error
 	// BootTime returns when the machine started, which tells whether the
 	// dashboard was opened earlier this boot. Nil means launch.BootTime.
 	BootTime func() (time.Time, error)
