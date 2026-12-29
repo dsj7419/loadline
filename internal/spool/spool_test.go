@@ -1,6 +1,8 @@
 package spool_test
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/spool"
 )
@@ -416,5 +419,51 @@ func TestSpool_ConcurrentPutsKeepEveryEvent(t *testing.T) {
 	}
 	if bad := names(t, filepath.Join(s.Dir, "bad")); len(bad) != 0 {
 		t.Errorf("bad/ holds %v, want nothing", bad)
+	}
+}
+
+// testdata/0.1.1 is what loadline hook of v0.1.1 left in the spool on Windows
+// while no server ran: each kind of event that it listened to, with every field
+// that it kept. The first event is from a clock that had lost the time, and the
+// last has the latest time that a file's name can hold. The content is made up.
+func TestSpool_DeliversWhatVersion011Left(t *testing.T) {
+	s := newSpool(t, 0)
+	if err := os.Mkdir(s.Dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	left := filetest.Names(t, "testdata/0.1.1")
+	// A name starts with the event's time as a number: the shorter, the older.
+	slices.SortFunc(left, func(a, b string) int {
+		return cmp.Or(len(a)-len(b), strings.Compare(a, b))
+	})
+	var want, got []string
+	for _, name := range left {
+		event := string(filetest.Fixture(t, "0.1.1/"+name))
+		if runtime.GOOS != "windows" {
+			// The config dir of a Windows computer is not an absolute path there.
+			event = strings.Replace(event, `c:\\users\\example\\.claude`, "/home/example/.claude", 1)
+		}
+		filetest.Write(t, filepath.Join(s.Dir, name), []byte(event))
+		want = append(want, event)
+	}
+
+	_, err := s.Drain(func(env protocol.Envelope) error {
+		hook, err := protocol.ReadHookInput(bytes.NewReader(env.Payload))
+		if err != nil {
+			return err
+		}
+		if env.Payload, err = json.Marshal(hook); err != nil {
+			return err
+		}
+		// Encoded as v0.1.1 did it, so a field that was not read is missing.
+		event, err := json.Marshal(env)
+		got = append(got, string(event))
+		return err
+	})
+	if err != nil {
+		t.Fatalf("Drain: %v", err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("drained\n%s\nwant what v0.1.1 left, the oldest first:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

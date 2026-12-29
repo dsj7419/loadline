@@ -1,0 +1,1 @@
+{"v":1,"id":"f8182ef7b1343dd1","kind":"hook","at":"2026-11-21T13:00:05.1234567-05:00","configDir":"c:\\users\\example\\.claude","pid":4242,"payload":{"session_id":"s1","hook_event_name":"SubagentStop","agent_id":"a1","agent_type":"Explore","permission_mode":"default","cwd":"D:\\work\\harbor-api"}}

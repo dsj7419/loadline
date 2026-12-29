@@ -1,0 +1,1 @@
+{"v":1,"id":"2029e7622694f45a","kind":"hook","at":"2026-11-21T13:00:04.1234567-05:00","configDir":"c:\\users\\example\\.claude","pid":4242,"payload":{"session_id":"s1","hook_event_name":"PostToolUse","tool_name":"Read","agent_id":"a1","agent_type":"Explore","permission_mode":"default","cwd":"D:\\work\\harbor-api"}}
