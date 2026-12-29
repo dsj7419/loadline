@@ -84,6 +84,57 @@ func TestSelfInstall_FindsAnotherNameWhenTheOldBinaryRunsToo(t *testing.T) {
 	}
 }
 
+// A program that really holds a file, as a virus scanner does, lets go only once
+// Windows has refused a few renames, so that Install has to wait for it, however
+// slow the computer is.
+func TestSelfInstall_WaitsForAProgramThatHoldsTheFile(t *testing.T) {
+	for name, upgrade := range map[string]bool{"the installed binary": true, "the new copy of a first install": false} {
+		t.Run(name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			target := filepath.Join(dataDir, "bin", "loadline.exe")
+			if upgrade {
+				selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
+			}
+			var holder *os.File
+			refused := 0
+			selfinstall.SetRename(t, func(from, to string) error {
+				if holder == nil {
+					held := from
+					if upgrade {
+						held = target
+					}
+					var err error
+					if holder, err = os.Open(held); err != nil {
+						t.Fatal(err)
+					}
+					t.Cleanup(func() { _ = holder.Close() })
+				}
+				err := os.Rename(from, to)
+				if err != nil {
+					if refused++; refused == 4 {
+						_ = holder.Close()
+					}
+				}
+				return err
+			})
+			src := writeBinary(t, "loadline v2")
+
+			var err error
+			deadlinetest.Waited(t, func() { _, err = selfinstall.Install(src, dataDir) })
+
+			if err != nil {
+				t.Fatalf("Install, refused %d times: %v", refused, err)
+			}
+			if refused != 4 {
+				t.Errorf("Windows refused %d renames, want 4 before the program let go", refused)
+			}
+			if content := filetest.Read(t, target); string(content) != "loadline v2" {
+				t.Errorf("target holds %q, want the new binary", content)
+			}
+		})
+	}
+}
+
 // heldFiles simulates a running binary at target that another process also
 // holds open for a moment, as an antivirus scan or a starting process does.
 // Replacing it fails with ERROR_ACCESS_DENIED until it has been renamed

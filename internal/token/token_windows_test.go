@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/token"
@@ -18,10 +19,8 @@ import (
 
 // Rotate renames the new token over the old one, which Windows refuses while
 // another process holds the file open, as a reader or an antivirus scanner
-// does for a moment. Here a reader holds the token open and lets go after a
-// short while, far less than Rotate's budget, so Rotate waits the hold out and
-// replaces the token rather than giving up. How long it waited is Rotate's own
-// budget's concern, not timed here.
+// does for a moment. Here a reader lets go only once Rotate has been refused a
+// few times, so that Rotate has to wait for it, however slow the computer is.
 func TestRotateToken_WaitsOutAReaderThatHoldsTheFile(t *testing.T) {
 	path := filepath.Join(pathtest.RealTempDir(t), "token")
 	old, err := token.Ensure(path)
@@ -32,14 +31,25 @@ func TestRotateToken_WaitsOutAReaderThatHoldsTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hold the token open: %v", err)
 	}
-	go func() {
-		time.Sleep(50 * time.Millisecond)
-		_ = reader.Close()
-	}()
+	t.Cleanup(func() { _ = reader.Close() })
+	refused := 0
+	token.SetRenameToken(t, func(from, to string) error {
+		err := os.Rename(from, to)
+		if err != nil {
+			if refused++; refused == 3 {
+				_ = reader.Close()
+			}
+		}
+		return err
+	})
 
-	got, err := token.Rotate(path)
+	var got []byte
+	deadlinetest.Waited(t, func() { got, err = token.Rotate(path) })
 	if err != nil {
-		t.Fatalf("Rotate did not wait out the reader: %v", err)
+		t.Fatalf("Rotate did not wait out the reader, refused %d times: %v", refused, err)
+	}
+	if refused != 3 {
+		t.Errorf("Windows refused %d renames, want 3 before the reader let go", refused)
 	}
 	if bytes.Equal(got, old) {
 		t.Error("Rotate returned the old token, want a new one")
