@@ -8,11 +8,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +23,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/token"
@@ -131,24 +130,6 @@ func eventually(t *testing.T, what string, cond func() bool) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-}
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	defer func() { _ = l.Close() }()
-	_, port, err := net.SplitHostPort(l.Addr().String())
-	if err != nil {
-		t.Fatalf("split address: %v", err)
-	}
-	n, err := strconv.Atoi(port)
-	if err != nil {
-		t.Fatalf("parse port: %v", err)
-	}
-	return n
 }
 
 // machine is a running server and the means to feed and read it.
@@ -332,7 +313,7 @@ func TestE2E_HookStatusOTLPAndPollProduceView(t *testing.T) {
 	// answer may be applied after the feeds below, and then changes nothing:
 	// s1 is too new for an absence to end it.
 	m := serve(t, cli.ServeOptions{
-		Paths: paths, Home: home, Port: freePort(t), NoOpen: true, Runner: fake, Clock: clock.Now,
+		Paths: paths, Home: home, Port: porttest.Free(t), NoOpen: true, Runner: fake, Clock: clock.Now,
 	})
 	eventually(t, "the first poll", func() bool { return fake.pollCount() > 0 })
 

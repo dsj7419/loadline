@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/loopback"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 // hold takes port, or any free one when it is 0, until the test ends or what
@@ -60,8 +61,7 @@ func TestListen_APortThatAnotherHasIsInUse(t *testing.T) {
 }
 
 func TestTry_LeavesAFreePortFree(t *testing.T) {
-	listener, port := hold(t, 0)
-	_ = listener.Close()
+	port := porttest.Free(t)
 
 	if err := loopback.Try(t.Context(), port); err != nil {
 		t.Fatalf("Try(%d) = %v, want a free port", port, err)

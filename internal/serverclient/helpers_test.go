@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 const tokenHeader = "X-Loadline-Token" //nolint:gosec // G101: the name of the header, not a credential
@@ -91,15 +93,7 @@ func startHungServer(t *testing.T, hold time.Duration) string {
 // closedPortURL returns the base URL of a loopback port nothing listens on.
 func closedPortURL(t *testing.T) string {
 	t.Helper()
-	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	url := "http://" + l.Addr().String()
-	if err := l.Close(); err != nil {
-		t.Fatalf("close listener: %v", err)
-	}
-	return url
+	return wire.BaseURL(porttest.Free(t))
 }
 
 // recordingSink is the live state the real server feeds in the contract

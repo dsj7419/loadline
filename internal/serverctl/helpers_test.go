@@ -232,12 +232,6 @@ func earlier(status int) func(*fakeLoadline) {
 // tokenFor is a token of the form the server takes.
 func tokenFor(b byte) []byte { return []byte(strings.Repeat(fmt.Sprintf("%02x", b), 32)) }
 
-// freePort returns a loopback port that nothing listened on a moment ago.
-func freePort(t *testing.T) int {
-	t.Helper()
-	return hermetictest.ClosedPort(t)
-}
-
 func portOf(t *testing.T, addr net.Addr) int {
 	t.Helper()
 	tcp, ok := addr.(*net.TCPAddr)

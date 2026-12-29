@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 // defaultPort is the port the owner's own Loadline serves on, which no test
@@ -64,7 +66,7 @@ func newSandbox(t *testing.T) *sandbox {
 		configDir:    filepath.Join(tree, ".claude"),
 		loadlineHome: filepath.Join(tree, "loadline"),
 		claude:       filepath.Join(tree, "claude", "claude"+exeSuffix()),
-		port:         freePort(t),
+		port:         porttest.Free(t),
 	}
 	folders := map[string]string{
 		"HOME":              tree,

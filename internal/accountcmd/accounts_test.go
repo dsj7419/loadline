@@ -26,6 +26,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/outputtest"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 // mcpCallsVar names the folder in which a claude that adds MCP servers writes
@@ -140,7 +141,7 @@ func newAccountsFixture(t *testing.T) *accountsFixture {
 	}
 	f := &accountsFixture{
 		t: t, home: filepath.Join(root, "home"), loadlineHome: filepath.Join(root, "loadline"), calls: filepath.Join(root, "calls"),
-		port: hermetictest.ClosedPort(t), platform: sealedPlatform,
+		port: porttest.Free(t), platform: sealedPlatform,
 	}
 	for _, folder := range []string{f.loadlineHome, f.calls, f.bin(), filepath.Join(f.home, ".claude", "projects", "harbor-api")} {
 		if err := os.MkdirAll(folder, 0o700); err != nil {

@@ -24,7 +24,6 @@ package hermetictest
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +41,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 const (
@@ -242,7 +242,7 @@ func (s *Sealed) seal() error {
 	if err != nil {
 		return err
 	}
-	port, err := closedPort()
+	port, err := porttest.New()
 	if err != nil {
 		return err
 	}
@@ -319,20 +319,6 @@ func copyTestBinary(path string) error {
 	return nil
 }
 
-// closedPort returns a loopback port that nothing listened on a moment ago.
-func closedPort() (int, error) {
-	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, fmt.Errorf("find a free port: %w", err)
-	}
-	defer func() { _ = listener.Close() }()
-	_, port, err := net.SplitHostPort(listener.Addr().String())
-	if err != nil {
-		return 0, fmt.Errorf("find a free port: %w", err)
-	}
-	return strconv.Atoi(port)
-}
-
 // Finish returns code, the tests' exit code, or a failure when the stand-in
 // ran while they did, after it has said on stderr how it was called each
 // time. It removes what Seal made.
@@ -390,17 +376,6 @@ func Claude(tb testing.TB) string {
 		tb.Fatal("the test binary is not sealed: its TestMain must call hermetictest.Seal")
 	}
 	return claudePath
-}
-
-// ClosedPort returns a loopback port that nothing listened on a moment ago,
-// for a config that must name a port no server answers on.
-func ClosedPort(tb testing.TB) int {
-	tb.Helper()
-	port, err := closedPort()
-	if err != nil {
-		tb.Fatal(err)
-	}
-	return port
 }
 
 // PortOf returns the port of addr, the address of a listener.

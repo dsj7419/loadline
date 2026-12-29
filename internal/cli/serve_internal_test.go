@@ -23,6 +23,7 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/spool"
 	"github.com/dsj7419/loadline/internal/store"
@@ -168,7 +169,7 @@ func TestDrain_ShutdownLeavesTheRestSpooled(t *testing.T) {
 		return clock.Now()
 	}
 	s := newInstance(t.Context(), ServeOptions{Paths: paths, Home: dir, Runner: noClaude{t}, Clock: now, Ticker: clock},
-		config.Defaults(), nil, closedPort(t), []byte(strings.Repeat("ab", 32)), slog.New(slog.DiscardHandler))
+		config.Defaults(), nil, porttest.Free(t), []byte(strings.Repeat("ab", 32)), slog.New(slog.DiscardHandler))
 	defer s.tracker.Close()
 	draining.Store(true)
 
