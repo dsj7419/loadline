@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -149,13 +150,16 @@ func testBinary(t *testing.T) []byte {
 }
 
 func TestInstall_RestoresTheInstalledBinary(t *testing.T) {
+	running, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	home, dir := sandbox(t, ownerSettings)
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
 		t.Fatalf("install: %s", got.stderr)
 	}
 	exe := filepath.FromSlash(installedExe(home))
 	settings := readSettings(t, dir)
-	name := "bin/" + filepath.Base(exe)
 
 	for _, damage := range []struct {
 		name   string
@@ -170,15 +174,18 @@ func TestInstall_RestoresTheInstalledBinary(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			// The settings are wired already, so the binary is all there is to show.
+			change := fmt.Sprintf("%s\n  %s  bin/%s  copy of %s\n", exe, damage.action, filepath.Base(exe), running)
+
 			dry := run(t, "install", "--config-dir", dir, "--dry-run")
-			if dry.code != 0 || !strings.Contains(dry.stdout, damage.action+"  "+name) || strings.Contains(dry.stdout, "Already installed.") {
-				t.Errorf("dry run: code %d, stdout:\n%s\nwant %s %s listed", dry.code, dry.stdout, damage.action, name)
+			if want := (result{stdout: change + "Dry run: nothing was written.\n"}); dry != want {
+				t.Errorf("dry run = %+v, want %+v", dry, want)
 			}
 
 			fixed := run(t, "install", "--config-dir", dir, "--yes")
 
-			if fixed.code != 0 {
-				t.Fatalf("install: code %d, stderr %s", fixed.code, fixed.stderr)
+			if want := (result{stdout: change + "Installed " + exe + "\n" + restartNotice + "\n"}); fixed != want {
+				t.Fatalf("install = %+v, want %+v", fixed, want)
 			}
 			if got, err := os.ReadFile(exe); err != nil || !bytes.Equal(got, testBinary(t)) {
 				t.Errorf("the installed binary was not restored (%v)", err)

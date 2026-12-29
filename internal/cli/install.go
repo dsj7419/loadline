@@ -58,7 +58,7 @@ func runInstall(ctx context.Context, args []string, stdio console.IO, platform c
 
 	code, proceed := review(out, stdio, plan.edits, reviewOptions{
 		dryRun: edit.dryRun, yes: edit.yes, nothingToDo: "Already installed.",
-		binary: plan.binary, binaryPath: filepath.FromSlash(plan.opts.Exe),
+		binary: plan.binaryChanges(), binaryPath: filepath.FromSlash(plan.opts.Exe),
 	})
 	// The binaries earlier upgrades moved aside go as housekeeping, apart
 	// from the changes: the review neither shows nor counts them, so an
@@ -126,7 +126,7 @@ type installPlan struct {
 	paths  config.Paths
 	port   int // the configured one, whatever --port says
 	opts   install.Options
-	binary []install.Change
+	binary install.Pending
 	edits  []settingsEdit
 }
 
@@ -161,6 +161,20 @@ func planInstall(ctx context.Context, platform config.Platform, paths config.Pat
 	return &installPlan{src: src, paths: paths, port: cfg.Port, opts: opts, binary: binary, edits: edits}, nil
 }
 
+// binaryChanges is what the review shows of the binary.
+func (p *installPlan) binaryChanges() []install.Change {
+	change := install.Change{Path: "bin/" + filepath.Base(p.opts.Exe), Detail: "copy of " + p.src}
+	switch p.binary {
+	case install.Add:
+		change.Action = install.ActionAdd
+	case install.Replace:
+		change.Action = install.ActionUpdate
+	default:
+		return nil
+	}
+	return []install.Change{change}
+}
+
 // apply puts the binary and the settings in place, and the real token in
 // p.opts, which the hand-over needs.
 func (p *installPlan) apply(ctx context.Context, out *console.Printer, platform config.Platform) error {
@@ -183,7 +197,7 @@ func (p *installPlan) apply(ctx context.Context, out *console.Printer, platform 
 		return err
 	}
 	says := ifInterrupted{before: "the binary is in place", next: console.RunAgain}
-	if install.HasEdits(p.binary) {
+	if p.binary != install.Nothing {
 		out.Printf("Installed %s\n", filepath.FromSlash(p.opts.Exe))
 		// The next run finds no binary to replace, so it takes a server that
 		// has the same version for one that runs this binary.
@@ -213,7 +227,7 @@ func (p *installPlan) handOverAndTidy(ctx context.Context, out *console.Printer,
 	if p.opts.Token != install.TokenPlaceholder {
 		stoppedOld, err = handOver(ctx, out, handoverOptions{
 			port: p.port, token: []byte(p.opts.Token), exe: filepath.FromSlash(p.opts.Exe),
-			lockPath: p.paths.ServerLock, replaced: install.HasEdits(p.binary), cannotStart: checkHome(), spawn: spawnServer, elevated: isElevated(),
+			lockPath: p.paths.ServerLock, replaced: p.binary != install.Nothing, cannotStart: checkHome(), spawn: spawnServer, elevated: isElevated(),
 		})
 	}
 	if stoppedOld {

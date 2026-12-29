@@ -87,20 +87,29 @@ func SelfInstall(src, dataDir string) (string, error) {
 	return filepath.ToSlash(target), nil
 }
 
-// PlanSelfInstall reports what SelfInstall would change, writing nothing: it
-// adds the binary when there is none, updates it when it differs from src,
-// and leaves an identical one alone.
-func PlanSelfInstall(src, dataDir string) ([]Change, error) {
+// Pending is what is left for SelfInstall to do.
+type Pending int
+
+const (
+	// Nothing means that the installed binary is identical already.
+	Nothing Pending = iota
+	// Add means that no binary is installed.
+	Add
+	// Replace means that the installed binary is another one, or cannot be run.
+	Replace
+)
+
+// PlanSelfInstall reports what SelfInstall would do with src, writing nothing.
+func PlanSelfInstall(src, dataDir string) (Pending, error) {
 	target := installTarget(dataDir)
 	same, err := sameContent(src, target)
 	if err != nil || same {
-		return nil, err
+		return Nothing, err
 	}
-	action := ActionUpdate
 	if _, err := os.Stat(target); errors.Is(err, fs.ErrNotExist) {
-		action = ActionAdd
+		return Add, nil
 	}
-	return []Change{{Path: "bin/" + filepath.Base(target), Action: action, Detail: "copy of " + src}}, nil
+	return Replace, nil
 }
 
 // sameContent reports whether the file at target holds what src holds. A

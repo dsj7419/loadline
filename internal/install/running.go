@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fspath"
@@ -30,15 +29,15 @@ func RunsInstalled(dataDir string) bool {
 // AnotherInstalled reports whether a program other than the running one is
 // installed in dataDir.
 func AnotherInstalled(dataDir string) (bool, error) {
-	changes, err := planRunning(dataDir)
-	return slices.ContainsFunc(changes, func(c Change) bool { return c.Action == ActionUpdate }), err
+	pending, err := planRunning(dataDir)
+	return pending == Replace, err
 }
 
 // ReplacesInstalled reports whether an install by the running program would put
 // it in dataDir: another one is installed there, or none.
 func ReplacesInstalled(dataDir string) (bool, error) {
-	changes, err := planRunning(dataDir)
-	return HasEdits(changes), err
+	pending, err := planRunning(dataDir)
+	return pending != Nothing, err
 }
 
 // SecureLetsCompare reports whether err, from AnotherInstalled or
@@ -49,10 +48,10 @@ func SecureLetsCompare(dataDir string, err error) bool {
 	return datadir.SecureLetsRead(filepath.Dir(installTarget(dataDir)), err)
 }
 
-func planRunning(dataDir string) ([]Change, error) {
+func planRunning(dataDir string) (Pending, error) {
 	src, err := os.Executable()
 	if err != nil {
-		return nil, fmt.Errorf("find the running binary: %w", err)
+		return Nothing, fmt.Errorf("find the running binary: %w", err)
 	}
 	return PlanSelfInstall(src, dataDir)
 }
