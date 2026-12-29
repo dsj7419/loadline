@@ -1,20 +1,30 @@
 package domain
 
-import "slices"
+import (
+	"slices"
+	"time"
+)
 
-// maxTrackedSubagents is how many subagent IDs a session holds of each kind:
-// those running, and those stopped before their start was seen.
+// maxTrackedSubagents is how many subagents a session holds of each kind:
+// those running, and those stopped.
 const maxTrackedSubagents = 32
 
-// SubagentIDs are the agent IDs a session tells its subagents apart by,
-// oldest first: those it counts as running, and those whose stop came
-// before their start.
-type SubagentIDs struct {
-	Running, Stopped []string
+// SeenSubagent is a subagent by its agent ID, with the time of its newest hook:
+// the start of one that runs, and the stop of one that stopped. The time is zero
+// when it isn't known.
+type SeenSubagent struct {
+	ID string
+	At time.Time
 }
 
-// SubagentIDs returns the IDs the session tells its subagents apart by, for
-// a store to keep with it.
+// SubagentIDs are the subagents a session tells apart, those seen first in
+// front: those it counts as running, and those that stopped.
+type SubagentIDs struct {
+	Running, Stopped []SeenSubagent
+}
+
+// SubagentIDs returns the subagents the session tells apart, for a store to
+// keep with it.
 func (s Session) SubagentIDs() SubagentIDs {
 	return SubagentIDs{Running: s.running.list(), Stopped: s.stopped.list()}
 }
@@ -24,72 +34,80 @@ func (s Session) SubagentIDs() SubagentIDs {
 // kept. Subagents rises to count every running ID, since the count includes
 // them.
 func (s Session) WithSubagentIDs(ids SubagentIDs) Session {
-	s.running, s.stopped = agentIDsOf(ids.Running), agentIDsOf(ids.Stopped)
+	s.running, s.stopped = seenSubagentsOf(ids.Running), seenSubagentsOf(ids.Stopped)
 	s.Subagents = max(s.Subagents, s.running.n)
 	return s
 }
 
-// agentIDs is a bounded set of subagent IDs, oldest first. It is an array
-// rather than a slice, so that a copy of a Session shares nothing with the
-// original and Sessions stay comparable.
-type agentIDs struct {
-	ids [maxTrackedSubagents]string
-	n   int
+// seenSubagents is a bounded set of subagents, those seen first in front. It is
+// an array rather than a slice, so that a copy of a Session shares nothing with
+// the original and Sessions stay comparable.
+type seenSubagents struct {
+	seen [maxTrackedSubagents]SeenSubagent
+	n    int
 }
 
-func agentIDsOf(ids []string) agentIDs {
-	var a agentIDs
-	for _, id := range ids {
-		if id != "" && !a.has(id) {
-			a = a.with(id)
+func seenSubagentsOf(list []SeenSubagent) seenSubagents {
+	var a seenSubagents
+	for _, seen := range list {
+		if _, held := a.at(seen.ID); seen.ID != "" && !held {
+			a = a.with(seen.ID, seen.At)
 		}
 	}
 	return a
 }
 
-func (a agentIDs) list() []string { return slices.Clone(a.ids[:a.n]) }
+func (a seenSubagents) list() []SeenSubagent { return slices.Clone(a.seen[:a.n]) }
 
-func (a agentIDs) has(id string) bool {
-	for _, held := range a.ids[:a.n] {
-		if held == id {
-			return true
-		}
-	}
-	return false
+func (a seenSubagents) index(id string) int {
+	return slices.IndexFunc(a.seen[:a.n], func(held SeenSubagent) bool { return held.ID == id })
 }
 
-func (a agentIDs) full() bool { return a.n == maxTrackedSubagents }
-
-// with returns a with id added as the newest, forgetting the oldest when a is
-// full.
-func (a agentIDs) with(id string) agentIDs {
-	if a.full() {
-		a = a.without(a.ids[0])
+// at returns when the subagent id was last seen, or false when a lacks it.
+func (a seenSubagents) at(id string) (time.Time, bool) {
+	i := a.index(id)
+	if i < 0 {
+		return time.Time{}, false
 	}
-	a.ids[a.n] = id
+	return a.seen[i].At, true
+}
+
+func (a seenSubagents) full() bool { return a.n == maxTrackedSubagents }
+
+// with returns a with the subagent id seen at at. An older time than the one it
+// has changes nothing. A new one goes to the end, and the first is forgotten
+// when a is full.
+func (a seenSubagents) with(id string, at time.Time) seenSubagents {
+	if i := a.index(id); i >= 0 {
+		if at.After(a.seen[i].At) {
+			a.seen[i].At = at
+		}
+		return a
+	}
+	if a.full() {
+		a = a.without(a.seen[0].ID)
+	}
+	a.seen[a.n] = SeenSubagent{ID: id, At: at}
 	a.n++
 	return a
 }
 
-// without returns a with id taken out.
-func (a agentIDs) without(id string) agentIDs {
-	for i, held := range a.ids[:a.n] {
-		if held == id {
-			copy(a.ids[i:], a.ids[i+1:a.n])
-			a.n--
-			a.ids[a.n] = ""
-			break
-		}
+// without returns a with the subagent id taken out.
+func (a seenSubagents) without(id string) seenSubagents {
+	if i := a.index(id); i >= 0 {
+		copy(a.seen[i:], a.seen[i+1:a.n])
+		a.n--
+		a.seen[a.n] = SeenSubagent{}
 	}
 	return a
 }
 
 // countSubagents applies a subagent's start or stop to the running count. It
 // runs even for a stale hook: each hook is a delta, and dropping one would
-// leave the count wrong for good. Subagents are told apart by agent ID, so a
-// stop that arrives before its start, as a start drained from the spool
-// does, cancels that start and no other, and a start that comes twice counts
-// once. A hook without an agent ID moves a count of its own kind instead.
+// leave the count wrong for good. A subagent with an agent ID runs when the
+// newest of its hooks is a start, whatever order they arrive in: one drained
+// from the spool comes late, and Claude Code resumes a subagent under the ID
+// that it had. A hook without an agent ID moves a count of its own kind instead.
 func countSubagents(s Session, h Hook) Session {
 	switch {
 	case h.Name == "SubagentStart" && h.AgentID == "":
@@ -100,34 +118,41 @@ func countSubagents(s Session, h Hook) Session {
 			s.Subagents--
 		}
 	case h.Name == "SubagentStart":
-		s = startSubagent(s, h.AgentID)
+		s = startSubagent(s, h.AgentID, h.At)
 	case h.Name == "SubagentStop":
-		s = stopSubagent(s, h.AgentID)
+		s = stopSubagent(s, h.AgentID, h.At)
 	}
 	return s
 }
 
-// startSubagent counts the subagent id as running, unless it already counts
-// or its stop came first: an agent ID is a single subagent's, and one that
-// has stopped never runs again. Beyond maxTrackedSubagents running at once a
-// subagent is not counted.
-func startSubagent(s Session, id string) Session {
-	if s.stopped.has(id) || s.running.has(id) || s.running.full() {
+// startSubagent counts the subagent id as running, unless it already counts or
+// has stopped since. Beyond maxTrackedSubagents running at once a subagent is
+// not counted.
+func startSubagent(s Session, id string, at time.Time) Session {
+	if stoppedAt, stopped := s.stopped.at(id); stopped && !at.After(stoppedAt) {
 		return s
 	}
-	s.running = s.running.with(id)
-	s.Subagents++
+	_, counted := s.running.at(id)
+	if !counted && s.running.full() {
+		return s
+	}
+	s.stopped, s.running = s.stopped.without(id), s.running.with(id, at)
+	if !counted {
+		s.Subagents++
+	}
 	return s
 }
 
-// stopSubagent takes the subagent id off the running count, or, when its
-// start has not been seen, remembers the stop for when the start comes.
-func stopSubagent(s Session, id string) Session {
-	if !s.running.has(id) {
-		s.stopped = s.stopped.with(id)
+// stopSubagent takes the subagent id off the running count, unless it has
+// started again since, and remembers the stop for a start that comes late.
+func stopSubagent(s Session, id string, at time.Time) Session {
+	startedAt, counted := s.running.at(id)
+	if counted && at.Before(startedAt) {
 		return s
 	}
-	s.running = s.running.without(id)
-	s.Subagents--
+	s.running, s.stopped = s.running.without(id), s.stopped.with(id, at)
+	if counted {
+		s.Subagents--
+	}
 	return s
 }

@@ -1,49 +1,64 @@
 package domain_test
 
 import (
+	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
 )
 
+// timesIn returns every time in v, which can be set, by where it is. It fails the
+// test on a kind of field that could hold a time out of its sight.
+func timesIn(t *testing.T, v reflect.Value, path string) map[string]*time.Time {
+	t.Helper()
+	times := make(map[string]*time.Time)
+	if v.Type() == reflect.TypeFor[time.Time]() {
+		// The pointer reaches unexported fields as well.
+		times[path], _ = reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Interface().(*time.Time)
+		return times
+	}
+	switch v.Kind() {
+	case reflect.Struct:
+		for i := range v.NumField() {
+			maps.Copy(times, timesIn(t, v.Field(i), path+"."+v.Type().Field(i).Name))
+		}
+	case reflect.Array:
+		for i := range v.Len() {
+			maps.Copy(times, timesIn(t, v.Index(i), fmt.Sprintf("%s[%d]", path, i)))
+		}
+	case reflect.Pointer, reflect.Slice, reflect.Map, reflect.Interface, reflect.Func, reflect.Chan:
+		t.Fatalf("%s is a %s, which can hold a time that this test does not find", path, v.Type())
+	default:
+	}
+	return times
+}
+
 func TestSession_ShiftedMovesEveryTimeItHolds(t *testing.T) {
-	s := applyAll(fresh(), poll(10, "busy"), status(12), sessionEnd(20, "other"))
-	// No session holds all of its times at once: one that has ended no longer
-	// waits.
-	s.WaitSince = at(15)
-	s = domain.WithUnclearUntil(s, at(14))
+	s := fresh()
+	times := timesIn(t, reflect.ValueOf(&s).Elem(), "Session")
+	for i, path := range slices.Sorted(maps.Keys(times)) {
+		*times[path] = at(i)
+	}
 
 	got := s.Shifted(-time.Hour)
 
-	back := func(sec int) time.Time { return at(sec).Add(-time.Hour) }
-	for name, pair := range map[string][2]time.Time{
-		"StateAt":        {got.StateAt, back(20)},
-		"observedAt":     {domain.ObservedAt(got), back(20)},
-		"StartedAt":      {got.StartedAt, back(0)},
-		"LastSeenAt":     {got.LastSeenAt, back(20)},
-		"LastActivityAt": {got.LastActivityAt, back(20)},
-		"LastStatusAt":   {got.LastStatusAt, back(12)},
-		"EndedAt":        {got.EndedAt, back(20)},
-		"WaitSince":      {got.WaitSince, back(15)},
-		"unclearUntil":   {domain.UnclearUntil(got), back(14)},
-	} {
-		if !pair[0].Equal(pair[1]) {
-			t.Errorf("%s = %s, want %s", name, sinceT0(pair[0]), sinceT0(pair[1]))
+	for path, moved := range timesIn(t, reflect.ValueOf(&got).Elem(), "Session") {
+		if want := times[path].Add(-time.Hour); !moved.Equal(want) {
+			t.Errorf("%s = %s, want %s", path, sinceT0(*moved), sinceT0(want))
 		}
 	}
-	if again := got.Shifted(time.Hour); !reflect.DeepEqual(again, s) {
+	if again := got.Shifted(time.Hour); again != s {
 		t.Errorf("shifted back and forth:\n%+v\nwant\n%+v", again, s)
 	}
 }
 
 func TestSession_ShiftedLeavesUnsetTimesUnset(t *testing.T) {
-	got := fresh().Shifted(-time.Hour)
-
-	if !got.LastStatusAt.IsZero() || !got.EndedAt.IsZero() || !got.WaitSince.IsZero() || !domain.ObservedAt(got).IsZero() {
-		t.Errorf("unset times moved: LastStatusAt %s, EndedAt %s, WaitSince %s, observed %s",
-			sinceT0(got.LastStatusAt), sinceT0(got.EndedAt), sinceT0(got.WaitSince), sinceT0(domain.ObservedAt(got)))
+	if got := (domain.Session{}).Shifted(-time.Hour); got != (domain.Session{}) {
+		t.Errorf("a session without a time became %+v", got)
 	}
 }
 

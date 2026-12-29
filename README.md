@@ -149,7 +149,8 @@ The settings edits:
 - **Hooks.** An asynchronous handler, `{"type": "command", "command": "<loadline>", "args": ["hook"],
   "async": true}`, for `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `Stop`, `StopFailure`,
   `PermissionRequest`, `PostToolUse`, `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact`,
-  `Notification` (matcher `permission_prompt|elicitation_dialog|agent_needs_input|idle_prompt`) and
+  `Notification` (matcher
+  `permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|idle_prompt`) and
   `PreToolUse` (matcher `AskUserQuestion`). Your own hooks stay as they are. The handlers run in the
   background, print nothing and always exit 0, so they never delay or change a session.
 - **Status line.** Your command stays in `statusLine.command`, behind a prefix that passes the

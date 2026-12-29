@@ -235,7 +235,7 @@ func onNotification(s Session, h Hook) Session {
 	switch h.NotificationType {
 	case NotificationPermissionPrompt:
 		return moveTo(s, StateNeedsYou, reasonPermission, h.At)
-	case NotificationElicitationDialog, NotificationAgentNeedsInput:
+	case NotificationElicitationDialog, NotificationElicitationURLDialog, NotificationAgentNeedsInput:
 		return moveTo(s, StateNeedsYou, reasonInput, h.At)
 	case NotificationIdlePrompt:
 		return endTurn(s, h.At)
@@ -528,7 +528,7 @@ func moveTo(s Session, state State, reason string, at time.Time) Session {
 		s.EndedAt, s.EndReason, s.Lost = time.Time{}, "", false
 	}
 	if state == StateEnded {
-		s.EndedAt, s.Subagents, s.running, s.stopped = at, 0, agentIDs{}, agentIDs{}
+		s.EndedAt, s.Subagents, s.running, s.stopped = at, 0, seenSubagents{}, seenSubagents{}
 	}
 	s.prev, s.State, s.StateAt = s.State, state, at
 	return s.forgetWait().settleExited(state == StateEnded)
@@ -601,10 +601,14 @@ func (s Session) ExitPresumed() bool { return s.exitPresumed }
 // It serves a clock that was set back: what was stamped before the step,
 // moved back by as much, stays older than what is stamped after it.
 func (s Session) Shifted(d time.Duration) Session {
-	for _, t := range []*time.Time{
+	times := []*time.Time{
 		&s.StateAt, &s.observedAt, &s.StartedAt, &s.LastSeenAt, &s.LastActivityAt, &s.LastStatusAt, &s.EndedAt,
 		&s.WaitSince, &s.unclearUntil,
-	} {
+	}
+	for i := range maxTrackedSubagents {
+		times = append(times, &s.running.seen[i].At, &s.stopped.seen[i].At)
+	}
+	for _, t := range times {
 		if !t.IsZero() {
 			*t = t.Add(d)
 		}
