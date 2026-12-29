@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/launch"
 )
 
 // openDelay is how long a starting server gives an open dashboard to
@@ -30,21 +30,21 @@ type browserOpens struct {
 
 	mu       sync.Mutex
 	urls     []string
-	browsers []launch.Browser
+	browsers []browser.Browser
 }
 
-func (b *browserOpens) open(url string, browser launch.Browser) error {
+func (b *browserOpens) open(url string, chosen browser.Browser) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.urls = append(b.urls, url)
-	b.browsers = append(b.browsers, browser)
+	b.browsers = append(b.browsers, chosen)
 	return b.fail
 }
 
-func (b *browserOpens) opened() ([]string, []launch.Browser) {
+func (b *browserOpens) opened() ([]string, []browser.Browser) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return append([]string(nil), b.urls...), append([]launch.Browser(nil), b.browsers...)
+	return append([]string(nil), b.urls...), append([]browser.Browser(nil), b.browsers...)
 }
 
 func (b *browserOpens) count() int {
@@ -148,7 +148,7 @@ func TestServe_AutoOpenSkippedWhenClientReconnects(t *testing.T) {
 
 	t.Run("no dashboard connects", func(t *testing.T) {
 		f := newServeFixture(t)
-		browser := f.chromiumAppWindow()
+		program := f.chromiumAppWindow()
 		opens := &browserOpens{}
 		r := f.start(opening(opens, boot))
 
@@ -160,7 +160,7 @@ func TestServe_AutoOpenSkippedWhenClientReconnects(t *testing.T) {
 			t.Fatalf("the server opened %q, want its login URL", urls[0])
 		}
 		signIn(t, urls[0])
-		if want := (launch.Browser{Pref: browser, AppWindow: true, ProfileDir: f.paths.BrowserProfileDir}); browsers[0] != want {
+		if want := (browser.Browser{Pref: program, AppWindow: true, ProfileDir: f.paths.BrowserProfileDir}); browsers[0] != want {
 			t.Errorf("the server opened %+v, want the configured %+v", browsers[0], want)
 		}
 		r.stop(t)
@@ -180,14 +180,14 @@ func TestServe_AutoOpenSkippedWhenClientReconnects(t *testing.T) {
 // the browser's path.
 func (f *serveFixture) chromiumAppWindow() string {
 	f.t.Helper()
-	browser := filepath.Join(f.t.TempDir(), "Chromium", "chrome.exe")
-	f.writeConfig(fmt.Sprintf(`{"browser":%q,"appWindow":true}`, browser))
-	return browser
+	program := filepath.Join(f.t.TempDir(), "Chromium", "chrome.exe")
+	f.writeConfig(fmt.Sprintf(`{"browser":%q,"appWindow":true}`, program))
+	return program
 }
 
 func TestServe_AutoOpenUsesTheDashboardProfile(t *testing.T) {
 	f := newServeFixture(t)
-	browser := f.chromiumAppWindow()
+	program := f.chromiumAppWindow()
 	opens := &browserOpens{}
 	r := f.start(opening(opens, boot))
 
@@ -196,7 +196,7 @@ func TestServe_AutoOpenUsesTheDashboardProfile(t *testing.T) {
 	waitFor(t, "the dashboard to open", func() bool { return opens.count() > 0 })
 	r.stop(t)
 	_, browsers := opens.opened()
-	if want := (launch.Browser{Pref: browser, AppWindow: true, ProfileDir: f.paths.BrowserProfileDir}); browsers[0] != want {
+	if want := (browser.Browser{Pref: program, AppWindow: true, ProfileDir: f.paths.BrowserProfileDir}); browsers[0] != want {
 		t.Errorf("the server opened %+v, want %+v", browsers[0], want)
 	}
 	assertPrivateProfile(t, f.paths.BrowserProfileDir)
@@ -218,7 +218,7 @@ func TestServe_NoOpenMakesNoProfile(t *testing.T) {
 // and the log says once why.
 func TestServe_AutoOpenFallsBackToTheDefaultProfileWhenTheProfileIsRefused(t *testing.T) {
 	f := newServeFixture(t)
-	browser := f.chromiumAppWindow()
+	program := f.chromiumAppWindow()
 	opens := &browserOpens{}
 	r := f.start(opening(opens, boot))
 	// Once the server has started, which refuses such a profile, and before
@@ -230,7 +230,7 @@ func TestServe_AutoOpenFallsBackToTheDefaultProfileWhenTheProfileIsRefused(t *te
 	waitFor(t, "the dashboard to open", func() bool { return opens.count() > 0 })
 	r.stop(t)
 	_, browsers := opens.opened()
-	if want := (launch.Browser{Pref: browser, AppWindow: true}); browsers[0] != want {
+	if want := (browser.Browser{Pref: program, AppWindow: true}); browsers[0] != want {
 		t.Errorf("the server opened %+v, want %+v", browsers[0], want)
 	}
 	const refusal = "is not private, so the dashboard's browser profile there cannot be trusted"

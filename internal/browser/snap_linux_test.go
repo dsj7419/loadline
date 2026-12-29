@@ -1,4 +1,4 @@
-package launch
+package browser
 
 import (
 	"os"
@@ -29,7 +29,7 @@ func assertRefused(t *testing.T, err error, program string) {
 	want := program + " is a snap, and Snap keeps it out of the folder the dashboard's profile is in; " +
 		"set browserProfile to default to leave out this warning"
 	if err == nil || err.Error() != want {
-		t.Errorf("ProfileRefusal = %v, want %q", err, want)
+		t.Errorf("profileRefusal = %v, want %q", err, want)
 	}
 }
 
@@ -67,14 +67,14 @@ func TestProfileRefusal_WhereTheProfileIs(t *testing.T) {
 			browser := filepath.Join(t.TempDir(), "browser")
 			linkAt(t, browser, "/snap/bin/example")
 
-			err := ProfileRefusal(Browser{Pref: browser, AppWindow: true}, at(tc.profile))
+			err := profileRefusal(Browser{Pref: browser, AppWindow: true}, at(tc.profile))
 
 			if tc.refused {
 				assertRefused(t, err, browser)
 				return
 			}
 			if err != nil {
-				t.Errorf("ProfileRefusal = %v, want none", err)
+				t.Errorf("profileRefusal = %v, want none", err)
 			}
 		})
 	}
@@ -93,7 +93,7 @@ func TestProfileRefusal_WithoutAnAbsoluteHomeDirectory(t *testing.T) {
 			browser := filepath.Join(t.TempDir(), "browser")
 			linkAt(t, browser, "/snap/bin/example")
 
-			assertRefused(t, ProfileRefusal(Browser{Pref: browser, AppWindow: true}, profile), browser)
+			assertRefused(t, profileRefusal(Browser{Pref: browser, AppWindow: true}, profile), browser)
 		})
 	}
 }
@@ -109,14 +109,14 @@ func TestProfileRefusal_ABrowserFoundByItsName(t *testing.T) {
 	b := Browser{Pref: "chrome", AppWindow: true}
 	profile := filepath.Join(t.TempDir(), "browser")
 
-	if err := ProfileRefusal(b, profile); err != nil {
-		t.Errorf("ProfileRefusal = %v, want none for a browser that is no snap", err)
+	if err := profileRefusal(b, profile); err != nil {
+		t.Errorf("profileRefusal = %v, want none for a browser that is no snap", err)
 	}
 
 	before := snapFolders
 	t.Cleanup(func() { snapFolders = before })
 	snapFolders = []string{bin}
-	assertRefused(t, ProfileRefusal(b, profile), program)
+	assertRefused(t, profileRefusal(b, profile), program)
 }
 
 // The refusal is printed on a terminal.
@@ -125,7 +125,7 @@ func TestProfileRefusal_ShowsAControlCharacterInThePath(t *testing.T) {
 	browser := filepath.Join(dir, "a\x1bb")
 	linkAt(t, browser, "/snap/bin/example")
 
-	err := ProfileRefusal(Browser{Pref: browser, AppWindow: true}, filepath.Join(t.TempDir(), "browser"))
+	err := profileRefusal(Browser{Pref: browser, AppWindow: true}, filepath.Join(t.TempDir(), "browser"))
 
 	assertRefused(t, err, filepath.Join(dir, `a\x1bb`))
 }

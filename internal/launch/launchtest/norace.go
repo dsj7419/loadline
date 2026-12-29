@@ -1,7 +1,7 @@
 //go:build !race
 
-package launch_test
+package launchtest
 
 // raceEnabled says the race detector is on, which slows the test binary's
-// exit several times over (see reapLimit).
+// exit several times over (see ReapLimit).
 const raceEnabled = false

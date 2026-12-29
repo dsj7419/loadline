@@ -1,6 +1,6 @@
 //go:build !linux
 
-package launch
+package browser
 
 import (
 	"path/filepath"
@@ -15,7 +15,7 @@ func TestProfileRefusal_NoneWithoutSnap(t *testing.T) {
 	snapFolders = []string{filepath.ToSlash(folder)}
 
 	b := Browser{Pref: filepath.ToSlash(filepath.Join(folder, "browser")), AppWindow: true}
-	if err := ProfileRefusal(b, filepath.Join(t.TempDir(), "browser")); err != nil {
-		t.Errorf("ProfileRefusal(%+v) = %v, want none", b, err)
+	if err := profileRefusal(b, filepath.Join(t.TempDir(), "browser")); err != nil {
+		t.Errorf("profileRefusal(%+v) = %v, want none", b, err)
 	}
 }

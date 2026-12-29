@@ -1,4 +1,4 @@
-package launch
+package browser
 
 // autoCommand opens url in the default browser.
 func autoCommand(url string) (string, []string) {

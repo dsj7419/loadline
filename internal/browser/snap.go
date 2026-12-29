@@ -1,4 +1,4 @@
-package launch
+package browser
 
 import (
 	"fmt"
@@ -24,13 +24,13 @@ const snapCommand = "/usr/bin/snap"
 // maxLinks is how many links isSnap follows, as many as Linux does.
 const maxLinks = 40
 
-// ProfileRefusal returns why b, which TakesProfile, cannot use the profile
+// profileRefusal returns why b, which takes a profile, cannot use the profile
 // folder profileDir, or nil when nothing is known to keep it out. Where Snap
 // confines programs with AppArmor, as on Ubuntu, it keeps a browser out of
 // most folders, and the browser then ends at once without a window, which Open
-// cannot tell. ProfileRefusal goes by the same folders on every Linux, and
+// cannot tell. profileRefusal goes by the same folders on every Linux, and
 // does not look for AppArmor.
-func ProfileRefusal(b Browser, profileDir string) error {
+func profileRefusal(b Browser, profileDir string) error {
 	if runtime.GOOS != "linux" {
 		return nil
 	}

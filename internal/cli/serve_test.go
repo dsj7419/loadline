@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/accounts"
+	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
@@ -37,7 +38,6 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
-	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/poll"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/relay"
@@ -285,7 +285,7 @@ func (f *serveFixture) options() cli.ServeOptions {
 		Platform: cli.SealedPlatform,
 		Port:     f.port,
 		NoOpen:   true,
-		Open: func(string, launch.Browser) error {
+		Open: func(string, browser.Browser) error {
 			f.t.Error("the server opened the dashboard, want --no-open to keep it from opening any")
 			return nil
 		},

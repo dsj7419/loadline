@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -30,9 +31,9 @@ const (
 type dashboardOpener struct {
 	mode config.OpenMode
 	// browser returns the browser to open the dashboard in, with its
-	// profile made ready, as dashboardBrowser does.
-	browser  func() (launch.Browser, error)
-	open     func(url string, b launch.Browser) error
+	// profile made ready, as browser.Prepare does.
+	browser  func() (browser.Browser, error)
+	open     func(url string, b browser.Browser) error
 	bootTime func() (time.Time, error)
 	// stamp is the file that records the boot of the last open, or "" when
 	// it is neither read nor written.
@@ -46,7 +47,7 @@ type dashboardOpener struct {
 func newDashboardOpener(o ServeOptions, cfg config.Config) dashboardOpener {
 	opener := dashboardOpener{
 		mode:     cfg.OpenOnStart,
-		browser:  func() (launch.Browser, error) { return dashboardBrowser(cfg, o.Paths) },
+		browser:  func() (browser.Browser, error) { return browser.Prepare(cfg, o.Paths) },
 		open:     o.Open,
 		bootTime: o.BootTime,
 		stamp:    filepath.Join(o.Paths.DataDir, openStampName),
@@ -61,7 +62,7 @@ func newDashboardOpener(o ServeOptions, cfg config.Config) dashboardOpener {
 		}
 	}
 	if opener.open == nil {
-		opener.open = launch.Open
+		opener.open = browser.Open
 	}
 	if opener.bootTime == nil {
 		opener.bootTime = launch.BootTime
@@ -95,7 +96,7 @@ func (s *instance) openDashboard(ctx context.Context) {
 	}
 	// Before the login code is minted, so that none of the minute it is
 	// valid for goes on making the profile ready.
-	browser, err := o.browser()
+	chosen, err := o.browser()
 	// Making the profile ready can take until the server is gone.
 	if ctx.Err() != nil {
 		return
@@ -103,7 +104,7 @@ func (s *instance) openDashboard(ctx context.Context) {
 	if err != nil {
 		s.log.Warn("opening the dashboard in the browser's default profile", "err", err)
 	}
-	if err := o.open(wire.LoginURL(s.port, s.srv.MintLoginCode()), browser); err != nil {
+	if err := o.open(wire.LoginURL(s.port, s.srv.MintLoginCode()), chosen); err != nil {
 		s.log.Warn("open the dashboard failed", "err", err)
 		return
 	}

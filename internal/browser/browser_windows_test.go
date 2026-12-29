@@ -1,4 +1,4 @@
-package launch_test
+package browser_test
 
 // autoCommand is how Windows opens a URL in the default browser: through the
 // URL protocol handler, which takes the URL as one argument, with no shell
