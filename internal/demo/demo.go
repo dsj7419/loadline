@@ -18,8 +18,8 @@ import (
 
 const (
 	dirMain domain.ConfigDir = home + "/.claude"
-	dirB    domain.ConfigDir = home + "/.claude-b"
-	dirAPI  domain.ConfigDir = home + "/.claude-work"
+	dirWork domain.ConfigDir = home + "/.claude-work"
+	dirAPI  domain.ConfigDir = home + "/.claude-api"
 
 	contextSize = 200_000
 	projects    = home + "/projects/"
@@ -49,18 +49,17 @@ func AccountConfigs(now time.Time) map[domain.ConfigDir]domain.AccountConfig {
 			Plan:    "Ultra",
 			Credits: []domain.CreditGrant{{USD: 20, AddedAt: now.AddDate(0, 0, -2)}},
 		},
-		dirB:   {Purpose: "Client work"},
-		dirAPI: {Purpose: "Batch jobs", BudgetUSD: 25},
+		dirWork: {Purpose: "Client work"},
+		dirAPI:  {Purpose: "Batch jobs", BudgetUSD: 25},
 	}
 }
 
 // Projects returns the folder-to-account assignments the scenario's config
-// makes. B does the client work, so two client folders belong to it; one of
-// them, copper-lantern, runs on Main instead, and the page says so.
+// makes: the two client projects belong to Work.
 func Projects() []projectmap.Entry {
 	return []projectmap.Entry{
-		projectEntry("copper-lantern", dirB),
-		projectEntry("tidewater", dirB),
+		projectEntry("quiet-ledger", dirWork),
+		projectEntry("tidewater", dirWork),
 	}
 }
 
@@ -77,14 +76,18 @@ func projectEntry(folder string, dir domain.ConfigDir) projectmap.Entry {
 //
 // Main is the subscription its config calls Ultra; it reached its weekly
 // limit 18 minutes ago, well before the week resets, and has worked on its
-// usage credits since: about $6.20 of its $20. B is a subscription with a
+// usage credits since: about $6.20 of its $20. Work is a subscription with a
 // 5-hour window as well, both on course to stay under their limits; API is
 // billed per token, under its daily budget with spend spread over the past
 // fortnight. Between them, the windows show a pace in each of the bands the
-// page colors. The sessions are one waiting on a permission prompt, one
-// working with two subagents, one compacting, one idle and two background
-// sessions whose processes have gone: one parked, and one that failed too long
-// ago to need the user still.
+// page colors.
+//
+// The sessions are one waiting on a permission prompt, one working with two
+// subagents, one compacting, one idle and two background sessions whose
+// processes have gone: one parked, and one that failed too long ago to need
+// the user still. One runs on another account than its project's: neither of
+// the two is at a limit, and its project's account has no more left, so that
+// the demo doesn't seem to advise a change of account.
 func Scenario(now time.Time) (accounts []domain.Account, events []domain.Event, api []domain.APIRequest) {
 	s := script{now: now, midnight: startOfDay(now)}
 	s.copperLantern()
@@ -261,7 +264,7 @@ func (s *script) accounts() []domain.Account {
 	probed := s.ago(time.Hour)
 	return []domain.Account{
 		{Dir: dirMain, Label: "Main", Email: "dev@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription, ProbedAt: probed},
-		{Dir: dirB, Label: "B", Email: "dev.b@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription, ProbedAt: probed},
+		{Dir: dirWork, Label: "Work", Email: "dev.work@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription, ProbedAt: probed},
 		{Dir: dirAPI, Label: "API", Auth: domain.AuthAPIKey, ProbedAt: probed},
 	}
 }
@@ -323,14 +326,14 @@ func (s *script) harborAPI() {
 }
 
 // tidewater is compacting a nearly full context, and its status lines carry
-// both of B's windows. The 5-hour window has burned at about the pace that
+// both of Work's windows. The 5-hour window has burned at about the pace that
 // would use it up by its reset, which the page shows as about ×1.0, though
-// its last hour heads for some 77%. B's weekly window resets within hours, so
-// the few points it rose this session are a climb steep enough to estimate a
-// value per percent from without the projection reaching the limit.
+// its last hour heads for some 77%. Work's weekly window resets within hours,
+// so the few points it rose this session are a climb steep enough to estimate
+// a value per percent from without the projection reaching the limit.
 func (s *script) tidewater() {
 	x := session{
-		id: "c7b2d915-6e3a-4a0f-8c47-1b9e5d2f6a83", dir: dirB, pid: 9120, name: "tidewater", email: "dev.b@example.com",
+		id: "c7b2d915-6e3a-4a0f-8c47-1b9e5d2f6a83", dir: dirWork, pid: 9120, name: "tidewater", email: "dev.work@example.com",
 		model: sonnet, effort: "medium", contextUsed: 174_000, linesAdded: 233, linesRemoved: 180, cacheHitRatio: 0.88,
 	}
 	cost := s.callsToday(x, sonnet, 0.16, 69*time.Minute, time.Minute, 5*time.Minute)
@@ -338,17 +341,17 @@ func (s *script) tidewater() {
 	s.start(x, 71*time.Minute)
 	s.status(x, 71*time.Minute-5*time.Second, cost)
 	s.prompt(x, 70*time.Minute)
-	weekResets := s.now.Add(8 * time.Hour).Truncate(time.Hour)
+	weekResets := s.now.Add(5 * time.Hour).Truncate(time.Hour)
 	fiveHourResets := s.now.Add(130 * time.Minute).Truncate(10 * time.Minute)
 	for i, sample := range []struct {
 		ago            time.Duration
 		week, fiveHour float64
 	}{
-		{65 * time.Minute, 3, 52},
-		{50 * time.Minute, 4.5, 54},
-		{35 * time.Minute, 6, 56},
-		{20 * time.Minute, 7.5, 58},
-		{5 * time.Minute, 9, 60},
+		{65 * time.Minute, 42, 52},
+		{50 * time.Minute, 43.5, 54},
+		{35 * time.Minute, 45, 56},
+		{20 * time.Minute, 46.5, 58},
+		{5 * time.Minute, 48, 60},
 	} {
 		apiMS := int64(i+1) * time.Second.Milliseconds()
 		s.statusLine(x, sample.ago, cost, apiMS, &domain.Limits{
@@ -361,10 +364,11 @@ func (s *script) tidewater() {
 	s.hook(x, 40*time.Second, domain.Hook{Name: "PreCompact"})
 }
 
-// quietLedger finished its turn a few minutes ago.
+// quietLedger finished its turn a few minutes ago. Somebody started it on API
+// by mistake: its project is Work's.
 func (s *script) quietLedger() {
 	x := session{
-		id: "e0f5a8c3-9b21-4d76-a5e8-3c4b7f1d2e94", dir: dirB, pid: 15532, name: "quiet-ledger", email: "dev.b@example.com",
+		id: "e0f5a8c3-9b21-4d76-a5e8-3c4b7f1d2e94", dir: dirAPI, pid: 15532, name: "quiet-ledger",
 		model: sonnet, contextUsed: 16_000, linesAdded: 12, linesRemoved: 2, cacheHitRatio: 0.97,
 	}
 	cost := s.callsToday(x, sonnet, 0.09, 29*time.Minute, 5*time.Minute, 4*time.Minute) +

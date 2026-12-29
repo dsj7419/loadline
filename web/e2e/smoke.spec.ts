@@ -25,22 +25,22 @@ test('dashboard renders demo state', async ({ dashboard: page }) => {
 
 test("cards show each account's purpose", async ({ dashboard: page }) => {
   await expect(page.getByRole('article', { name: 'Main', exact: true })).toContainText('Personal projects');
-  await expect(page.getByRole('article', { name: 'B', exact: true })).toContainText('Client work');
+  await expect(page.getByRole('article', { name: 'Work', exact: true })).toContainText('Client work');
   await expect(page.getByRole('article', { name: 'API', exact: true })).toContainText('Batch jobs');
 });
 
 test('the mismatched session shows its marker as plain text', async ({ dashboard: page }) => {
   const sessions = page.getByRole('region', { name: 'Sessions' });
-  const row = sessions.getByRole('listitem').filter({ hasText: 'copper-lantern' });
-  const marker = row.getByText('runs on Main; project assigned to B');
+  const row = sessions.getByRole('listitem').filter({ hasText: 'quiet-ledger' });
+  const marker = row.getByText('runs on API; project assigned to Work');
   await expect(marker).toBeVisible();
   // The marker is a plain fact, not a link the user could follow by mistake.
   await expect(marker.locator('a')).toHaveCount(0);
 });
 
-test("B's card shows its API value per 1% as an estimate", async ({ dashboard: page }) => {
-  const b = page.getByRole('article', { name: 'B', exact: true });
-  await expect(b.getByText(/API value ≈ \$\d+\.\d\d per 1% \(estimate\)/)).toBeVisible();
+test("Work's card shows its API value per 1% as an estimate", async ({ dashboard: page }) => {
+  const work = page.getByRole('article', { name: 'Work', exact: true });
+  await expect(work.getByText(/API value ≈ \$\d+\.\d\d per 1% \(estimate\)/)).toBeVisible();
 });
 
 test('keyboard can open and close detail', async ({ dashboard: page }) => {

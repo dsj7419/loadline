@@ -1455,7 +1455,7 @@ func TestServe_DemoNamesMainsPlanInItsConfig(t *testing.T) {
 	for _, a := range f.snapshot().Accounts {
 		plans[a.Label] = a.Plan
 	}
-	if want := map[string]string{"Main": "Ultra", "B": "Max 20x", "API": ""}; !maps.Equal(plans, want) {
+	if want := map[string]string{"Main": "Ultra", "Work": "Max 20x", "API": ""}; !maps.Equal(plans, want) {
 		t.Errorf("demo plans %v, want %v", plans, want)
 	}
 }
