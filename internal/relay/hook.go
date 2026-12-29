@@ -65,13 +65,13 @@ func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg
 		_ = env.Spawn(env.Exe, "serve")
 	}
 
-	spool := forward.Spool{Dir: paths.SpoolDir, MaxFiles: forward.DefaultMaxFiles}
+	queue := forward.Spool{Dir: paths.SpoolDir, MaxFiles: forward.DefaultMaxFiles}
 	// A spooled copy carries no target: it goes to disk, and the target never
 	// does, so a spooled prompt shows its tool and no target. The copy is made
 	// only when there is something to spool, never on the send that succeeds.
 	spoolCopy := func() {
 		if spoolEnvelope, err := withoutTarget(envelope, input); err == nil {
-			_ = spool.Put(spoolEnvelope)
+			_ = queue.Put(spoolEnvelope)
 		}
 	}
 

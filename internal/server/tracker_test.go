@@ -92,16 +92,16 @@ func TestTracked_EventTimeOutsideTheCalendarIsRefusedAndTheStateStillServes(t *t
 // to the envelope's checks, and the state still serves.
 func TestTracked_SpooledEventTimeOutsideTheCalendarIsSetAside(t *testing.T) {
 	srv, _ := trackedServer(t, fixedClock(t0))
-	spool := forward.Spool{Dir: filepath.Join(t.TempDir(), "spool")}
-	if err := os.MkdirAll(spool.Dir, 0o700); err != nil {
+	queue := forward.Spool{Dir: filepath.Join(t.TempDir(), "spool")}
+	if err := os.MkdirAll(queue.Dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	file := rawEnvelope(t, eventID(2), protocol.KindHook, "9999-12-31T23:59:59-01:00", `{"session_id":"s1","hook_event_name":"SessionStart"}`)
-	if err := os.WriteFile(filepath.Join(spool.Dir, "1795300000000000000-0000abcd.json"), []byte(file), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(queue.Dir, "1795300000000000000-0000abcd.json"), []byte(file), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	drained, err := spool.Drain(func(env protocol.Envelope) error {
+	drained, err := queue.Drain(func(env protocol.Envelope) error {
 		if err := srv.ApplySpooledHook(env); err != nil {
 			return fmt.Errorf("%w: %w", forward.ErrUndeliverable, err)
 		}
@@ -111,7 +111,7 @@ func TestTracked_SpooledEventTimeOutsideTheCalendarIsSetAside(t *testing.T) {
 	if drained != 0 || err != nil {
 		t.Errorf("Drain = %d, %v; want nothing applied and no error", drained, err)
 	}
-	if bad, _ := os.ReadDir(filepath.Join(spool.Dir, "bad")); len(bad) != 1 {
+	if bad, _ := os.ReadDir(filepath.Join(queue.Dir, "bad")); len(bad) != 1 {
 		t.Errorf("bad/ holds %d files, want the one with the impossible time", len(bad))
 	}
 	if snap := getSnapshot(srv.Handler()); snap.Code != http.StatusOK {

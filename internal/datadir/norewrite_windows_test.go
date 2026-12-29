@@ -46,16 +46,16 @@ func usedHome(t *testing.T) (home, top string) {
 			t.Fatalf("install %s: %v", binary, err)
 		}
 	}
-	spool := forward.Spool{Dir: filepath.Join(home, "spool")}
+	queue := forward.Spool{Dir: filepath.Join(home, "spool")}
 	for i := range 3 {
 		event := hookEvent(t)
 		event.At = time.Unix(1_700_000_000, int64(i))
-		if err := spool.Put(event); err != nil {
+		if err := queue.Put(event); err != nil {
 			t.Fatal(err)
 		}
 	}
-	writeFile(t, filepath.Join(spool.Dir, "5-0000000a.json"))
-	if _, err := spool.Drain(func(event protocol.Envelope) error {
+	writeFile(t, filepath.Join(queue.Dir, "5-0000000a.json"))
+	if _, err := queue.Drain(func(event protocol.Envelope) error {
 		if event.At.Nanosecond() == 0 {
 			return nil
 		}

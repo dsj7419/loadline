@@ -343,13 +343,13 @@ func TestDrain_LateBesideTheNextServersDrain(t *testing.T) {
 	const events = 20
 	dir := t.TempDir()
 	spoolDir := filepath.Join(dir, "spool")
-	spool := forward.Spool{Dir: spoolDir}
+	queue := forward.Spool{Dir: spoolDir}
 	for i := range events {
 		env := protocol.Envelope{
 			V: protocol.SchemaVersion, ID: fmt.Sprintf("%016x", i+1), Kind: protocol.KindHook, At: idleT0.Add(time.Duration(i) * time.Second),
 			ConfigDir: dir, Payload: json.RawMessage(`{"session_id":"s1","hook_event_name":"SubagentStart"}`),
 		}
-		if err := spool.Put(env); err != nil {
+		if err := queue.Put(env); err != nil {
 			t.Fatalf("Put: %v", err)
 		}
 	}

@@ -33,23 +33,23 @@ func FuzzSpool_DrainTakesOrSetsAsideAnyFile(f *testing.F) {
 	} {
 		f.Add(seed)
 	}
-	spool := forward.Spool{Dir: filepath.Join(f.TempDir(), "spool")}
-	bad := filepath.Join(spool.Dir, "bad")
+	queue := forward.Spool{Dir: filepath.Join(f.TempDir(), "spool")}
+	bad := filepath.Join(queue.Dir, "bad")
 	const name = "1795284000000000000-0000000a.json"
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		if err := os.RemoveAll(spool.Dir); err != nil {
+		if err := os.RemoveAll(queue.Dir); err != nil {
 			t.Fatalf("clear the spool: %v", err)
 		}
-		if err := os.MkdirAll(spool.Dir, 0o700); err != nil {
+		if err := os.MkdirAll(queue.Dir, 0o700); err != nil {
 			t.Fatalf("create the spool: %v", err)
 		}
-		if err := os.WriteFile(filepath.Join(spool.Dir, name), data, 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(queue.Dir, name), data, 0o600); err != nil {
 			t.Fatalf("write the spool file: %v", err)
 		}
 
 		var taken []protocol.Envelope
-		drained, err := spool.Drain(func(env protocol.Envelope) error {
+		drained, err := queue.Drain(func(env protocol.Envelope) error {
 			taken = append(taken, env)
 			return nil
 		})
@@ -64,7 +64,7 @@ func FuzzSpool_DrainTakesOrSetsAsideAnyFile(f *testing.F) {
 				t.Errorf("Drain handed over an envelope that fails its checks: %v", err)
 			}
 		}
-		if left := names(t, spool.Dir); len(left) != 0 {
+		if left := names(t, queue.Dir); len(left) != 0 {
 			t.Errorf("the spool still holds %v", left)
 		}
 		if setAside := names(t, bad); len(setAside)+len(taken) != 1 {
