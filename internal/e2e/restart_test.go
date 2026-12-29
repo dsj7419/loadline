@@ -10,6 +10,7 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -38,7 +39,7 @@ func TestServe_RestoresAfterRestart(t *testing.T) {
 	fake.list(dirA, `[{"sessionId":"`+string(s1)+`","kind":"interactive","pid":4242,"status":"busy",`+
 		`"cwd":"/work/demo","startedAt":1795299700000}]`)
 	options := func() cli.ServeOptions {
-		return cli.ServeOptions{Paths: paths, Home: home, Port: freePort(t), NoOpen: true, Runner: fake, Clock: clock.Now}
+		return cli.ServeOptions{Paths: paths, Home: home, Port: porttest.Free(t), NoOpen: true, Runner: fake, Clock: clock.Now}
 	}
 
 	first := serve(t, options())

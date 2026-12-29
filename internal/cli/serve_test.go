@@ -38,6 +38,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/poll"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/relay"
 	"github.com/dsj7419/loadline/internal/serverclient"
@@ -243,15 +244,10 @@ func (c *fakeClaude) callsFor(dir domain.ConfigDir, command string) int {
 	return n
 }
 
-// freePort returns a loopback port that nothing listened on a moment ago.
+// freePort returns a port that nothing listens on, and that no other test gets.
 func freePort(t *testing.T) int {
 	t.Helper()
-	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	defer func() { _ = l.Close() }()
-	return hermetictest.PortOf(t, l.Addr())
+	return porttest.Free(t)
 }
 
 // writeConfig writes the fixture's config, which names the fixture's port

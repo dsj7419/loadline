@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/exetest"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/procwatch"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
@@ -50,7 +51,7 @@ func TestStopServer_Outcomes(t *testing.T) {
 	}
 
 	t.Run("nothing answers", func(t *testing.T) {
-		client := serverclient.Client{BaseURL: wire.BaseURL(freePort(t)), Token: token, HealthTimeout: hangBound}
+		client := serverclient.Client{BaseURL: wire.BaseURL(porttest.Free(t)), Token: token, HealthTimeout: hangBound}
 		if got, err := ask(t, client); got != "no server" || err != nil {
 			t.Errorf("StopServer = %s, %v; want no server", got, err)
 		}

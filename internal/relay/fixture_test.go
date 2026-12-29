@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,6 +19,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/relay"
 	"github.com/dsj7419/loadline/internal/server"
@@ -141,14 +141,7 @@ func (f *fixture) token() []byte {
 // serverDown points the fixture at a loopback port nothing listens on.
 func (f *fixture) serverDown() {
 	f.t.Helper()
-	l, err := (&net.ListenConfig{}).Listen(f.t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		f.t.Fatalf("listen: %v", err)
-	}
-	f.cfg.Port = hermetictest.PortOf(f.t, l.Addr())
-	if err := l.Close(); err != nil {
-		f.t.Fatalf("close listener: %v", err)
-	}
+	f.cfg.Port = porttest.Free(f.t)
 }
 
 // spooled returns the envelopes in the fixture's spool, leaving them there.

@@ -30,6 +30,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 const (
@@ -174,7 +175,7 @@ func newStartFixture(t *testing.T) *startFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &startFixture{t: t, root: root, port: hermetictest.ClosedPort(t)}
+	f := &startFixture{t: t, root: root, port: porttest.Free(t)}
 	f.home, f.loadlineHome = f.folder("home"), f.folder("loadline")
 	for _, account := range []string{".claude", ".claude-work", ".claude-team"} {
 		f.folder("home", account)

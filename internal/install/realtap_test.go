@@ -10,6 +10,7 @@ import (
 	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 // nonReaders are status-line commands that never read their input, so the
@@ -50,7 +51,7 @@ func TestBashForm_RealTapBeforeOriginalsThatNeverRead(t *testing.T) {
 	// the user's own server may be listening.
 	loadlineHome := t.TempDir()
 	configFile := filepath.Join(loadlineHome, "config.json")
-	hermetictest.WriteConfig(t, configFile, `{}`, hermetictest.ClosedPort(t))
+	hermetictest.WriteConfig(t, configFile, `{}`, porttest.Free(t))
 	config := string(filetest.Read(t, configFile))
 	env := append(standInHome(t, shells), helperEnv+"=loadline", "LOADLINE_HOME="+loadlineHome)
 	input := largeStatusInput(t)
