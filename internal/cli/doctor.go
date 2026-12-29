@@ -57,12 +57,9 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 		Shell:         statusLineShell,
 		Version:       Version,
 		Client:        serverclient.Client{BaseURL: wire.BaseURL(cfg.Port)},
-		ClaudeVersion: func(ctx context.Context) (string, error) {
-			out, err := claude.Run(ctx, claude.DefaultDir, "--version")
-			return string(out), err
-		},
-		TokenFile: paths.TokenFile,
-		DataDir:   paths.DataDir,
+		ClaudeVersion: claude.PrintVersion,
+		TokenFile:     paths.TokenFile,
+		DataDir:       paths.DataDir,
 		CheckDataDir: func(dir string) (string, error) {
 			return datadir.Check(dir, platform.TrustFrom)
 		},
