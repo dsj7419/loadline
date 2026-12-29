@@ -15,7 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/store"
 )
 
@@ -27,7 +27,7 @@ var anotherInstalled = "another version of Loadline is installed, which may not 
 // installAnother makes the installed program another than the running one.
 func installAnother(t *testing.T, paths config.Paths) {
 	t.Helper()
-	program := filepath.FromSlash(install.InstalledPath(paths.DataDir))
+	program := filepath.FromSlash(selfinstall.Path(paths.DataDir))
 	writeAllFiles(t, map[string]string{program: "an earlier loadline"})
 	// As install leaves it: doctor has another line for one that cannot be run.
 	if err := os.Chmod(program, 0o700); err != nil {
@@ -38,7 +38,7 @@ func installAnother(t *testing.T, paths config.Paths) {
 // installThis installs the running program.
 func installThis(t *testing.T, paths config.Paths) {
 	t.Helper()
-	if _, err := install.SelfInstall(exetest.Path(t), paths.DataDir); err != nil {
+	if _, err := selfinstall.Install(exetest.Path(t), paths.DataDir); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -48,7 +48,7 @@ func installThis(t *testing.T, paths config.Paths) {
 func installUnreadable(t *testing.T, paths config.Paths) {
 	t.Helper()
 	installThis(t, paths)
-	fspermtest.Unreadable(t, filepath.FromSlash(install.InstalledPath(paths.DataDir)))
+	fspermtest.Unreadable(t, filepath.FromSlash(selfinstall.Path(paths.DataDir)))
 }
 
 // putOldHistory gives Loadline the history of a server of 0.1.1 that was ended
@@ -118,7 +118,7 @@ var installFirstRows = map[string]struct {
 	"a program that cannot be read": {
 		installed: installUnreadable, history: putOldHistory,
 		says: func(paths config.Paths) string {
-			_, err := install.AnotherInstalled(paths.DataDir)
+			_, err := selfinstall.AnotherInstalled(paths.DataDir)
 			return fmt.Sprintf("the installed Loadline cannot be compared with this one, and may not be able to read the history that this one writes: %v", err)
 		},
 	},
@@ -348,11 +348,11 @@ func TestDoctor_NamesAnInstalledProgramThatIsAnother(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.installed(t, paths)
-			_, err = install.AnotherInstalled(paths.DataDir)
+			_, err = selfinstall.AnotherInstalled(paths.DataDir)
 
 			got := run(t, "doctor", "--config-dir", t.TempDir())
 
-			want := tt.line(filepath.FromSlash(install.InstalledPath(paths.DataDir)), err)
+			want := tt.line(filepath.FromSlash(selfinstall.Path(paths.DataDir)), err)
 			if !strings.Contains(got.stdout, "\n"+want+"\n") {
 				t.Errorf("doctor's stdout lacks %q:\n%s", want, got.stdout)
 			}

@@ -181,7 +181,7 @@ func TestEveryLinkCheck_RefusesEachReparseKindButDeduplicated(t *testing.T) {
 		{name: "Verify of the data directory", folder: true, opened: true, check: func(dir, top, _ string) error { return Verify(dir, top) }},
 		{name: "Check of the data directory", folder: true, opened: true, check: func(dir, top, _ string) error { return problemOf(dir, top) }},
 		{name: "CheckLink of a file", at: "token", check: func(_, _, path string) error { return CheckLink(path) }},
-		{name: "CheckLink of bin as SelfInstall checks it", at: "bin", folder: true, check: func(_, _, path string) error { return CheckLink(path) }},
+		{name: "CheckLink of bin as selfinstall checks it", at: "bin", folder: true, check: func(_, _, path string) error { return CheckLink(path) }},
 		{name: "the walk of a file", at: "token", check: func(dir, _, _ string) error { return Make(dir) }},
 		{name: "the walk of a folder", at: "spool", folder: true, check: func(dir, _, _ string) error { return Make(dir) }},
 		{name: "Check of a file", at: "token", check: func(dir, top, _ string) error { return problemOf(dir, top) }},

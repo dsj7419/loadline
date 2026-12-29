@@ -17,7 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -64,7 +64,7 @@ func TestDoctor_PassesEveryCheckOnceInstalled(t *testing.T) {
 		"✔ data directory: " + paths.DataDir + "\n" +
 		"✔ token: " + paths.TokenFile + "\n" +
 		"✔ settings " + filepath.Join(dir, "settings.json") + ": wired\n" +
-		"✔ binary: " + filepath.FromSlash(install.InstalledPath(paths.DataDir)) + "\n" +
+		"✔ binary: " + filepath.FromSlash(selfinstall.Path(paths.DataDir)) + "\n" +
 		"✔ server: running at " + wire.BaseURL(f.port) + "\n" +
 		"✔ hook feed: no active sessions\n" +
 		"✔ status line feed: no active sessions\n" +
@@ -100,7 +100,7 @@ func TestDoctor_FailsBeforeInstallAndChangesNothing(t *testing.T) {
 		"✖ settings " + filepath.Join(missing, "settings.json") + ": not wired: the file does not exist; run loadline install\n" +
 		"✖ settings " + filepath.Join(unwired, "settings.json") + ": not wired: install would change " +
 		"hooks.SessionStart, hooks.SessionEnd, hooks.UserPromptSubmit and 18 more; run loadline install\n" +
-		"✖ binary: " + filepath.FromSlash(install.InstalledPath(home)) + " does not exist; run loadline install\n" +
+		"✖ binary: " + filepath.FromSlash(selfinstall.Path(home)) + " does not exist; run loadline install\n" +
 		"✖ server: no Loadline server answers at " + wire.BaseURL(port) +
 		"; the next Claude Code session starts it, or run loadline serve\n" +
 		"✖ feeds: cannot be checked while the server is down\n"
@@ -422,7 +422,7 @@ func TestDoctor_SaysWhatInstallDoesWithAServerOfAnotherVersion(t *testing.T) {
 				holdHistoryUntilGone(t, home, fake)
 			}
 			if tc.newBinary {
-				if err := os.WriteFile(filepath.FromSlash(install.InstalledPath(home)), []byte("an earlier loadline"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.FromSlash(selfinstall.Path(home)), []byte("an earlier loadline"), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

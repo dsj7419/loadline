@@ -1,11 +1,11 @@
-package install
+package selfinstall
 
 import (
 	"testing"
 	"time"
 )
 
-// SetRename replaces the rename SelfInstall uses for the rest of the test,
+// SetRename replaces the rename Install uses for the rest of the test,
 // so a test can make files look held by another process.
 func SetRename(t *testing.T, f func(from, to string) error) {
 	t.Helper()
@@ -25,7 +25,7 @@ func SetRemove(t *testing.T, f func(path string) error) {
 	t.Cleanup(func() { remove = previous })
 }
 
-// SetRenameBudget changes how long SelfInstall waits out a held file for
+// SetRenameBudget changes how long Install waits out a held file for
 // the rest of the test.
 func SetRenameBudget(t *testing.T, budget time.Duration) {
 	t.Helper()

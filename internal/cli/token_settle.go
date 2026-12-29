@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -139,7 +139,7 @@ func (r rotation) restartStopped(ctx context.Context) {
 // it starts may first wait out the lock a meanwhile-started session holds until
 // it reads the new token.
 func (r rotation) startInstalled(ctx context.Context, client serverclient.Client) error {
-	exe := filepath.FromSlash(install.InstalledPath(r.paths.DataDir))
+	exe := filepath.FromSlash(selfinstall.Path(r.paths.DataDir))
 	start := serverctl.StartOptions{Exe: exe, Spawn: spawnServer, Wait: handoverStartWait}
 	_, err := startServer(ctx, client, r.port, start)
 	return err

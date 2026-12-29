@@ -16,7 +16,7 @@ import (
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 )
 
 var errNoPurpose = errors.New("--purpose is required: say what this account is for")
@@ -30,8 +30,8 @@ const installedIsAnotherProgram = "The installed Loadline is another version, wh
 // writes to config.json. A dry run, and a config apart from the data directory,
 // leave a locked data directory locked, with the installed program out of reach.
 func (f addFlags) refuseIfAnotherInstalled(paths config.Paths, report accountReport) (int, bool) {
-	another, err := install.AnotherInstalled(paths.DataDir)
-	if install.SecureLetsCompare(paths.DataDir, err) {
+	another, err := selfinstall.AnotherInstalled(paths.DataDir)
+	if selfinstall.SecureLetsCompare(paths.DataDir, err) {
 		if *f.dryRun && paths.ConfigInDataDir() {
 			err = f.putRightFirst(err)
 		} else {

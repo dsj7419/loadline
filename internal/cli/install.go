@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/launch"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/token"
 )
 
@@ -126,7 +127,7 @@ type installPlan struct {
 	paths  config.Paths
 	port   int // the configured one, whatever --port says
 	opts   install.Options
-	binary install.Pending
+	binary selfinstall.Pending
 	edits  []settingsEdit
 }
 
@@ -137,7 +138,7 @@ func planInstall(ctx context.Context, platform config.Platform, paths config.Pat
 	if err != nil {
 		return nil, fmt.Errorf("find the running binary: %w", err)
 	}
-	binary, err := install.PlanSelfInstall(src, paths.DataDir)
+	binary, err := selfinstall.Plan(src, paths.DataDir)
 	if err != nil {
 		return nil, err
 	}
@@ -149,7 +150,7 @@ func planInstall(ctx context.Context, platform config.Platform, paths config.Pat
 	if err != nil {
 		return nil, err
 	}
-	opts := install.Options{Exe: install.InstalledPath(paths.DataDir), Port: cmp.Or(settingsPort, cfg.Port), Token: token}
+	opts := install.Options{Exe: selfinstall.Path(paths.DataDir), Port: cmp.Or(settingsPort, cfg.Port), Token: token}
 	files, err := settingsFiles(dirs)
 	if err != nil {
 		return nil, err
@@ -165,9 +166,9 @@ func planInstall(ctx context.Context, platform config.Platform, paths config.Pat
 func (p *installPlan) binaryChanges() []install.Change {
 	change := install.Change{Path: "bin/" + filepath.Base(p.opts.Exe), Detail: "copy of " + p.src}
 	switch p.binary {
-	case install.Add:
+	case selfinstall.Add:
 		change.Action = install.ActionAdd
-	case install.Replace:
+	case selfinstall.Replace:
 		change.Action = install.ActionUpdate
 	default:
 		return nil
@@ -197,7 +198,7 @@ func (p *installPlan) apply(ctx context.Context, out *console.Printer, platform 
 		return err
 	}
 	says := ifInterrupted{before: "the binary is in place", next: console.RunAgain}
-	if p.binary != install.Nothing {
+	if p.binary != selfinstall.Nothing {
 		out.Printf("Installed %s\n", filepath.FromSlash(p.opts.Exe))
 		// The next run finds no binary to replace, so it takes a server that
 		// has the same version for one that runs this binary.
@@ -227,7 +228,7 @@ func (p *installPlan) handOverAndTidy(ctx context.Context, out *console.Printer,
 	if p.opts.Token != install.TokenPlaceholder {
 		stoppedOld, err = handOver(ctx, out, handoverOptions{
 			port: p.port, token: []byte(p.opts.Token), exe: filepath.FromSlash(p.opts.Exe),
-			lockPath: p.paths.ServerLock, replaced: p.binary != install.Nothing, cannotStart: checkHome(), spawn: spawnServer, elevated: isElevated(),
+			lockPath: p.paths.ServerLock, replaced: p.binary != selfinstall.Nothing, cannotStart: checkHome(), spawn: spawnServer, elevated: isElevated(),
 		})
 	}
 	if stoppedOld {
@@ -255,11 +256,11 @@ func checkHome() error {
 	return nil
 }
 
-// asideBinaries and removeAside are install's. Tests replace them, since
+// asideBinaries and removeAside are selfinstall's. Tests replace them, since
 // nothing on disk makes finding or removing those binaries fail on demand.
 var (
-	asideBinaries = install.AsideBinaries
-	removeAside   = install.RemoveAside
+	asideBinaries = selfinstall.Aside
+	removeAside   = selfinstall.RemoveAside
 )
 
 // spawnServer starts the server install hands over to, and isElevated says
@@ -340,7 +341,7 @@ func prepareInstall(src string, paths config.Paths, trustFrom string, opts insta
 	if _, err := datadir.Secure(paths.DataDir, trustFrom); err != nil {
 		return opts, err
 	}
-	exe, err := install.SelfInstall(src, paths.DataDir)
+	exe, err := selfinstall.Install(src, paths.DataDir)
 	if err != nil {
 		return opts, err
 	}

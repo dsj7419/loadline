@@ -11,8 +11,8 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/procwatch"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/store"
@@ -270,7 +270,7 @@ func (o *ServeOptions) AfterLock(f func(err error)) {
 // earlier upgrades moved aside, and fail at that with what f returns.
 func (o *ServeOptions) AfterRemovingAside(f func() error) {
 	o.removeAside = func(dataDir string) ([]string, error) {
-		removed, err := install.RemoveAside(dataDir)
+		removed, err := selfinstall.RemoveAside(dataDir)
 		return removed, errors.Join(err, f())
 	}
 }

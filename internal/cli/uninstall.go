@@ -6,6 +6,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 )
 
 // otherConfigDirsNotice closes an uninstall that was given no --config-dir, so
@@ -32,7 +33,7 @@ func runUninstall(ctx context.Context, args []string, stdio console.IO, platform
 	if err != nil {
 		return console.Fail(stdio, err)
 	}
-	exe := install.InstalledPath(paths.DataDir)
+	exe := selfinstall.Path(paths.DataDir)
 	edits, err := planEdits(ctx, files, func(settings []byte) ([]byte, []install.Change, []string, error) {
 		out, changes, err := install.Revert(settings, exe)
 		return out, changes, nil, err

@@ -13,7 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/doctor"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/termtext"
@@ -51,7 +51,7 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 		SettingsFiles: files,
 		Home:          home,
 		OtherAccounts: otherAccounts(cfg, home),
-		Exe:           install.InstalledPath(paths.DataDir),
+		Exe:           selfinstall.Path(paths.DataDir),
 		Port:          cfg.Port,
 		PortGuessed:   !configLoaded,
 		Shell:         statusLineShell,
@@ -74,7 +74,7 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 			}
 			return historyAt(paths.ServerLock).Recorded()
 		},
-		ReplacesBinary: sync.OnceValues(func() (bool, error) { return install.ReplacesInstalled(paths.DataDir) }),
+		ReplacesBinary: sync.OnceValues(func() (bool, error) { return selfinstall.ReplacesInstalled(paths.DataDir) }),
 		Getenv:         os.Getenv,
 		IsFile:         isFile,
 		WorkDir:        workDir,

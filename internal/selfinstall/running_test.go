@@ -1,4 +1,4 @@
-package install_test
+package selfinstall_test
 
 import (
 	"fmt"
@@ -9,7 +9,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 )
 
 // askWhetherInstalled is the part of a process that prints what RunsInstalled
@@ -20,7 +20,7 @@ const (
 )
 
 func tellWhetherInstalled() int {
-	fmt.Print(install.RunsInstalled(os.Getenv(dataDirVar)))
+	fmt.Print(selfinstall.RunsInstalled(os.Getenv(dataDirVar)))
 	return 0
 }
 
@@ -45,7 +45,7 @@ func TestRunsInstalled_KnowsTheInstalledFileByAnySpelling(t *testing.T) {
 	}
 	fspermtest.LinkFolder(t, link, dataDir)
 	exe := filepath.FromSlash(selfInstall(t, exetest.Path(t), dataDir))
-	throughLink := filepath.FromSlash(install.InstalledPath(link))
+	throughLink := filepath.FromSlash(selfinstall.Path(link))
 
 	for name, tt := range map[string]struct{ exe, dataDir string }{
 		"the same path":                {exe, dataDir},
@@ -66,7 +66,7 @@ func TestRunsInstalled_TakesNoOtherFileForTheInstalledOne(t *testing.T) {
 	same, none := t.TempDir(), t.TempDir()
 	selfInstall(t, exetest.Path(t), same)
 	for name, dataDir := range map[string]string{"a copy": same, "none": none} {
-		if install.RunsInstalled(dataDir) {
+		if selfinstall.RunsInstalled(dataDir) {
 			t.Errorf("%s installed: RunsInstalled = true, want false", name)
 		}
 	}
@@ -88,8 +88,8 @@ func TestAnotherInstalled_TellsAnotherFromNone(t *testing.T) {
 			dataDir := t.TempDir()
 			tt.put(t, dataDir)
 
-			another, err := install.AnotherInstalled(dataDir)
-			replaces, replacesErr := install.ReplacesInstalled(dataDir)
+			another, err := selfinstall.AnotherInstalled(dataDir)
+			replaces, replacesErr := selfinstall.ReplacesInstalled(dataDir)
 
 			if another != tt.another || err != nil {
 				t.Errorf("AnotherInstalled = %t, %v; want %t", another, err, tt.another)
