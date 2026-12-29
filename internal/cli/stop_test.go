@@ -24,8 +24,8 @@ import (
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -243,8 +243,8 @@ func (f *fakeLoadline) stopAnswering(ctx context.Context) {
 // stopsAsked returns how many stop requests reached the fake.
 func (f *fakeLoadline) stopsAsked() int { return int(f.stops.Load()) }
 
-func (f *fakeLoadline) client(token []byte) forward.Client {
-	return forward.Client{BaseURL: wire.BaseURL(f.port), Token: token, HealthTimeout: probeWindow}
+func (f *fakeLoadline) client(token []byte) serverclient.Client {
+	return serverclient.Client{BaseURL: wire.BaseURL(f.port), Token: token, HealthTimeout: probeWindow}
 }
 
 // answers reports whether the fake answers health.

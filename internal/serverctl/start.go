@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/launch"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/timer"
 )
 
@@ -33,15 +33,15 @@ type StartOptions struct {
 // of its own, and waits until client finds one answering, for up to o.Wait.
 // It returns what answered says of itself, which need not be the server it
 // started: another, or a demo, may have taken the port first. Its version is
-// that program's own text, unchecked: print it through forward.ShownVersion.
+// that program's own text, unchecked: print it through serverclient.ShownVersion.
 // Where none answers, the error is ErrNoAnswer.
-func Start(ctx context.Context, client forward.Client, o StartOptions) (forward.Info, error) {
+func Start(ctx context.Context, client serverclient.Client, o StartOptions) (serverclient.Info, error) {
 	spawn := o.Spawn
 	if spawn == nil {
 		spawn = launch.SpawnDetached
 	}
 	if err := spawn(o.Exe, "serve", "--no-open"); err != nil {
-		return forward.Info{}, fmt.Errorf("start the server: %w", err)
+		return serverclient.Info{}, fmt.Errorf("start the server: %w", err)
 	}
 	server, answers, err := AwaitAnswer(ctx, client, o.After, o.Wait)
 	if err == nil && !answers {
@@ -53,8 +53,8 @@ func Start(ctx context.Context, client forward.Client, o StartOptions) (forward.
 // AwaitAnswer waits, up to wait on after, until client finds a server
 // answering. It returns what that server says of itself, and whether one
 // answered. Its version is that program's own text, unchecked: print it
-// through forward.ShownVersion. It fails only when ctx ends first.
-func AwaitAnswer(ctx context.Context, client forward.Client, after timer.AfterFunc, wait time.Duration) (server forward.Info, answers bool, err error) {
+// through serverclient.ShownVersion. It fails only when ctx ends first.
+func AwaitAnswer(ctx context.Context, client serverclient.Client, after timer.AfterFunc, wait time.Duration) (server serverclient.Info, answers bool, err error) {
 	waiting, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := after.Start(wait, cancel)
@@ -67,8 +67,8 @@ func AwaitAnswer(ctx context.Context, client forward.Client, after timer.AfterFu
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return forward.Info{}, false, fmt.Errorf("wait for the server: %w", err)
+			return serverclient.Info{}, false, fmt.Errorf("wait for the server: %w", err)
 		}
-		return forward.Info{}, false, nil
+		return serverclient.Info{}, false, nil
 	}
 }

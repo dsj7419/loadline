@@ -14,7 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -107,7 +107,7 @@ func TestRunServe_WithNoConfiguredPortServesOnThePlatformsPort(t *testing.T) {
 			console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, platform)
 	}()
 
-	waitServing(t, "the server on the platform's port", forward.Client{BaseURL: wire.BaseURL(port)})
+	waitServing(t, "the server on the platform's port", serverclient.Client{BaseURL: wire.BaseURL(port)})
 
 	cancel()
 	if code := <-done; code != 0 {

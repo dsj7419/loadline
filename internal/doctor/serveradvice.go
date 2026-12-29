@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"fmt"
 
-	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 )
@@ -20,12 +20,12 @@ const otherPortHint = "set another port in the config, then run loadline install
 // binary, and the check says whether install hands it over (installAdvice).
 // While the data directory fails its check, the record there is not read, and
 // what install will do cannot be told.
-func serverCheck(d Deps, url string, running forward.Info, dataDir Check, took serverctl.TokenAnswer) Check {
+func serverCheck(d Deps, url string, running serverclient.Info, dataDir Check, took serverctl.TokenAnswer) Check {
 	const name = "server"
 	if !running.Demo && running.Version == d.Version {
 		return Check{Name: name, Status: OK, Detail: "running at " + url}
 	}
-	found := fmt.Sprintf("running at %s, on %s, not this loadline's %s: ", url, forward.ShownVersion(running.Version), d.Version)
+	found := fmt.Sprintf("running at %s, on %s, not this loadline's %s: ", url, serverclient.ShownVersion(running.Version), d.Version)
 	if running.Demo {
 		found = "a demo answers at " + url + ", so no server can start there: "
 	}
@@ -74,10 +74,10 @@ func endServePort(holder *serverlock.Holder, port int) string {
 // as every server that records itself can, so with the token taken it is
 // handed over. Of the others that is not certain: a server of 0.1.0 cannot be
 // asked.
-func installAdvice(d Deps, running forward.Info, holder *serverlock.Holder, took serverctl.TokenAnswer) string {
+func installAdvice(d Deps, running serverclient.Info, holder *serverlock.Holder, took serverctl.TokenAnswer) string {
 	handover := serverctl.Handover{
 		Port: d.Port, Version: d.Version, Replaced: d.ReplacesBinary(),
-		Answer: forward.PortAnswer{IsLoadline: true, Server: running}, Holder: holder,
+		Answer: serverclient.PortAnswer{IsLoadline: true, Server: running}, Holder: holder,
 	}
 	switch decision := handover.Decide(); decision {
 	case serverctl.StopHolder, serverctl.StopAny:
@@ -158,7 +158,7 @@ func noServerCheck(d Deps, url string, otherProgram bool, holder *serverlock.Hol
 			"fix the config first, then run loadline doctor again", d.Port)
 	case otherProgram:
 		why = fmt.Sprintf("another program has the configured port %d, so no server can start there", d.Port)
-		handover := serverctl.Handover{Port: d.Port, Answer: forward.PortAnswer{IsOther: true}, Holder: holder}
+		handover := serverctl.Handover{Port: d.Port, Answer: serverclient.PortAnswer{IsOther: true}, Holder: holder}
 		if handover.Decide() == serverctl.PortForeign {
 			why += ", and " + heldElsewhere(holder, d.Port)
 		}

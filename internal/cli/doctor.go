@@ -12,8 +12,8 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/doctor"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/termtext"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -55,7 +55,7 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 		PortGuessed:   !configLoaded,
 		Shell:         statusLineShell,
 		Version:       Version,
-		Client:        forward.Client{BaseURL: wire.BaseURL(cfg.Port)},
+		Client:        serverclient.Client{BaseURL: wire.BaseURL(cfg.Port)},
 		ClaudeVersion: func(ctx context.Context) (string, error) {
 			out, err := claude.Run(ctx, claude.DefaultDir, "--version")
 			return string(out), err

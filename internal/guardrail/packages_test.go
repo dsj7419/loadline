@@ -16,11 +16,11 @@ import (
 // could ask the running server for it.
 var forbidden = []string{
 	module + "internal/accounts",
-	module + "internal/forward",
 	module + "internal/otlp",
 	module + "internal/poll",
 	module + "internal/protocol",
 	module + "internal/server",
+	module + "internal/serverclient",
 	module + "internal/store",
 	module + "internal/token",
 	module + "internal/tracker",
@@ -36,14 +36,14 @@ var mayReachUsage = map[string]bool{
 	module + "internal/accounts": true,
 	commandPackage:               true,
 	module + "internal/doctor":   true,
-	module + "internal/forward":  true,
 	module + "internal/otlp":     true,
 	module + "internal/poll":     true,
 	module + "internal/protocol": true,
 	// It hands the server what Claude Code tells a hook or the status line, the
 	// use of the limits included.
-	module + "internal/relay":  true,
-	module + "internal/server": true,
+	module + "internal/relay":        true,
+	module + "internal/server":       true,
+	module + "internal/serverclient": true,
 	// It asks the running server to stop and who it is, and none of the answers
 	// holds usage. The diagnostics tell when some last came in. It drops them:
 	// only whether the server refused the token counts.

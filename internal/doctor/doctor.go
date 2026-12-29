@@ -23,11 +23,11 @@ import (
 	"github.com/dsj7419/loadline/internal/batchfile"
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/pathkey"
 	"github.com/dsj7419/loadline/internal/rootcause"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
@@ -84,7 +84,7 @@ type Deps struct {
 	Version string
 	// Client reaches the server. Run gives it the token from TokenFile and
 	// its own, longer health probe.
-	Client forward.Client
+	Client serverclient.Client
 	// ClaudeVersion returns what `claude --version` prints.
 	ClaudeVersion func(ctx context.Context) (string, error)
 	// TokenFile holds the ingest token. Run never creates it.
@@ -176,8 +176,8 @@ func Run(ctx context.Context, d Deps) []Check {
 	checks = append(checks, checkBinary(d.Exe))
 
 	client := d.Client
-	client.Token, client.HealthTimeout = token, forward.PatientTimeout
-	asking, answered := forward.NoteAnswer(ctx)
+	client.Token, client.HealthTimeout = token, serverclient.PatientTimeout
+	asking, answered := serverclient.NoteAnswer(ctx)
 	running, healthy := client.ServerInfo(asking)
 	if !healthy {
 		// Whatever else answers on the port must not be sent the token.
@@ -573,7 +573,7 @@ func (s session) active() bool {
 
 // checkFeeds reads the server's state and judges its feeds. It also returns
 // what the server made of the token.
-func checkFeeds(ctx context.Context, client forward.Client, now time.Time, tokenFile string) ([]Check, serverctl.TokenAnswer) {
+func checkFeeds(ctx context.Context, client serverclient.Client, now time.Time, tokenFile string) ([]Check, serverctl.TokenAnswer) {
 	ctx, cancel := context.WithTimeout(ctx, apiTimeout)
 	defer cancel()
 	d, err := getJSON[diag](ctx, client, wire.DiagPath, maxDiag)
@@ -625,7 +625,7 @@ func feedCheck(name string, at, now time.Time, active bool) Check {
 	}
 }
 
-func getJSON[T any](ctx context.Context, client forward.Client, path string, limit int64) (T, error) {
+func getJSON[T any](ctx context.Context, client serverclient.Client, path string, limit int64) (T, error) {
 	var v T
 	body, err := client.Get(ctx, path, limit)
 	if err != nil {

@@ -1,7 +1,7 @@
 package serverctl
 
 import (
-	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 )
 
@@ -16,7 +16,7 @@ type Handover struct {
 	Replaced bool
 	// Answer is what has Port. Left empty, it asks what is decided once
 	// nothing has it.
-	Answer forward.PortAnswer
+	Answer serverclient.PortAnswer
 	// Holder is the server that holds the history, or nil when none is known
 	// to. How it is known is the caller's to choose: History.Holder asks the
 	// lock, and History.Recorded only reads.
@@ -78,7 +78,7 @@ func (h Handover) Decide() Decision {
 		return PortForeign
 	case elsewhere:
 		return MoveHolder
-	case outdated && h.Holder != nil && forward.VersionForm(server.Version):
+	case outdated && h.Holder != nil && serverclient.VersionForm(server.Version):
 		return StopHolder
 	case h.Replaced:
 		return StopAny

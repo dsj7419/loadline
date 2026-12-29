@@ -23,7 +23,6 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/demo"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/logfile"
@@ -32,6 +31,7 @@ import (
 	"github.com/dsj7419/loadline/internal/projectmap"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/spool"
@@ -107,7 +107,7 @@ type ServeOptions struct {
 	// tracker's publishing. Nil means wall-clock timers.
 	Ticker tracker.Ticker
 	// HealthTimeout bounds the check, when the port is taken, that a
-	// Loadline server answers there. Zero means forward.PatientTimeout.
+	// Loadline server answers there. Zero means serverclient.PatientTimeout.
 	HealthTimeout time.Duration
 	// Ready, when set, is called with the address the server listens on
 	// once it is serving.
@@ -376,14 +376,14 @@ func secureServedDataDir(dir, trustFrom string, demoMode bool) (dropped int, rel
 // given its port, with serve --port, says that another program has it. A
 // demo is not one of them, and says why it cannot start.
 //
-// What holds the port is given forward.PatientTimeout to answer: a
+// What holds the port is given serverclient.PatientTimeout to answer: a
 // development server may take that long over its first page. A Loadline
 // server that runs answers at once, so this holds up no server that finds one
 // there.
 func listenRefusal(ctx context.Context, port int, o ServeOptions, err error) error {
-	client := forward.Client{BaseURL: wire.BaseURL(port), HealthTimeout: cmp.Or(o.HealthTimeout, forward.PatientTimeout)}
+	client := serverclient.Client{BaseURL: wire.BaseURL(port), HealthTimeout: cmp.Or(o.HealthTimeout, serverclient.PatientTimeout)}
 	// answered tells of client's health check below.
-	ctx, answered := forward.NoteAnswer(ctx)
+	ctx, answered := serverclient.NoteAnswer(ctx)
 	history := serverctl.History{LockPath: o.Paths.ServerLock, Acquire: o.acquire}
 	switch {
 	case loopback.Denied(err):

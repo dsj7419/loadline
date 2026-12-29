@@ -165,7 +165,7 @@ func TestImportProblems_CatchesAPathThroughServerctl(t *testing.T) {
 
 	got := importProblems(deps, mayReachUsage)
 
-	wantProblem(t, got, "internal/x > internal/serverctl > internal/forward")
+	wantProblem(t, got, "internal/x > internal/serverctl > internal/serverclient")
 }
 
 // The running server gives usage to whoever has its token.
@@ -329,10 +329,10 @@ const (
 // doctorLikeDeps is a graph where doctorLike and otherwiseNamed reach usage and
 // packageY does not.
 var doctorLikeDeps = map[string][]string{
-	doctorLike:                  {"fmt", module + "internal/forward", "net/http"},
-	otherwiseNamed:              {"net/http"},
-	packageY:                    {"fmt"},
-	module + "internal/forward": {"fmt", "net/http"},
+	doctorLike:                       {"fmt", module + "internal/serverclient", "net/http"},
+	otherwiseNamed:                   {"net/http"},
+	packageY:                         {"fmt"},
+	module + "internal/serverclient": {"fmt", "net/http"},
 }
 
 func TestTainted_AddsPackagesThatReachUsage(t *testing.T) {

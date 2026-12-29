@@ -9,7 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 )
 
@@ -31,7 +31,7 @@ func TestStart_ReturnsWhatAnswers(t *testing.T) {
 
 		got, err := serverctl.Start(t.Context(), server.client(), serverctl.StartOptions{Exe: "bin/loadline", Spawn: spawn, Wait: time.Minute})
 
-		if want := (forward.Info{Version: "0.2.0", Demo: true}); got != want || err != nil {
+		if want := (serverclient.Info{Version: "0.2.0", Demo: true}); got != want || err != nil {
 			t.Errorf("Start = %+v, %v; want %+v", got, err, want)
 		}
 		if waited := time.Since(began); waited != time.Second {
@@ -65,7 +65,7 @@ func TestStart_TellsWhyNoServerAnswers(t *testing.T) {
 
 				got, err := serverctl.Start(ctx, server.client(), serverctl.StartOptions{Spawn: spawn, Wait: time.Minute})
 
-				if got != (forward.Info{}) || !errors.Is(err, tt.want) {
+				if got != (serverclient.Info{}) || !errors.Is(err, tt.want) {
 					t.Errorf("Start = %+v, %v; want nothing and %v", got, err, tt.want)
 				}
 				if waited := time.Since(began); waited != tt.waited {

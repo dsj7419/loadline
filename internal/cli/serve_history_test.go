@@ -14,8 +14,8 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -286,7 +286,7 @@ func TestServe_KeepsTheRowsItCannotRead(t *testing.T) {
 	f.claude.setAgents(dir, `[{"sessionId":"s1","kind":"interactive","pid":4242,"status":"busy","cwd":"/work"}]`)
 
 	r := f.start()
-	client := forward.Client{BaseURL: wire.BaseURL(f.port), Token: f.token()}
+	client := serverclient.Client{BaseURL: wire.BaseURL(f.port), Token: f.token()}
 	f.waitArmed(24 * time.Hour)
 	f.hook(dir, "s1", "Stop")
 	f.send(wire.StatusPath, f.envelope(protocol.KindStatus, dir, t0, `{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"rate_limits":{"seven_day":{"used_percentage":50}}}`))

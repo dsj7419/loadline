@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -36,8 +36,8 @@ const (
 // certain, else the error to print: a server on the old token, one that never
 // said, or another installation's.
 func (r rotation) settle(ctx context.Context, stopped bool, oldTok, newTok []byte) error {
-	newClient := forward.Client{BaseURL: wire.BaseURL(r.port), Token: newTok, HealthTimeout: serverHealthTimeout}
-	oldClient := forward.Client{BaseURL: wire.BaseURL(r.port), Token: oldTok, HealthTimeout: serverHealthTimeout}
+	newClient := serverclient.Client{BaseURL: wire.BaseURL(r.port), Token: newTok, HealthTimeout: serverHealthTimeout}
+	oldClient := serverclient.Client{BaseURL: wire.BaseURL(r.port), Token: oldTok, HealthTimeout: serverHealthTimeout}
 	for stops := 0; ; {
 		switch r.look(ctx, newClient, oldClient) {
 		case portNewToken:
@@ -73,7 +73,7 @@ func (r rotation) settle(ctx context.Context, stopped bool, oldTok, newTok []byt
 // starting or waiting for the lock, which takes the port but says nothing until
 // it serves, as startServer's own wait does; a port that stays silent is
 // unclear, not empty.
-func (r rotation) look(ctx context.Context, newClient, oldClient forward.Client) portState {
+func (r rotation) look(ctx context.Context, newClient, oldClient serverclient.Client) portState {
 	answer := newClient.AskPort(ctx)
 	switch {
 	case answer.IsLoadline:
@@ -90,7 +90,7 @@ func (r rotation) look(ctx context.Context, newClient, oldClient forward.Client)
 
 // classifyToken asks a Loadline server what it makes of the new token, and of
 // the old when it refuses the new.
-func (r rotation) classifyToken(ctx context.Context, newClient, oldClient forward.Client) portState {
+func (r rotation) classifyToken(ctx context.Context, newClient, oldClient serverclient.Client) portState {
 	switch serverctl.AskToken(ctx, newClient) {
 	case serverctl.TokenTaken:
 		return portNewToken
@@ -112,7 +112,7 @@ func (r rotation) classifyToken(ctx context.Context, newClient, oldClient forwar
 // an elevated shell, says it was not started, since a server it started would
 // keep those rights. A failed start is not fatal: the token has changed and
 // loadline open can start one, so it says so and settle looks again.
-func (r rotation) restart(ctx context.Context, client forward.Client) {
+func (r rotation) restart(ctx context.Context, client serverclient.Client) {
 	if isElevated() {
 		r.out.Printf("This shell is elevated, so the server was not started again; run loadline open from a normal shell.\n")
 		return
@@ -127,7 +127,7 @@ func (r rotation) restart(ctx context.Context, client forward.Client) {
 // server already answers when a session started one meanwhile; otherwise
 // restart starts the installed one, or notes why it could not.
 func (r rotation) restartStopped(ctx context.Context) {
-	client := forward.Client{BaseURL: wire.BaseURL(r.port), HealthTimeout: serverHealthTimeout}
+	client := serverclient.Client{BaseURL: wire.BaseURL(r.port), HealthTimeout: serverHealthTimeout}
 	if _, answers := client.ServerInfo(ctx); answers {
 		return
 	}
@@ -138,7 +138,7 @@ func (r rotation) restartStopped(ctx context.Context) {
 // for it to answer. handoverStartWait, not the shorter start wait: the server
 // it starts may first wait out the lock a meanwhile-started session holds until
 // it reads the new token.
-func (r rotation) startInstalled(ctx context.Context, client forward.Client) error {
+func (r rotation) startInstalled(ctx context.Context, client serverclient.Client) error {
 	exe := filepath.FromSlash(install.InstalledPath(r.paths.DataDir))
 	start := serverctl.StartOptions{Exe: exe, Spawn: spawnServer, Wait: handoverStartWait}
 	_, err := startServer(ctx, client, r.port, start)

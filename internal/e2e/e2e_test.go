@@ -24,9 +24,9 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -157,7 +157,7 @@ type machine struct {
 	port   int
 	token  []byte
 	http   *http.Client
-	client forward.Client
+	client serverclient.Client
 	// stop shuts the server down and waits for it.
 	stop func()
 }
@@ -207,7 +207,7 @@ func serve(t *testing.T, o cli.ServeOptions) *machine {
 	t.Cleanup(httpClient.CloseIdleConnections)
 	return &machine{
 		t: t, port: o.Port, token: token, http: httpClient,
-		client: forward.Client{BaseURL: wire.BaseURL(o.Port), Token: token, HTTP: httpClient},
+		client: serverclient.Client{BaseURL: wire.BaseURL(o.Port), Token: token, HTTP: httpClient},
 		stop:   stop,
 	}
 }

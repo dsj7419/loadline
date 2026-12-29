@@ -269,7 +269,7 @@ func TestRunHook_OtherEventsDoNotStartTheServer(t *testing.T) {
 // Against a server that takes connections and does not answer, the hook
 // gives up its check and then its post at their bounds, starts a server
 // and spools the event. The bounds here are the test's own:
-// TestRunHook_CapsItsPostAt300ms pins the hook's on its post, and forward's
+// TestRunHook_CapsItsPostAt300ms pins the hook's on its post, and serverclient's
 // TestClient_DefaultHealthTimeoutIs150ms the one on its check.
 //
 // The server times each wait, so the hook's work around them, which a

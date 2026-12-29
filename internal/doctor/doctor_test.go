@@ -26,13 +26,13 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/doctor"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -180,7 +180,7 @@ func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 		Exe:           w.exe,
 		Port:          w.port,
 		Shell:         func([]byte) install.Shell { return install.ShellBash },
-		Client:        forward.Client{BaseURL: wire.BaseURL(w.port), HTTP: w.http},
+		Client:        serverclient.Client{BaseURL: wire.BaseURL(w.port), HTTP: w.http},
 		ClaudeVersion: func(context.Context) (string, error) { return "2.1.330 (Claude Code)\n", nil },
 		TokenFile:     w.tokenFile,
 		DataDir:       w.dataDir,
@@ -295,7 +295,7 @@ func (w *world) send(path string, kind protocol.Kind, payload string) {
 		V: protocol.SchemaVersion, ID: id, Kind: kind, At: w.clock.Now(),
 		ConfigDir: filepath.Dir(w.settings), Payload: json.RawMessage(payload),
 	}
-	client := forward.Client{BaseURL: wire.BaseURL(w.port), Token: []byte(token), HTTP: w.http}
+	client := serverclient.Client{BaseURL: wire.BaseURL(w.port), Token: []byte(token), HTTP: w.http}
 	if err := client.Send(w.t.Context(), path, env); err != nil {
 		w.t.Fatalf("send %s: %v", path, err)
 	}
@@ -983,7 +983,7 @@ func TestDoctor_SaysWhenInstallLeavesAServerOfAnotherVersionRunning(t *testing.T
 // server of 0.1.0 cannot be asked to stop, so it promises no hand-over.
 func TestDoctor_SendsTheUserToInstallWhenItWouldReplaceTheBinary(t *testing.T) {
 	for _, version := range []string{"0.1.0", "0.1.1\x1b[2K"} {
-		t.Run(forward.ShownVersion(version), func(t *testing.T) {
+		t.Run(serverclient.ShownVersion(version), func(t *testing.T) {
 			w := newWorld(t, serving(version))
 			w.deps.Version = "0.2.0"
 			w.replacesBinary = true
@@ -995,7 +995,7 @@ func TestDoctor_SendsTheUserToInstallWhenItWouldReplaceTheBinary(t *testing.T) {
 				Status: doctor.Warn,
 				Detail: fmt.Sprintf("running at %s, on %s, not this loadline's 0.2.0: "+
 					"run loadline install, which hands the server over or says what to do instead",
-					wire.BaseURL(w.port), forward.ShownVersion(version)),
+					wire.BaseURL(w.port), serverclient.ShownVersion(version)),
 			}})
 		})
 	}

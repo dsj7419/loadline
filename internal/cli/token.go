@@ -11,10 +11,10 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/datadir"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/rootcause"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
@@ -98,7 +98,7 @@ func runTokenRotate(ctx context.Context, args []string, stdio console.IO, platfo
 		return console.Fail(stdio, err)
 	}
 	port := cfg.Port
-	client := forward.Client{BaseURL: wire.BaseURL(port), Token: oldTok, HealthTimeout: serverHealthTimeout}
+	client := serverclient.Client{BaseURL: wire.BaseURL(port), Token: oldTok, HealthTimeout: serverHealthTimeout}
 
 	// A server holding the data directory on another port keeps any other from
 	// starting, so the token cannot change behind the lock while it runs.
@@ -120,7 +120,7 @@ type rotation struct {
 	stdio  console.IO
 	out    *console.Printer
 	paths  config.Paths
-	client forward.Client
+	client serverclient.Client
 	port   int
 	files  []string
 }

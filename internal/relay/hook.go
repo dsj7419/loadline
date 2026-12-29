@@ -8,8 +8,8 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/spool"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -61,7 +61,7 @@ func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg
 		return console.ExitOK
 	}
 
-	client := forward.Client{BaseURL: wire.BaseURL(cfg.Port), HealthTimeout: env.HealthTimeout}
+	client := serverclient.Client{BaseURL: wire.BaseURL(cfg.Port), HealthTimeout: env.HealthTimeout}
 	if input.HookEventName == sessionStart && !client.Healthy(ctx) {
 		_ = env.Spawn(env.Exe, "serve")
 	}

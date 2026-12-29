@@ -13,8 +13,8 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -64,7 +64,7 @@ func TestAccountsAdd_ThenServeStarts(t *testing.T) {
 		done <- cli.RunServe(ctx, []string{"--no-open"}, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &stderr}, cli.SealedPlatform)
 	}()
 
-	waitServing(t, "the server to answer", forward.Client{BaseURL: wire.BaseURL(port)})
+	waitServing(t, "the server to answer", serverclient.Client{BaseURL: wire.BaseURL(port)})
 
 	cancel()
 	select {

@@ -17,8 +17,8 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/exetest"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/loopback"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -49,10 +49,10 @@ func TestServerToStop_TriesAPortThatNoConnectionComesAboutTo(t *testing.T) {
 			if err := lock.Record(serverlock.Holder{Port: holderPort, PID: os.Getpid()}); err != nil {
 				t.Fatalf("Record: %v", err)
 			}
-			client := forward.Client{BaseURL: wire.BaseURL(port), HTTP: connectsNever(t), HealthTimeout: time.Millisecond}
+			client := serverclient.Client{BaseURL: wire.BaseURL(port), HTTP: connectsNever(t), HealthTimeout: time.Millisecond}
 
 			target, found, err := serverToStop(t.Context(), console.NewPrinter(io.Discard), handoverOptions{port: port, lockPath: lockPath},
-				client, forward.PortAnswer{IsUnclear: true})
+				client, serverclient.PortAnswer{IsUnclear: true})
 
 			if found != tt.found || (err != nil) != tt.taken {
 				t.Fatalf("serverToStop() = %+v, %v, %v; want one found: %v, and an error: %v", target, found, err, tt.found, tt.taken)

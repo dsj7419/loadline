@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/loopback"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/timer"
@@ -83,7 +83,7 @@ type handoverOptions struct {
 // once it is silent: the new server's wait for the lock on the history
 // covers whatever it still writes.
 func handOver(ctx context.Context, out *console.Printer, o handoverOptions) (stoppedOld bool, err error) {
-	client := forward.Client{BaseURL: wire.BaseURL(o.port), Token: o.token, HealthTimeout: serverHealthTimeout}
+	client := serverclient.Client{BaseURL: wire.BaseURL(o.port), Token: o.token, HealthTimeout: serverHealthTimeout}
 	// Asked before anything stops: once it has stopped, a server says nothing,
 	// and once the old one has, a program that keeps the new one from the port
 	// leaves none running.
@@ -129,7 +129,7 @@ func handOver(ctx context.Context, out *console.Printer, o handoverOptions) (sto
 			"run loadline stop, and a running session starts the server", o.port)
 	case next.Version != Version:
 		out.Printf("Stopped the old server, but the server that now answers on port %d runs %s, not %s; "+
-			"run loadline stop, and a running session starts the new one; then reload an open dashboard.\n", o.port, forward.ShownVersion(next.Version), Version)
+			"run loadline stop, and a running session starts the new one; then reload an open dashboard.\n", o.port, serverclient.ShownVersion(next.Version), Version)
 		return true, nil
 	}
 	switch {
@@ -143,7 +143,7 @@ func handOver(ctx context.Context, out *console.Printer, o handoverOptions) (sto
 		out.Printf("Restarted the Loadline server on %s; reload an open dashboard.\n", Version)
 	default:
 		out.Printf("Restarted the Loadline server on %s, in place of %s from an earlier install; reload an open dashboard.\n",
-			Version, forward.ShownVersion(old.Version))
+			Version, serverclient.ShownVersion(old.Version))
 	}
 	return true, nil
 }
@@ -187,7 +187,7 @@ type stopTarget struct {
 // error, as only the user can make way then. A port that nothing answers on is
 // tried before that holder stops for it: one that the system reserves, or that
 // a program has without listening, takes no server either.
-func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, client forward.Client, configured forward.PortAnswer) (target stopTarget, found bool, err error) {
+func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, client serverclient.Client, configured serverclient.PortAnswer) (target stopTarget, found bool, err error) {
 	holder, held := historyAt(o.lockPath).Holder() //nolint:contextcheck // it asks for the lock without waiting
 	server := configured.Server
 	handover := serverctl.Handover{Port: o.port, Version: Version, Replaced: o.replaced, Answer: configured}
@@ -237,7 +237,7 @@ func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, 
 		out.Printf("Note: the Loadline server on port %d runs %s, not %s, and was left running: it may be a demo, or belong to another installation. "+
 			"To replace it, run loadline stop, which stops it or says how to end it, and a running session starts the new one; "+
 			"if stop says that it belongs to another installation, set another port in the config, then run loadline install again.\n",
-			o.port, forward.ShownVersion(server.Version), Version)
+			o.port, serverclient.ShownVersion(server.Version), Version)
 	}
 	return stopTarget{}, false, nil
 }
@@ -248,7 +248,7 @@ func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, 
 // saying what to run.
 func stopToHandOver(ctx context.Context, out *console.Printer, o handoverOptions, target stopTarget) (bool, error) {
 	port := target.port
-	client := forward.Client{BaseURL: wire.BaseURL(port), Token: o.token, HealthTimeout: serverHealthTimeout}
+	client := serverclient.Client{BaseURL: wire.BaseURL(port), Token: o.token, HealthTimeout: serverHealthTimeout}
 	if o.cannotStart != nil {
 		if !client.Healthy(ctx) {
 			return false, silentTargetError(ctx, o, target)
@@ -350,7 +350,7 @@ func silentHolderError(holder serverlock.Holder) error {
 // another program only when the lock is free, and that is asked last, when a
 // server has had the time to take it. Where the lock cannot be taken, as on a
 // file system without locks, nothing tells the two apart.
-func startAdvice(ctx context.Context, client forward.Client, o handoverOptions) string {
+func startAdvice(ctx context.Context, client serverclient.Client, o handoverOptions) string {
 	taker := client.AskPort(ctx)
 	if !taker.IsOther && !taker.IsSilent {
 		return "run loadline open"

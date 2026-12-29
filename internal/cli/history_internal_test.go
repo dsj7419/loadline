@@ -20,8 +20,8 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
@@ -219,7 +219,7 @@ func TestServe_TakesNoEventUntilTheHistoryIsRestored(t *testing.T) {
 	go func() { done <- s.run(ctx, listener) }()
 	<-held.loading
 
-	client := forward.Client{BaseURL: wire.BaseURL(port), Token: token}
+	client := serverclient.Client{BaseURL: wire.BaseURL(port), Token: token}
 	if !client.Healthy(t.Context()) {
 		t.Error("the server is not healthy while it restores")
 	}
@@ -379,7 +379,7 @@ func (r restoreRun) kept(t *testing.T) tracker.Restored {
 // use sends the server what a machine at work does: a status line of s1, which
 // the history knows, and the start of a new session s2 and a call it made. It
 // returns what the dashboard then shows.
-func (r restoreRun) use(t *testing.T, client forward.Client, s *instance) tracker.View {
+func (r restoreRun) use(t *testing.T, client serverclient.Client, s *instance) tracker.View {
 	t.Helper()
 	statusLine := protocol.Envelope{
 		V: protocol.SchemaVersion, ID: "0000000000000001", Kind: protocol.KindStatus, At: restartT0, ConfigDir: string(r.account), PID: 4242,
@@ -402,7 +402,7 @@ func (r restoreRun) use(t *testing.T, client forward.Client, s *instance) tracke
 
 // sendCall sends the server the usage record of a call session made, which
 // ended at the time at and cost 1.5 dollars.
-func sendCall(t *testing.T, client forward.Client, session string, at time.Time) {
+func sendCall(t *testing.T, client serverclient.Client, session string, at time.Time) {
 	t.Helper()
 	call := fmt.Sprintf(`{"resourceLogs":[{"scopeLogs":[{"logRecords":[{"timeUnixNano":"%d","attributes":[`+
 		`{"key":"event.name","value":{"stringValue":"api_request"}},{"key":"session.id","value":{"stringValue":%q}},`+
@@ -434,7 +434,7 @@ type restoreOutcome struct {
 // set, and otherwise once it is ready. Load fails with loadErr, when there is
 // one. ready, when set, is called with a client of the server, and the server,
 // once it is ready.
-func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(forward.Client, *instance)) restoreOutcome {
+func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(serverclient.Client, *instance)) restoreOutcome {
 	t.Helper()
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -452,7 +452,7 @@ func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(fo
 		Paths: r.paths, Home: r.home, NoOpen: true, Runner: stoppedClaude{t}, Clock: clock.Now, Ticker: clock,
 		Ready: func(string) {
 			if ready != nil {
-				ready(forward.Client{BaseURL: wire.BaseURL(addr.Port), Token: r.token}, s)
+				ready(serverclient.Client{BaseURL: wire.BaseURL(addr.Port), Token: r.token}, s)
 			}
 			stop()
 		},
@@ -490,7 +490,7 @@ func TestServe_StoppedWhileItRestoresLeavesTheHistoryAsItWas(t *testing.T) {
 		PID: 4242, Payload: json.RawMessage(`{"session_id":"s1","hook_event_name":"SessionStart"}`),
 	}
 
-	log := r.run(t, true, nil, func(client forward.Client, _ *instance) {
+	log := r.run(t, true, nil, func(client serverclient.Client, _ *instance) {
 		if err := client.Send(t.Context(), wire.HookPath, event); err == nil || !strings.Contains(err.Error(), "503") {
 			t.Errorf("an event sent to the stopped server: %v, want it refused with 503", err)
 		}
@@ -535,7 +535,7 @@ func TestServe_LeavesAHistoryItCannotReadAsItWas(t *testing.T) {
 	before := r.everyRow(t)
 
 	var view tracker.View
-	got := r.run(t, false, errors.New("disk I/O error"), func(client forward.Client, s *instance) { view = r.use(t, client, s) })
+	got := r.run(t, false, errors.New("disk I/O error"), func(client serverclient.Client, s *instance) { view = r.use(t, client, s) })
 
 	if len(view.Accounts) != 1 || view.Accounts[0].Email != "" || view.Accounts[0].SpendWeekUSD != 1.5 || view.Accounts[0].FiveHour == nil || len(view.Sessions) != 2 {
 		t.Errorf("the dashboard shows %+v, want the account as this run knows it, and both sessions", view)
@@ -550,7 +550,7 @@ func TestServe_LeavesAHistoryItCannotReadAsItWas(t *testing.T) {
 		t.Errorf("the history holds\n%v\nonce the server has stopped, want it as it was:\n%v", after, before)
 	}
 
-	r.run(t, false, nil, func(_ forward.Client, s *instance) { view = s.tracker.Snapshot() })
+	r.run(t, false, nil, func(_ serverclient.Client, s *instance) { view = s.tracker.Snapshot() })
 
 	if len(view.Accounts) != 1 || view.Accounts[0].Email != "dev@example.com" || view.Accounts[0].Plan != "Max 20x" || view.Accounts[0].SpendWeekUSD != 0.25 {
 		t.Errorf("the next server shows accounts %+v, want the one kept, with its owner and its spend", view.Accounts)
@@ -564,7 +564,7 @@ func TestServe_LeavesAHistoryItCannotReadAsItWas(t *testing.T) {
 func TestServe_AddsToAHistoryItHasRead(t *testing.T) {
 	r := newRestoreRun(t)
 
-	got := r.run(t, false, nil, func(client forward.Client, s *instance) { r.use(t, client, s) })
+	got := r.run(t, false, nil, func(client serverclient.Client, s *instance) { r.use(t, client, s) })
 
 	if strings.Contains(got.log, "level=WARN") || got.closed != 1 {
 		t.Errorf("the history was closed %d times, want once; the log, which should hold no warning:\n%s", got.closed, got.log)

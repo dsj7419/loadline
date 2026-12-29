@@ -17,8 +17,8 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/dsj7419/loadline/internal/exetest"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -62,9 +62,9 @@ func (s *scripted) RoundTrip(r *http.Request) (*http.Response, error) {
 	return s.answer(r)
 }
 
-func (s *scripted) client() forward.Client {
+func (s *scripted) client() serverclient.Client {
 	s.t.Helper()
-	return forward.Client{BaseURL: "http://127.0.0.1:1", HTTP: &http.Client{Transport: s}, HealthTimeout: time.Second}
+	return serverclient.Client{BaseURL: "http://127.0.0.1:1", HTTP: &http.Client{Transport: s}, HealthTimeout: time.Second}
 }
 
 func answerOK(body string) *http.Response {
@@ -214,8 +214,8 @@ func (f *fakeLoadline) stopsAsked() int { return int(f.stops.Load()) }
 
 // client gives the fake far longer to answer than it takes: these tests are not
 // about that bound.
-func (f *fakeLoadline) client(token []byte) forward.Client {
-	return forward.Client{BaseURL: wire.BaseURL(f.port), Token: token, HealthTimeout: hangBound}
+func (f *fakeLoadline) client(token []byte) serverclient.Client {
+	return serverclient.Client{BaseURL: wire.BaseURL(f.port), Token: token, HealthTimeout: hangBound}
 }
 
 // answers reports whether the fake answers health.

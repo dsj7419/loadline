@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/procwatch"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/timer"
@@ -24,14 +24,14 @@ var stopWait = serverlock.ReleaseWithin
 
 // stopServer asks the server at client's address to stop, and waits up to
 // stopWait on after until it has.
-func stopServer(ctx context.Context, client forward.Client, after timer.AfterFunc) serverctl.Outcome {
+func stopServer(ctx context.Context, client serverclient.Client, after timer.AfterFunc) serverctl.Outcome {
 	return serverctl.Stop(ctx, client, serverctl.StopOptions{Wait: stopWait, After: after, Watch: watchProcess})
 }
 
 // startServer starts a server as start says, and returns what then answers on
 // port, where client asks, says of itself. What to run when it fails is the
 // caller's to say.
-func startServer(ctx context.Context, client forward.Client, port int, start serverctl.StartOptions) (forward.Info, error) {
+func startServer(ctx context.Context, client serverclient.Client, port int, start serverctl.StartOptions) (serverclient.Info, error) {
 	server, err := serverctl.Start(ctx, client, start)
 	if errors.Is(err, serverctl.ErrNoAnswer) {
 		err = fmt.Errorf("the server started on port %d did not answer within %v", port, start.Wait)

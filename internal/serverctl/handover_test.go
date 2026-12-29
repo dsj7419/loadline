@@ -3,7 +3,7 @@ package serverctl_test
 import (
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
 )
@@ -15,20 +15,20 @@ func TestHandover_DecidesWhichServerStops(t *testing.T) {
 		givenThePort = &serverlock.Holder{Port: configured, PID: 1, PortGiven: true}
 		onOldPort    = &serverlock.Holder{Port: elsewhere, PID: 1}
 		onChosenPort = &serverlock.Holder{Port: elsewhere, PID: 1, PortGiven: true}
-		nothing      = forward.PortAnswer{}
-		foreign      = forward.PortAnswer{IsOther: true}
-		silent       = forward.PortAnswer{IsSilent: true}
-		unclear      = forward.PortAnswer{IsUnclear: true}
+		nothing      = serverclient.PortAnswer{}
+		foreign      = serverclient.PortAnswer{IsOther: true}
+		silent       = serverclient.PortAnswer{IsSilent: true}
+		unclear      = serverclient.PortAnswer{IsUnclear: true}
 	)
-	server := func(version string) forward.PortAnswer {
-		return forward.PortAnswer{IsLoadline: true, Server: forward.Info{Version: version}}
+	server := func(version string) serverclient.PortAnswer {
+		return serverclient.PortAnswer{IsLoadline: true, Server: serverclient.Info{Version: version}}
 	}
-	demo := func(version string) forward.PortAnswer {
-		return forward.PortAnswer{IsLoadline: true, Server: forward.Info{Version: version, Demo: true}}
+	demo := func(version string) serverclient.PortAnswer {
+		return serverclient.PortAnswer{IsLoadline: true, Server: serverclient.Info{Version: version, Demo: true}}
 	}
 	for name, tt := range map[string]struct {
 		holder   *serverlock.Holder
-		answer   forward.PortAnswer
+		answer   serverclient.PortAnswer
 		replaced bool
 		want     serverctl.Decision
 	}{
