@@ -19,7 +19,7 @@ import (
 	"github.com/dsj7419/loadline/internal/costtest"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
-	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/textdiff"
 )
 
 const (
@@ -98,7 +98,7 @@ func TestPlan_Golden(t *testing.T) {
 			got, _, _ := plan(t, filetest.Read(t, input), options(claudeshell.Bash))
 
 			if !bytes.Equal(got, want) {
-				t.Errorf("Plan output differs from %s:\n%s", goldenOutput(input), jsonedit.Diff("want", want, got))
+				t.Errorf("Plan output differs from %s:\n%s", goldenOutput(input), textdiff.Unified("want", want, got))
 			}
 		})
 	}
@@ -181,7 +181,7 @@ func TestPlan_Idempotent(t *testing.T) {
 				twice, changes, _ := plan(t, once, options(shell))
 
 				if !bytes.Equal(twice, once) {
-					t.Errorf("re-planning changed the output:\n%s", jsonedit.Diff("once", once, twice))
+					t.Errorf("re-planning changed the output:\n%s", textdiff.Unified("once", once, twice))
 				}
 				if edits := editing(changes); len(edits) != 0 {
 					t.Errorf("re-planning gave edits %+v, want none", edits)
@@ -218,7 +218,7 @@ func TestPlan_DifferentExeUpdatesInPlace(t *testing.T) {
 	}
 	reverted, _ := revert(t, out, otherExe)
 	if !bytes.Equal(reverted, original) {
-		t.Errorf("reverting after the move did not restore the original:\n%s", jsonedit.Diff("original", original, reverted))
+		t.Errorf("reverting after the move did not restore the original:\n%s", textdiff.Unified("original", original, reverted))
 	}
 }
 

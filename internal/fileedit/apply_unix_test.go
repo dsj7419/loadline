@@ -1,6 +1,6 @@
 //go:build unix
 
-package jsonedit_test
+package fileedit_test
 
 import (
 	"io/fs"
@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 // The owner's own bits are theirs to keep: a settings file made read-only, or
@@ -26,7 +26,7 @@ func TestApply_KeepsTheOwnersOwnPermissions(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
+		backup, err := fileedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
 		if err != nil {
 			t.Fatalf("mode %o: Apply: %v", mode, err)
 		}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/rootcause"
 )
@@ -233,7 +234,7 @@ func RetentionProblem(home, folder string, fsys FS) string {
 // kept beside it as it was, under the name that keepDays returns as the step's
 // Target. A file that says as many days by now, or more, stays as it is.
 func keepDays(ctx context.Context, step Step) (Step, error) {
-	original, err := jsonedit.ReadWhenFree(ctx, step.Path)
+	original, err := fileedit.ReadWhenFree(ctx, step.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return step, writeNew(Step{Path: step.Path, Content: fmt.Appendf(nil, "{\n  %q: %s\n}\n", daysKey, step.Content), Mode: fileMode})
 	}
@@ -259,6 +260,6 @@ func keepDays(ctx context.Context, step Step) (Step, error) {
 	if err != nil {
 		return step, fmt.Errorf("edit %s: %w", step.Path, err)
 	}
-	step.Target, err = jsonedit.Apply(ctx, step.Path, original, doc.Bytes(), time.Now())
+	step.Target, err = fileedit.Apply(ctx, step.Path, original, doc.Bytes(), time.Now())
 	return step, err
 }

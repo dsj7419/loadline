@@ -12,8 +12,8 @@ import (
 
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/relay"
 )
 
@@ -34,7 +34,7 @@ func TestCommands_GoOnBesideABackupOfTheConfigFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	backup, err := jsonedit.Apply(t.Context(), paths.ConfigFile, held, append(bytes.Clone(held), '\n'), time.Now())
+	backup, err := fileedit.Apply(t.Context(), paths.ConfigFile, held, append(bytes.Clone(held), '\n'), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package jsonedit_test
+package fileedit_test
 
 import (
 	"errors"
@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 // A settings file that is a link to a file that is gone is not an absent file:
@@ -23,7 +23,7 @@ func TestReadWhenFree_RefusesALinkToAMissingFile(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "gone.json")
 	fspermtest.Symlink(t, link, target)
 
-	_, err := jsonedit.ReadWhenFree(t.Context(), link)
+	_, err := fileedit.ReadWhenFree(t.Context(), link)
 	if err == nil {
 		t.Fatal("ReadWhenFree read a link that leads nowhere, want a refusal")
 	}
@@ -42,7 +42,7 @@ func TestReadWhenFree_RefusesALinkToAMissingFile(t *testing.T) {
 func TestReadWhenFree_StillReportsAnAbsentFile(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "settings.json")
 
-	_, err := jsonedit.ReadWhenFree(t.Context(), missing)
+	_, err := fileedit.ReadWhenFree(t.Context(), missing)
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("ReadWhenFree = %v, want fs.ErrNotExist", err)
 	}
@@ -57,7 +57,7 @@ func TestApply_RefusesToReplaceALinkToAMissingFile(t *testing.T) {
 	target := filepath.Join(t.TempDir(), "gone.json")
 	fspermtest.Symlink(t, link, target)
 
-	_, err := jsonedit.Apply(t.Context(), link, nil, []byte(`{}`), applyTime)
+	_, err := fileedit.Apply(t.Context(), link, nil, []byte(`{}`), applyTime)
 	if err == nil {
 		t.Fatal("Apply replaced a link that leads nowhere, want a refusal")
 	}

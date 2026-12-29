@@ -1,4 +1,4 @@
-package jsonedit_test
+package textdiff_test
 
 import (
 	"fmt"
@@ -8,7 +8,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/costtest"
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/textdiff"
 )
 
 // numbered returns lines 1..n, one per line, with line i replaced by
@@ -142,13 +142,13 @@ func TestDiff(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var got string
-			// Diff takes microseconds here. One whose hunks stopped moving
+			// Unified takes microseconds here. One whose hunks stopped moving
 			// forward would never return, and would append hunks until
 			// memory ran out.
-			costtest.Within(10*time.Second, "Diff", func() { got = jsonedit.Diff("f", []byte(tt.before), []byte(tt.after)) })
+			costtest.Within(10*time.Second, "Unified", func() { got = textdiff.Unified("f", []byte(tt.before), []byte(tt.after)) })
 
 			if got != tt.want {
-				t.Errorf("Diff =\n%s\nwant\n%s", got, tt.want)
+				t.Errorf("Unified =\n%s\nwant\n%s", got, tt.want)
 			}
 		})
 	}
@@ -158,7 +158,7 @@ func TestDiff_IsMinimalOnGoldenFiles(t *testing.T) {
 	before := filetest.Read(t, "../install/testdata/settings_owner.in.json")
 	after := filetest.Read(t, "../install/testdata/settings_owner.out.json")
 
-	got := jsonedit.Diff("settings.json", before, after)
+	got := textdiff.Unified("settings.json", before, after)
 
 	added, removed := 0, 0
 	for _, line := range strings.Split(got, "\n") {
@@ -206,7 +206,7 @@ func TestDiff_StaysCorrectWhenFilesAreTooLargeToMatch(t *testing.T) {
 	}
 	before, after := numbered(lines, nil), numbered(lines, changed)
 
-	got := jsonedit.Diff("f", []byte(before), []byte(after))
+	got := textdiff.Unified("f", []byte(before), []byte(after))
 
 	if !strings.HasPrefix(got, "--- f\n+++ f (loadline)\n@@ -1,3000 +1,") {
 		t.Fatalf("diff does not cover the whole file in one hunk:\n%.200s", got)
@@ -227,7 +227,7 @@ func TestDiff_MatchesLinesUpToTheBoundAndReplacesPastIt(t *testing.T) {
 			changed[i] = fmt.Sprintf("changed %d", i)
 		}
 
-		got := jsonedit.Diff("f", []byte(numbered(lines, nil)), []byte(numbered(lines, changed)))
+		got := textdiff.Unified("f", []byte(numbered(lines, nil)), []byte(numbered(lines, changed)))
 
 		removed, addedBeforeLastRemoval := 0, false
 		for _, line := range strings.Split(got, "\n") {

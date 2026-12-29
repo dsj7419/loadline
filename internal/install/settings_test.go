@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/claudeshell"
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
@@ -87,7 +88,7 @@ func TestApply_SaysThatTheSettingsFileChanged(t *testing.T) {
 
 			backup, err := install.Apply(t.Context(), path, tc.original, []byte(`{}`), applyTime)
 
-			assertRefusal(t, "Apply", err, path+": the settings file changed after it was read", install.ErrChangedSincePlan, jsonedit.ErrChangedSincePlan)
+			assertRefusal(t, "Apply", err, path+": the settings file changed after it was read", install.ErrChangedSincePlan, fileedit.ErrChangedSincePlan)
 			if backup != "" {
 				t.Errorf("backup = %q, want none", backup)
 			}

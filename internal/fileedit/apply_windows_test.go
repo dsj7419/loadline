@@ -1,4 +1,4 @@
-package jsonedit_test
+package fileedit_test
 
 import (
 	"bytes"
@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/rootcause"
 )
@@ -71,7 +71,7 @@ func TestApply_WritesThroughAJunctionAbove(t *testing.T) {
 			}
 			path := filepath.Join(root, "home", ".claude", "settings.json")
 
-			backup, err := jsonedit.Apply(t.Context(), path, original, out, applyTime)
+			backup, err := fileedit.Apply(t.Context(), path, original, out, applyTime)
 			if err != nil {
 				t.Fatalf("Apply: %v", err)
 			}
@@ -122,9 +122,9 @@ func TestApply_GivesTheSystemsReasonWhenNeitherWayResolves(t *testing.T) {
 	filetest.Write(t, filepath.Join(configDir, "settings.json"), original)
 	path := filepath.Join(link, "settings.json")
 	systemsReason := fmt.Errorf("resolve %s: %w", path, fspath.ErrNoDriveLetter)
-	jsonedit.SetFinalPath(t, func(string) (string, error) { return "", systemsReason })
+	fileedit.SetFinalPath(t, func(string) (string, error) { return "", systemsReason })
 
-	backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
+	backup, err := fileedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
 
 	if backup != "" || !errors.Is(err, fspath.ErrNoDriveLetter) || err.Error() != systemsReason.Error() {
 		t.Errorf("Apply = %q, %v; want no backup and the error %q", backup, err, systemsReason)
@@ -232,7 +232,7 @@ func TestApply_ReplacesTheFileItReadBelowAFolderWhoseNameEndsInABlank(t *testing
 				path = filepath.Join(link, tc.below, "settings.json")
 			}
 
-			backup, err := jsonedit.Apply(t.Context(), path, original, out, applyTime)
+			backup, err := fileedit.Apply(t.Context(), path, original, out, applyTime)
 			if err != nil {
 				t.Errorf("Apply: %v", err)
 			}
@@ -271,7 +271,7 @@ func TestApply_WritesThroughASymlinkToAFileBelowAFolderWhoseNameEndsInABlank(t *
 	fspermtest.Symlink(t, path, written)
 	besideWas := filetest.Tree(t, beside)
 
-	if _, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime); err != nil {
+	if _, err := fileedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime); err != nil {
 		t.Errorf("Apply: %v", err)
 	}
 
@@ -311,7 +311,7 @@ func TestApply_RefusesAFileItHasNoOtherPathTo(t *testing.T) {
 	path := filepath.Join(link, "work", "settings.json")
 	besideWas := filetest.Tree(t, beside)
 
-	backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
+	backup, err := fileedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
 
 	wantRefused(t, backup, err, path, "the system gives "+filepath.Join(dir, "settings.json")+" as its path, which does not lead to it, so nothing was written to it")
 	if got := filetest.Names(t, exactly(dir)); !slices.Equal(got, []string{"settings.json"}) {
@@ -334,11 +334,11 @@ func TestApply_RefusesAnotherFileThanItReadWhereTheSystemCannotPlaceIt(t *testin
 	filetest.Write(t, path, original)
 	filetest.Write(t, filepath.Join(beside, "settings.json"), original)
 	was, besideWas := filetest.Tree(t, dir), filetest.Tree(t, beside)
-	jsonedit.SetFinalPath(t, func(path string) (string, error) {
+	fileedit.SetFinalPath(t, func(path string) (string, error) {
 		return "", fmt.Errorf("resolve %s: %w", path, fspath.ErrNoDriveLetter)
 	})
 
-	backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
+	backup, err := fileedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
 
 	if !errors.Is(err, fspath.ErrNoDriveLetter) {
 		t.Errorf("Apply = %v, want an error that wraps fspath.ErrNoDriveLetter", err)
@@ -381,7 +381,7 @@ func TestApply_TidiesUpOnlyInTheFolderOfTheFile(t *testing.T) {
 				path = filepath.Join(top, "link", "settings.json")
 			}
 
-			if _, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime); err != nil {
+			if _, err := fileedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime); err != nil {
 				t.Errorf("Apply: %v", err)
 			}
 

@@ -21,8 +21,8 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/fsperm"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/termtext"
 )
 
@@ -149,9 +149,9 @@ func loadAccountMap(ctx context.Context, platform config.Platform) (accountMap, 
 	if paths.ConfigInDataDir() {
 		m.dataDir, m.trustFrom = paths.DataDir, platform.TrustFrom
 	}
-	m.content, err = jsonedit.ReadWhenFree(ctx, m.file)
+	m.content, err = fileedit.ReadWhenFree(ctx, m.file)
 	switch {
-	case errors.Is(err, jsonedit.ErrInterrupted):
+	case errors.Is(err, fileedit.ErrInterrupted):
 		return accountMap{}, fmt.Errorf("%w, so %s", err, console.RunAgain)
 	case err != nil && !errors.Is(err, fs.ErrNotExist):
 		return accountMap{}, err
@@ -220,7 +220,7 @@ func (m accountMap) replace(ctx context.Context, edited []byte) error {
 	if ctx.Err() != nil {
 		return accountsetup.ErrInterrupted
 	}
-	_, err := jsonedit.Apply(ctx, m.file, m.content, edited, time.Now())
+	_, err := fileedit.Apply(ctx, m.file, m.content, edited, time.Now())
 	return err
 }
 
@@ -341,7 +341,7 @@ func (r accountReport) endedBy(done []accountsetup.Step, err error, state string
 // command, or changed a file meanwhile.
 func nothingToPutRight(err error) bool {
 	return slices.ContainsFunc([]error{
-		accountsetup.ErrInterrupted, accountsetup.ErrSettingsChanged, jsonedit.ErrInterrupted, jsonedit.ErrChangedSincePlan,
+		accountsetup.ErrInterrupted, accountsetup.ErrSettingsChanged, fileedit.ErrInterrupted, fileedit.ErrChangedSincePlan,
 	}, func(cause error) bool { return errors.Is(err, cause) })
 }
 

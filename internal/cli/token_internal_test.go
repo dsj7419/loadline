@@ -11,8 +11,8 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/install"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/serverlock"
 )
 
@@ -25,12 +25,12 @@ func TestTokenRotate_NamesTheFilesAWriteLeftBehind(t *testing.T) {
 	temp := filepath.Join(dir, ".settings.json.loadline-20261121-093005.tmp")
 	backup := settings + ".loadline-20261121-093005.bak"
 	const newToken = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
-	// What jsonedit.Apply puts in LeftoverError.Left for a write it could not
+	// What fileedit.Apply puts in LeftoverError.Left for a write it could not
 	// clean up: the files that stay, named by path, not by what they hold.
 	left := "the text that was to replace it is still in " + temp +
 		", which could not be removed; delete that file, as it may hold a secret; " +
 		"what it held before is kept in " + backup
-	err := &jsonedit.LeftoverError{Err: fmt.Errorf("%s: %w", settings, install.ErrChangedSincePlan), Left: left}
+	err := &fileedit.LeftoverError{Err: fmt.Errorf("%s: %w", settings, install.ErrChangedSincePlan), Left: left}
 
 	reason := writeFailureReason(err)
 	for _, want := range []string{temp, "may hold a secret", "delete that file", backup} {

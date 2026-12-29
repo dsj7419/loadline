@@ -1,4 +1,4 @@
-package jsonedit_test
+package fileedit_test
 
 import (
 	"bytes"
@@ -16,9 +16,9 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/deadlinetest"
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
@@ -88,7 +88,7 @@ func TestApply_WaitsUntilTheFileIsLetGo(t *testing.T) {
 			var err error
 			waited := deadlinetest.Waited(t, func() {
 				time.AfterFunc(letGoAfter, func() { _ = holder.Close() })
-				backup, err = jsonedit.Apply(context.Background(), path, original, out, applyTime)
+				backup, err = fileedit.Apply(context.Background(), path, original, out, applyTime)
 			})
 			if err != nil {
 				t.Fatalf("Apply gave up after %v on a file held for %v: %v", waited, letGoAfter, err)
@@ -127,7 +127,7 @@ func TestApply_WaitsToLookAgain(t *testing.T) {
 	var err error
 	deadlinetest.Waited(t, func() {
 		held := false
-		jsonedit.SetBeforeRecheck(t, func() {
+		fileedit.SetBeforeRecheck(t, func() {
 			if held {
 				return
 			}
@@ -135,7 +135,7 @@ func TestApply_WaitsToLookAgain(t *testing.T) {
 			holder := hold(t, path, windows.GENERIC_READ, 0)
 			time.AfterFunc(letGoAfter, func() { _ = holder.Close() })
 		})
-		_, err = jsonedit.Apply(context.Background(), path, original, out, applyTime)
+		_, err = fileedit.Apply(context.Background(), path, original, out, applyTime)
 	})
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
@@ -157,7 +157,7 @@ func TestApply_AStallIsNotTimeSpentWaiting(t *testing.T) {
 	var err error
 	deadlinetest.Waited(t, func() {
 		stalled := false
-		jsonedit.SetBeforeRecheck(t, func() {
+		fileedit.SetBeforeRecheck(t, func() {
 			if stalled {
 				return
 			}
@@ -165,7 +165,7 @@ func TestApply_AStallIsNotTimeSpentWaiting(t *testing.T) {
 			time.Sleep(2 * longestWait)
 			time.AfterFunc(letGoAfter, func() { _ = holder.Close() })
 		})
-		_, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+		_, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 	})
 	if err != nil {
 		t.Errorf("Apply gave up on a file let go %v after the stall: %v", letGoAfter, err)
@@ -190,7 +190,7 @@ func TestApply_WaitsUntilTheNewFileIsLetGo(t *testing.T) {
 			var err error
 			deadlinetest.Waited(t, func() {
 				held := false
-				jsonedit.SetBeforeRecheck(t, func() {
+				fileedit.SetBeforeRecheck(t, func() {
 					if held {
 						return
 					}
@@ -198,7 +198,7 @@ func TestApply_WaitsUntilTheNewFileIsLetGo(t *testing.T) {
 					scanner := hold(t, onlyTemporary(t, dir), windows.GENERIC_READ, windows.FILE_SHARE_READ)
 					time.AfterFunc(letGoAfter, func() { _ = scanner.Close() })
 				})
-				_, err = jsonedit.Apply(context.Background(), path, original, out, applyTime)
+				_, err = fileedit.Apply(context.Background(), path, original, out, applyTime)
 			})
 			if err != nil {
 				t.Fatalf("Apply: %v", err)
@@ -253,7 +253,7 @@ func TestApply_GivesUpOnAFileItMayNotReplace(t *testing.T) {
 
 			var backup string
 			var err error
-			waited := deadlinetest.Waited(t, func() { backup, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime) })
+			waited := deadlinetest.Waited(t, func() { backup, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime) })
 
 			if !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 				t.Fatalf("Apply = %v, want Windows' refusal", err)
@@ -324,7 +324,7 @@ func TestApply_StopsWhenTheFileChangesBetweenTwoTries(t *testing.T) {
 			var err, saveErr error
 			waited := deadlinetest.Waited(t, func() {
 				held := false
-				jsonedit.SetBeforeRecheck(t, func() {
+				fileedit.SetBeforeRecheck(t, func() {
 					if held {
 						return
 					}
@@ -334,13 +334,13 @@ func TestApply_StopsWhenTheFileChangesBetweenTwoTries(t *testing.T) {
 						saveErr = errors.Join(tc.save(path, editor), editor.Close())
 					})
 				})
-				backup, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+				backup, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 			})
 			if saveErr != nil {
 				t.Fatalf("the other program could not save: %v", saveErr)
 			}
 
-			if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
+			if !errors.Is(err, fileedit.ErrChangedSincePlan) {
 				t.Fatalf("Apply = %v, want ErrChangedSincePlan", err)
 			}
 			if want := path + ": the file changed after it was read (what it held before is kept in " + path + backupSuffix + ")"; err.Error() != want {
@@ -379,13 +379,13 @@ func TestApply_KeepsTheBackupOfAFileItCannotReadAgain(t *testing.T) {
 	var err error
 	waited := deadlinetest.Waited(t, func() {
 		held := false
-		jsonedit.SetBeforeRecheck(t, func() {
+		fileedit.SetBeforeRecheck(t, func() {
 			if !held {
 				held = true
 				hold(t, path, windows.GENERIC_READ, 0)
 			}
 		})
-		backup, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+		backup, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 	})
 
 	if !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
@@ -448,7 +448,7 @@ func TestApply_NamesABackupItCannotRemove(t *testing.T) {
 			path := filepath.Join(pathtest.RealTempDir(t), "settings.json")
 			original := []byte(`{"model": "opus"}`)
 			filetest.Write(t, path, original)
-			jsonedit.SetRename(t, func(string, string) error {
+			fileedit.SetRename(t, func(string, string) error {
 				keep(t, path)
 				return errNoRename
 			})
@@ -456,7 +456,7 @@ func TestApply_NamesABackupItCannotRemove(t *testing.T) {
 			var backup string
 			var err error
 			deadlinetest.Waited(t, func() {
-				backup, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+				backup, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 			})
 
 			want := "replace " + path + ": the disk is full (its backup " + path + backupSuffix +
@@ -484,7 +484,7 @@ func TestApply_DoesNotWaitForAReadOnlyFile(t *testing.T) {
 
 	var backup string
 	var err error
-	waited := deadlinetest.Waited(t, func() { backup, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime) })
+	waited := deadlinetest.Waited(t, func() { backup, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime) })
 
 	want := "replace " + path + ": it is read-only; nothing was written to it, so clear its read-only attribute and try again"
 	if err == nil || err.Error() != want {
@@ -525,21 +525,21 @@ func TestApply_LeavesAReaderTimeToWriteTheFileBack(t *testing.T) {
 			var err, writeErr error
 			deadlinetest.Waited(t, func() {
 				tried := 0
-				jsonedit.SetBeforeRecheck(t, func() {
+				fileedit.SetBeforeRecheck(t, func() {
 					if tried++; tried != tries {
 						return
 					}
 					time.AfterFunc(5*time.Millisecond, func() { _ = reader.Close() })
 					time.AfterFunc(90*time.Millisecond, func() { writeErr = os.WriteFile(path, theirs, 0o600) })
 				})
-				_, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+				_, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 				time.Sleep(time.Second)
 			})
 			if writeErr != nil {
 				t.Fatalf("the other program could not write: %v", writeErr)
 			}
 
-			if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
+			if !errors.Is(err, fileedit.ErrChangedSincePlan) {
 				t.Errorf("Apply = %v, want ErrChangedSincePlan", err)
 			}
 			if got := filetest.Read(t, path); !bytes.Equal(got, theirs) {
@@ -590,19 +590,19 @@ func TestApply_AnInterruptEndsTheWait(t *testing.T) {
 				if held {
 					tc.hold(t, dir, path)
 				}
-				jsonedit.SetBeforeRecheck(t, func() {
+				fileedit.SetBeforeRecheck(t, func() {
 					if !held {
 						held = true
 						tc.hold(t, dir, path)
 					}
 				})
 				start := time.Now()
-				backup, err = jsonedit.Apply(ctx, path, original, []byte(`{}`), applyTime)
+				backup, err = fileedit.Apply(ctx, path, original, []byte(`{}`), applyTime)
 				waited = time.Since(start)
 				time.Sleep(longestWait)
 			})
 
-			if want := path + ": interrupted while it waited for another program to let go of the file; nothing was written to it"; !errors.Is(err, jsonedit.ErrInterrupted) || err.Error() != want {
+			if want := path + ": interrupted while it waited for another program to let go of the file; nothing was written to it"; !errors.Is(err, fileedit.ErrInterrupted) || err.Error() != want {
 				t.Errorf("Apply = %v, want %s", err, want)
 			}
 			if waited < letGoAfter || waited > letGoAfter+cleanedWithin {
@@ -639,9 +639,9 @@ func TestApply_DoesNotStartToWaitAfterAnInterrupt(t *testing.T) {
 			interrupt()
 
 			var err error
-			waited := deadlinetest.Waited(t, func() { _, err = jsonedit.Apply(ctx, path, original, []byte(`{}`), applyTime) })
+			waited := deadlinetest.Waited(t, func() { _, err = fileedit.Apply(ctx, path, original, []byte(`{}`), applyTime) })
 
-			if !errors.Is(err, jsonedit.ErrInterrupted) {
+			if !errors.Is(err, fileedit.ErrInterrupted) {
 				t.Errorf("Apply = %v, want ErrInterrupted", err)
 			}
 			if waited != 0 {
@@ -671,7 +671,7 @@ func TestReadWhenFree_WaitsUntilTheFileIsLetGo(t *testing.T) {
 			var err error
 			waited := deadlinetest.Waited(t, func() {
 				releaseAfter(holder, 20*time.Millisecond)
-				got, err = jsonedit.ReadWhenFree(context.Background(), path)
+				got, err = fileedit.ReadWhenFree(context.Background(), path)
 			})
 
 			if err != nil || !bytes.Equal(got, original) {
@@ -704,7 +704,7 @@ func TestReadWhenFree_LeavesAReaderTimeToWriteTheFileBack(t *testing.T) {
 				writeErr = errors.Join(err, writer.Close())
 			})
 		})
-		got, err = jsonedit.ReadWhenFree(context.Background(), path)
+		got, err = fileedit.ReadWhenFree(context.Background(), path)
 	})
 	if writeErr != nil {
 		t.Fatalf("the other program could not write: %v", writeErr)
@@ -731,7 +731,7 @@ func TestReadWhenFree_WaitsForAFileMovedAsideToBeWrittenAnew(t *testing.T) {
 			moveErr = errors.Join(reader.Close(), os.Rename(path, path+".old"))
 		})
 		time.AfterFunc(60*time.Millisecond, func() { writeErr = os.WriteFile(path, theirs, 0o600) })
-		got, err = jsonedit.ReadWhenFree(context.Background(), path)
+		got, err = fileedit.ReadWhenFree(context.Background(), path)
 	})
 	if err := errors.Join(moveErr, writeErr); err != nil {
 		t.Fatalf("the other program could not save: %v", err)
@@ -750,7 +750,7 @@ func TestReadWhenFree_DoesNotWaitWhereNoProgramHoldsTheFile(t *testing.T) {
 	filetest.Write(t, free, []byte(`{}`))
 	for name, path := range map[string]string{"a free file": free, "no file": filepath.Join(dir, "none.json")} {
 		waited := deadlinetest.Waited(t, func() {
-			if _, err := jsonedit.ReadWhenFree(context.Background(), path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if _, err := fileedit.ReadWhenFree(context.Background(), path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				t.Errorf("%s: %v", name, err)
 			}
 		})
@@ -772,10 +772,10 @@ func TestReadWhenFree_AnInterruptEndsTheTimeItLeavesAReader(t *testing.T) {
 		defer interrupt()
 		releaseAfter(reader, 20*time.Millisecond)
 		time.AfterFunc(60*time.Millisecond, interrupt)
-		_, err = jsonedit.ReadWhenFree(ctx, path)
+		_, err = fileedit.ReadWhenFree(ctx, path)
 	})
 
-	if !errors.Is(err, jsonedit.ErrInterrupted) || waited != 60*time.Millisecond {
+	if !errors.Is(err, fileedit.ErrInterrupted) || waited != 60*time.Millisecond {
 		t.Errorf("ReadWhenFree = %v after %v, want ErrInterrupted at once after 60 ms", err, waited)
 	}
 }
@@ -789,11 +789,11 @@ func TestReadWhenFree_SaysWhatToDoAboutAFileItMayNotRead(t *testing.T) {
 	hold(t, path, windows.GENERIC_READ, 0)
 	for name, read := range map[string]func() error{
 		"ReadWhenFree": func() error {
-			_, err := jsonedit.ReadWhenFree(context.Background(), path)
+			_, err := fileedit.ReadWhenFree(context.Background(), path)
 			return err
 		},
 		"Apply": func() error {
-			_, err := jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+			_, err := fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 			return err
 		},
 	} {
@@ -849,13 +849,13 @@ func TestApply_RemovesItsFilesOnceAScannerHasLookedAtThem(t *testing.T) {
 
 			var err error
 			waited := deadlinetest.Waited(t, func() {
-				jsonedit.SetBeforeRecheck(t, func() {
+				fileedit.SetBeforeRecheck(t, func() {
 					for _, made := range []string{onlyTemporary(t, dir), path + backupSuffix} {
 						releaseAfter(hold(t, made, windows.GENERIC_READ, windows.FILE_SHARE_READ), scannedFor)
 					}
 					tc.fail(t, path)
 				})
-				_, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+				_, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 			})
 
 			if err == nil {
@@ -894,13 +894,13 @@ func TestApply_NamesANewFileItCannotRemove(t *testing.T) {
 			var temp, backup string
 			var err error
 			waited := deadlinetest.Waited(t, func() {
-				jsonedit.SetBeforeRecheck(t, func() {
+				fileedit.SetBeforeRecheck(t, func() {
 					if temp == "" {
 						temp = onlyTemporary(t, dir)
 						hold(t, temp, windows.GENERIC_READ, windows.FILE_SHARE_READ)
 					}
 				})
-				backup, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+				backup, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 			})
 
 			begins := "replace " + path + ": another program, such as a virus scanner, has the new text open in " + temp +
@@ -931,14 +931,14 @@ func TestApply_NamesANewFileItMayNotOpen(t *testing.T) {
 	original := []byte(`{"model": "opus"}`)
 	filetest.Write(t, path, original)
 	var temp string
-	jsonedit.SetRename(t, func(from, _ string) error {
+	fileedit.SetRename(t, func(from, _ string) error {
 		temp = from
 		mayNotOpen(t, temp)
 		return errNoRename
 	})
 
 	var err error
-	deadlinetest.Waited(t, func() { _, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime) })
+	deadlinetest.Waited(t, func() { _, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime) })
 
 	want := "replace " + path + ": the disk is full (the text that was to replace it is still in " + temp +
 		", which could not be removed; delete that file, as it may hold a secret)"
@@ -961,17 +961,17 @@ func TestApply_NamesBothFilesThatStay(t *testing.T) {
 	var temp, backup string
 	var err error
 	deadlinetest.Waited(t, func() {
-		jsonedit.SetBeforeRecheck(t, func() {
+		fileedit.SetBeforeRecheck(t, func() {
 			temp = onlyTemporary(t, dir)
 			hold(t, temp, windows.GENERIC_READ, windows.FILE_SHARE_READ)
 			filetest.Write(t, path, []byte(`{"model": "sonnet"}`))
 		})
-		backup, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+		backup, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 	})
 
 	want := path + ": the file changed after it was read (the text that was to replace it is still in " + temp +
 		", which could not be removed; delete that file, as it may hold a secret; what it held before is kept in " + path + backupSuffix + ")"
-	if !errors.Is(err, jsonedit.ErrChangedSincePlan) || err.Error() != want {
+	if !errors.Is(err, fileedit.ErrChangedSincePlan) || err.Error() != want {
 		t.Errorf("Apply = %v, want %s", err, want)
 	}
 	if want := path + backupSuffix; backup != want {
@@ -995,12 +995,12 @@ func TestApply_NamesTheRealFileButTheGivenBackupThroughAJunction(t *testing.T) {
 	given := filepath.Join(link, "settings.json")
 	original := []byte(`{"model": "opus"}`)
 	filetest.Write(t, given, original)
-	jsonedit.SetRename(t, func(string, string) error {
+	fileedit.SetRename(t, func(string, string) error {
 		filetest.Write(t, given, []byte(`{"model": "sonnet"}`))
 		return errNoRename
 	})
 
-	backup, err := jsonedit.Apply(context.Background(), given, original, []byte(`{}`), applyTime)
+	backup, err := fileedit.Apply(context.Background(), given, original, []byte(`{}`), applyTime)
 
 	resolved := filepath.Join(realDir, "settings.json")
 	if resolved == given {
@@ -1039,7 +1039,7 @@ func TestApply_StopsWhenThePathLeadsElsewhere(t *testing.T) {
 	assertStopped := func(t *testing.T, path, wantBackup, backup string, err error, untouched ...string) {
 		t.Helper()
 		want := path + ": the file changed after it was read (what it held before is kept in " + wantBackup + ")"
-		if !errors.Is(err, jsonedit.ErrChangedSincePlan) || err.Error() != want {
+		if !errors.Is(err, fileedit.ErrChangedSincePlan) || err.Error() != want {
 			t.Errorf("Apply = %v, want %s", err, want)
 		}
 		if backup != wantBackup {
@@ -1069,7 +1069,7 @@ func TestApply_StopsWhenThePathLeadsElsewhere(t *testing.T) {
 				}
 				fspermtest.Junction(t, link, after)
 			})
-			backup, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+			backup, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 		})
 
 		assertStopped(t, path, filepath.Join(before, "settings.json"+backupSuffix), backup, err,
@@ -1094,7 +1094,7 @@ func TestApply_StopsWhenThePathLeadsElsewhere(t *testing.T) {
 					t.Error(err)
 				}
 			})
-			backup, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+			backup, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 		})
 
 		assertStopped(t, path, path+backupSuffix, backup, err,
@@ -1124,7 +1124,7 @@ func cleansUpBelowALink(t *testing.T, below string) {
 	var err error
 	deadlinetest.Waited(t, func() {
 		held := false
-		jsonedit.SetBeforeRecheck(t, func() {
+		fileedit.SetBeforeRecheck(t, func() {
 			if held {
 				return
 			}
@@ -1137,10 +1137,10 @@ func cleansUpBelowALink(t *testing.T, below string) {
 				fspermtest.Junction(t, link, after)
 			})
 		})
-		_, err = jsonedit.Apply(context.Background(), path, nil, []byte(`{}`), applyTime)
+		_, err = fileedit.Apply(context.Background(), path, nil, []byte(`{}`), applyTime)
 	})
 
-	if want := path + ": the file changed after it was read"; !errors.Is(err, jsonedit.ErrChangedSincePlan) || err.Error() != want {
+	if want := path + ": the file changed after it was read"; !errors.Is(err, fileedit.ErrChangedSincePlan) || err.Error() != want {
 		t.Errorf("Apply = %v, want %s", err, want)
 	}
 	for _, dir := range folders {
@@ -1160,12 +1160,12 @@ func TestApply_KeepsTheBackupOfAFileThatChangesWhileItCleansUp(t *testing.T) {
 	var backup string
 	var err error
 	deadlinetest.Waited(t, func() {
-		jsonedit.SetRename(t, func(string, string) error {
+		fileedit.SetRename(t, func(string, string) error {
 			releaseAfter(hold(t, path+backupSuffix, windows.GENERIC_READ, windows.FILE_SHARE_READ), scannedFor)
 			time.AfterFunc(scannedFor/2, func() { filetest.Write(t, path, theirs) })
 			return errNoRename
 		})
-		backup, err = jsonedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+		backup, err = fileedit.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
 	})
 
 	want := "replace " + path + ": the disk is full (what it held before is kept in " + path + backupSuffix + ")"

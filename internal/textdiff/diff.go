@@ -1,4 +1,5 @@
-package jsonedit
+// Package textdiff shows how two texts differ, as diff -u does.
+package textdiff
 
 import (
 	"bytes"
@@ -21,10 +22,10 @@ type lineOp struct {
 	line string
 }
 
-// Diff returns a unified diff from before to after with three lines of
+// Unified returns a unified diff from before to after with three lines of
 // context under the headers "--- <path>" and "+++ <path> (loadline)", or ""
 // when they are the same.
-func Diff(path string, before, after []byte) string {
+func Unified(path string, before, after []byte) string {
 	ops := diffLines(splitLines(before), splitLines(after))
 
 	var b strings.Builder
