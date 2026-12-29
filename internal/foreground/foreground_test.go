@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/batchfile"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 )
 
@@ -84,7 +85,7 @@ func TestRun_ChecksBatchFilesFirst(t *testing.T) {
 	_, err := Run(path, []string{"-p", "a&b"}, os.Environ())
 
 	if runtime.GOOS != "windows" {
-		if !errors.Is(err, fs.ErrNotExist) || errors.Is(err, ErrUnsafeBatch) {
+		if !errors.Is(err, fs.ErrNotExist) || errors.Is(err, batchfile.ErrUnsafe) {
 			t.Errorf("Run gave %v, want only that there is no such file", err)
 		}
 		return
