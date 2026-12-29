@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/datadir"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/filehold"
 )
 
 // tokenBytes is the amount of randomness in an ingest token.
@@ -79,7 +79,8 @@ func Read(path string) ([]byte, error) {
 // to a temporary file beside path and renaming that over path so the old file
 // is never written through. On Windows a rename over a file a reader or
 // antivirus scanner holds open for a moment is retried for up to rotateBudget
-// (the errors fsperm.Held names). A path that is not a regular file is refused.
+// (the errors filehold.Held names). A path that is not a regular file is
+// refused.
 func Rotate(path string) ([]byte, error) {
 	clean := filepath.Clean(path)
 	info, err := os.Lstat(clean)
@@ -118,7 +119,7 @@ func renameOverToken(from, to string) error {
 	delay := time.Millisecond
 	for {
 		err := renameToken(from, to)
-		if err == nil || !fsperm.Held(err) || !time.Now().Add(delay).Before(deadline) {
+		if err == nil || !filehold.Held(err) || !time.Now().Add(delay).Before(deadline) {
 			return err
 		}
 		time.Sleep(delay)

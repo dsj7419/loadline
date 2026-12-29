@@ -6,8 +6,3 @@ package install
 // aside when it cannot be replaced. A running executable can be replaced
 // here: what runs it keeps the file it started from.
 const movesRunningBinaryAside = false
-
-// Renames do not fail because another process has a file open here, so
-// moveAside has nothing to wait out.
-
-func isSharingViolation(error) bool { return false }
