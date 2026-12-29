@@ -15,7 +15,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fslink"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
 // testNow is the last second of an hour, so that a second later has another
@@ -48,7 +48,7 @@ func newHome(t *testing.T) Layout {
 	t.Helper()
 	// On some computers the temporary folder is itself behind a link, and Ties says
 	// where a way really ends.
-	top, err := fsperm.FinalPath(t.TempDir())
+	top, err := fspath.FinalPath(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ type fakeFS struct {
 }
 
 type fakeEntry struct {
-	fsperm.Entry
+	fspath.Entry
 	target  string
 	names   []string
 	content string
@@ -287,21 +287,21 @@ func fakeHome(t *testing.T) (*fakeFS, Layout) {
 }
 
 // newID is the ID of a file or folder that f does not have yet.
-func (f *fakeFS) newID() fsperm.FileID {
+func (f *fakeFS) newID() fspath.FileID {
 	f.files++
-	return fsperm.FullFileID(1, [16]byte{f.files})
+	return fspath.FullFileID(1, [16]byte{f.files})
 }
 
 func (f *fakeFS) folder(path string, names ...string) {
-	f.entries[path] = fakeEntry{Entry: fsperm.Entry{Folder: true, Names: 1, ID: f.newID()}, names: names}
+	f.entries[path] = fakeEntry{Entry: fspath.Entry{Folder: true, Names: 1, ID: f.newID()}, names: names}
 }
 
 func (f *fakeFS) file(path, content string) {
-	f.entries[path] = fakeEntry{Entry: fsperm.Entry{Names: 1, ID: f.newID()}, content: content}
+	f.entries[path] = fakeEntry{Entry: fspath.Entry{Names: 1, ID: f.newID()}, content: content}
 }
 
 func (f *fakeFS) link(path, target string) {
-	f.entries[path] = fakeEntry{Entry: fsperm.Entry{Link: true, Reparse: fsperm.NameSurrogate, Names: 1, ID: f.newID()}, target: target}
+	f.entries[path] = fakeEntry{Entry: fspath.Entry{Link: true, Reparse: fspath.NameSurrogate, Names: 1, ID: f.newID()}, target: target}
 }
 
 // launchers puts the launchers of the account in l where they belong.
@@ -338,7 +338,7 @@ func (f *fakeFS) at(path string) (fakeEntry, error) {
 	return entry, nil
 }
 
-func (f *fakeFS) Inspect(path string) (fsperm.Entry, error) {
+func (f *fakeFS) Inspect(path string) (fspath.Entry, error) {
 	entry, err := f.at(path)
 	return entry.Entry, errors.Join(err, entry.inspectErr)
 }
@@ -354,7 +354,7 @@ func (f *fakeFS) follow(path string) (fakeEntry, error) {
 	return entry, nil
 }
 
-func (f *fakeFS) Follow(path string) (fsperm.Entry, error) {
+func (f *fakeFS) Follow(path string) (fspath.Entry, error) {
 	entry, err := f.follow(path)
 	return entry.Entry, err
 }

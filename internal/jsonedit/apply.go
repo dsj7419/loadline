@@ -12,7 +12,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/rootcause"
 )
 
@@ -33,9 +33,9 @@ const (
 	leftoverAge = time.Hour
 )
 
-// finalPath is fsperm.FinalPath. Tests replace it: no file system at hand
+// finalPath is fspath.FinalPath. Tests replace it: no file system at hand
 // leaves the system unable to say where a file is.
-var finalPath = fsperm.FinalPath
+var finalPath = fspath.FinalPath
 
 // Apply writes out to the file at path, if it still holds original; an empty
 // original means the file did not exist when it was read. Otherwise it returns
@@ -201,8 +201,8 @@ func sameFile(a, b string) bool {
 	if errA == nil && errB == nil {
 		return placeA == placeB
 	}
-	entryA, errA := fsperm.Follow(a)
-	entryB, errB := fsperm.Follow(b)
+	entryA, errA := fspath.Follow(a)
+	entryB, errB := fspath.Follow(b)
 	return errA == nil && errB == nil && entryA.ID == entryB.ID
 }
 

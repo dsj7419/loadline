@@ -7,6 +7,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
@@ -16,7 +17,7 @@ func onFirstLook(t *testing.T, path string, f func()) {
 	t.Helper()
 	previous := inspect
 	var once sync.Once
-	inspect = func(p string) (fsperm.Entry, error) {
+	inspect = func(p string) (fspath.Entry, error) {
 		entry, err := previous(p)
 		if p == path {
 			once.Do(f)

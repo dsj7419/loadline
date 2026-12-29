@@ -11,6 +11,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
 // listRights are what the entry RegainList adds gives the user on the folder
@@ -35,7 +37,7 @@ var setSecurity = windows.SetKernelObjectSecurity
 // do instead. An elevated process may as Administrators, which own what an
 // elevated process creates.
 func CanChangeList(dir string) (bool, error) {
-	handle, err := openItself(dir, windows.READ_CONTROL|windows.WRITE_DAC)
+	handle, err := fspath.OpenItself(dir, windows.READ_CONTROL|windows.WRITE_DAC)
 	switch {
 	case err == nil:
 		_ = windows.CloseHandle(handle)
@@ -70,7 +72,7 @@ func RegainList(dir string) (bool, error) {
 	if err != nil || listable {
 		return false, err
 	}
-	handle, err := openItself(dir, windows.READ_CONTROL|windows.WRITE_DAC)
+	handle, err := fspath.OpenItself(dir, windows.READ_CONTROL|windows.WRITE_DAC)
 	switch {
 	case errors.Is(err, windows.ERROR_ACCESS_DENIED):
 		return false, ErrStillLocked
@@ -133,7 +135,7 @@ func passable(string) error { return nil }
 // CanChangeList's question; one whose list it may not read cannot be judged,
 // and reads as false.
 func ListableOnceRegained(dir string) (bool, error) {
-	handle, err := openItself(dir, windows.READ_CONTROL)
+	handle, err := fspath.OpenItself(dir, windows.READ_CONTROL)
 	switch {
 	case errors.Is(err, windows.ERROR_ACCESS_DENIED):
 		return false, nil
@@ -179,7 +181,7 @@ func ListableOnceRegained(dir string) (bool, error) {
 // that, which a judgement of that list alone does not see. An allow entry
 // added to the list takes neither away.
 func attributesReadable(dir string) (bool, error) {
-	handle, err := openItself(dir, windows.FILE_READ_ATTRIBUTES)
+	handle, err := fspath.OpenItself(dir, windows.FILE_READ_ATTRIBUTES)
 	switch {
 	case err == nil:
 		_ = windows.CloseHandle(handle)

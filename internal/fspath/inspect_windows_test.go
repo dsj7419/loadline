@@ -1,4 +1,4 @@
-package fsperm_test
+package fspath_test
 
 import (
 	"errors"
@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
@@ -24,7 +25,7 @@ const passOnly = "0x1200a0"
 // one on the folder that lets the user pass through it alone. Neither list
 // gives the right to read the attributes of path then. Both folders can be
 // removed again when the test ends.
-func inAFolderTheUserMayNotList(t *testing.T, name, sddl string, plant func(path string)) (path string, was fsperm.Entry) {
+func inAFolderTheUserMayNotList(t *testing.T, name, sddl string, plant func(path string)) (path string, was fspath.Entry) {
 	t.Helper()
 	holder := filepath.Join(pathtest.PrivateTop(t), "holder")
 	if err := fsperm.MkdirAll(holder); err != nil {
@@ -32,7 +33,7 @@ func inAFolderTheUserMayNotList(t *testing.T, name, sddl string, plant func(path
 	}
 	path = filepath.Join(holder, name)
 	plant(path)
-	was, err := fsperm.Inspect(path)
+	was, err := fspath.Inspect(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,10 +94,10 @@ func TestInspectAsOwner_TellsWhatAPathIsThatNoListLetsTheUserLookAt(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			path, was := inAFolderTheUserMayNotList(t, "loadline", "D:P", func(path string) { plant(t, path) })
 
-			if got, err := fsperm.Inspect(path); !errors.Is(err, windows.ERROR_ACCESS_DENIED) || got != (fsperm.Entry{}) {
+			if got, err := fspath.Inspect(path); !errors.Is(err, windows.ERROR_ACCESS_DENIED) || got != (fspath.Entry{}) {
 				t.Errorf("Inspect = %+v, %v; want access denied", got, err)
 			}
-			if got, err := fsperm.InspectAsOwner(path); err != nil || got != was {
+			if got, err := fspath.InspectAsOwner(path); err != nil || got != was {
 				t.Errorf("InspectAsOwner = %+v, %v; want %+v, as before its list and its folder's kept the user out", got, err, was)
 			}
 		})
@@ -108,7 +109,7 @@ func TestInspectAsOwner_TellsWhatAPathIsThatNoListLetsTheUserLookAt(t *testing.T
 func TestInspectAsOwner_IsRefusedAPathThatGivesItsOwnerNothing(t *testing.T) {
 	path, _ := inAFolderTheUserMayNotList(t, "loadline", "D:P(A;;CC;;;OW)", func(path string) { plainEntry(t, path, true) })
 
-	if got, err := fsperm.InspectAsOwner(path); !errors.Is(err, windows.ERROR_ACCESS_DENIED) || !strings.Contains(err.Error(), path) {
+	if got, err := fspath.InspectAsOwner(path); !errors.Is(err, windows.ERROR_ACCESS_DENIED) || !strings.Contains(err.Error(), path) {
 		t.Errorf("InspectAsOwner = %+v, %v; want access denied, naming %s", got, err, path)
 	}
 }
@@ -121,13 +122,13 @@ func TestInspect_IsRefusedAFileThatIsBeingDeleted(t *testing.T) {
 	plainEntry(t, path, false)
 	release := fspermtest.DeletePending(t, path)
 
-	for name, look := range map[string]func(string) (fsperm.Entry, error){"Inspect": fsperm.Inspect, "InspectAsOwner": fsperm.InspectAsOwner} {
-		if got, err := look(path); !errors.Is(err, windows.ERROR_ACCESS_DENIED) || got != (fsperm.Entry{}) {
+	for name, look := range map[string]func(string) (fspath.Entry, error){"Inspect": fspath.Inspect, "InspectAsOwner": fspath.InspectAsOwner} {
+		if got, err := look(path); !errors.Is(err, windows.ERROR_ACCESS_DENIED) || got != (fspath.Entry{}) {
 			t.Errorf("%s of a file being deleted = %+v, %v; want access denied", name, got, err)
 		}
 	}
 	release()
-	for name, look := range map[string]func(string) (fsperm.Entry, error){"Inspect": fsperm.Inspect, "InspectAsOwner": fsperm.InspectAsOwner} {
+	for name, look := range map[string]func(string) (fspath.Entry, error){"Inspect": fspath.Inspect, "InspectAsOwner": fspath.InspectAsOwner} {
 		if got, err := look(path); !errors.Is(err, fs.ErrNotExist) {
 			t.Errorf("%s of a deleted file = %+v, %v; want fs.ErrNotExist", name, got, err)
 		}

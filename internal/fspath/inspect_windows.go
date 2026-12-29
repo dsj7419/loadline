@@ -1,4 +1,4 @@
-package fsperm
+package fspath
 
 import (
 	"encoding/binary"
@@ -14,7 +14,7 @@ import (
 
 // notDir never adds to what fs.ErrNotExist already covers here: a file where
 // a folder belongs makes Windows answer ERROR_PATH_NOT_FOUND, which os.Stat
-// gives as fs.ErrNotExist, so exists reads such a path as not made yet.
+// gives as fs.ErrNotExist, so Exists reads such a path as not made yet.
 func notDir(error) bool { return false }
 
 // IsNameSurrogate reports whether path itself is a link that stands for
@@ -64,7 +64,7 @@ func reparseKind(tag uint32) ReparseKind {
 // refuses it. In one that they may not, that list alone counts, and
 // InspectAsOwner tells what a path is whose list keeps them out.
 func Inspect(path string) (Entry, error) {
-	handle, err := openItself(path, windows.FILE_READ_ATTRIBUTES)
+	handle, err := OpenItself(path, windows.FILE_READ_ATTRIBUTES)
 	if err != nil {
 		return Entry{}, fmt.Errorf("read %s: %w", path, err)
 	}
@@ -121,7 +121,7 @@ func entryOf(handle windows.Handle) (Entry, error) {
 // nothing that takes the right to read its attributes. A path that is being
 // deleted it is refused, as Inspect is.
 func InspectAsOwner(path string) (Entry, error) {
-	handle, err := openItself(path, windows.READ_CONTROL)
+	handle, err := OpenItself(path, windows.READ_CONTROL)
 	if err != nil {
 		return Entry{}, fmt.Errorf("read %s: %w", path, err)
 	}
@@ -194,7 +194,7 @@ func reparseKindOf(tag uint32, folder bool) ReparseKind {
 // storedReparse is reparseOf for a handle without the right to read the
 // attributes of the file, or when folder is set, the folder it is open on. It
 // reads the tag from the reparse point itself, which takes no right. The
-// handle, opened without the right to wait on it (openItself), is one Windows
+// handle, opened without the right to wait on it (OpenItself), is one Windows
 // may answer on later, so the call gets an event to wait on instead.
 func storedReparse(handle windows.Handle, folder bool) (ReparseKind, uint32, error) {
 	event, err := windows.CreateEvent(nil, 1, 0, nil)
@@ -262,10 +262,10 @@ func fileIDByHandle(handle windows.Handle, infoEx func(windows.Handle, uint32, *
 	return indexFileID(uint64(info.VolumeSerialNumber), uint64(info.FileIndexHigh)<<32|uint64(info.FileIndexLow)), nil
 }
 
-// openItself opens path itself, a link not followed, asking for access and
+// OpenItself opens path itself, a link not followed, asking for access and
 // nothing else. CreateFile asks for SYNCHRONIZE besides, which only a
 // file's own list can grant.
-func openItself(path string, access uint32) (windows.Handle, error) {
+func OpenItself(path string, access uint32) (windows.Handle, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return 0, err

@@ -14,7 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fslink"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
@@ -1009,7 +1009,7 @@ func TestTies_LeavesOutWhatACloudKeeps(t *testing.T) {
 	f.folder(l.Folder)
 	kept := filepath.Join(l.Main, "skills", "kept")
 	f.file(kept, "a skill")
-	f.change(kept, func(e *fakeEntry) { e.Link, e.Reparse = true, fsperm.CloudFile })
+	f.change(kept, func(e *fakeEntry) { e.Link, e.Reparse = true, fspath.CloudFile })
 	if got, err := Ties(l, nil, f); err != nil || !reflect.DeepEqual(got, Connections{}) {
 		t.Errorf("Ties = %+v, %v; want none", got, err)
 	}

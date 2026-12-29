@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
@@ -50,13 +51,13 @@ func linkTarget(t *testing.T, top string, folder bool) string {
 // inspectAsReparsePoint makes the checks read path, for the rest of the
 // test, as a reparse point of kind with tag, and every other path as it is.
 // As Inspect does, they read every kind but a deduplicated file as a link.
-func inspectAsReparsePoint(t *testing.T, path string, kind fsperm.ReparseKind, tag uint32) {
+func inspectAsReparsePoint(t *testing.T, path string, kind fspath.ReparseKind, tag uint32) {
 	t.Helper()
 	previous := inspect
-	inspect = func(p string) (fsperm.Entry, error) {
+	inspect = func(p string) (fspath.Entry, error) {
 		entry, err := previous(p)
 		if err == nil && p == path {
-			entry.Reparse, entry.Tag, entry.Link = kind, tag, kind != fsperm.Deduplicated
+			entry.Reparse, entry.Tag, entry.Link = kind, tag, kind != fspath.Deduplicated
 		}
 		return entry, err
 	}
@@ -72,7 +73,7 @@ func inspectAsReparsePoint(t *testing.T, path string, kind fsperm.ReparseKind, t
 // the point, as it does through one its filter handles, which a planted
 // point does not let it. Then path is an ordinary private folder, read as
 // such a reparse point through inspect.
-func reparsePointAt(tag uint32, asFile, asFolder fsperm.ReparseKind) func(t *testing.T, top, path string, folder, opened bool) {
+func reparsePointAt(tag uint32, asFile, asFolder fspath.ReparseKind) func(t *testing.T, top, path string, folder, opened bool) {
 	return func(t *testing.T, _, path string, folder, opened bool) {
 		t.Helper()
 		if !opened {
@@ -140,12 +141,12 @@ func TestEveryLinkCheck_RefusesEachReparseKindButDeduplicated(t *testing.T) {
 		},
 		{
 			name:    "a reparse point of another kind",
-			make:    reparsePointAt(fspermtest.TagThirdParty, fsperm.OtherReparse, fsperm.OtherReparse),
+			make:    reparsePointAt(fspermtest.TagThirdParty, fspath.OtherReparse, fspath.OtherReparse),
 			refusal: unknownKindRefusal("0x0000ABCD"),
 		},
 		{
 			name: "a cloud file",
-			make: reparsePointAt(fspermtest.TagOneDrive, fsperm.CloudFile, fsperm.CloudFile),
+			make: reparsePointAt(fspermtest.TagOneDrive, fspath.CloudFile, fspath.CloudFile),
 			refusal: func(path string, _, _ bool) string {
 				return path + " is kept in sync with the cloud (tag 0x80000021), so the token and the binary every hook runs would be " +
 					`copied there: set LOADLINE_HOME to a folder no cloud service keeps in sync, such as the default %LOCALAPPDATA%\loadline`
@@ -153,7 +154,7 @@ func TestEveryLinkCheck_RefusesEachReparseKindButDeduplicated(t *testing.T) {
 		},
 		{
 			name: "the deduplication tag",
-			make: reparsePointAt(fspermtest.TagDedup, fsperm.Deduplicated, fsperm.OtherReparse),
+			make: reparsePointAt(fspermtest.TagDedup, fspath.Deduplicated, fspath.OtherReparse),
 			refusal: func(path string, dataDir, folder bool) string {
 				if !folder {
 					return ""
@@ -291,7 +292,7 @@ func TestSecure_AcceptsADeduplicatedBinary(t *testing.T) {
 	if got, err := Check(dir, top); err != nil || got != "" {
 		t.Errorf("Check = %q, %v; want \"\"", got, err)
 	}
-	if entry, err := fsperm.Inspect(binary); err != nil || entry.Reparse != fsperm.Deduplicated {
+	if entry, err := fspath.Inspect(binary); err != nil || entry.Reparse != fspath.Deduplicated {
 		t.Errorf("Inspect(%s) = %+v, %v; want it still deduplicated", binary, entry, err)
 	}
 }

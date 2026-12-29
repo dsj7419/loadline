@@ -15,7 +15,7 @@ import (
 	"strings"
 
 	"github.com/dsj7419/loadline/internal/fslink"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/rootcause"
 )
 
@@ -151,7 +151,7 @@ func take(ctx context.Context, step Step) (Step, error) {
 // folder's name after the look at it. Windows then removes the link, and never
 // what it leads to; other systems refuse.
 func removeEmptyDir(path string) error {
-	entry, err := fsperm.Inspect(path)
+	entry, err := fspath.Inspect(path)
 	if err != nil {
 		return err
 	}
@@ -182,7 +182,7 @@ func removeEmptyDir(path string) error {
 // Nothing is moved unless step.Shared can take the place: the two folders can be
 // on two volumes, and then the account would be left without its history.
 func moveAside(step Step) (Step, error) {
-	entry, err := fsperm.Inspect(step.Path)
+	entry, err := fspath.Inspect(step.Path)
 	if err != nil {
 		return step, err
 	}

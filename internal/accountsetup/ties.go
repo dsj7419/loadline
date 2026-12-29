@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
 // Connections is what Ties found.
@@ -153,7 +153,7 @@ func lookForAccount(fsys FS, folder string) (bool, error) {
 // nothing. Of two paths to one folder it names the first. It goes on past what it
 // cannot search, and returns why it cannot.
 func linksInto(fsys FS, from string, to ...string) (into []string, onward []way, errs []error) {
-	tops := map[fsperm.FileID]string{}
+	tops := map[fspath.FileID]string{}
 	for _, folder := range to {
 		top, err := fsys.Follow(folder)
 		if err != nil {
@@ -189,7 +189,7 @@ func linksInto(fsys FS, from string, to ...string) (into []string, onward []way,
 
 // outside says of the ways that end in none of folders where they lead.
 func outside(fsys FS, ways []way, folders ...string) []string {
-	var tops []fsperm.FileID
+	var tops []fspath.FileID
 	for _, folder := range folders {
 		if top, err := fsys.Follow(folder); err == nil {
 			tops = append(tops, top.ID)
@@ -207,7 +207,7 @@ func outside(fsys FS, ways []way, folders ...string) []string {
 // isIn reports whether path is one of the folders tops or in one. It goes by what
 // the folders are and not by how path writes them. What does not exist of path is
 // passed over.
-func isIn(fsys FS, path string, tops []fsperm.FileID) bool {
+func isIn(fsys FS, path string, tops []fspath.FileID) bool {
 	for {
 		if entry, err := fsys.Follow(path); err == nil && slices.Contains(tops, entry.ID) {
 			return true
@@ -238,12 +238,12 @@ func namesInBoth(fsys FS, folder, main string) (ties []string, errs []error) {
 
 // filesOfSeveralNames returns the files directly in folder that have another
 // name somewhere, and why it cannot look at others.
-func filesOfSeveralNames(fsys FS, folder string) (files map[string]fsperm.FileID, errs []error) {
+func filesOfSeveralNames(fsys FS, folder string) (files map[string]fspath.FileID, errs []error) {
 	names, err := fsys.Names(folder)
 	if err != nil {
 		return nil, []error{err}
 	}
-	files = map[string]fsperm.FileID{}
+	files = map[string]fspath.FileID{}
 	for _, name := range names {
 		path := filepath.Join(folder, name)
 		entry, found, err := look(fsys, path)

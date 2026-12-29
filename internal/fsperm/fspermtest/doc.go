@@ -6,6 +6,6 @@
 // file's mode says who may use it, it has only what tests that run everywhere
 // need.
 //
-// It must not import fsperm: fsperm's own tests import this package, so that
-// import would form a cycle. Code that needs fsperm belongs in pathtest.
+// It must not import fsperm or fspath: their own tests import this package, so
+// that import would form a cycle. Code that needs either belongs in pathtest.
 package fspermtest

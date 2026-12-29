@@ -21,6 +21,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/filetest"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
@@ -133,7 +134,7 @@ const secretText = "s3cret"
 
 func newAccountsFixture(t *testing.T) *accountsFixture {
 	t.Helper()
-	root, err := fsperm.FinalPath(t.TempDir())
+	root, err := fspath.FinalPath(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

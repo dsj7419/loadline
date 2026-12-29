@@ -11,6 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
@@ -79,7 +80,7 @@ func TestMake_RemakesAnEmptyBinAndSpoolOthersCouldWriteTo(t *testing.T) {
 
 	for name, folder := range map[string]struct {
 		path string
-		was  fsperm.FileID
+		was  fspath.FileID
 	}{"bin": {bin, wasBin}, "spool": {spool, wasSpool}} {
 		if now := pathtest.FolderID(t, folder.path); now == folder.was {
 			t.Errorf("%s was secured in place, want it made anew", name)

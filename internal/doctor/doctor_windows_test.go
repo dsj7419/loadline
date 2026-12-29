@@ -10,7 +10,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/doctor"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
 )
@@ -73,7 +73,7 @@ func TestSymlinked_FollowsTheFileThroughALinkedFolderAbove(t *testing.T) {
 func TestSymlinked_SaysWhyItCannotTellWhereALinkLeads(t *testing.T) {
 	const untold = ", but where it leads cannot be told: "
 	t.Run("the file", func(t *testing.T) {
-		settings := settingsWithTag(t, fspermtest.TagLXSymlink, fsperm.NameSurrogate)
+		settings := settingsWithTag(t, fspermtest.TagLXSymlink, fspath.NameSurrogate)
 
 		got := doctor.Symlinked(settings)
 
@@ -105,7 +105,7 @@ func TestSymlinked_SaysWhyItCannotTellWhereALinkLeads(t *testing.T) {
 // volume share, and makes the file a reparse point that leads nowhere else:
 // the token install writes into it stays where its name says.
 func TestSymlinked_DoesNotCallADeduplicatedFileALink(t *testing.T) {
-	settings := settingsWithTag(t, fspermtest.TagDedup, fsperm.Deduplicated)
+	settings := settingsWithTag(t, fspermtest.TagDedup, fspath.Deduplicated)
 
 	if got := doctor.Symlinked(settings); len(got) != 0 {
 		t.Errorf("Symlinked(a deduplicated file):\n%swant no warning", list(got))
@@ -115,7 +115,7 @@ func TestSymlinked_DoesNotCallADeduplicatedFileALink(t *testing.T) {
 // A file that a cloud service keeps in sync is a reparse point as well, and
 // no link leads from it to another name either.
 func TestSymlinked_DoesNotCallACloudFileALink(t *testing.T) {
-	settings := settingsWithTag(t, fspermtest.TagOneDrive, fsperm.CloudFile)
+	settings := settingsWithTag(t, fspermtest.TagOneDrive, fspath.CloudFile)
 
 	if got := doctor.Symlinked(settings); len(got) != 0 {
 		t.Errorf("Symlinked(a cloud file):\n%swant no warning", list(got))
@@ -126,7 +126,7 @@ func TestSymlinked_DoesNotCallACloudFileALink(t *testing.T) {
 // system filter does, and checks that it reads as kind. No filter handles the
 // point, so the file cannot be read through it: Run would stop at reading
 // it, before it looks for links.
-func settingsWithTag(t *testing.T, tag uint32, kind fsperm.ReparseKind) string {
+func settingsWithTag(t *testing.T, tag uint32, kind fspath.ReparseKind) string {
 	t.Helper()
 	settings := filepath.Join(t.TempDir(), ".claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
@@ -136,7 +136,7 @@ func settingsWithTag(t *testing.T, tag uint32, kind fsperm.ReparseKind) string {
 		t.Fatal(err)
 	}
 	fspermtest.PlantReparsePoint(t, settings, tag)
-	entry, err := fsperm.Inspect(settings)
+	entry, err := fspath.Inspect(settings)
 	if err != nil || entry.Reparse != kind {
 		t.Fatalf("Inspect(the planted file) = %+v, %v; want reparse kind %d, or the test proves nothing", entry, err, kind)
 	}

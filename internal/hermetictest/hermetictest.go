@@ -40,6 +40,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
@@ -80,7 +81,7 @@ func PrivateTemp(pattern string) (root string, err error) {
 			_ = os.RemoveAll(dir)
 		}
 	}()
-	if root, err = fsperm.FinalPath(dir); err != nil {
+	if root, err = fspath.FinalPath(dir); err != nil {
 		return "", err
 	}
 	if err := fsperm.Private(root); err != nil {

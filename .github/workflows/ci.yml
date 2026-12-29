@@ -137,7 +137,7 @@ jobs:
           if (-not $temp.StartsWith('R:\', [StringComparison]::OrdinalIgnoreCase)) {
             throw "the temporary folder is $temp, not on the ReFS volume R:"
           }
-          go test -race -count=1 -v -run 'TestInspect_OnReFS$|TestMake_StillRefusesAnotherNameBesideTheTokensTemporaryOne$|TestHardLink_|TestLinkDir_WritesLandInTheTarget$|TestRemoveLink_LeavesTheTarget$|TestRemoveLink_RefusesARealFolder$' ./internal/fsperm/ ./internal/datadir/ ./internal/fslink/
+          go test -race -count=1 -v -run 'TestInspect_OnReFS$|TestMake_StillRefusesAnotherNameBesideTheTokensTemporaryOne$|TestHardLink_|TestLinkDir_WritesLandInTheTarget$|TestRemoveLink_LeavesTheTarget$|TestRemoveLink_RefusesARealFolder$' ./internal/fspath/ ./internal/datadir/ ./internal/fslink/
       - name: Test the volume without a drive letter, as a data directory's and mounted in a folder
         # The first test makes its data directory in LOADLINE_TEST_NOLETTER_DIR.
         # The second mounts that volume in a folder, which is not to be removed
@@ -159,7 +159,7 @@ jobs:
         if: runner.os == 'Windows'
         env:
           CGO_ENABLED: "1"
-        run: go test -race -count=1 -v -run 'TestSyncRoot_|InsideASyncRoot$|IntoASyncRoot$' ./internal/fsperm/ ./internal/datadir/
+        run: go test -race -count=1 -v -run 'TestSyncRoot_|InsideASyncRoot$|IntoASyncRoot$' ./internal/fspath/ ./internal/datadir/
       - name: Make a second local account
         # The TestIntegration_ tests give a data directory to this account.
         # It has no password, so the log holds nothing secret. The runner is

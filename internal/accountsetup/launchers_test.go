@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
 // launcherFile is what the file name in testdata/launchers holds.
@@ -405,7 +405,7 @@ func TestPlan_WritesMissingLaunchersAndLeavesForeignOnes(t *testing.T) {
 				"a folder":                  {func(path string) { f.folder(path) }, otherContent(launcher.Path), true},
 				"the same in a cloud's keep": {func(path string) {
 					f.file(path, content)
-					f.change(path, func(e *fakeEntry) { e.Link, e.Reparse = true, fsperm.CloudFile })
+					f.change(path, func(e *fakeEntry) { e.Link, e.Reparse = true, fspath.CloudFile })
 				}, otherContent(launcher.Path), true},
 				"a file that the user may not read": {func(path string) {
 					f.file(path, content)

@@ -13,14 +13,15 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/termtext"
 )
 
-// syncRoot is fsperm.SyncRoot. Tests replace it: whether Windows lets a test
+// syncRoot is fspath.SyncRoot. Tests replace it: whether Windows lets a test
 // register a sync root depends on the machine, and nothing at hand makes it
 // fail to answer.
-var syncRoot = fsperm.SyncRoot
+var syncRoot = fspath.SyncRoot
 
 // movableAncestor is fsperm.MovableAncestor. Tests replace it: an account
 // that is not elevated cannot give a folder another owner, least of all an
@@ -608,9 +609,9 @@ func dirLinkProblem(dir string) (string, error) {
 		return "", err
 	}
 	switch entry.Reparse {
-	case fsperm.CloudFile:
+	case fspath.CloudFile:
 		return cloudFileProblem(dir, entry.Tag), nil
-	case fsperm.OtherReparse:
+	case fspath.OtherReparse:
 		return unknownReparseProblem(dir, entry.Tag) + "set LOADLINE_HOME to a new folder", nil
 	default:
 		// Where it leads only helps say what to do: a link that cannot be

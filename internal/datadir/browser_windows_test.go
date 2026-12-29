@@ -8,6 +8,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
@@ -94,7 +95,7 @@ func plantWhatABrowserLeaves(t *testing.T, profile string) (unchanged func(*test
 		t.Helper()
 		sameLists(t, before, accessLists(t, profile))
 		sameLists(t, beforeProject, accessLists(t, project))
-		if entry, err := fsperm.Inspect(link); err != nil || !entry.Link {
+		if entry, err := fspath.Inspect(link); err != nil || !entry.Link {
 			t.Errorf("%s is no longer a junction (%v)", link, err)
 		}
 	}

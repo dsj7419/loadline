@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
@@ -88,12 +89,12 @@ func shutOut(dir string) (locked, changeable bool, err error) {
 // lookAt tells what dir, the data directory, itself is, as inspect does, also
 // where neither dir's own list nor the folder above, which the user may not
 // list then, lets them look at it: its owner can still tell
-// (fsperm.InspectAsOwner). So a link is refused as the link it is, and never
+// (fspath.InspectAsOwner). So a link is refused as the link it is, and never
 // changed to let the user back into it.
-func lookAt(dir string) (fsperm.Entry, error) {
+func lookAt(dir string) (fspath.Entry, error) {
 	entry, err := inspect(dir)
 	if fsperm.Transient(err) {
-		return fsperm.InspectAsOwner(dir)
+		return fspath.InspectAsOwner(dir)
 	}
 	return entry, err
 }

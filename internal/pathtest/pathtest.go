@@ -1,8 +1,8 @@
-// Package pathtest gives tests the paths and folders that take fsperm to work
-// out: a directory's real path, a private folder to build in, a folder's
+// Package pathtest gives tests the paths and folders that take fspath or fsperm
+// to work out: a directory's real path, a private folder to build in, a folder's
 // identity on disk, and the platform's spelling of an absolute path. It is
-// kept apart from fspermtest because fsperm's own tests import that one, and
-// importing fsperm from there would form a cycle.
+// kept apart from fspermtest because their own tests import that one, and
+// importing either from there would form a cycle.
 package pathtest
 
 import (
@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
@@ -24,7 +25,7 @@ func RealDir(tb testing.TB, dir string) string {
 	tb.Helper()
 	resolved, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		resolved, err = fsperm.FinalPath(dir)
+		resolved, err = fspath.FinalPath(dir)
 	}
 	if err != nil {
 		tb.Fatalf("resolve %s: %v", dir, err)
@@ -55,9 +56,9 @@ func PrivateTop(t *testing.T) string {
 
 // FolderID is path's identity on disk, which changes when a folder is removed
 // and created again but not when its list is put right in place.
-func FolderID(t *testing.T, path string) fsperm.FileID {
+func FolderID(t *testing.T, path string) fspath.FileID {
 	t.Helper()
-	entry, err := fsperm.Inspect(path)
+	entry, err := fspath.Inspect(path)
 	if err != nil {
 		t.Fatalf("inspect %s: %v", path, err)
 	}

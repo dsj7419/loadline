@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/dsj7419/loadline/internal/fslink"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/pathkey"
 	"github.com/dsj7419/loadline/internal/rootcause"
 )
@@ -117,7 +117,7 @@ func checkOwnFolder(fsys FS, folder, main string) error {
 // takeOut plans to remove the link path, which is entry and leads to target in
 // the main account's folder. A link that the main account itself goes through
 // stays: without it, that account would lose what is behind it.
-func (r *remover) takeOut(path, target string, entry fsperm.Entry) error {
+func (r *remover) takeOut(path, target string, entry fspath.Entry) error {
 	if r.ways == nil {
 		// What is in a folder that cannot be listed is passed over here. Ties
 		// says in the end that it cannot tell.
@@ -307,7 +307,7 @@ func detachLink(step Step) error {
 	if err := checkOwnFolder(OSFS{}, filepath.Dir(step.Path), main); err != nil {
 		return err
 	}
-	entry, err := fsperm.Inspect(step.Path)
+	entry, err := fspath.Inspect(step.Path)
 	if err != nil {
 		return err
 	}
@@ -374,7 +374,7 @@ func removeLauncher(step Step) error {
 		return err
 	}
 	remove := os.Remove
-	if entry, err := fsperm.Inspect(aside); err == nil && entry.Names > 1 {
+	if entry, err := fspath.Inspect(aside); err == nil && entry.Names > 1 {
 		remove = removeName
 	}
 	if err := remove(aside); err != nil {

@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/pathkey"
 )
 
@@ -28,7 +28,7 @@ type way struct {
 // place is on a way. Its path has no link before the last name.
 type place struct {
 	path string
-	id   fsperm.FileID
+	id   fspath.FileID
 }
 
 // wayFrom follows the path from one link at a time, as where it ends does not
@@ -53,7 +53,7 @@ func wayFrom(fsys FS, from string) (way, error) {
 			w.places = append(w.places, place{path: path, id: entry.ID})
 		}
 		target := ""
-		if err == nil && entry.Reparse == fsperm.NameSurrogate {
+		if err == nil && entry.Reparse == fspath.NameSurrogate {
 			if links++; links > mostLinks {
 				err = fmt.Errorf("%s leads in a circle", from)
 			} else {
@@ -99,14 +99,14 @@ func rootAndNames(path string) (root string, names []string) {
 }
 
 // passes reports whether the way goes through what has id.
-func (w way) passes(id fsperm.FileID) bool {
+func (w way) passes(id fspath.FileID) bool {
 	return slices.ContainsFunc(w.places, func(p place) bool { return p.id == id })
 }
 
 // into says where the way leads in the first of folders that it comes by, and from
 // there on where it leaves that again. folders has a path for each. It returns
 // false for a way that comes by none.
-func (w way) into(folders map[fsperm.FileID]string) (string, bool) {
+func (w way) into(folders map[fspath.FileID]string) (string, bool) {
 	at := slices.IndexFunc(w.places, func(p place) bool { return folders[p.id] != "" })
 	if at < 0 {
 		return "", false
@@ -137,7 +137,7 @@ func waysFrom(fsys FS, links []string) ([]way, error) {
 	for _, link := range links {
 		w, err := wayFrom(fsys, link)
 		if err != nil {
-			if _, broken := fsys.Follow(link); broken == nil || fsperm.TakenForAnother(link) != nil {
+			if _, broken := fsys.Follow(link); broken == nil || fspath.TakenForAnother(link) != nil {
 				return nil, fmt.Errorf("cannot tell where %s leads: %w", link, err)
 			}
 		}
@@ -147,7 +147,7 @@ func waysFrom(fsys FS, links []string) ([]way, error) {
 }
 
 // onTheWay returns the first of ways that goes through the link id.
-func onTheWay(ways []way, id fsperm.FileID) (way, bool) {
+func onTheWay(ways []way, id fspath.FileID) (way, bool) {
 	at := slices.IndexFunc(ways, func(w way) bool { return w.passes(id) })
 	if at < 0 {
 		return way{}, false

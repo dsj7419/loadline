@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
 // OwnerName names the owner of path, whoever it is: unlike ForeignOwner, it
@@ -139,12 +141,12 @@ var userProfile = func() (string, error) {
 	return profile, nil
 }
 
-// inspect is Inspect. Tests replace it: no two volumes at hand give their
+// inspect is fspath.Inspect. Tests replace it: no two volumes at hand give their
 // folders the same IDs.
-var inspect = Inspect
+var inspect = fspath.Inspect
 
 // InProfile reports whether path is the folder of the user's profile, or is
-// in it. It finds where both really are (Resolved): each link on the way
+// in it. It finds where both really are (fspath.Resolved): each link on the way
 // followed and each short 8.3 name in its long form, and the part of path
 // that does not exist yet as written. So a short name cannot hide that a
 // path is in the profile, nor a junction in the profile that leads out of it
@@ -157,7 +159,7 @@ func InProfile(path string) (bool, error) {
 		return false, err
 	}
 	heldProfile, err := resolve(profile)
-	var profileFolder Entry
+	var profileFolder fspath.Entry
 	if err == nil {
 		profileFolder, err = inspect(heldProfile)
 	}
@@ -174,14 +176,14 @@ func InProfile(path string) (bool, error) {
 // within reports whether path is the profile's folder or in it: whether path,
 // or one of the folders above it, is profile, letter for letter, and is
 // still the folder whose file ID is id. Both are resolved, each name as the
-// system gives it (Resolved), which spells one folder one way, so names
+// system gives it (fspath.Resolved), which spells one folder one way, so names
 // that differ in letters NTFS keeps apart, or in case in a folder set to be
 // case sensitive, never match, as a fold of the names would take them to.
 // The file ID alone is not enough either: a copy of the profile's volume
 // made sector for sector, as a cloned disk left attached is, has the same
 // serial number and file numbers, so its copy of the profile has the
 // profile's ID, at another path.
-func within(path, profile string, id FileID) bool {
+func within(path, profile string, id fspath.FileID) bool {
 	profile = filepath.Clean(profile)
 	for x := filepath.Clean(path); ; x = filepath.Dir(x) {
 		if x == profile {

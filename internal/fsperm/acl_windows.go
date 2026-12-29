@@ -12,6 +12,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
 // privateDescriptor is the security descriptor of a private directory: a
@@ -317,7 +319,7 @@ func PrivateHere(dir string) error {
 		return fmt.Errorf("make %s private: %w", dir, err)
 	}
 	// What its owner may always do, whatever its list says.
-	handle, err := openItself(dir, windows.READ_CONTROL|windows.WRITE_DAC)
+	handle, err := fspath.OpenItself(dir, windows.READ_CONTROL|windows.WRITE_DAC)
 	if err != nil {
 		return fmt.Errorf("make %s private: %w", dir, err)
 	}

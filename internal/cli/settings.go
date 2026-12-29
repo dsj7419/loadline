@@ -15,7 +15,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/pathkey"
@@ -119,7 +119,7 @@ func settingsFiles(dirs []string) ([]string, error) {
 // itself, so two dirs that reach one file through a link edit it once. A hard
 // link is no link to follow, so its two names resolve apart and each is edited.
 func settingsKey(settings string) string {
-	resolved, err := fsperm.Resolved(settings)
+	resolved, err := fspath.Resolved(settings)
 	if err != nil {
 		resolved = settings
 	}

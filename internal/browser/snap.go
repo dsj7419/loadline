@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/termtext"
 )
 
@@ -74,10 +74,10 @@ func snapReaches(folder string) bool {
 	if err != nil || !filepath.IsAbs(home) {
 		return false
 	}
-	if home, err = fsperm.Resolved(home); err != nil {
+	if home, err = fspath.Resolved(home); err != nil {
 		return false
 	}
-	folder, err = fsperm.Resolved(folder)
+	folder, err = fspath.Resolved(folder)
 	return err == nil && snapMayUse(home, folder)
 }
 

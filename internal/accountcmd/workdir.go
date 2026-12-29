@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
 // physicalWorkDir returns the path without links of the folder this process
@@ -25,7 +25,7 @@ func findPhysicalWorkDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fsperm.FinalPath(dir)
+	return fspath.FinalPath(dir)
 }
 
 // findTypedWorkDir returns what a shell says in PWD on Unix, and on Windows the

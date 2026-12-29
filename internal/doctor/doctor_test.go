@@ -27,7 +27,7 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/doctor"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/pathtest"
@@ -1697,7 +1697,7 @@ func TestSymlinked_StillWarnsFirstOfTheFileAndItsFolder(t *testing.T) {
 // the token goes. A junction stands in for the linked file on Windows.
 func TestSymlinked_NamesWhatALinkHoldsWhereWindowsHasNoOtherPath(t *testing.T) {
 	noDriveLetter := func(path string) (string, error) {
-		return "", fmt.Errorf("resolve %s: %w", path, fsperm.ErrNoDriveLetter)
+		return "", fmt.Errorf("resolve %s: %w", path, fspath.ErrNoDriveLetter)
 	}
 	mounted := func(path string) (string, error) {
 		if runtime.GOOS == "windows" {

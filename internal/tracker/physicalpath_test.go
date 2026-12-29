@@ -12,7 +12,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathkey"
 	"github.com/dsj7419/loadline/internal/projectmap"
@@ -603,7 +603,7 @@ type link struct {
 // about.
 func testAgreementThrough(t *testing.T, link link) {
 	t.Helper()
-	top, err := fsperm.FinalPath(t.TempDir())
+	top, err := fspath.FinalPath(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -628,7 +628,7 @@ func testAgreementThrough(t *testing.T, link link) {
 				t.Fatalf("starting in %q chooses %+v, %t; want %s", linked, match, found, dirA)
 			}
 			synctest.Test(t, func(t *testing.T) {
-				h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: m, PhysicalPath: fsperm.FinalPath})
+				h := newHarness(t, tracker.Config{Accounts: mainAndB, Projects: m, PhysicalPath: fspath.FinalPath})
 				h.tr.Apply(inFolder(statusLine(0, s1), dirB, tc.reported))
 				synctest.Wait()
 				want := assignment{account: "Main", by: tc.pattern, mismatch: true}
@@ -648,7 +648,7 @@ func testAgreementThrough(t *testing.T, link link) {
 func TestTracker_AFolderInAHomeThatIsALink(t *testing.T) {
 	for _, link := range links {
 		t.Run(link.name, func(t *testing.T) {
-			top, err := fsperm.FinalPath(t.TempDir())
+			top, err := fspath.FinalPath(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -669,7 +669,7 @@ func TestTracker_AFolderInAHomeThatIsALink(t *testing.T) {
 					t.Fatal(err)
 				}
 				synctest.Test(t, func(t *testing.T) {
-					h := newHarness(t, tracker.Config{Accounts: map[domain.ConfigDir]domain.AccountConfig{dir: {Label: "Main"}}, Projects: m, PhysicalPath: fsperm.FinalPath})
+					h := newHarness(t, tracker.Config{Accounts: map[domain.ConfigDir]domain.AccountConfig{dir: {Label: "Main"}}, Projects: m, PhysicalPath: fspath.FinalPath})
 					h.tr.Apply(inFolder(statusLine(0, s1), dir, folder))
 					h.tr.Apply(inFolder(statusLine(0, s2), dir, filepath.Join(linked, "work", "harbor-api")))
 					synctest.Wait()
@@ -692,7 +692,7 @@ func workFolders(t *testing.T, linked string) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	physical, err := fsperm.FinalPath(logical)
+	physical, err := fspath.FinalPath(logical)
 	if err != nil {
 		t.Fatal(err)
 	}
