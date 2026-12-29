@@ -16,6 +16,7 @@ func TestHook_StartsProcess(t *testing.T) {
 		{"resume", sessionStart(20, "resume"), true},
 		{"clear goes on in the same process", sessionStart(20, "clear"), false},
 		{"compact goes on in the same process", sessionStart(20, "compact"), false},
+		{"fork begins another session", sessionStart(20, "fork"), false},
 		{"no source", sessionStart(20, ""), false},
 		{"a subagent's", inSubagent(sessionStart(20, "startup")), false},
 		{"another hook", domain.Hook{Name: "SessionEnd", Source: "startup"}, false},

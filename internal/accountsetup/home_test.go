@@ -256,6 +256,18 @@ type fakeFS struct {
 	files byte
 }
 
+// errAFolder is what fakeFS answers when a folder is read as a file.
+var errAFolder = errors.New("is a folder")
+
+// errNotAFolder is what fakeFS answers when a file is listed as a folder. Windows
+// says then that the path is not there.
+var errNotAFolder = func() error {
+	if runtime.GOOS == "windows" {
+		return fs.ErrNotExist
+	}
+	return errors.New("is not a folder")
+}()
+
 type fakeEntry struct {
 	fspath.Entry
 	target  string
@@ -369,11 +381,17 @@ func (f *fakeFS) Target(path string) (string, error) {
 
 func (f *fakeFS) Names(path string) ([]string, error) {
 	entry, err := f.follow(path)
+	if err == nil && !entry.Folder {
+		err = errNotAFolder
+	}
 	return entry.names, errors.Join(err, entry.readErr)
 }
 
 func (f *fakeFS) List(path string) (folders, links []string, err error) {
 	entry, err := f.at(path)
+	if err == nil && !entry.Folder && !entry.Link {
+		err = errNotAFolder
+	}
 	if err := errors.Join(err, entry.readErr); err != nil {
 		return nil, nil, err
 	}
@@ -392,6 +410,9 @@ func (f *fakeFS) List(path string) (folders, links []string, err error) {
 func (f *fakeFS) ReadFile(path string) ([]byte, error) {
 	f.read[filepath.Clean(path)] = true
 	entry, err := f.follow(path)
+	if err == nil && entry.Folder {
+		err = errAFolder
+	}
 	return []byte(entry.content), errors.Join(err, entry.readErr)
 }
 
@@ -399,6 +420,29 @@ func (f *fakeFS) SameFile(a, b string) (bool, error) {
 	first, errA := f.at(a)
 	second, errB := f.at(b)
 	return first.ID == second.ID, errors.Join(errA, errB, first.sameErr, second.sameErr)
+}
+
+func TestFakeFS_FailsWhereTheSystemDoes(t *testing.T) {
+	dir := t.TempDir()
+	folder, file := filepath.Join(dir, "folder"), filepath.Join(dir, "file")
+	folderAt(t, folder)
+	filetest.Write(t, file, []byte("text"))
+	f, _ := fakeHome(t)
+	f.folder(folder)
+	f.file(file, "text")
+
+	for name, fails := range map[string]func(fsys FS, path string) error{
+		"ReadFile": func(fsys FS, path string) error { _, err := fsys.ReadFile(path); return err },
+		"Names":    func(fsys FS, path string) error { _, err := fsys.Names(path); return err },
+		"List":     func(fsys FS, path string) error { _, _, err := fsys.List(path); return err },
+	} {
+		for _, path := range []string{folder, file, filepath.Join(dir, "none")} {
+			want, got := fails(OSFS{}, path), fails(f, path)
+			if (got == nil) != (want == nil) || errors.Is(got, fs.ErrNotExist) != errors.Is(want, fs.ErrNotExist) {
+				t.Errorf("%s of %s: %v, but the system says %v", name, filepath.Base(path), got, want)
+			}
+		}
+	}
 }
 
 // planFake is Plan on f, and has nothing to do with an error.

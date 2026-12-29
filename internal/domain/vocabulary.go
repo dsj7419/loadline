@@ -36,7 +36,8 @@ func AskingTools() []string {
 // StartsProcess reports whether h is the session's own SessionStart from a
 // process that has just begun it, starting up or resuming it. Claude Code also
 // fires SessionStart when a process clears or compacts its session, and goes
-// on as the same process.
+// on as the same process, and for a fork: that is a new session, of which no
+// earlier process is known.
 func (h Hook) StartsProcess() bool {
 	return h.Name == "SessionStart" && h.AgentID == "" && (h.Source == "startup" || h.Source == "resume")
 }

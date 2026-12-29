@@ -805,10 +805,10 @@ func TestTracker_ASameWindowResetShowsWhileAnotherProcessOfTheSessionLives(t *te
 	}
 }
 
-// Every line from a current Claude Code names its process. The calls waiting
-// for a line date the process whose line takes them, so a reset that keeps
-// its reset time shows from the busy session's next response, as it does when
-// lines name no process.
+// A line may name its process: Claude Code's documentation says so of hooks,
+// and nothing of the status line. The calls waiting for a line then date the
+// process whose line takes them, so a reset that keeps its reset time shows
+// from the busy session's next response, as it does when lines name none.
 func TestTracker_TheCallsALineTakesDateItsProcess(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	busy, idle := s1, s2

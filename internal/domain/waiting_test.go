@@ -167,7 +167,7 @@ func TestSession_ANotificationKeepsWhatThePromptNamed(t *testing.T) {
 		"a poll that finds it so":     waiting(26, "permission prompt"),
 		"a poll that says little":     poll(26, "paused"),
 		"a poll without a reason":     waiting(26, ""),
-		"a record in another account": pollOnB(exited(26)),
+		"a record in another account": pollOnB(background(26, "done")),
 		"a status line":               status(26),
 		"an absence within grace":     absent(26),
 		"a tool that asks nothing":    preToolUse(26, "Read"),
@@ -205,7 +205,7 @@ func TestSession_AWaitForSomethingElseForgetsThePrompt(t *testing.T) {
 		"a question, and a permission":                  {question, waiting(30, "permission prompt"), "AskUserQuestion"},
 		"a question, and an agent needs input":          {question, notification(30, "agent_needs_input"), "AskUserQuestion"},
 		"a question, and the sandbox asks":              {question, waiting(30, "sandbox request"), ""},
-		"listed without a process":                      {permission, exited(30), ""},
+		"listed without a process, in an unknown state": {permission, background(30, "resuming"), ""},
 		"listed without a process, in the background":   {permission, background(30, "blocked"), ""},
 		"listed as blocked, in an idle process":         {permission, liveBackground(30, "blocked", "idle"), ""},
 		"listed as blocked, still on the permission":    {permission, blockedOn(30, "permission prompt"), "Bash"},
@@ -237,12 +237,12 @@ func TestSession_AnOvertakenPollForgetsAPromptItNoLongerFound(t *testing.T) {
 		"it waited for something else":       {waiting(30, "sandbox request"), true},
 		"another process waited":             {pollFrom(newPID, waiting(30, "permission prompt")), true},
 		"a younger process waited":           {startedAt(25, waiting(30, "permission prompt")), true},
-		"it had no process":                  {exited(30), true},
+		"it had no process":                  {background(30, "resuming"), true},
 		"it waited":                          {waiting(30, "permission prompt"), false},
 		"it did what no version here knows":  {poll(30, "paused"), false},
 		"it was busy before the prompt":      {poll(15, "busy"), false},
 		"another process before the prompt":  {pollFrom(newPID, poll(15, "busy")), false},
-		"another account still had a record": {pollOnB(exited(30)), false},
+		"another account still had a record": {pollOnB(background(30, "done")), false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := domain.Apply(asked, tc.late)
