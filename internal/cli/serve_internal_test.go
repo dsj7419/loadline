@@ -147,13 +147,13 @@ func (c noClaude) Run(context.Context, domain.ConfigDir, ...string) ([]byte, err
 func TestDrain_ShutdownLeavesTheRestSpooled(t *testing.T) {
 	dir := t.TempDir()
 	paths := config.Paths{DataDir: dir, SpoolDir: filepath.Join(dir, "spool")}
-	spool := forward.Spool{Dir: paths.SpoolDir}
+	queue := forward.Spool{Dir: paths.SpoolDir}
 	for i := range 3 {
 		env := protocol.Envelope{
 			V: protocol.SchemaVersion, ID: fmt.Sprintf("%016x", i+1), Kind: protocol.KindHook, At: idleT0,
 			ConfigDir: dir, Payload: json.RawMessage(fmt.Sprintf(`{"session_id":"s%d","hook_event_name":"Stop"}`, i)),
 		}
-		if err := spool.Put(env); err != nil {
+		if err := queue.Put(env); err != nil {
 			t.Fatalf("Put: %v", err)
 		}
 	}

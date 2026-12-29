@@ -106,9 +106,9 @@ func asMemberOfUsers(t *testing.T, f func()) {
 // entry for the primary group of the user's account. Secure takes it off.
 func TestSecure_TakesOffACreatorGroupEntryOnTheSpool(t *testing.T) {
 	home, top := loadlineHome(t)
-	spool := filepath.Join(home, "spool")
+	spoolDir := filepath.Join(home, "spool")
 	user := fspermtest.UserSID(t)
-	fspermtest.SetAccessList(t, spool, "D:P(A;OICIIO;FA;;;CG)(A;OICI;FA;;;"+user+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	fspermtest.SetAccessList(t, spoolDir, "D:P(A;OICIIO;FA;;;CG)(A;OICI;FA;;;"+user+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
 
 	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
@@ -116,10 +116,10 @@ func TestSecure_TakesOffACreatorGroupEntryOnTheSpool(t *testing.T) {
 
 	var event string
 	asMemberOfUsers(t, func() {
-		if err := (forward.Spool{Dir: spool}).Put(hookEvent(t)); err != nil {
+		if err := (forward.Spool{Dir: spoolDir}).Put(hookEvent(t)); err != nil {
 			t.Fatalf("Put: %v", err)
 		}
-		events, err := filepath.Glob(filepath.Join(spool, "1700000000*.json"))
+		events, err := filepath.Glob(filepath.Join(spoolDir, "1700000000*.json"))
 		if err != nil || len(events) != 1 {
 			t.Fatalf("spooled events: %v, %v", events, err)
 		}
@@ -174,14 +174,14 @@ func TestSecure_LeavesOnlyWhatTheDataDirectoryPassesDown(t *testing.T) {
 // spooling an event, and install and the server take it off.
 func TestSecure_TakesOffADenyEntryThatLocksTheUserOut(t *testing.T) {
 	home, top := loadlineHome(t)
-	spool := filepath.Join(home, "spool")
+	spoolDir := filepath.Join(home, "spool")
 	user := fspermtest.UserSID(t)
 	// The spool's own private list, and before it: nobody may add a file.
-	fspermtest.SetAccessList(t, spool, "D:P(D;;DC;;;WD)(A;OICI;FA;;;"+user+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+	fspermtest.SetAccessList(t, spoolDir, "D:P(D;;DC;;;WD)(A;OICI;FA;;;"+user+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
 	t.Cleanup(func() {
-		fspermtest.SetAccessList(t, spool, "D:P(A;OICI;FA;;;"+user+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
+		fspermtest.SetAccessList(t, spoolDir, "D:P(A;OICI;FA;;;"+user+")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)")
 	})
-	if err := (forward.Spool{Dir: spool}).Put(hookEvent(t)); err == nil {
+	if err := (forward.Spool{Dir: spoolDir}).Put(hookEvent(t)); err == nil {
 		t.Fatal("the deny entry did not keep a put out; the test proves nothing")
 	}
 
@@ -189,8 +189,8 @@ func TestSecure_TakesOffADenyEntryThatLocksTheUserOut(t *testing.T) {
 		t.Fatalf("Secure: %v", err)
 	}
 
-	if err := (forward.Spool{Dir: spool}).Put(hookEvent(t)); err != nil {
-		t.Errorf("after Secure, a hook still cannot spool an event: %v\n%s is %s", err, spool, fspermtest.AccessList(t, spool))
+	if err := (forward.Spool{Dir: spoolDir}).Put(hookEvent(t)); err != nil {
+		t.Errorf("after Secure, a hook still cannot spool an event: %v\n%s is %s", err, spoolDir, fspermtest.AccessList(t, spoolDir))
 	}
 }
 
@@ -257,7 +257,7 @@ func TestSecure_RestoresWhatTheDataDirectoryPassesDown(t *testing.T) {
 		true:  "(A;OICIID;FA;;;" + user + ")(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)",
 	}
 	read := func(path string) error { _, err := os.ReadFile(path); return err }
-	spool := func(path string) error { return forward.Spool{Dir: path}.Put(hookEvent(t)) }
+	putEvent := func(path string) error { return forward.Spool{Dir: path}.Put(hookEvent(t)) }
 	for name, tt := range map[string]struct {
 		path, list string
 		folder     bool
@@ -265,9 +265,9 @@ func TestSecure_RestoresWhatTheDataDirectoryPassesDown(t *testing.T) {
 	}{
 		"the token, without the user's entry": {path: "token", list: "D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)", usable: read},
 		"the binary, for SYSTEM alone":        {path: filepath.Join("bin", "loadline.exe"), list: "D:AI(A;ID;FA;;;SY)", usable: read},
-		"the spool, for SYSTEM alone":         {path: "spool", list: "D:AI(A;OICIID;FA;;;SY)", folder: true, usable: spool},
+		"the spool, for SYSTEM alone":         {path: "spool", list: "D:AI(A;OICIID;FA;;;SY)", folder: true, usable: putEvent},
 		"the spool, passing nothing on": {
-			path: "spool", list: "D:AI(A;ID;FA;;;" + user + ")(A;ID;FA;;;SY)(A;ID;FA;;;BA)", folder: true, usable: spool,
+			path: "spool", list: "D:AI(A;ID;FA;;;" + user + ")(A;ID;FA;;;SY)(A;ID;FA;;;BA)", folder: true, usable: putEvent,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -329,13 +329,13 @@ func TestSecure_ReplacesAProtectedListThatIsNotExactlyThePrivateOne(t *testing.T
 // what it holds cannot be judged, and install puts it right.
 func TestCheck_ReportsAFolderOfLoadlinesThatKeepsTheUserOut(t *testing.T) {
 	home, top := loadlineHome(t)
-	spool := filepath.Join(home, "spool")
-	fspermtest.SetAccessListAsIs(t, spool, "D:AI(A;OICIID;FA;;;SY)")
-	t.Cleanup(func() { _ = fsperm.ClearExplicit(spool) })
+	spoolDir := filepath.Join(home, "spool")
+	fspermtest.SetAccessListAsIs(t, spoolDir, "D:AI(A;OICIID;FA;;;SY)")
+	t.Cleanup(func() { _ = fsperm.ClearExplicit(spoolDir) })
 
 	got, err := datadir.Check(home, top)
 
-	if want := spool + " keeps you from seeing what it holds; run loadline install"; err != nil || got != want {
+	if want := spoolDir + " keeps you from seeing what it holds; run loadline install"; err != nil || got != want {
 		t.Errorf("Check = %q, %v; want %q", got, err, want)
 	}
 }
@@ -372,7 +372,7 @@ func TestSecure_PutsBackAListThatHoldsOneTrusteeTwice(t *testing.T) {
 		return fspermtest.AllowEntry(t, sid, flags, fspermtest.FullControl, padding)
 	}
 	read := func(path string) error { _, err := os.ReadFile(path); return err }
-	spool := func(path string) error { return forward.Spool{Dir: path}.Put(hookEvent(t)) }
+	putEvent := func(path string) error { return forward.Spool{Dir: path}.Put(hookEvent(t)) }
 	for name, tt := range map[string]struct {
 		path    string
 		flags   byte
@@ -387,7 +387,7 @@ func TestSecure_PutsBackAListThatHoldsOneTrusteeTwice(t *testing.T) {
 		}, read},
 		"the spool, SYSTEM twice": {"spool", folderFlags, func(f byte) [][]byte {
 			return [][]byte{entry(system, f, 0), entry(system, f, 4), entry(admins, f, 0)}
-		}, spool},
+		}, putEvent},
 		"the token, the user twice": {"token", fileFlags, func(f byte) [][]byte {
 			return [][]byte{entry(user, f, 0), entry(user, f, 4), entry(system, f, 0)}
 		}, read},
@@ -422,9 +422,9 @@ func TestSecure_PutsBackAListThatHoldsOneTrusteeTwice(t *testing.T) {
 // else, on the folder or on what is made in it.
 func TestSecure_TakesACopyOfThePrivateListOnAFolderForLoadlinesOwn(t *testing.T) {
 	home, top := loadlineHome(t)
-	spool := filepath.Join(home, "spool")
+	spoolDir := filepath.Join(home, "spool")
 	const folderPrivate = 0x03
-	fspermtest.SetEntriesAsIs(t, spool, true,
+	fspermtest.SetEntriesAsIs(t, spoolDir, true,
 		fspermtest.AllowEntry(t, fspermtest.UserSID(t), folderPrivate, fspermtest.FullControl, 0),
 		fspermtest.AllowEntry(t, "S-1-5-18", folderPrivate, fspermtest.FullControl, 0),
 		fspermtest.AllowEntry(t, "S-1-5-32-544", folderPrivate, fspermtest.FullControl, 0))
@@ -432,15 +432,15 @@ func TestSecure_TakesACopyOfThePrivateListOnAFolderForLoadlinesOwn(t *testing.T)
 	if err := secured(home, top); err != nil {
 		t.Fatalf("Secure: %v", err)
 	}
-	if err := (forward.Spool{Dir: spool}).Put(hookEvent(t)); err != nil {
+	if err := (forward.Spool{Dir: spoolDir}).Put(hookEvent(t)); err != nil {
 		t.Fatal(err)
 	}
 
-	events, err := filepath.Glob(filepath.Join(spool, "1700000000*.json"))
+	events, err := filepath.Glob(filepath.Join(spoolDir, "1700000000*.json"))
 	if err != nil || len(events) != 1 {
 		t.Fatalf("spooled events: %v, %v", events, err)
 	}
-	for _, path := range []string{spool, events[0]} {
+	for _, path := range []string{spoolDir, events[0]} {
 		if others := fspermtest.Others(t, path, fspermtest.Any); len(others) != 0 {
 			t.Errorf("%s admits %v: %s", path, others, fspermtest.AccessList(t, path))
 		}
