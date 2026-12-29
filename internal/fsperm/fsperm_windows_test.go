@@ -17,7 +17,6 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
-	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // sharedRoot returns a new directory inside one that lets every signed-in
@@ -750,30 +749,15 @@ func TestMovableAncestor_TheDefaultDataDirectoryPasses(t *testing.T) {
 // may not list, as a folder someone else shared can be, is refused: Loadline
 // cannot tell whether another user could move the data directory aside
 // through it. "shared" here lets every signed-in user delete or rename what
-// it holds, so an unseen one would go unjudged. The deny binds Administrators
-// too, so the elevated CI runner finds the same, not a right the test says
-// this account lacks.
+// it holds, so an unseen one would go unjudged.
 func TestMovableAncestor_RefusesAFolderTheUserCannotLookAt(t *testing.T) {
 	top := pathtest.PrivateTop(t)
-	holder := filepath.Join(top, "dropbox")
-	open := filepath.Join(holder, "shared")
+	open := filepath.Join(top, "dropbox", "shared")
 	dir := filepath.Join(open, "loadline")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Everyone may delete or rename what "shared" holds but may not read its
-	// attributes; "dropbox" above it everyone may pass through and add to but
-	// not list. Either keeps os.Stat from looking at "shared".
-	fspermtest.SetAccessListAsIs(t, open, "D:P(D;;LO;;;WD)(A;OICI;FA;;;AU)")
-	fspermtest.SetAccessListAsIs(t, holder, "D:P(A;;0x1200a6;;;WD)")
-	t.Cleanup(func() {
-		_ = fsperm.PassDown(holder)
-		_ = fsperm.PassDown(open)
-	})
-	_, lookErr := os.Stat(open)
-	if lookErr == nil {
-		skiptest.OutsideCI(t, "this account can look at the folder all the same, so the test proves nothing")
-	}
+	lookErr := fspermtest.Hide(t, open)
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("the data directory cannot be reached through it: %v", err)
 	}
@@ -781,10 +765,54 @@ func TestMovableAncestor_RefusesAFolderTheUserCannotLookAt(t *testing.T) {
 	_, err := fsperm.MovableAncestor(dir, top)
 
 	// A permission denial, so the refusal both names the cause and adds how to grant access.
-	want := open + ", above the data directory, cannot be looked at (" + leafOf(lookErr) + "), so Loadline cannot tell who may move the data directory aside: " +
+	cannotLookAt := ", above the data directory, cannot be looked at (" + leafOf(lookErr) + "), so Loadline cannot tell who may move the data directory aside: " +
 		"set LOADLINE_HOME to a folder of your own, or have that folder's owner let you read its attributes"
-	if err == nil || err.Error() != want {
+	if want := open + cannotLookAt; err == nil || err.Error() != want {
 		t.Errorf("MovableAncestor(%s) = %v; want it refused with %q", dir, err, want)
+	}
+
+	t.Run("where a junction leads", func(t *testing.T) {
+		link := filepath.Join(top, "link")
+		fspermtest.Junction(t, link, dir)
+		below := filepath.Join(link, "loadline")
+
+		_, err := fsperm.MovableAncestor(below, top)
+
+		held := pathtest.RealDir(t, dir)
+		want := below + " is really " + filepath.Join(held, "loadline") + ": " + filepath.Dir(held) + cannotLookAt
+		if err == nil || err.Error() != want || !errors.Is(err, fs.ErrPermission) {
+			t.Errorf("MovableAncestor(%s) = %v; want it refused for want of permission with %q", below, err, want)
+		}
+	})
+}
+
+// An OWNER RIGHTS entry can keep a folder's owner from reading its permissions.
+func TestMovableAncestor_SaysWhereALinkLeadsBeforeWhatItCannotRead(t *testing.T) {
+	top := pathtest.PrivateTop(t)
+	holder := filepath.Join(top, "theirs")
+	target, link := filepath.Join(holder, "Local"), filepath.Join(top, "link")
+	if err := os.MkdirAll(target, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fspermtest.Junction(t, link, target)
+	fspermtest.SetAccessListAsIs(t, holder, "D:P(D;;RC;;;OW)(A;;FA;;;WD)")
+	t.Cleanup(func() {
+		// os.RemoveAll cannot open a folder whose permissions it may not read.
+		_ = os.Remove(target)
+		_ = os.Remove(holder)
+	})
+	held := pathtest.RealDir(t, target)
+	_, unread := fsperm.ForeignOwner(filepath.Dir(held))
+	if unread == nil {
+		t.Fatalf("the user may read the owner of %s, so the test proves nothing", holder)
+	}
+	dir := filepath.Join(link, "loadline")
+
+	got, err := fsperm.MovableAncestor(dir, top)
+
+	want := dir + " is really " + filepath.Join(held, "loadline") + ": " + unread.Error()
+	if got != (fsperm.Movable{}) || err == nil || err.Error() != want || !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("MovableAncestor = %+v, %v;\nwant the error %s", got, err, want)
 	}
 }
 
@@ -803,6 +831,109 @@ func TestMovableAncestor_RefusesAFolderWhoseNameIsNotValid(t *testing.T) {
 		"), so Loadline cannot tell who may move the data directory aside: set LOADLINE_HOME to a folder of your own"
 	if err == nil || err.Error() != want {
 		t.Errorf("MovableAncestor = %v; want it refused with %q", err, want)
+	}
+}
+
+// No path in Windows holds a NUL.
+func TestMovableAncestor_NamesAPathThatCannotBeMadeAbsolute(t *testing.T) {
+	const dir = "D:\\work\\a\x00b"
+
+	_, err := fsperm.MovableAncestor(dir, "")
+
+	if want := "check the folders above " + dir + ": invalid argument"; err == nil || err.Error() != want {
+		t.Errorf("MovableAncestor(%q) = %q; want %q", dir, err, want)
+	}
+}
+
+// takenForOpen is the refusal of folder, a folder in top that Windows takes
+// for the one named open there.
+func takenForOpen(top, folder string) string {
+	return `Windows drops the blanks and dots at the end of a name and takes "` + top + `\` + folder + `" for "` + top + `\open", ` +
+		"so Loadline cannot tell who may move the data directory aside: set LOADLINE_HOME to a folder of your own"
+}
+
+// Windows drops blanks and dots at the end of a path, but not in the middle of
+// one. So a folder above the data directory can have a name by which another
+// folder is looked at, while the path of the data directory leads through it.
+func TestMovableAncestor_RefusesAFolderThatWindowsTakesForAnother(t *testing.T) {
+	const open, beside = `open `, `open`
+	for _, tt := range []struct {
+		name, dir string
+		made      []string // the folders that are there
+		shared    string   // the one that every signed-in user may move, and what it holds
+	}{
+		{name: "others may move it", dir: open + `\loadline`, made: []string{open + `\loadline`}, shared: open},
+		{name: "others may move it, and the other one is private", dir: open + `\loadline`, made: []string{open + `\loadline`, beside}, shared: open},
+		{name: "it is private", dir: open + `\loadline`, made: []string{open + `\loadline`}},
+		{name: "it is private, and others may move the other one", dir: open + `\loadline`, made: []string{open + `\loadline`, beside}, shared: beside},
+		{name: "it is not there yet", dir: open + `\loadline`},
+		{name: "it is not there yet, and others may move the other one", dir: open + `\loadline`, made: []string{beside}, shared: beside},
+		{name: "it is two folders above", dir: open + `\inner\loadline`, made: []string{open + `\inner\loadline`}, shared: open},
+		{name: "it ends in two dots", dir: `open..\loadline`, made: []string{`open..\loadline`}, shared: `open..`},
+		{name: "it ends in a dot and a blank", dir: `open. \loadline`, made: []string{`open. \loadline`}, shared: `open. `},
+		{name: "it is the data directory", dir: open + `\`, made: []string{open}, shared: open},
+	} {
+		for form, prefix := range map[string]string{"": "", ", by an extended-length path": `\\?\`} {
+			t.Run(tt.name+form, func(t *testing.T) {
+				plain := pathtest.PrivateTop(t)
+				for _, folder := range tt.made {
+					if err := os.MkdirAll(`\\?\`+plain+`\`+folder, 0o700); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tt.shared != "" {
+					fspermtest.Grant(t, `\\?\`+plain+`\`+tt.shared, windows.DELETE|fileDeleteChild, windows.NO_INHERITANCE)
+				}
+				top := prefix + plain
+
+				got, err := fsperm.MovableAncestor(top+`\`+tt.dir, top)
+
+				folder, _, _ := strings.Cut(tt.dir, `\`)
+				if want := takenForOpen(top, folder); got != (fsperm.Movable{}) || err == nil || err.Error() != want {
+					t.Errorf("MovableAncestor = %+v, %v;\nwant the error %s", got, err, want)
+				}
+			})
+		}
+	}
+}
+
+// Windows takes the name of a device for the device, in whatever folder.
+func TestMovableAncestor_RefusesAFolderThatWindowsTakesForADevice(t *testing.T) {
+	top := pathtest.PrivateTop(t)
+
+	got, err := fsperm.MovableAncestor(filepath.Join(top, "NUL", "loadline"), top)
+
+	want := `Windows takes "` + top + `\NUL" for "\\.\NUL", ` +
+		"so Loadline cannot tell who may move the data directory aside: set LOADLINE_HOME to a folder of your own"
+	if got != (fsperm.Movable{}) || err == nil || err.Error() != want {
+		t.Errorf("MovableAncestor = %+v, %v;\nwant the error %s", got, err, want)
+	}
+}
+
+// The path that the system resolves has each name as it is on disk.
+func TestMovableAncestor_RefusesALinkToAFolderThatWindowsTakesForAnother(t *testing.T) {
+	for name, tt := range map[string]struct{ target, dir, really string }{
+		"below it": {target: `open \Local`, dir: `link\loadline`, really: `open \Local\loadline`},
+		// The separator keeps the blank.
+		"to itself": {target: `open \`, dir: `link`, really: `open `},
+	} {
+		t.Run(name, func(t *testing.T) {
+			top := pathtest.PrivateTop(t)
+			if err := os.MkdirAll(`\\?\`+top+`\open \Local`, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			fspermtest.Grant(t, `\\?\`+top+`\open `, windows.DELETE, windows.NO_INHERITANCE)
+			fspermtest.Junction(t, filepath.Join(top, "link"), `\\?\`+top+`\`+tt.target)
+			dir := filepath.Join(top, tt.dir)
+
+			got, err := fsperm.MovableAncestor(dir, top)
+
+			held := pathtest.RealDir(t, top)
+			want := dir + " is really " + held + `\` + tt.really + ": " + takenForOpen(held, "open ")
+			if got != (fsperm.Movable{}) || err == nil || err.Error() != want {
+				t.Errorf("MovableAncestor = %+v, %v;\nwant the error %s", got, err, want)
+			}
+		})
 	}
 }
 

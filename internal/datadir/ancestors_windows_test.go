@@ -5,6 +5,8 @@ package datadir_test
 // binary, of their own where the hooks look.
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -172,5 +174,80 @@ func TestVerify_JudgesAnExtendedLengthPathAsThePlainOne(t *testing.T) {
 		if err := datadir.Verify(tt.home, tt.top); err == nil || !strings.Contains(err.Error(), tools) {
 			t.Errorf("Verify(%s, %s) = %v; want it refused, naming %s", tt.home, tt.top, err, tools)
 		}
+	}
+}
+
+// A folder that cannot be judged is refused with an error, as nobody was found
+// who could move it.
+func TestCheck_SaysInstallWouldRefuseADataDirectoryBelowAFolderItCannotJudge(t *testing.T) {
+	for name, tt := range map[string]struct {
+		folder string
+		hidden bool
+	}{
+		"Windows takes it for another": {folder: "open "},
+		"the user may not look at it":  {folder: `dropbox\shared`, hidden: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			top := pathtest.PrivateTop(t)
+			folder := top + `\` + tt.folder
+			if err := os.MkdirAll(`\\?\`+folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if tt.hidden {
+				_ = fspermtest.Hide(t, folder)
+			}
+			home := folder + `\loadline`
+			refused := secured(home, top)
+			if refused == nil {
+				t.Fatalf("Secure(%s) succeeded, want it refused", home)
+			}
+
+			got, err := datadir.Check(home, top)
+
+			want := home + " does not exist yet, and loadline install would refuse to make it: " + refused.Error()
+			if got != "" || err == nil || err.Error() != want {
+				t.Errorf("Check = %q, %v;\nwant the error %s", got, err, want)
+			}
+			// By fs.ErrNotExist doctor knows a directory that install would make.
+			if missing, denied := errors.Is(err, fs.ErrNotExist), errors.Is(err, fs.ErrPermission); missing || denied != tt.hidden {
+				t.Errorf("the error matches fs.ErrNotExist: %t, fs.ErrPermission: %t; want false, %t", missing, denied, tt.hidden)
+			}
+		})
+	}
+}
+
+// Below a folder whose name ends in a blank, the path of the data directory
+// leads through that folder, while the folder's own path names another.
+func TestVerify_RefusesADataDirectoryBelowAFolderThatWindowsTakesForAnother(t *testing.T) {
+	for name, made := range map[string]bool{"not there yet": false, "there": true} {
+		t.Run(name, func(t *testing.T) {
+			top := pathtest.PrivateTop(t)
+			home := top + `\open \loadline`
+			if err := os.Mkdir(`\\?\`+top+`\open `, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			fspermtest.Permissive(t, `\\?\`+top+`\open `)
+			if made {
+				if err := os.Mkdir(home, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			_, checked := datadir.Check(home, top)
+			refusals := map[string]error{"Verify": datadir.Verify(home, top), "Secure": secured(home, top), "Check": checked}
+
+			want := `takes "` + top + `\open " for "` + top + `\open", so Loadline cannot tell who may move the data directory aside`
+			for step, err := range refusals {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Errorf("%s = %v; want it refused, as Windows %s", step, err, want)
+				}
+			}
+			if _, err := os.Stat(home); !made && err == nil {
+				t.Errorf("Secure made %s, which it refused", home)
+			}
+			if _, err := os.Lstat(top + `\open`); err == nil {
+				t.Errorf("Secure made %s\\open, which is not on the way", top)
+			}
+		})
 	}
 }

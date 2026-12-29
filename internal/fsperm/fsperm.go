@@ -199,7 +199,8 @@ var resolve = Resolved
 // that are not there yet are left out: Loadline creates them private. One
 // that is there but cannot be looked at, for any reason but that, is refused,
 // since Loadline cannot tell whether someone else could move the data
-// directory aside through it.
+// directory aside through it. So is one that takenForAnother refuses, whether
+// or not it is there.
 //
 // A folder is not safe when it belongs to anyone else, who may always
 // change its permissions, or when it lets anyone else delete or rename
@@ -212,11 +213,11 @@ var resolve = Resolved
 // hold dir are judged too, as the system resolves them, against top
 // resolved the same way. A top that filepath.Abs would change is not trusted.
 func MovableAncestor(dir, top string) (Movable, error) {
-	given := dir
-	dir, err := filepath.Abs(dir)
+	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return Movable{}, fmt.Errorf("check the folders above %s: %w", dir, err)
 	}
+	dir = abs
 	// Made absolute, a relative top could name one of the folders that hold
 	// dir, and the check would stop there.
 	if abs, err := filepath.Abs(top); err != nil || abs != top {
@@ -227,9 +228,8 @@ func MovableAncestor(dir, top string) (Movable, error) {
 	}
 	// resolve passes over a folder that cannot be looked at, as over one not
 	// made yet. That is safe here: movableChain has just refused such a folder
-	// above dir. It takes the path as given, since making dir absolute again
-	// could change it: Windows takes blanks and dots off its end.
-	held, err := resolve(given)
+	// above dir.
+	held, err := resolve(dir)
 	if err != nil {
 		return Movable{}, unresolved(dir, err)
 	}
@@ -243,16 +243,19 @@ func MovableAncestor(dir, top string) (Movable, error) {
 		}
 	}
 	found, err := movableChain(held, heldTop)
-	if err != nil || found.Problem == "" {
-		return Movable{}, err
-	}
 	// dir stays as the user gave it, so that they know it, as does any
 	// folder above it found by dir's own names. held, and the folder found
 	// among those that really hold dir, are as the system resolved them,
 	// which is the truth on disk: every link followed and, on Windows, each
 	// name in its long form, whatever short 8.3 name dir gave.
-	found.Problem = dir + " is really " + held + ", and " + found.Problem
-	return found, nil
+	really := dir + " is really " + held
+	switch {
+	case err != nil:
+		err = fmt.Errorf("%s: %w", really, err)
+	case found.Problem != "":
+		found.Problem = really + ", and " + found.Problem
+	}
+	return found, err
 }
 
 // unresolved says why the folders that really hold path cannot be found,
@@ -269,6 +272,9 @@ func unresolved(path string, err error) error {
 	return fmt.Errorf("find the folders that hold %s: %w; set LOADLINE_HOME to a folder in your user profile", path, err)
 }
 
+// cannotTell ends the refusal of a folder that Loadline cannot judge.
+const cannotTell = ", so Loadline cannot tell who may move the data directory aside: set LOADLINE_HOME to a folder of your own"
+
 // cannotLookAt builds the refusal for folder, above the data directory, that
 // Loadline could not look at (err, which is not its simply not being there).
 // It names the cause, since a bad name or an unreachable share is not a
@@ -276,11 +282,27 @@ func unresolved(path string, err error) error {
 // grant access only when the cause is one. errors.Is still finds err.
 func cannotLookAt(folder string, err error) error {
 	sentence := folder + ", above the data directory, cannot be looked at (" + rootcause.Of(err).Error() +
-		"), so Loadline cannot tell who may move the data directory aside: set LOADLINE_HOME to a folder of your own"
+		")" + cannotTell
 	if errors.Is(err, fs.ErrPermission) {
 		sentence += ", or have that folder's owner let you read its attributes"
 	}
 	return &sentenceError{sentence: sentence, cause: err}
+}
+
+// takenForAnother refuses folder when filepath.Abs would change its path, since
+// a check by that path can be one of another folder. Windows drops a blank at
+// the end of a path, but not one before the name of what the folder holds.
+func takenForAnother(folder string) error {
+	taken, err := filepath.Abs(folder)
+	if err != nil || taken == folder {
+		return err
+	}
+	sentence := `takes "` + folder + `" for "` + taken + `"` + cannotTell
+	// NUL, in whatever folder, is taken for \\.\NUL.
+	if device := strings.HasPrefix(taken, `\\.\`); !device {
+		sentence = "drops the blanks and dots at the end of a name and " + sentence
+	}
+	return errors.New("Windows " + sentence)
 }
 
 // sentenceError says in a sentence of its own what went wrong and what to do,
@@ -298,6 +320,9 @@ func (e *sentenceError) Unwrap() error { return e.cause }
 // movableChain judges dir and the folders above it, as MovableAncestor
 // does, by the names in dir alone.
 func movableChain(dir, top string) (Movable, error) {
+	if err := takenForAnother(dir); err != nil {
+		return Movable{}, err
+	}
 	// The data directory's own inspectability is not judged here: Loadline
 	// makes it private, and refuses it elsewhere when the user cannot list
 	// it. Only its owner is judged, when it can be read.
@@ -330,6 +355,9 @@ func movableChain(dir, top string) (Movable, error) {
 		}
 		// Every folder between dir and top is judged here, as the one that
 		// holds the folder below it, before it is judged as itself.
+		if err := takenForAnother(parent); err != nil {
+			return Movable{}, err
+		}
 		there, err := exists(parent)
 		if err != nil {
 			return Movable{}, cannotLookAt(parent, err)
