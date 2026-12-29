@@ -313,8 +313,8 @@ func TestTakenForAnother_PassesEachFolderOfAnOrdinaryPath(t *testing.T) {
 		`\\?\D:\work\loadline`, `\\?\UNC\server\share\work\loadline`, `\\?\Volume{0a1b2c3d-0000-0000-0000-100000000000}\work\loadline`,
 	} {
 		for folder := dir; ; folder = filepath.Dir(folder) {
-			if err := takenForAnother(folder); err != nil {
-				t.Errorf("takenForAnother(%s) = %v; want none", folder, err)
+			if err := TakenForAnother(folder); err != nil {
+				t.Errorf("TakenForAnother(%s) = %v; want none", folder, err)
 			}
 			if filepath.Dir(folder) == folder {
 				break
@@ -326,11 +326,11 @@ func TestTakenForAnother_PassesEachFolderOfAnOrdinaryPath(t *testing.T) {
 // A path that the system resolves can have a name that ends in a single dot,
 // which Windows drops before a separator too.
 func TestTakenForAnother_SaysWhyOfADotBeforeASeparator(t *testing.T) {
-	err := takenForAnother(`D:\open.\loadline`)
+	err := TakenForAnother(`D:\open.\loadline`)
 
-	want := `Windows drops the blanks and dots at the end of a name and takes "D:\open.\loadline" for "D:\open\loadline"` + cannotTell
+	want := `Windows drops the blanks and dots at the end of a name and takes "D:\open.\loadline" for "D:\open\loadline"`
 	if err == nil || err.Error() != want {
-		t.Errorf("takenForAnother = %v; want %s", err, want)
+		t.Errorf("TakenForAnother = %v; want %s", err, want)
 	}
 }
 

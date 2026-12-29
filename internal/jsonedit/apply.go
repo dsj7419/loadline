@@ -201,10 +201,9 @@ func sameFile(a, b string) bool {
 	if errA == nil && errB == nil {
 		return placeA == placeB
 	}
-	// Stat gives no info for what it cannot look at, and that is no file's.
-	infoA, _ := os.Stat(a)
-	infoB, _ := os.Stat(b)
-	return os.SameFile(infoA, infoB)
+	entryA, errA := fsperm.Follow(a)
+	entryB, errB := fsperm.Follow(b)
+	return errA == nil && errB == nil && entryA.ID == entryB.ID
 }
 
 // folderOf returns the folder that holds the file at path. It ends in a

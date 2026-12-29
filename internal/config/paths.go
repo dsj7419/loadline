@@ -119,23 +119,12 @@ func SameConfigDir(a, b domain.ConfigDir) bool {
 	if a == b {
 		return true
 	}
-	first, err := folderID(string(a))
+	first, err := fsperm.Follow(string(a))
 	if err != nil {
 		return false
 	}
-	second, err := folderID(string(b))
-	return err == nil && first == second
-}
-
-// folderID returns the ID of the folder that path leads to. os.SameFile would
-// not do: it compares half of the number that ReFS gives a file.
-func folderID(path string) (fsperm.FileID, error) {
-	final, err := finalPath(path)
-	if err != nil {
-		return fsperm.FileID{}, err
-	}
-	entry, err := fsperm.Inspect(final)
-	return entry.ID, err
+	second, err := fsperm.Follow(string(b))
+	return err == nil && first.ID == second.ID
 }
 
 // absConfigDir returns dir as AbsDir does, or <home>/.claude when dir is empty.

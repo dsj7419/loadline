@@ -9,6 +9,8 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/token"
 )
@@ -123,5 +125,37 @@ func TestDefaultPaths_WindowsTokenIsInTheFolderThatIsChecked(t *testing.T) {
 	}
 	if note, err := os.ReadFile(beside + `\note.txt`); err != nil || string(note) != "someone's own" {
 		t.Errorf("note.txt holds %q, %v; want it untouched", note, err)
+	}
+}
+
+// hideFolder keeps the user from looking at folder until the test ends.
+func hideFolder(t *testing.T, folder string) {
+	t.Helper()
+	_ = fspermtest.Hide(t, folder)
+}
+
+// Windows drops a blank at the end of a path, so it takes the path of the folder
+// "acct " for that of "acct".
+func TestSameConfigDir_TellsAFolderWhoseNameEndsInABlankFromTheOneBesideIt(t *testing.T) {
+	top := t.TempDir()
+	beside, blank := makeFolder(t, top, "acct"), `\\?\`+filepath.Join(top, "acct ")
+	if err := os.Mkdir(blank, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(blank); err != nil {
+			t.Error(err)
+		}
+	})
+	first, second := filepath.Join(top, "first"), filepath.Join(top, "second")
+	fspermtest.Junction(t, first, blank)
+	fspermtest.Junction(t, second, blank)
+	key := func(path string) domain.ConfigDir { return config.ResolveConfigDir(path, top) }
+
+	if config.SameConfigDir(key(first), key(beside)) {
+		t.Error("SameConfigDir takes the two folders for one")
+	}
+	if !config.SameConfigDir(key(first), key(second)) {
+		t.Error("SameConfigDir takes two links to one folder for links to two")
 	}
 }
