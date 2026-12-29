@@ -228,7 +228,7 @@ jobs:
         # tests above cover the code they run, so the step reports and does
         # not decide the build. At 3x, a p95 is the worst of three runs.
         continue-on-error: true
-        run: go test -run '^$' -bench . -benchtime 3x ./internal/cli/ ./internal/tracker/ ./internal/domain/
+        run: go test -run '^$' -bench . -benchtime 3x ./internal/relay/ ./internal/tracker/ ./internal/domain/
       - name: Detach the test volumes
         # Whatever came of the tests. The runner is thrown away after the job,
         # so a volume that stays attached gets a warning and never fails it.

@@ -1,4 +1,4 @@
-package cli_test
+package relay_test
 
 import (
 	"bytes"
@@ -22,7 +22,9 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/relay"
 	"github.com/dsj7419/loadline/internal/token"
 )
 
@@ -45,19 +47,19 @@ func statusInput(t *testing.T) string {
 	})
 }
 
-func (f *fixture) tap(input string, mode cli.TapMode) (code int, stdout string) {
+func (f *fixture) tap(input string, mode relay.TapMode) (code int, stdout string) {
 	var out bytes.Buffer
-	code = cli.RunTap(f.t.Context(), strings.NewReader(input), &out, f.env(), f.paths, f.cfg, mode)
+	code = relay.RunTap(f.t.Context(), strings.NewReader(input), &out, f.env(), f.paths, f.cfg, mode)
 	return code, out.String()
 }
 
 func TestRunTap_EchoesAndForwardsTheAllowlist(t *testing.T) {
-	cli.SetTapSendTimeout(t, postWindow)
+	relay.SetTapSendTimeout(t, postWindow)
 	f := newFixture(t)
 	srv := f.serve()
 	input := statusInput(t)
 
-	code, stdout := f.tap(input, cli.TapMode{})
+	code, stdout := f.tap(input, relay.TapMode{})
 
 	if code != 0 {
 		t.Errorf("exit code = %d, want 0", code)
@@ -147,7 +149,7 @@ const echoCeiling = 5 * time.Second
 // server's answer, which comes only after a hold, so that a tap that did
 // not wait for it would return first.
 func TestRunTap_EchoesBeforeForwarding(t *testing.T) {
-	cli.SetTapSendTimeout(t, postWindow)
+	relay.SetTapSendTimeout(t, postWindow)
 	f := newFixture(t)
 	out := newEchoPipe(t)
 	srv := f.serve(func(s *ingestServer) {
@@ -157,7 +159,7 @@ func TestRunTap_EchoesBeforeForwarding(t *testing.T) {
 	input := statusInput(t)
 	start := time.Now()
 
-	code := cli.RunTap(t.Context(), strings.NewReader(input), out.writer, f.env(), f.paths, f.cfg, cli.TapMode{})
+	code := relay.RunTap(t.Context(), strings.NewReader(input), out.writer, f.env(), f.paths, f.cfg, relay.TapMode{})
 
 	if code != 0 {
 		t.Errorf("exit code = %d, want 0", code)
@@ -201,7 +203,7 @@ func (w *heldWriter) Write(p []byte) (int, error) {
 // for a while. A forward started alongside the echo has reached the server
 // by then.
 func TestRunTap_ForwardsNothingWhileTheEchoIsBlocked(t *testing.T) {
-	cli.SetTapSendTimeout(t, postWindow)
+	relay.SetTapSendTimeout(t, postWindow)
 	f := newFixture(t)
 	// The server stays outside the bubble, because its goroutines wait on
 	// the network, which no goroutine in the bubble can end. It closes each
@@ -214,7 +216,7 @@ func TestRunTap_ForwardsNothingWhileTheEchoIsBlocked(t *testing.T) {
 		out := &heldWriter{release: make(chan struct{})}
 		exit := make(chan int)
 		go func() {
-			exit <- cli.RunTap(t.Context(), strings.NewReader(input), out, f.env(), f.paths, f.cfg, cli.TapMode{})
+			exit <- relay.RunTap(t.Context(), strings.NewReader(input), out, f.env(), f.paths, f.cfg, relay.TapMode{})
 		}()
 
 		synctest.Wait()
@@ -247,7 +249,7 @@ func TestRunTap_ForwardsNothingWhileTheEchoIsBlocked(t *testing.T) {
 // its margin.
 func TestRunTap_GivesUpOnAHungServer(t *testing.T) {
 	const deadline = 400 * time.Millisecond
-	cli.SetTapSendTimeout(t, deadline)
+	relay.SetTapSendTimeout(t, deadline)
 	f := newFixture(t)
 	f.spawns.delay = 200 * time.Millisecond
 	out := newEchoPipe(t)
@@ -256,7 +258,7 @@ func TestRunTap_GivesUpOnAHungServer(t *testing.T) {
 	input := statusInput(t)
 	start := time.Now()
 
-	code := cli.RunTap(t.Context(), strings.NewReader(input), out.writer, f.env(), f.paths, f.cfg, cli.TapMode{})
+	code := relay.RunTap(t.Context(), strings.NewReader(input), out.writer, f.env(), f.paths, f.cfg, relay.TapMode{})
 
 	took := time.Since(start)
 	if least := deadline + f.spawns.delay; took < least {
@@ -288,7 +290,7 @@ func TestRunTap_GivesUpOnAHungServer(t *testing.T) {
 // The tap's post is capped at 100 ms: the status line's process lingers
 // no longer than that after its echo.
 func TestRunTap_CapsItsPostAt100ms(t *testing.T) {
-	if got := cli.TapSendTimeout(); got != 100*time.Millisecond {
+	if got := relay.TapSendTimeout(); got != 100*time.Millisecond {
 		t.Errorf("the tap's post is bounded by %v, want 100ms", got)
 	}
 }
@@ -311,7 +313,7 @@ func TestRunTap_EnsureStampRateLimitsSpawn(t *testing.T) {
 	for i, step := range steps {
 		f.clock.Advance(step.advance)
 
-		code, stdout := f.tap(statusInput(t), cli.TapMode{})
+		code, stdout := f.tap(statusInput(t), relay.TapMode{})
 
 		if code != 0 || stdout != statusInput(t) {
 			t.Errorf("step %d: tap = %d, %q; want 0 and the echo", i, code, stdout)
@@ -346,7 +348,7 @@ func TestRunTap_StampFromTheFutureIsStale(t *testing.T) {
 		t.Fatalf("set stamp time: %v", err)
 	}
 
-	f.tap(statusInput(t), cli.TapMode{})
+	f.tap(statusInput(t), relay.TapMode{})
 
 	if got := len(f.spawns.started()); got != 1 {
 		t.Errorf("%d spawns, want 1", got)
@@ -358,7 +360,7 @@ func TestRunTap_NeverSpools(t *testing.T) {
 	f.token()
 	f.serverDown()
 
-	f.tap(statusInput(t), cli.TapMode{})
+	f.tap(statusInput(t), relay.TapMode{})
 
 	if spooled := f.spooled(); len(spooled) != 0 {
 		t.Errorf("spooled %d status events, want none", len(spooled))
@@ -377,7 +379,7 @@ func TestRunTap_UnforwardableInputIsStillEchoed(t *testing.T) {
 			f := newFixture(t)
 			srv := f.serve()
 
-			code, stdout := f.tap(input, cli.TapMode{})
+			code, stdout := f.tap(input, relay.TapMode{})
 
 			if code != 0 || stdout != input {
 				t.Errorf("tap = %d with %d bytes out, want 0 and the %d byte input", code, len(stdout), len(input))
@@ -399,11 +401,11 @@ type brokenWriter struct{}
 func (brokenWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
 
 func TestRunTap_BrokenStdoutStillForwards(t *testing.T) {
-	cli.SetTapSendTimeout(t, postWindow)
+	relay.SetTapSendTimeout(t, postWindow)
 	f := newFixture(t)
 	srv := f.serve()
 
-	code := cli.RunTap(t.Context(), strings.NewReader(statusInput(t)), brokenWriter{}, f.env(), f.paths, f.cfg, cli.TapMode{})
+	code := relay.RunTap(t.Context(), strings.NewReader(statusInput(t)), brokenWriter{}, f.env(), f.paths, f.cfg, relay.TapMode{})
 
 	if code != 1 {
 		t.Errorf("exit code = %d, want 1 for an echo that failed", code)
@@ -420,8 +422,8 @@ func TestRunTap_BrokenStdoutStillForwards(t *testing.T) {
 // here, and that 1 replaced the command's own exit code under pipefail. The
 // echo and --print write to the output alike.
 func TestRunTap_ClosedStdoutPipe(t *testing.T) {
-	cli.SetTapSendTimeout(t, postWindow)
-	for name, mode := range map[string]cli.TapMode{"echo": {}, "--print": {Print: true}} {
+	relay.SetTapSendTimeout(t, postWindow)
+	for name, mode := range map[string]relay.TapMode{"echo": {}, "--print": {Print: true}} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			srv := f.serve()
@@ -435,7 +437,7 @@ func TestRunTap_ClosedStdoutPipe(t *testing.T) {
 			done := make(chan int, 1)
 
 			go func() {
-				done <- cli.RunTap(t.Context(), strings.NewReader(statusInput(t)), writer, f.env(), f.paths, f.cfg, mode)
+				done <- relay.RunTap(t.Context(), strings.NewReader(statusInput(t)), writer, f.env(), f.paths, f.cfg, mode)
 			}()
 
 			select {
@@ -454,7 +456,7 @@ func TestRunTap_ClosedStdoutPipe(t *testing.T) {
 }
 
 func TestRunTap_PrintMode(t *testing.T) {
-	cli.SetTapSendTimeout(t, postWindow)
+	relay.SetTapSendTimeout(t, postWindow)
 	tests := []struct {
 		name, input, want string
 	}{
@@ -478,7 +480,7 @@ func TestRunTap_PrintMode(t *testing.T) {
 			f := newFixture(t)
 			srv := f.serve()
 
-			code, stdout := f.tap(tt.input, cli.TapMode{Print: true})
+			code, stdout := f.tap(tt.input, relay.TapMode{Print: true})
 
 			if code != 0 || stdout != tt.want {
 				t.Errorf("tap --print = %d, %q; want 0, %q", code, stdout, tt.want)
@@ -509,15 +511,15 @@ func runCommand(stderr string, code int) string {
 }
 
 func TestRunTap_RunPipesStdinThroughTheCommand(t *testing.T) {
-	cli.SetTapSendTimeout(t, postWindow)
+	relay.SetTapSendTimeout(t, postWindow)
 	f := newFixture(t)
 	srv := f.serve()
 	command := runCommand("warned", 3)
 	input := statusInput(t)
 	var stdout, stderr bytes.Buffer
 
-	code := cli.RunTap(t.Context(), strings.NewReader(input), &stdout, f.env(), f.paths, f.cfg,
-		cli.TapMode{Run: command, Stderr: &stderr})
+	code := relay.RunTap(t.Context(), strings.NewReader(input), &stdout, f.env(), f.paths, f.cfg,
+		relay.TapMode{Run: command, Stderr: &stderr})
 
 	if code != 3 {
 		t.Errorf("exit code = %d, want the command's 3", code)
@@ -535,7 +537,7 @@ func TestRunTap_RunPipesStdinThroughTheCommand(t *testing.T) {
 
 func tapThroughCLI(t *testing.T, input string, args ...string) (code int, stdout, stderr string, srv *ingestServer) {
 	t.Helper()
-	cli.SetTapSendTimeout(t, postWindow)
+	relay.SetTapSendTimeout(t, postWindow)
 	f := newFixture(t)
 	home := t.TempDir()
 	t.Setenv("LOADLINE_HOME", home)
@@ -546,7 +548,7 @@ func tapThroughCLI(t *testing.T, input string, args ...string) (code int, stdout
 	var out, errOut bytes.Buffer
 	code = cli.Run(context.Background(), append([]string{"tap"}, args...), console.IO{
 		In: strings.NewReader(input), Out: &out, Err: &errOut,
-	}, cli.SealedPlatform)
+	}, sealedPlatform)
 	return code, out.String(), errOut.String(), srv
 }
 
@@ -654,23 +656,13 @@ func TestTap_Help(t *testing.T) {
 
 	code := cli.Run(context.Background(), []string{"tap", "--help"}, console.IO{
 		In: failingReader{t}, Out: &stdout, Err: &stderr,
-	}, cli.SealedPlatform)
+	}, sealedPlatform)
 
 	if code != 0 || !strings.Contains(stdout.String(), "--run-b64") || stderr.Len() != 0 {
 		t.Errorf("tap --help = %d, %q, %q; want 0 and the usage on stdout", code, stdout.String(), stderr.String())
 	}
 	if !strings.Contains(stdout.String(), "PowerShell 5.1") {
 		t.Errorf("tap usage %q does not explain the PowerShell 5.1 limitation of --run", stdout.String())
-	}
-}
-
-func TestRun_HelpListsHookAndTap(t *testing.T) {
-	got := run(t, "help")
-
-	for _, command := range []string{"hook", "tap"} {
-		if !strings.Contains(got.stdout, "  "+command+" ") {
-			t.Errorf("help %q does not list %s", got.stdout, command)
-		}
 	}
 }
 
@@ -726,7 +718,7 @@ func BenchmarkRunTap_Echo(b *testing.B) {
 // benchTap is a tap's world in a benchmark: a server that answers at once,
 // Loadline's directories with a token, and a status line's input.
 type benchTap struct {
-	env   cli.Env
+	env   relay.Env
 	paths config.Paths
 	cfg   config.Config
 	input []byte
@@ -745,9 +737,9 @@ func newBenchTap(b *testing.B) benchTap {
 		b.Fatalf("Ensure: %v", err)
 	}
 	cfg := config.Defaults()
-	cfg.Port = portOf(b, ts.Listener.Addr())
+	cfg.Port = hermetictest.PortOf(b, ts.Listener.Addr())
 	home := filepath.Join(dir, "home")
-	env := cli.Env{
+	env := relay.Env{
 		Getenv: func(string) string { return "" },
 		Home:   home,
 		Now:    time.Now,
@@ -770,7 +762,7 @@ func newBenchTap(b *testing.B) benchTap {
 // run runs the tap once, with out as its output.
 func (bt benchTap) run(b *testing.B, out io.Writer) {
 	b.Helper()
-	if code := cli.RunTap(b.Context(), bytes.NewReader(bt.input), out, bt.env, bt.paths, bt.cfg, cli.TapMode{}); code != 0 {
+	if code := relay.RunTap(b.Context(), bytes.NewReader(bt.input), out, bt.env, bt.paths, bt.cfg, relay.TapMode{}); code != 0 {
 		b.Fatalf("exit code = %d", code)
 	}
 }

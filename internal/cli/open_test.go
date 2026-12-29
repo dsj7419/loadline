@@ -286,7 +286,7 @@ func answerAsLoadline(t *testing.T, code string) int {
 	})
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	return portOf(t, server.Listener.Addr())
+	return hermetictest.PortOf(t, server.Listener.Addr())
 }
 
 // The login code goes into the URL the browser opens, and whatever answers on

@@ -1,4 +1,4 @@
-package cli_test
+package relay_test
 
 import (
 	"bytes"
@@ -19,6 +19,7 @@ import (
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/relay"
 )
 
 // hookInput is a PostToolUse payload whose content fields carry the canary,
@@ -44,7 +45,7 @@ func hookInput(t *testing.T, event string, responseBytes int) string {
 }
 
 func (f *fixture) hook(input io.Reader) int {
-	return cli.RunHook(f.t.Context(), input, f.env(), f.paths, f.cfg)
+	return relay.RunHook(f.t.Context(), input, f.env(), f.paths, f.cfg)
 }
 
 // hookFields are the payload fields Loadline keeps from a hook.
@@ -95,7 +96,7 @@ func assertHookAllowlisted(t *testing.T, env protocol.Envelope, event string) {
 }
 
 func TestRunHook_ForwardsTheAllowlistedFields(t *testing.T) {
-	cli.SetHookSendTimeout(t, postWindow)
+	relay.SetHookSendTimeout(t, postWindow)
 	f := newFixture(t)
 	srv := f.serve()
 
@@ -128,7 +129,7 @@ func TestRunHook_ForwardsTheAllowlistedFields(t *testing.T) {
 }
 
 func TestRunHook_LargePayloadForwardsAllowlistOnly(t *testing.T) {
-	cli.SetHookSendTimeout(t, postWindow)
+	relay.SetHookSendTimeout(t, postWindow)
 	f := newFixture(t)
 	srv := f.serve()
 	input := hookInput(t, "PostToolUse", 5<<20)
@@ -154,7 +155,7 @@ func TestRunHook_LargePayloadForwardsAllowlistOnly(t *testing.T) {
 // Fifty megabytes on stdin is far beyond any real payload. The hook must
 // still get through it, in memory that does not grow with the input.
 func TestRunHook_FiftyMegabytesOfStdinStayWithinBoundedMemory(t *testing.T) {
-	cli.SetHookSendTimeout(t, postWindow)
+	relay.SetHookSendTimeout(t, postWindow)
 	f := newFixture(t)
 	srv := f.serve()
 	input := []byte(hookInput(t, "PostToolUse", 50<<20))
@@ -187,7 +188,7 @@ func TestRunHook_FiftyMegabytesOfStdinStayWithinBoundedMemory(t *testing.T) {
 // is passed over as it is read, so a 50 MiB content field there costs no more
 // memory than a small one, and only the short target leaves the hook.
 func TestRunHook_FiftyMegabytesInToolInputStayWithinBoundedMemory(t *testing.T) {
-	cli.SetHookSendTimeout(t, postWindow)
+	relay.SetHookSendTimeout(t, postWindow)
 	f := newFixture(t)
 	srv := f.serve()
 	input := []byte(permissionInput(t, 50<<20))
@@ -222,7 +223,7 @@ func TestRunHook_FiftyMegabytesInToolInputStayWithinBoundedMemory(t *testing.T) 
 // TestRunHook_GivesUpOnAHungServer proves the bounds themselves.
 func TestRunHook_ServerDownSpoolsAndSpawnsOnSessionStart(t *testing.T) {
 	const check, send = 300 * time.Millisecond, 300 * time.Millisecond
-	cli.SetHookSendTimeout(t, send)
+	relay.SetHookSendTimeout(t, send)
 	f := newFixture(t)
 	f.healthTimeout = check
 	f.token()
@@ -279,7 +280,7 @@ func TestRunHook_OtherEventsDoNotStartTheServer(t *testing.T) {
 // whole past both bounds and their margin.
 func TestRunHook_GivesUpOnAHungServer(t *testing.T) {
 	const check, send = 300 * time.Millisecond, 300 * time.Millisecond
-	cli.SetHookSendTimeout(t, send)
+	relay.SetHookSendTimeout(t, send)
 	f := newFixture(t)
 	f.healthTimeout = check
 	f.spawns.delay = 200 * time.Millisecond
@@ -318,7 +319,7 @@ func TestRunHook_GivesUpOnAHungServer(t *testing.T) {
 // The hook's post is capped at 300 ms. Hooks run asynchronously, so the
 // cap bounds only how long the hook's process lives.
 func TestRunHook_CapsItsPostAt300ms(t *testing.T) {
-	if got := cli.HookSendTimeout(); got != 300*time.Millisecond {
+	if got := relay.HookSendTimeout(); got != 300*time.Millisecond {
 		t.Errorf("the hook's post is bounded by %v, want 300ms", got)
 	}
 }
@@ -327,7 +328,7 @@ func TestRunHook_CapsItsPostAt300ms(t *testing.T) {
 // than the hook's own 150 ms would wait, so that the check is seen to take
 // the Env's bound, which a loaded machine cannot outlast.
 func TestRunHook_SessionStartLeavesARunningServerAlone(t *testing.T) {
-	cli.SetHookSendTimeout(t, postWindow)
+	relay.SetHookSendTimeout(t, postWindow)
 	f := newFixture(t)
 	f.healthTimeout = probeWindow
 	srv := f.serve(func(s *ingestServer) { s.slowHealth = 300 * time.Millisecond })
@@ -357,7 +358,7 @@ func TestRunHook_RefusedEventIsSpooledUnderItsID(t *testing.T) {
 		{name: "no answer", opt: func(s *ingestServer) { s.hold = 2 * time.Second }, window: time.Second},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			cli.SetHookSendTimeout(t, tt.window)
+			relay.SetHookSendTimeout(t, tt.window)
 			f := newFixture(t)
 			srv := f.serve(tt.opt)
 
@@ -380,7 +381,7 @@ func TestRunHook_RefusedEventIsSpooledUnderItsID(t *testing.T) {
 // in the hook process, and drops the tool's input, a 1 MiB content field and
 // all.
 func TestRunHook_ForwardsOnlyTheShortTarget(t *testing.T) {
-	cli.SetHookSendTimeout(t, postWindow)
+	relay.SetHookSendTimeout(t, postWindow)
 	f := newFixture(t)
 	srv := f.serve()
 
@@ -547,7 +548,7 @@ func TestRunHook_InvalidJSONExitsZero(t *testing.T) {
 // event still goes, and never makes an envelope the server, or a spool,
 // would refuse.
 func TestRunHook_DropsFieldsTooLargeToForward(t *testing.T) {
-	cli.SetHookSendTimeout(t, postWindow)
+	relay.SetHookSendTimeout(t, postWindow)
 	for name, tt := range map[string]struct {
 		input   string
 		dropped []string
@@ -592,7 +593,7 @@ func TestRunHook_DropsFieldsTooLargeToForward(t *testing.T) {
 }
 
 func TestRunHook_KeepsAFieldOf4KiB(t *testing.T) {
-	cli.SetHookSendTimeout(t, postWindow)
+	relay.SetHookSendTimeout(t, postWindow)
 	f := newFixture(t)
 	srv := f.serve()
 	cwd := strings.Repeat("d", 4<<10)
@@ -642,7 +643,7 @@ func TestRunHook_UnwritableSpoolStillExitsZero(t *testing.T) {
 }
 
 func TestRunHook_PIDOnlyWhenCLAUDE_PIDIsAPositiveNumber(t *testing.T) {
-	cli.SetHookSendTimeout(t, postWindow)
+	relay.SetHookSendTimeout(t, postWindow)
 	for value, want := range map[string]int{"4242": 4242, "": 0, "0": 0, "-7": 0, "12ab": 0, "99999999999999999999": 0} {
 		t.Run("CLAUDE_PID="+value, func(t *testing.T) {
 			f := newFixture(t)
@@ -660,7 +661,7 @@ func TestRunHook_PIDOnlyWhenCLAUDE_PIDIsAPositiveNumber(t *testing.T) {
 }
 
 func TestRunHook_DefaultConfigDirIsUnderHome(t *testing.T) {
-	cli.SetHookSendTimeout(t, postWindow)
+	relay.SetHookSendTimeout(t, postWindow)
 	f := newFixture(t)
 	srv := f.serve()
 	delete(f.vars, "CLAUDE_CONFIG_DIR")
@@ -680,7 +681,7 @@ func TestRunHook_DefaultConfigDirIsUnderHome(t *testing.T) {
 // Every invocation through the command line writes nothing at all, on every
 // path: Claude Code reads a hook's output.
 func TestRunHook_NeverWritesStdout(t *testing.T) {
-	cli.SetHookSendTimeout(t, postWindow)
+	relay.SetHookSendTimeout(t, postWindow)
 	inputs := map[string]string{
 		"an event":     hookInput(t, "PostToolUse", 1<<20),
 		"invalid JSON": `{"session_id":`,
@@ -699,7 +700,7 @@ func TestRunHook_NeverWritesStdout(t *testing.T) {
 
 			code := cli.Run(context.Background(), []string{"hook", "--unexpected"}, console.IO{
 				In: strings.NewReader(input), Out: &stdout, Err: &stderr,
-			}, cli.SealedPlatform)
+			}, sealedPlatform)
 
 			if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 				t.Errorf("hook = %d with stdout %q and stderr %q, want 0 and nothing written", code, stdout.String(), stderr.String())
@@ -722,7 +723,7 @@ func TestRunHook_ExitsZeroWithoutItsDirectories(t *testing.T) {
 
 	code := cli.Run(context.Background(), []string{"hook"}, console.IO{
 		In: strings.NewReader(hookInput(t, "Stop", 0)), Out: &stdout, Err: &stderr,
-	}, cli.SealedPlatform)
+	}, sealedPlatform)
 
 	if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 		t.Errorf("hook = %d with stdout %q and stderr %q, want 0 and nothing written", code, stdout.String(), stderr.String())

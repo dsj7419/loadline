@@ -54,8 +54,8 @@ func TestRun_ACommandWithNoConfigUsesThePlatformsPort(t *testing.T) {
 		"stop":   {args: []string{"stop"}},
 		"status": {args: []string{"status"}},
 		"open":   {args: []string{"open"}, opensNothing: true},
-		"hook":   {args: []string{"hook"}, stdin: hookInput(t, "PostToolUse", 16)},
-		"tap":    {args: []string{"tap"}, stdin: statusInput(t)},
+		"hook":   {args: []string{"hook"}, stdin: `{"session_id":"s1","hook_event_name":"PostToolUse"}`},
+		"tap":    {args: []string{"tap"}, stdin: `{"session_id":"s1"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var asked atomic.Bool

@@ -9,6 +9,7 @@ import (
 	"github.com/dsj7419/loadline/internal/accountcmd"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/relay"
 )
 
 // Version is the release version. The build stamps it with
@@ -58,9 +59,9 @@ func Run(ctx context.Context, args []string, stdio console.IO, platform config.P
 	case "stop":
 		return runStopCommand(ctx, args[1:], stdio, platform)
 	case "hook":
-		return runHookCommand(ctx, stdio, platform)
+		return relay.RunHookCommand(ctx, stdio, platform)
 	case "tap":
-		return runTapCommand(ctx, args[1:], stdio, platform)
+		return relay.RunTapCommand(ctx, args[1:], stdio, platform)
 	case "install":
 		return runInstall(ctx, args[1:], stdio, platform)
 	case "uninstall":

@@ -1,4 +1,4 @@
-package cli
+package relay
 
 import (
 	"bytes"
@@ -83,11 +83,11 @@ type TapMode struct {
 
 var errTapHelp = errors.New("help requested")
 
-// runTapCommand runs the tap command for this process. Options it cannot
+// RunTapCommand runs the tap command for this process. Options it cannot
 // read, as an install by a newer version might write, must never blank the
 // status line: the tap then does what it does with none, and says on stderr
 // what was wrong once the status line has its output.
-func runTapCommand(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
+func RunTapCommand(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	mode, argsErr := parseTapArgs(args)
 	if errors.Is(argsErr, errTapHelp) {
 		return console.PrintStdout(stdio, tapUsage)

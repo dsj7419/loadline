@@ -395,6 +395,20 @@ func ClosedPort(tb testing.TB) int {
 	return port
 }
 
+// PortOf returns the port of addr, the address of a listener.
+func PortOf(tb testing.TB, addr net.Addr) int {
+	tb.Helper()
+	_, portText, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		tb.Fatalf("split address: %v", err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		tb.Fatalf("parse port: %v", err)
+	}
+	return port
+}
+
 // WriteConfig writes contents, a JSON object, to path as Loadline's config,
 // adding port, and the stand-in for claude as claudePath, wherever contents
 // names neither. Whatever else a test configures, a server or command that

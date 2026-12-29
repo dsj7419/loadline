@@ -1,4 +1,8 @@
-package cli
+// Package relay passes on what Claude Code hands a hook or the status line: a
+// hook's event to the server, and the status line's input to its output first
+// and then to the server. Neither may disturb the session that it runs in, so a
+// server that does not take what it is sent is never an error.
+package relay
 
 import (
 	"fmt"

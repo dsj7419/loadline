@@ -25,6 +25,7 @@ import (
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/forward"
+	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -114,7 +115,7 @@ func newFakeLoadline(t *testing.T, edit ...func(*fakeLoadline)) *fakeLoadline {
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-	f.port = portOf(t, listener.Addr())
+	f.port = hermetictest.PortOf(t, listener.Addr())
 	f.serve(listener)
 	return f
 }
@@ -482,7 +483,7 @@ func refuseStopWith(t *testing.T, statusLine string) int {
 			}()
 		}
 	}()
-	return portOf(t, listener.Addr())
+	return hermetictest.PortOf(t, listener.Addr())
 }
 
 // A server busy shutting down or starting may be slow to answer, so stop
@@ -506,7 +507,7 @@ func TestRunStop_GivesABusyServerTwoSecondsToAnswer(t *testing.T) {
 	})}
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
-	port := portOf(t, listener.Addr())
+	port := hermetictest.PortOf(t, listener.Addr())
 	writeConfigPort(t, home, port)
 
 	got := run(t, "stop")

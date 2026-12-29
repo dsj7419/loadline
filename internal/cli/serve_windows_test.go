@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/exetest"
+	"github.com/dsj7419/loadline/internal/hermetictest"
 )
 
 // soExclusiveAddrUse is Winsock's SO_EXCLUSIVEADDRUSE, the complement of
@@ -49,7 +50,7 @@ func listenExclusively(t *testing.T) int {
 		t.Fatalf("exclusive listen: %v", err)
 	}
 	t.Cleanup(func() { _ = l.Close() })
-	return portOf(t, l.Addr())
+	return hermetictest.PortOf(t, l.Addr())
 }
 
 func TestServe_PortReservedOrHeldExclusivelyNamesThePort(t *testing.T) {

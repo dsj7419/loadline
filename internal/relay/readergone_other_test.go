@@ -1,6 +1,6 @@
 //go:build !windows
 
-package cli
+package relay
 
 import (
 	"os"
