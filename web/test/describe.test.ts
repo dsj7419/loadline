@@ -45,14 +45,16 @@ describe('modelText', () => {
 });
 
 describe('contextLeftText', () => {
-  it.each<[number, string | null]>([
-    [138_000, '· 138k left'],
-    [999, '· 999 left'],
-    [1, '· 1 left'],
-    [0, null],
-    [-1, null],
-  ])('words %s tokens left as %s', (left, want) => {
-    expect(contextLeftText(left)).toBe(want);
+  it.each<[number, boolean, string | null]>([
+    [138_000, false, '· 138k left'],
+    [100_000, true, '· about 100k left'],
+    [999, false, '· 999 left'],
+    [1, false, '· 1 left'],
+    [0, false, null],
+    [0, true, null],
+    [-1, false, null],
+  ])('words %s tokens left, estimated: %s, as %s', (contextLeft, contextLeftEstimated, want) => {
+    expect(contextLeftText(sessionOf({ contextLeft, contextLeftEstimated }))).toBe(want);
   });
 });
 

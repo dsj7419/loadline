@@ -107,7 +107,7 @@ export function SessionRow({ session, now, contextAlertPct, onOpen, action, onAc
         )}
       </span>
       <span class="row-context">
-        <ContextBar pct={session.contextPct} left={session.contextLeft} alertPct={contextAlertPct} />
+        <ContextBar session={session} alertPct={contextAlertPct} />
       </span>
       <span class="row-cost num">{formatUSD(session.costUSD)}</span>
       <span class="row-meta">

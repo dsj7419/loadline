@@ -127,21 +127,22 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 	statusAt := func(when time.Time, dir domain.ConfigDir, id domain.SessionID, name, project string, m domain.Metrics) domain.Status {
 		return domain.Status{At: when, Dir: dir, Session: id, Name: name, ProjectDir: project, Metrics: m, Limits: domain.Limits{ObservedAt: when}}
 	}
+	// Models with a 1M window, which Claude Code compacts at 400K.
 	opus := func(effort string, contextPct float64, used int64, costUSD float64, added, removed int64, hitRatio float64) domain.Metrics {
 		return domain.Metrics{
 			Model: "Opus 5.5", ModelID: "claude-opus-5-5", Effort: effort,
-			ContextPct: contextPct, ContextSize: 200000, ContextUsed: used, CostUSD: costUSD,
+			ContextPct: contextPct, ContextSize: 1000000, ContextUsed: used, CostUSD: costUSD,
 			LinesAdded: added, LinesRemoved: removed, CacheHitRatio: hitRatio,
 		}
 	}
-	sonnet := domain.Metrics{Model: "Sonnet 5.5", ModelID: "claude-sonnet-5-5", Effort: "medium", ContextPct: 12, ContextSize: 200000, ContextUsed: 24000, CostUSD: 2.4}
+	sonnet := domain.Metrics{Model: "Sonnet 5.5", ModelID: "claude-sonnet-5-5", Effort: "medium", ContextPct: 12, ContextSize: 1000000, ContextUsed: 48000, CostUSD: 2.4}
 	requestAt := func(when time.Time, id domain.SessionID, model string, input, output, cacheRead, cacheWrite int64, costUSD float64) domain.APIRequest {
 		return domain.APIRequest{At: when, Session: id, Model: model, Input: input, Output: output, CacheRead: cacheRead, CacheWrite: cacheWrite, CostUSD: costUSD}
 	}
 
 	// Waiting on its user for 72 seconds, and on its latest permission prompt
 	// for 40 of them.
-	copper := opus("xhigh", 31, 62000, 1.75, 120, 14, 0.87)
+	copper := opus("xhigh", 31, 124000, 1.75, 120, 14, 0.87)
 	tr.Apply(hookAt(minutes(-25), dirA, needsYouID, 4101, "SessionStart"))
 	tr.Apply(statusAt(minutes(-24), dirA, needsYouID, "copper-lantern", "/home/dev/src/loadline", copper))
 	tr.Apply(hookAt(minutes(-23), dirA, needsYouID, 4101, "UserPromptSubmit"))
@@ -162,7 +163,7 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 	// out, and a five-hour window at its limit whose reset time is unknown.
 	// The calls since that window filled spend 80% of the main account's
 	// credits.
-	harbor := opus("high", 88, 176000, 3.2, 340, 52, 0.92)
+	harbor := opus("high", 88, 352000, 3.2, 340, 52, 0.92)
 	tr.Apply(hookAt(minutes(-40), dirA, workingID, 4102, "SessionStart"))
 	tr.Apply(statusAt(minutes(-39), dirA, workingID, "harbor-api", "/home/dev/src/harbor-api", harbor))
 	tr.Apply(hookAt(minutes(-3), dirA, workingID, 4102, "UserPromptSubmit"))
@@ -222,19 +223,19 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 	// A session that vanished: missing from the poll with no status line for
 	// four minutes.
 	tr.Apply(hookAt(minutes(-35), dirA, lostID, 4104, "SessionStart"))
-	tr.Apply(statusAt(minutes(-34), dirA, lostID, "scratch", "/home/dev/scratch", opus("low", 5, 10000, 0.1, 0, 0, 0)))
+	tr.Apply(statusAt(minutes(-34), dirA, lostID, "scratch", "/home/dev/scratch", opus("low", 5, 20000, 0.1, 0, 0, 0)))
 	tr.Apply(domain.Absent{At: minutes(-30), Dir: dirA, Session: lostID})
 
 	// /clear in one terminal: the cleared session gives way to its successor.
 	tr.Apply(hookAt(minutes(-20), dirA, clearedID, 4105, "SessionStart"))
-	tr.Apply(statusAt(minutes(-19), dirA, clearedID, "", "/home/dev/src/web", opus("medium", 44, 88000, 0.6, 12, 3, 0.5)))
+	tr.Apply(statusAt(minutes(-19), dirA, clearedID, "", "/home/dev/src/web", opus("medium", 44, 176000, 0.6, 12, 3, 0.5)))
 	end := hookAt(minutes(-5), dirA, clearedID, 4105, "SessionEnd")
 	end.Reason = "clear"
 	tr.Apply(end)
 	start := hookAt(minutes(-5).Add(time.Second), dirA, successorID, 4105, "SessionStart")
 	start.Source = "clear"
 	tr.Apply(start)
-	tr.Apply(statusAt(minutes(-4), dirA, successorID, "", "/home/dev/src/web", opus("medium", 3, 6000, 0, 0, 0, 0)))
+	tr.Apply(statusAt(minutes(-4), dirA, successorID, "", "/home/dev/src/web", opus("medium", 3, 12000, 0, 0, 0, 0)))
 
 	return tr
 }

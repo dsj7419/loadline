@@ -55,6 +55,11 @@ describe('SessionRow', () => {
     }
   });
 
+  it('says that the context left is an estimate, when it is', () => {
+    const { row } = renderRow({ contextPct: 75, contextLeft: 100_000, contextLeftEstimated: true });
+    expect(row.querySelector('.ctx-text')?.textContent).toBe('75% · about 100k left');
+  });
+
   it('describes the row by its model', () => {
     renderRow({ model: 'Opus 5.5', effort: 'xhigh' });
     expect(screen.getByRole('button', { description: 'Opus 5.5 · xhigh' })).toBeTruthy();

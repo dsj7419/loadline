@@ -301,6 +301,8 @@ Loadline reads four feeds, all of them interfaces that Claude Code documents:
 1. **Status line.** Each session's status line runs `loadline tap`, which hands the JSON on to your
    own command and then forwards the fields Loadline uses: model and effort, context use, cost,
    lines changed, prompt cache and the account's rate limits. It is also the session's heartbeat.
+   The share of the context used is counted as `/context` counts it: from Claude Code 2.1.336 on, of
+   the window at which it compacts the conversation, which can be smaller than the model's.
 2. **Hooks.** Session start and end, prompts, stops and failures, permission requests, questions,
    subagents and compaction, as they happen.
 3. **OpenTelemetry.** Claude Code's `claude_code.api_request` log events, for the model, tokens,

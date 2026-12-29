@@ -218,8 +218,10 @@ export type SessionView = {
   readonly model: string;
   readonly effort: string;
   readonly contextPct: number;
-  /** Tokens left in the context window; 0 when its size is unknown. */
+  /** Tokens left of the window that contextPct is of; 0 when it can't be told. */
   readonly contextLeft: Int;
+  /** contextLeft is a rounded estimate. */
+  readonly contextLeftEstimated: boolean;
   readonly costUSD: number;
   readonly cacheHitRatio: number;
   readonly linesAdded: Int;

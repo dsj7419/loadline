@@ -481,6 +481,66 @@ func TestScenario_ModelsDifferBetweenTodayAndTheWeek(t *testing.T) {
 	}
 }
 
+// The prices are the list prices of a million tokens. Haiku's go up for a
+// prompt of over 100,000 tokens; the others' prompts end where Claude Code
+// compacts.
+func TestScenario_CallsCostWhatTheirTokensDo(t *testing.T) {
+	type price struct {
+		input, output, cacheRead, cacheWrite float64
+		maxPrompt                            int64
+	}
+	prices := map[string]price{
+		"claude-opus-5-5":   {4, 20, 0.20, 5, 400_000},
+		"claude-sonnet-5-5": {2, 10, 0.10, 2.50, 400_000},
+		"claude-haiku-5-5":  {0.10, 0.50, 0.01, 0.125, 100_000},
+	}
+	_, _, calls := demo.Scenario(now)
+
+	for _, call := range calls {
+		p, ok := prices[call.Model]
+		if !ok {
+			t.Fatalf("a call to %q, which has no price here", call.Model)
+		}
+		cost := (float64(call.Input)*p.input + float64(call.Output)*p.output +
+			float64(call.CacheRead)*p.cacheRead + float64(call.CacheWrite)*p.cacheWrite) / 1e6
+		if math.Abs(cost-call.CostUSD) > 0.0001 {
+			t.Errorf("a call to %s costs $%.4f, and its tokens $%.4f", call.Model, call.CostUSD, cost)
+		}
+		if prompt := call.Input + call.CacheRead + call.CacheWrite; prompt > p.maxPrompt {
+			t.Errorf("a call to %s has a prompt of %d tokens; want at most %d", call.Model, prompt, p.maxPrompt)
+		}
+	}
+}
+
+// statusline.md: the hit ratio is the cache reads' share of all input tokens.
+func TestScenario_CallsReadFromTheCacheWhatTheirSessionShows(t *testing.T) {
+	_, events, calls := demo.Scenario(now)
+	shown := make(map[domain.SessionID]domain.Metrics)
+	for _, e := range events {
+		if st, ok := e.(domain.Status); ok {
+			shown[st.Session] = st.Metrics
+		}
+	}
+	type tokens struct{ read, input int64 }
+	sent := make(map[domain.SessionID]tokens)
+	for _, call := range calls {
+		prompt := call.Input + call.CacheRead + call.CacheWrite
+		if used := shown[call.Session].ContextUsed; prompt > used {
+			t.Errorf("a call to %s has a prompt of %d tokens, in a session whose context holds %d", call.Model, prompt, used)
+		}
+		sum := sent[call.Session]
+		sent[call.Session] = tokens{sum.read + call.CacheRead, sum.input + prompt}
+	}
+	if len(sent) != len(shown) {
+		t.Errorf("%d sessions made calls and %d show a hit ratio, want the same", len(sent), len(shown))
+	}
+	for id, sum := range sent {
+		if got, want := float64(sum.read)/float64(sum.input), shown[id].CacheHitRatio; math.Abs(got-want) > 0.001 {
+			t.Errorf("the calls of %s read %.1f%% of their prompts from the cache, and it shows %.1f%%", id, 100*got, 100*want)
+		}
+	}
+}
+
 // Claude Code names a model by its ID in model calls and by its display name
 // in the status line, and the scenario must look the same.
 func TestScenario_NamesModelsAsClaudeCodeDoes(t *testing.T) {

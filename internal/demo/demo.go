@@ -21,23 +21,25 @@ const (
 	dirWork domain.ConfigDir = home + "/.claude-work"
 	dirAPI  domain.ConfigDir = home + "/.claude-api"
 
-	contextSize = 200_000
-	projects    = home + "/projects/"
+	// A model with a 1M context window, which Claude Code compacts at 400K.
+	contextSize       = 1_000_000
+	autoCompactWindow = 400_000
+
+	projects = home + "/projects/"
 )
 
 // model is a Claude model as Claude Code names it: by ID in a model call, and
 // by display name, as well as ID, in a status line.
 type model struct {
 	id, name string
-	// tokensPerUSD is how many tokens a dollar buys, so the cheaper models
-	// show more tokens for the same spend.
-	tokensPerUSD float64
+	// The list prices of a million tokens.
+	inputUSD, outputUSD, cacheReadUSD, cacheWriteUSD float64
 }
 
 var (
-	opus   = model{id: "claude-opus-5-5", name: "Opus 5.5", tokensPerUSD: 1}
-	sonnet = model{id: "claude-sonnet-5-5", name: "Sonnet 5.5", tokensPerUSD: 5}
-	haiku  = model{id: "claude-haiku-5-5", name: "Haiku 5.5", tokensPerUSD: 15}
+	opus   = model{id: "claude-opus-5-5", name: "Opus 5.5", inputUSD: 4, outputUSD: 20, cacheReadUSD: 0.20, cacheWriteUSD: 5}
+	sonnet = model{id: "claude-sonnet-5-5", name: "Sonnet 5.5", inputUSD: 2, outputUSD: 10, cacheReadUSD: 0.10, cacheWriteUSD: 2.50}
+	haiku  = model{id: "claude-haiku-5-5", name: "Haiku 5.5", inputUSD: 0.10, outputUSD: 0.50, cacheReadUSD: 0.01, cacheWriteUSD: 0.125}
 )
 
 // AccountConfigs returns what the scenario's config says of its accounts as of
@@ -196,7 +198,7 @@ func (s *script) statusLine(x session, d time.Duration, costUSD float64, apiMS i
 			Model:         x.model.name,
 			ModelID:       x.model.id,
 			Effort:        x.effort,
-			ContextPct:    100 * float64(x.contextUsed) / contextSize,
+			ContextPct:    100 * float64(x.contextUsed) / autoCompactWindow,
 			ContextSize:   contextSize,
 			ContextUsed:   x.contextUsed,
 			CostUSD:       costUSD,
@@ -213,25 +215,32 @@ func (s *script) statusLine(x session, d time.Duration, costUSD float64, apiMS i
 	s.add(st.At, st)
 }
 
+// promptShare is how much of a call's cost its prompt makes up at most.
+const promptShare = 0.4
+
 // variation spreads the cost of a run of calls around its typical cost.
 var variation = []float64{0.85, 1.1, 0.95, 1.2, 0.9}
 
 // callsAt adds a call from x to m at each of times, of typical cost costUSD,
-// and returns what they cost together.
+// and returns what they cost together. As much of each prompt comes from the
+// cache as x shows, and none is longer than its context.
 func (s *script) callsAt(x session, m model, costUSD float64, times []time.Time) float64 {
+	read, write := x.cacheHitRatio, 0.9*(1-x.cacheHitRatio)
+	input := 1 - read - write
+	promptUSD := (input*m.inputUSD + read*m.cacheReadUSD + write*m.cacheWriteUSD) / 1e6
 	var total float64
 	for i, at := range times {
 		cost := costUSD * variation[i%len(variation)]
-		tokens := cost * m.tokensPerUSD
+		prompt := min(float64(x.contextUsed), cost*promptShare/promptUSD)
 		s.calls = append(s.calls, domain.APIRequest{
 			At:         at,
 			Session:    x.id,
 			Email:      x.email,
 			Model:      m.id,
-			Input:      int64(tokens * 3_000),
-			Output:     int64(tokens * 1_100),
-			CacheRead:  int64(tokens * 52_000),
-			CacheWrite: int64(tokens * 4_500),
+			Input:      int64(prompt * input),
+			Output:     int64((cost - prompt*promptUSD) / m.outputUSD * 1e6),
+			CacheRead:  int64(prompt * read),
+			CacheWrite: int64(prompt * write),
 			CostUSD:    cost,
 		})
 		total += cost
@@ -274,7 +283,7 @@ func (s *script) accounts() []domain.Account {
 func (s *script) copperLantern() {
 	x := session{
 		id: "6d1f0c2a-41b7-4e5d-9a83-2f7c1e0b9d41", dir: dirMain, pid: 18244, name: "copper-lantern", email: "dev@example.com",
-		model: opus, effort: "xhigh", contextUsed: 62_000, linesAdded: 148, linesRemoved: 37, cacheHitRatio: 0.94,
+		model: opus, effort: "xhigh", contextUsed: 124_000, linesAdded: 148, linesRemoved: 37, cacheHitRatio: 0.94,
 	}
 	cost := s.callsToday(x, opus, 0.62, 44*time.Minute, 2*time.Minute, 3*time.Minute)
 
@@ -294,10 +303,10 @@ func (s *script) copperLantern() {
 func (s *script) harborAPI() {
 	x := session{
 		id: "a3e94b70-0c5d-4f18-b6a2-8d0e7f3c5b12", dir: dirMain, pid: 20412, name: "harbor-api", email: "dev@example.com",
-		model: opus, effort: "high", contextUsed: 124_000, linesAdded: 512, linesRemoved: 96, cacheHitRatio: 0.91,
+		model: opus, effort: "high", contextUsed: 248_000, linesAdded: 512, linesRemoved: 96, cacheHitRatio: 0.91,
 	}
-	cost := s.callsToday(x, opus, 0.45, 109*time.Minute, time.Minute, 4*time.Minute) +
-		s.callsToday(x, haiku, 0.04, 7*time.Minute, time.Minute, time.Minute)
+	cost := s.callsToday(x, opus, 0.50, 109*time.Minute, time.Minute, 4*time.Minute) +
+		s.callsToday(x, haiku, 0.004, 7*time.Minute, time.Minute, time.Minute)
 
 	s.start(x, 112*time.Minute)
 	s.status(x, 112*time.Minute-5*time.Second, cost)
@@ -334,7 +343,7 @@ func (s *script) harborAPI() {
 func (s *script) tidewater() {
 	x := session{
 		id: "c7b2d915-6e3a-4a0f-8c47-1b9e5d2f6a83", dir: dirWork, pid: 9120, name: "tidewater", email: "dev.work@example.com",
-		model: sonnet, effort: "medium", contextUsed: 174_000, linesAdded: 233, linesRemoved: 180, cacheHitRatio: 0.88,
+		model: sonnet, effort: "medium", contextUsed: 348_000, linesAdded: 233, linesRemoved: 180, cacheHitRatio: 0.88,
 	}
 	cost := s.callsToday(x, sonnet, 0.16, 69*time.Minute, time.Minute, 5*time.Minute)
 
@@ -369,10 +378,10 @@ func (s *script) tidewater() {
 func (s *script) quietLedger() {
 	x := session{
 		id: "e0f5a8c3-9b21-4d76-a5e8-3c4b7f1d2e94", dir: dirAPI, pid: 15532, name: "quiet-ledger",
-		model: sonnet, contextUsed: 16_000, linesAdded: 12, linesRemoved: 2, cacheHitRatio: 0.97,
+		model: sonnet, contextUsed: 32_000, linesAdded: 12, linesRemoved: 2, cacheHitRatio: 0.97,
 	}
 	cost := s.callsToday(x, sonnet, 0.09, 29*time.Minute, 5*time.Minute, 4*time.Minute) +
-		s.callsToday(x, haiku, 0.02, 28*time.Minute, 20*time.Minute, 4*time.Minute)
+		s.callsToday(x, haiku, 0.003, 28*time.Minute, 20*time.Minute, 4*time.Minute)
 
 	s.start(x, 31*time.Minute)
 	s.status(x, 31*time.Minute-5*time.Second, cost)
@@ -386,14 +395,14 @@ func (s *script) quietLedger() {
 func (s *script) dependencyAudit() {
 	x := session{
 		id: "f19c3e6b-2a84-4b0d-97f5-6e8a1c3d5b27", dir: dirAPI, pid: 7311, name: "dependency-audit",
-		model: haiku, contextUsed: 22_000, linesAdded: 64, linesRemoved: 58, cacheHitRatio: 0.83,
+		model: haiku, contextUsed: 44_000, linesAdded: 64, linesRemoved: 58, cacheHitRatio: 0.83,
 	}
 	var cost float64
 	for _, days := range []int{12, 9, 6, 5, 3, 2, 1} {
-		cost += s.callsOnDay(x, haiku, 0.08, days, 2*time.Hour, 2*time.Minute, 20) +
+		cost += s.callsOnDay(x, haiku, 0.005, days, 2*time.Hour, 2*time.Minute, 20) +
 			s.callsOnDay(x, sonnet, 0.62, days, 2*time.Hour+time.Minute, 4*time.Minute, 10)
 	}
-	cost += s.callsToday(x, haiku, 0.08, 51*time.Minute, 22*time.Minute, time.Minute) +
+	cost += s.callsToday(x, haiku, 0.005, 51*time.Minute, 22*time.Minute, time.Minute) +
 		s.callsToday(x, sonnet, 0.62, 51*time.Minute, 22*time.Minute, 3*time.Minute)
 
 	startedAt := s.midnight.AddDate(0, 0, -12).Add(2 * time.Hour)
@@ -413,7 +422,7 @@ func (s *script) dependencyAudit() {
 func (s *script) releaseNotes() {
 	x := session{
 		id: "2b8e6d47-5f3c-4c19-8a70-9d4e1b6f3a58", dir: dirAPI, pid: 6204, name: "release-notes",
-		model: sonnet, contextUsed: 38_000, linesAdded: 27, linesRemoved: 4, cacheHitRatio: 0.86,
+		model: sonnet, contextUsed: 76_000, linesAdded: 27, linesRemoved: 4, cacheHitRatio: 0.86,
 	}
 	cost := s.callsToday(x, sonnet, 0.12, 118*time.Minute, 92*time.Minute, 4*time.Minute)
 

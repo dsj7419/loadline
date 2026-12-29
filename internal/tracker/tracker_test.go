@@ -1683,22 +1683,24 @@ func TestTracker_ANamedPlanHidesChangesOfTheReportedOne(t *testing.T) {
 
 func TestTracker_SessionFigures(t *testing.T) {
 	for _, tc := range []struct {
-		name       string
-		size, used int64
-		want       int64
+		name          string
+		pct           float64
+		size, used    int64
+		want          int64
+		wantEstimated bool
 	}{
-		{"room left", 200000, 50000, 150000},
-		{"over full", 200000, 250000, 0},
-		{"unknown size", 0, 10000, 0},
-		{"unknown size with a negative count", 0, -10000, 0},
+		{"room left", 25, 200000, 50000, 150000, false},
+		{"over full", 100, 200000, 250000, 0, false},
+		{"unknown size", 0, 0, 10000, 0, false},
+		{"room left in a smaller window", 75, 1000000, 300000, 100000, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, tracker.Config{})
 			st := statusLine(0, s1)
-			st.Metrics.ContextSize, st.Metrics.ContextUsed = tc.size, tc.used
+			st.Metrics.ContextPct, st.Metrics.ContextSize, st.Metrics.ContextUsed = tc.pct, tc.size, tc.used
 			h.tr.Apply(st)
-			if got := h.session(s1).ContextLeft; got != tc.want {
-				t.Errorf("context left %d, want %d", got, tc.want)
+			if got := h.session(s1); got.ContextLeft != tc.want || got.ContextLeftEstimated != tc.wantEstimated {
+				t.Errorf("context left %d, estimated %t; want %d, %t", got.ContextLeft, got.ContextLeftEstimated, tc.want, tc.wantEstimated)
 			}
 		})
 	}

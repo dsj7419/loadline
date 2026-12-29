@@ -167,13 +167,15 @@ type SessionView struct {
 	Model          string    `json:"model"`
 	Effort         string    `json:"effort"`
 	ContextPct     float64   `json:"contextPct"`
-	// ContextLeft is how many tokens the context window has left; 0 when its
-	// size is unknown.
-	ContextLeft   int64   `json:"contextLeft"`
-	CostUSD       float64 `json:"costUSD"`
-	CacheHitRatio float64 `json:"cacheHitRatio"`
-	LinesAdded    int64   `json:"linesAdded"`
-	LinesRemoved  int64   `json:"linesRemoved"`
+	// ContextLeft is how many tokens are left of the window that ContextPct is
+	// of, and ContextLeftEstimated says that it is a rounded figure (see
+	// domain.Metrics.ContextLeft). It is 0 when it can't be told.
+	ContextLeft          int64   `json:"contextLeft"`
+	ContextLeftEstimated bool    `json:"contextLeftEstimated"`
+	CostUSD              float64 `json:"costUSD"`
+	CacheHitRatio        float64 `json:"cacheHitRatio"`
+	LinesAdded           int64   `json:"linesAdded"`
+	LinesRemoved         int64   `json:"linesRemoved"`
 	// Share is the session's estimated fraction of its account's recent
 	// spend.
 	Share float64 `json:"share"`
@@ -438,10 +440,7 @@ func creditsView(e domain.CreditEstimate, days int) *CreditsView {
 
 func sessionView(e *sessionEntry, account string, share float64, models []ModelTotal) SessionView {
 	s, m := e.session, e.session.Metrics
-	var contextLeft int64
-	if m.ContextSize > 0 {
-		contextLeft = max(0, m.ContextSize-m.ContextUsed)
-	}
+	contextLeft, contextLeftEstimated := m.ContextLeft()
 	pid := s.PID
 	if s.Exited {
 		pid = 0
@@ -451,37 +450,38 @@ func sessionView(e *sessionEntry, account string, share float64, models []ModelT
 		timeline[i] = TransitionView{At: viewTime(tr.At), State: tr.State, Reason: tr.Reason}
 	}
 	return SessionView{
-		ID:             s.ID,
-		Dir:            s.Dir,
-		Account:        account,
-		Kind:           s.Kind,
-		State:          s.State,
-		WaitReason:     s.WaitReason,
-		WaitTool:       s.WaitTool,
-		WaitTarget:     s.WaitTarget,
-		WaitSince:      Timestamp(s.WaitSince),
-		Name:           s.Name,
-		Project:        s.ProjectDir,
-		PID:            pid,
-		Exited:         s.Exited,
-		StartedAt:      viewTime(s.StartedAt),
-		StateAt:        viewTime(s.StateAt),
-		LastSeenAt:     viewTime(s.LastSeenAt),
-		LastActivityAt: viewTime(s.LastActivityAt),
-		Subagents:      s.Subagents,
-		Model:          cmp.Or(m.Model, m.ModelID),
-		Effort:         m.Effort,
-		ContextPct:     m.ContextPct,
-		ContextLeft:    contextLeft,
-		CostUSD:        m.CostUSD,
-		CacheHitRatio:  m.CacheHitRatio,
-		LinesAdded:     m.LinesAdded,
-		LinesRemoved:   m.LinesRemoved,
-		Share:          share,
-		Lost:           s.Lost,
-		Replaces:       e.replaces,
-		Models:         models,
-		Timeline:       timeline,
+		ID:                   s.ID,
+		Dir:                  s.Dir,
+		Account:              account,
+		Kind:                 s.Kind,
+		State:                s.State,
+		WaitReason:           s.WaitReason,
+		WaitTool:             s.WaitTool,
+		WaitTarget:           s.WaitTarget,
+		WaitSince:            Timestamp(s.WaitSince),
+		Name:                 s.Name,
+		Project:              s.ProjectDir,
+		PID:                  pid,
+		Exited:               s.Exited,
+		StartedAt:            viewTime(s.StartedAt),
+		StateAt:              viewTime(s.StateAt),
+		LastSeenAt:           viewTime(s.LastSeenAt),
+		LastActivityAt:       viewTime(s.LastActivityAt),
+		Subagents:            s.Subagents,
+		Model:                cmp.Or(m.Model, m.ModelID),
+		Effort:               m.Effort,
+		ContextPct:           m.ContextPct,
+		ContextLeft:          contextLeft,
+		ContextLeftEstimated: contextLeftEstimated,
+		CostUSD:              m.CostUSD,
+		CacheHitRatio:        m.CacheHitRatio,
+		LinesAdded:           m.LinesAdded,
+		LinesRemoved:         m.LinesRemoved,
+		Share:                share,
+		Lost:                 s.Lost,
+		Replaces:             e.replaces,
+		Models:               models,
+		Timeline:             timeline,
 	}
 }
 

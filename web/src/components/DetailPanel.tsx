@@ -63,7 +63,7 @@ export function DetailPanel({ session, now, notice, onClose }: DetailPanelProps)
 
   const at = now.value;
   const { model, effort } = modelText(session);
-  const contextLeft = contextLeftText(session.contextLeft);
+  const contextLeft = contextLeftText(session);
   // The tool's name is the server's or an MCP server's own text, so it goes in
   // as a plain text child that Preact escapes, never as markup.
   const waitsOn = session.state === 'needs_you' ? waitingOn(session) : '';
