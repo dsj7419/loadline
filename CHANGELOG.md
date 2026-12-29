@@ -246,15 +246,18 @@ All notable changes to Loadline are recorded here. The format follows
 - On Windows, an empty data directory or a spool that other users of the computer could write to is now
   made anew when Loadline secures it, and hook events waiting in such a spool are dropped. The default
   location is not affected.
-- `loadline accounts add` and `loadline accounts remove` prepare the data directory, as `loadline
-  install` does, before they write `config.json` into it, which they do under a custom `LOADLINE_HOME`
-  and by default on macOS. A data directory or a spool that other users of the computer could write to
-  is made anew, the hook events waiting in such a spool are dropped and counted, and the command
-  refuses the cases `loadline install` refuses, rather than writing into the folder as it stood.
-- `loadline accounts add` stops, changes nothing and tells you to run `loadline install` first when the
-  installed Loadline, the one every Claude Code hook runs, is a different version than the one you run
-  the command with. What it writes to `config.json` can be more than an older version reads, which
-  would leave that version unable to load the file until `loadline install` replaces it.
+- `loadline accounts add` and `loadline accounts remove` prepare the data directory as `loadline install`
+  does before they write `config.json` into it, as they do under a custom `LOADLINE_HOME` and by default
+  on macOS: they let you back into one whose permissions keep you out, make it private, say how many
+  hook events that dropped, and refuse what `loadline install` refuses. Where `config.json` is
+  elsewhere, as by default on Windows and Linux, they leave the data directory as it is, and `loadline
+  accounts add` sends you to `loadline install` when its permissions keep you out of the installed
+  Loadline.
+- `loadline accounts add` stops, leaves your accounts and `config.json` as they are and tells you to run
+  `loadline install` first when the installed Loadline, the one every Claude Code hook runs, is a
+  different version than the one you run the command with. What it writes to `config.json` can be more
+  than an older version reads, which would leave that version unable to load the file until `loadline
+  install` replaces it.
 - On Windows, a browser given as a batch file is refused when its path holds a character that
   `cmd.exe`, which runs it, can act on, as a folder named `R&D`, `Tools(x64)` or `100%` does.
   Before, `cmd.exe` could run another program in its place, or the dashboard did not open and
