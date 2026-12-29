@@ -14,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/textdiff"
 )
 
 // accountB is the account most tests add.
@@ -191,10 +192,10 @@ func TestAddAccount_AppendsKeepingLayout(t *testing.T) {
 
 			if out != want || change != config.AccountAdded {
 				t.Errorf("AddAccount: change %d, want %d, and the difference to the file wanted is\n%s",
-					change, config.AccountAdded, jsonedit.Diff(name, []byte(want), []byte(out)))
+					change, config.AccountAdded, textdiff.Unified(name, []byte(want), []byte(out)))
 			}
 			if back := mustRemove(t, out, accountB.ConfigDir); back != before {
-				t.Errorf("RemoveAccount leaves\n%s", jsonedit.Diff(name, []byte(before), []byte(back)))
+				t.Errorf("RemoveAccount leaves\n%s", textdiff.Unified(name, []byte(before), []byte(back)))
 			}
 		})
 	}

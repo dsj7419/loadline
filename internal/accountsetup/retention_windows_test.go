@@ -9,9 +9,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 // An editor can have the account's settings open just then, and a program that
@@ -59,7 +59,7 @@ func TestApply_WaitsForSettingsThatAProgramHasOpen(t *testing.T) {
 					time.Sleep(time.Second)
 				})
 
-				if errors.Is(err, jsonedit.ErrInterrupted) != interrupted || !interrupted && err != nil {
+				if errors.Is(err, fileedit.ErrInterrupted) != interrupted || !interrupted && err != nil {
 					t.Errorf("Apply = %v; want that it was interrupted: %t", err, interrupted)
 				}
 				if interrupted && took > 300*time.Millisecond {

@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filehold"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 // ownNames are the entries Loadline makes in the data directory: the token,
@@ -57,17 +57,17 @@ func Owns(name string) bool {
 }
 
 // configCopy reports whether name is one that an edit of the config file
-// (jsonedit.Apply) gives a file beside it: a backup, or the new text before it
+// (fileedit.Apply) gives a file beside it: a backup, or the new text before it
 // is put in place.
 func configCopy(name string) bool {
-	return jsonedit.IsBackup(configFile, name) || jsonedit.IsTemporary(configFile, name)
+	return fileedit.IsBackup(configFile, name) || fileedit.IsTemporary(configFile, name)
 }
 
 // tempNames are the names of the files Loadline writes before it puts them
 // in place under their own: the token's (config), a spooled event's
 // (spool) and the installed binary's (install), each a prefix and a
 // suffix around what os.CreateTemp makes unique. The config file's are
-// jsonedit's (jsonedit.IsTemporary).
+// fileedit's (fileedit.IsTemporary).
 var tempNames = [...]struct{ prefix, suffix string }{
 	{tokenTempPrefix, ""},
 	{".put-", ".tmp"},
@@ -90,7 +90,7 @@ func Temporary(name string) bool {
 			return true
 		}
 	}
-	return jsonedit.IsTemporary(configFile, name)
+	return fileedit.IsTemporary(configFile, name)
 }
 
 // systemNames are the files Windows Explorer and the macOS Finder leave in a
@@ -363,7 +363,7 @@ func leftovers(path string, id fspath.FileID) ([]string, error) {
 		return nil, nil
 	}
 	return namesIn(filepath.Dir(path), id, func(name string) bool {
-		return Temporary(name) && !jsonedit.IsTemporary(configFile, name)
+		return Temporary(name) && !fileedit.IsTemporary(configFile, name)
 	})
 }
 
@@ -664,7 +664,7 @@ func judgeTemporary(path string) (fspath.Entry, temporaryVerdict, error) {
 		if err != nil || entry.Link || entry.Folder || entry.Names == 1 {
 			return err
 		}
-		if jsonedit.IsTemporary(configFile, filepath.Base(path)) {
+		if fileedit.IsTemporary(configFile, filepath.Base(path)) {
 			// An edit renames its file into place, and never links it.
 			return errMoreNames
 		}

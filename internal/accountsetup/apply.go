@@ -58,7 +58,7 @@ type Applied struct {
 //
 // Once ctx has ended, Apply begins no further step and returns ErrInterrupted. A
 // step that waits for another program to let go of the settings ends then, too,
-// with jsonedit.ErrInterrupted.
+// with fileedit.ErrInterrupted.
 //
 // No step of Plan notices a link that has taken the place of the account's folder
 // itself since then, but only a program of the same user can put one there. The

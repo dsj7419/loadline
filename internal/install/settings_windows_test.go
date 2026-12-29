@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/deadlinetest"
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
@@ -37,13 +37,13 @@ func TestApply_NamesTheBackupOfSettingsThatChangedMeanwhile(t *testing.T) {
 
 	want := path + ".loadline-20261121-093005.bak"
 	assertRefusal(t, "Apply", err, path+": the settings file changed after it was read (what it held before is kept in "+want+")",
-		install.ErrChangedSincePlan, jsonedit.ErrChangedSincePlan)
+		install.ErrChangedSincePlan, fileedit.ErrChangedSincePlan)
 	if backup != want {
 		t.Errorf("backup = %q, want %q", backup, want)
 	}
 }
 
-// What jsonedit.Apply says that it leaves is said of settings as well: the new
+// What fileedit.Apply says that it leaves is said of settings as well: the new
 // file with the token in it, which a virus scanner may keep open.
 func TestApply_NamesEverythingThatStaysBesideSettingsThatChanged(t *testing.T) {
 	dir := pathtest.RealTempDir(t)
@@ -81,5 +81,5 @@ func TestApply_NamesEverythingThatStaysBesideSettingsThatChanged(t *testing.T) {
 
 	assertRefusal(t, "Apply", err, path+": the settings file changed after it was read (the text that was to replace it is still in "+temp+
 		", which could not be removed; delete that file, as it may hold a secret; what it held before is kept in "+path+".loadline-20261121-093005.bak)",
-		install.ErrChangedSincePlan, jsonedit.ErrChangedSincePlan)
+		install.ErrChangedSincePlan, fileedit.ErrChangedSincePlan)
 }

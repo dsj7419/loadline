@@ -12,7 +12,7 @@ import (
 	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/install"
-	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/textdiff"
 )
 
 func revert(t *testing.T, settings []byte, exe string) ([]byte, []install.Change) {
@@ -39,7 +39,7 @@ func TestRevert_RoundTrip(t *testing.T) {
 						got, changes := revert(t, installed, revertExe)
 
 						if !bytes.Equal(got, original) {
-							t.Errorf("Revert(Plan(x), %q) != x:\n%s", revertExe, jsonedit.Diff("x", original, got))
+							t.Errorf("Revert(Plan(x), %q) != x:\n%s", revertExe, textdiff.Unified("x", original, got))
 						}
 						if !install.HasEdits(changes) {
 							t.Errorf("Revert(Plan(x), %q) reported no changes", revertExe)
@@ -59,7 +59,7 @@ func TestRevert_GoldenOutputs(t *testing.T) {
 			got, changes := revert(t, filetest.Read(t, goldenOutput(input)), goldenExe)
 
 			if !bytes.Equal(got, want) {
-				t.Errorf("Revert of %s differs from %s:\n%s", goldenOutput(input), input, jsonedit.Diff("want", want, got))
+				t.Errorf("Revert of %s differs from %s:\n%s", goldenOutput(input), input, textdiff.Unified("want", want, got))
 			}
 			for _, c := range changes {
 				if c.Action != install.ActionRemove && c.Action != install.ActionUpdate {
@@ -81,7 +81,7 @@ func TestRevert_NothingToRemove(t *testing.T) {
 				t.Errorf("changes = %+v, want none", changes)
 			}
 			if !bytes.Equal(got, original) {
-				t.Errorf("Revert changed a file with nothing of Loadline's in it:\n%s", jsonedit.Diff("x", original, got))
+				t.Errorf("Revert changed a file with nothing of Loadline's in it:\n%s", textdiff.Unified("x", original, got))
 			}
 		})
 	}
@@ -136,7 +136,7 @@ func TestRevert_LeavesForeignHooks(t *testing.T) {
 	got, changes := revert(t, settings, goldenExe)
 
 	if !bytes.Equal(got, want) {
-		t.Errorf("Revert result differs:\n%s", jsonedit.Diff("want", want, got))
+		t.Errorf("Revert result differs:\n%s", textdiff.Unified("want", want, got))
 	}
 	if len(changes) != 2 || !hasChange(changes, "hooks.Stop", install.ActionRemove) ||
 		!hasChange(changes, "hooks.SessionStart", install.ActionRemove) {

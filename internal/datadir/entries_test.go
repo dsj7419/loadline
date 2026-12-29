@@ -10,7 +10,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 )
 
-// What an edit of the config file (jsonedit.Apply) leaves beside it, and
+// What an edit of the config file (fileedit.Apply) leaves beside it, and
 // writes before it replaces it.
 const (
 	configBackup    = "config.json.loadline-20261121-093005.bak"

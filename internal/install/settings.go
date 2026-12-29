@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
@@ -17,15 +18,15 @@ var (
 
 	// ErrChangedSincePlan means the settings file no longer holds the bytes a
 	// plan was made from, so applying the plan would lose someone's edit. It
-	// is a jsonedit.ErrChangedSincePlan.
+	// is a fileedit.ErrChangedSincePlan.
 	ErrChangedSincePlan error = &settingsError{
 		text: "the settings file changed after it was read",
-		kind: jsonedit.ErrChangedSincePlan,
+		kind: fileedit.ErrChangedSincePlan,
 	}
 )
 
 // settingsError says of a settings file what kind, an error of package
-// jsonedit, says of any file.
+// jsonedit or fileedit, says of any file.
 type settingsError struct {
 	text string
 	kind error
@@ -48,19 +49,19 @@ func parseSettings(settings []byte) (*jsonedit.Document, error) {
 	return nil, fmt.Errorf("%w: %w", ErrInvalidSettings, err)
 }
 
-// Apply writes out to the settings file at path as jsonedit.Apply does, and
+// Apply writes out to the settings file at path as fileedit.Apply does, and
 // returns the path of the backup it made. If the file no longer holds
 // original, it returns ErrChangedSincePlan and writes nothing to the file. It
 // then returns the path of a backup that stays as well, and the error names
 // each file that does.
 func Apply(ctx context.Context, path string, original, out []byte, now time.Time) (string, error) {
-	backup, err := jsonedit.Apply(ctx, path, original, out, now)
-	if !errors.Is(err, jsonedit.ErrChangedSincePlan) {
+	backup, err := fileedit.Apply(ctx, path, original, out, now)
+	if !errors.Is(err, fileedit.ErrChangedSincePlan) {
 		return backup, err
 	}
 	changed := fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
-	if leftover, ok := errors.AsType[*jsonedit.LeftoverError](err); ok {
-		return backup, &jsonedit.LeftoverError{Err: changed, Left: leftover.Left}
+	if leftover, ok := errors.AsType[*fileedit.LeftoverError](err); ok {
+		return backup, &fileedit.LeftoverError{Err: changed, Left: leftover.Left}
 	}
 	return backup, changed
 }

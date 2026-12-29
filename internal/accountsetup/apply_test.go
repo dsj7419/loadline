@@ -1091,7 +1091,7 @@ func TestPackage_RemovesWithTheseCallsAlone(t *testing.T) {
 	slices.Sort(found)
 	want := []string{
 		"apply.go: fslink.RemoveName", "apply.go: os.Rename",
-		"detachLink: fslink.RemoveLink", "keepDays: jsonedit.Apply", "removeLauncher: os.Remove",
+		"detachLink: fslink.RemoveLink", "keepDays: fileedit.Apply", "removeLauncher: os.Remove",
 		"rmdir: os.Chmod", "rmdir: os.Chmod", "rmdir: syscall.Rmdir", "rmdir: syscall.Rmdir", "rmdir: syscall.Rmdir",
 		"takeBack: os.Remove", "writeNew: os.Remove",
 	}

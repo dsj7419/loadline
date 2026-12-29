@@ -15,10 +15,11 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/install"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/pathkey"
+	"github.com/dsj7419/loadline/internal/textdiff"
 )
 
 // This file holds what install and uninstall share: both plan an edit of one
@@ -158,11 +159,11 @@ func (e *settingsEdit) plan(plan planner) error {
 func planEdits(ctx context.Context, files []string, plan planner) ([]settingsEdit, error) {
 	edits := make([]settingsEdit, 0, len(files))
 	for _, path := range files {
-		original, err := jsonedit.ReadWhenFree(ctx, path)
+		original, err := fileedit.ReadWhenFree(ctx, path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			original = nil
-		case errors.Is(err, jsonedit.ErrInterrupted):
+		case errors.Is(err, fileedit.ErrInterrupted):
 			return nil, fmt.Errorf("%w, so %s", err, console.RunAgain)
 		case err != nil:
 			return nil, err
@@ -237,7 +238,7 @@ func show(out *console.Printer, e settingsEdit) {
 		return
 	}
 	showChanges(out, e.path, e.changes)
-	out.Printf("%s", jsonedit.Diff(e.path, install.MaskToken(e.original), install.MaskToken(e.out)))
+	out.Printf("%s", textdiff.Unified(e.path, install.MaskToken(e.original), install.MaskToken(e.out)))
 }
 
 // showChanges prints changes as a list under header.
@@ -292,7 +293,7 @@ func writeEdits(ctx context.Context, out *console.Printer, edits []settingsEdit,
 		}
 		backup, err := install.Apply(ctx, e.path, e.original, e.out, time.Now())
 		switch {
-		case errors.Is(err, jsonedit.ErrInterrupted):
+		case errors.Is(err, fileedit.ErrInterrupted):
 			return interrupted(err)
 		case errors.Is(err, install.ErrChangedSincePlan):
 			return fmt.Errorf("%w; nothing was written to it, so run the command again", err)

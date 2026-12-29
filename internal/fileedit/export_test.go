@@ -1,4 +1,4 @@
-package jsonedit
+package fileedit
 
 import "testing"
 

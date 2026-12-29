@@ -1,11 +1,10 @@
-// Package jsonedit changes a JSON file that a person also edits, and leaves the
-// rest of it as it was.
+// Package jsonedit changes the text of a JSON file that a person also edits, and
+// leaves the rest of it as it was.
 //
 // A Document is edited in place: formatting, line endings, a byte-order mark,
 // key order and every value an edit does not name stay as they were. Removing
 // what was added gives back the original bytes, except that an empty object or
-// array loses any space inside it. Only Apply touches the file system, so a
-// change can be shown with Diff before it is written.
+// array loses any space inside it.
 package jsonedit
 
 import (

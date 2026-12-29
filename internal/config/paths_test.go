@@ -15,8 +15,8 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/token"
 )
 
@@ -455,7 +455,7 @@ func TestEnsureToken_BesideABackupOfTheConfigFile(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := jsonedit.Apply(t.Context(), paths.ConfigFile, held, edited, time.Now()); err != nil {
+		if _, err := fileedit.Apply(t.Context(), paths.ConfigFile, held, edited, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}

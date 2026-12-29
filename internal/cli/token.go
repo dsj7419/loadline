@@ -11,8 +11,8 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/install"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/rootcause"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
@@ -218,7 +218,7 @@ func (r rotation) swap(ctx context.Context) (results []fileResult, oldTok, newTo
 // swapOneFile puts newTok into one settings file in place of oldTok, with a
 // backup, and reports what it did.
 func swapOneFile(ctx context.Context, file string, oldTok, newTok []byte) fileResult {
-	original, readErr := jsonedit.ReadWhenFree(ctx, file)
+	original, readErr := fileedit.ReadWhenFree(ctx, file)
 	switch {
 	case errors.Is(readErr, fs.ErrNotExist):
 		original = emptySettings
@@ -245,7 +245,7 @@ func swapOneFile(ctx context.Context, file string, oldTok, newTok []byte) fileRe
 // contents, so the token value is not printed.
 func writeFailureReason(err error) string {
 	reason := rootcause.Of(err).Error()
-	if leftover, ok := errors.AsType[*jsonedit.LeftoverError](err); ok {
+	if leftover, ok := errors.AsType[*fileedit.LeftoverError](err); ok {
 		reason += " (" + leftover.Left + ")"
 	}
 	return reason

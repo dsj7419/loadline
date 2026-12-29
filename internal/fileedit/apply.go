@@ -1,4 +1,6 @@
-package jsonedit
+// Package fileedit replaces a file that somebody else may be reading or changing,
+// and keeps a copy of the one it replaced.
+package fileedit
 
 import (
 	"bytes"

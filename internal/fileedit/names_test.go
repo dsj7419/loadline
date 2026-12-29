@@ -1,4 +1,4 @@
-package jsonedit_test
+package fileedit_test
 
 import (
 	"os"
@@ -9,8 +9,8 @@ import (
 	"time"
 	_ "time/tzdata" // New York's time zone, which not every computer has.
 
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
 func TestIsBackupAndTemporary(t *testing.T) {
@@ -82,10 +82,10 @@ func TestIsBackupAndTemporary(t *testing.T) {
 		},
 	} {
 		for _, name := range names {
-			if got, want := jsonedit.IsBackup(base, name), kind == "backup"; got != want {
+			if got, want := fileedit.IsBackup(base, name), kind == "backup"; got != want {
 				t.Errorf("IsBackup(%q, %q) = %t, want %t", base, name, got, want)
 			}
-			if got, want := jsonedit.IsTemporary(base, name), kind == "temporary"; got != want {
+			if got, want := fileedit.IsTemporary(base, name), kind == "temporary"; got != want {
 				t.Errorf("IsTemporary(%q, %q) = %t, want %t", base, name, got, want)
 			}
 		}
@@ -106,12 +106,12 @@ func TestIsBackup_ReadsAStampInAnyTimeZone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
 	filetest.Write(t, path, []byte("0"))
 
-	backup, err := jsonedit.Apply(t.Context(), path, []byte("0"), []byte("1"), time.Date(2026, 11, 21, 4, 30, 5, 0, newYork))
+	backup, err := fileedit.Apply(t.Context(), path, []byte("0"), []byte("1"), time.Date(2026, 11, 21, 4, 30, 5, 0, newYork))
 
 	if want := path + ".loadline-20261121-043005.bak"; err != nil || backup != want {
 		t.Errorf("Apply = %q, %v; want the backup %q", backup, err, want)
 	}
-	if skipped := "config.json.loadline-20260308-023000.bak"; !jsonedit.IsBackup("config.json", skipped) {
+	if skipped := "config.json.loadline-20260308-023000.bak"; !fileedit.IsBackup("config.json", skipped) {
 		t.Errorf("IsBackup(%q) = false in New York, want true", skipped)
 	}
 }
@@ -125,23 +125,23 @@ func TestApply_NamesItsFilesAsTheParserReadsThem(t *testing.T) {
 			path := filepath.Join(dir, base)
 			filetest.Write(t, path, []byte("0"))
 			var while []string
-			jsonedit.SetBeforeRecheck(t, func() { while = filetest.Names(t, dir) })
+			fileedit.SetBeforeRecheck(t, func() { while = filetest.Names(t, dir) })
 
 			for i, content := range []string{"1", "2", "3"} {
-				backup, err := jsonedit.Apply(t.Context(), path, filetest.Read(t, path), []byte(content), applyTime)
+				backup, err := fileedit.Apply(t.Context(), path, filetest.Read(t, path), []byte(content), applyTime)
 				if err != nil {
 					t.Fatal(err)
 				}
 
-				if name := filepath.Base(backup); !jsonedit.IsBackup(base, name) {
+				if name := filepath.Base(backup); !fileedit.IsBackup(base, name) {
 					t.Errorf("IsBackup(%q, %q) = false for the backup Apply made", base, name)
 				}
 				temporary, backups := 0, 0
 				for _, name := range while {
 					switch {
-					case jsonedit.IsTemporary(base, name):
+					case fileedit.IsTemporary(base, name):
 						temporary++
-					case jsonedit.IsBackup(base, name):
+					case fileedit.IsBackup(base, name):
 						backups++
 					case name != base:
 						t.Errorf("while Apply wrote, the folder held %q, which neither IsBackup nor IsTemporary takes", name)
@@ -150,7 +150,7 @@ func TestApply_NamesItsFilesAsTheParserReadsThem(t *testing.T) {
 				if temporary != 1 || backups != i+1 {
 					t.Errorf("while Apply wrote, %q held %d temporary files and %d backups, want 1 and %d", while, temporary, backups, i+1)
 				}
-				if left := filetest.Names(t, dir); slices.ContainsFunc(left, func(name string) bool { return jsonedit.IsTemporary(base, name) }) {
+				if left := filetest.Names(t, dir); slices.ContainsFunc(left, func(name string) bool { return fileedit.IsTemporary(base, name) }) {
 					t.Errorf("Apply left a temporary file: %q", left)
 				}
 			}
@@ -182,7 +182,7 @@ func TestApply_KeepsAFileNamedMuchLikeALeftover(t *testing.T) {
 		}
 	}
 
-	if _, err := jsonedit.Apply(t.Context(), path, []byte("{}"), []byte(`{"model":"sonnet"}`), applyTime); err != nil {
+	if _, err := fileedit.Apply(t.Context(), path, []byte("{}"), []byte(`{"model":"sonnet"}`), applyTime); err != nil {
 		t.Fatal(err)
 	}
 
