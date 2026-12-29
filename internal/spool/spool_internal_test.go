@@ -1,4 +1,4 @@
-package forward
+package spool
 
 import (
 	"encoding/json"
@@ -16,7 +16,7 @@ import (
 // that runs while the put is still writing finds no event to deliver, and
 // nothing to set aside.
 func TestSpool_ADrainDuringAPutSeesNoEventYet(t *testing.T) {
-	s := Spool{Dir: filepath.Join(t.TempDir(), "spool")}
+	s := Queue{Dir: filepath.Join(t.TempDir(), "spool")}
 	env := protocol.Envelope{
 		V: protocol.SchemaVersion, ID: "00000000000000a1", Kind: protocol.KindHook,
 		At: time.Date(2026, time.November, 21, 18, 0, 0, 0, time.UTC), ConfigDir: t.TempDir(),
@@ -69,7 +69,7 @@ func TestSpool_ADrainDuringAPutSeesNoEventYet(t *testing.T) {
 // the preparation of the data directory, which the server runs while hooks
 // put, must know it for one.
 func TestSpool_PutsWriteFirstToAFileTheDataDirectoryLeavesToItsWriter(t *testing.T) {
-	s := Spool{Dir: filepath.Join(t.TempDir(), "spool")}
+	s := Queue{Dir: filepath.Join(t.TempDir(), "spool")}
 	env := protocol.Envelope{
 		V: protocol.SchemaVersion, ID: "00000000000000a2", Kind: protocol.KindHook,
 		At: time.Date(2026, time.November, 22, 9, 0, 0, 0, time.UTC), ConfigDir: t.TempDir(),

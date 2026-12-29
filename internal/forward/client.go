@@ -1,7 +1,6 @@
 // Package forward carries envelopes from loadline hook and loadline tap to
-// the server on the loopback interface, and keeps the hook events the server
-// could not take in a spool until it can. Its client also calls the server's
-// API for the commands that report on it or open its dashboard.
+// the server on the loopback interface. Its client also calls the server's API
+// for the commands that report on it or open its dashboard.
 package forward
 
 import (

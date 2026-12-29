@@ -24,10 +24,10 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/logfile"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/spool"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
@@ -296,7 +296,7 @@ func TestInstance_NamesEveryWorkerItLeavesBehindAndNoneDoesHarmLater(t *testing.
 			V: protocol.SchemaVersion, ID: "0000000000000001", Kind: protocol.KindHook, At: restartT0,
 			ConfigDir: string(r.account), Payload: json.RawMessage(`{"hook_event_name":"Stop"}`),
 		}
-		if err := (forward.Spool{Dir: r.paths.SpoolDir}).Put(event); err != nil {
+		if err := (spool.Queue{Dir: r.paths.SpoolDir}).Put(event); err != nil {
 			t.Fatal(err)
 		}
 		clock.hang.Store(true)
@@ -343,7 +343,7 @@ func TestDrain_LateBesideTheNextServersDrain(t *testing.T) {
 	const events = 20
 	dir := t.TempDir()
 	spoolDir := filepath.Join(dir, "spool")
-	queue := forward.Spool{Dir: spoolDir}
+	queue := spool.Queue{Dir: spoolDir}
 	for i := range events {
 		env := protocol.Envelope{
 			V: protocol.SchemaVersion, ID: fmt.Sprintf("%016x", i+1), Kind: protocol.KindHook, At: idleT0.Add(time.Duration(i) * time.Second),

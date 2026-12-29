@@ -10,6 +10,7 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/spool"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -65,7 +66,7 @@ func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg
 		_ = env.Spawn(env.Exe, "serve")
 	}
 
-	queue := forward.Spool{Dir: paths.SpoolDir, MaxFiles: forward.DefaultMaxFiles}
+	queue := spool.Queue{Dir: paths.SpoolDir, MaxFiles: spool.DefaultMaxFiles}
 	// A spooled copy carries no target: it goes to disk, and the target never
 	// does, so a spooled prompt shows its tool and no target. The copy is made
 	// only when there is something to spool, never on the send that succeeds.

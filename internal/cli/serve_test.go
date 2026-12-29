@@ -42,6 +42,7 @@ import (
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/relay"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/spool"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -488,7 +489,7 @@ func (f *serveFixture) statusLineOf(dir domain.ConfigDir, folder, session string
 
 func (f *serveFixture) spool(env protocol.Envelope) {
 	f.t.Helper()
-	if err := (forward.Spool{Dir: f.paths.SpoolDir}).Put(env); err != nil {
+	if err := (spool.Queue{Dir: f.paths.SpoolDir}).Put(env); err != nil {
 		f.t.Fatalf("spool: %v", err)
 	}
 }

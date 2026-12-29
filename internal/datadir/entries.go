@@ -63,7 +63,7 @@ func configCopy(name string) bool {
 
 // tempNames are the names of the files Loadline writes before it puts them
 // in place under their own: the token's (config), a spooled event's
-// (forward) and the installed binary's (install), each a prefix and a
+// (spool) and the installed binary's (install), each a prefix and a
 // suffix around what os.CreateTemp makes unique. The config file's are
 // jsonedit's (jsonedit.IsTemporary).
 var tempNames = [...]struct{ prefix, suffix string }{
@@ -625,7 +625,7 @@ func takeOverAdvice(path string) string {
 }
 
 // eventName is the name a spooled event has: when it happened, in
-// nanoseconds, and 8 random hexadecimal digits (forward).
+// nanoseconds, and 8 random hexadecimal digits (spool).
 var eventName = regexp.MustCompile(`^[0-9]+-[0-9a-f]{8}\.json$`)
 
 // removal says how path, one of Loadline's own files in dir, the data

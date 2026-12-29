@@ -1,4 +1,4 @@
-package forward_test
+package spool_test
 
 import (
 	"os"
@@ -6,21 +6,21 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/spool"
 )
 
 // A spool directory that is a reparse point — a junction or a symbolic link —
 // is refused by both Put and Drain, so that neither writes, reads nor removes
-// through a link whatever opened the spool. This is the forward package's own
+// through a link whatever opened the spool. This is the spool package's own
 // line of defense, below the one datadir.Make makes when it secures the data
 // directory.
 func TestSpool_RefusesADirectoryThatIsAReparsePoint(t *testing.T) {
 	target := t.TempDir()
 	link := filepath.Join(t.TempDir(), "spool")
 	fspermtest.Junction(t, link, target)
-	queue := forward.Spool{Dir: link}
+	queue := spool.Queue{Dir: link}
 
 	t.Run("Put", func(t *testing.T) {
 		err := queue.Put(envelopeAt(1, t0))

@@ -23,8 +23,8 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/spool"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -147,7 +147,7 @@ func (c noClaude) Run(context.Context, domain.ConfigDir, ...string) ([]byte, err
 func TestDrain_ShutdownLeavesTheRestSpooled(t *testing.T) {
 	dir := t.TempDir()
 	paths := config.Paths{DataDir: dir, SpoolDir: filepath.Join(dir, "spool")}
-	queue := forward.Spool{Dir: paths.SpoolDir}
+	queue := spool.Queue{Dir: paths.SpoolDir}
 	for i := range 3 {
 		env := protocol.Envelope{
 			V: protocol.SchemaVersion, ID: fmt.Sprintf("%016x", i+1), Kind: protocol.KindHook, At: idleT0,

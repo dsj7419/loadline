@@ -2,7 +2,6 @@ package forward_test
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -27,16 +26,16 @@ var (
 	configDir = filepath.Join(os.TempDir(), "loadline-forward-test", ".claude")
 )
 
-// envelopeAt returns a valid hook envelope for session s<i>, stamped at.
-func envelopeAt(i int, at time.Time) protocol.Envelope {
+// hookEnvelope returns a valid hook envelope.
+func hookEnvelope() protocol.Envelope {
 	return protocol.Envelope{
 		V:         protocol.SchemaVersion,
-		ID:        fmt.Sprintf("%016x", i),
+		ID:        "0000000000000001",
 		Kind:      protocol.KindHook,
-		At:        at,
+		At:        t0,
 		ConfigDir: configDir,
 		PID:       4242,
-		Payload:   json.RawMessage(fmt.Sprintf(`{"session_id":"s%d","hook_event_name":"Stop"}`, i)),
+		Payload:   json.RawMessage(`{"session_id":"s1","hook_event_name":"Stop"}`),
 	}
 }
 

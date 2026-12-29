@@ -48,8 +48,11 @@ var mayReachUsage = map[string]bool{
 	// holds usage. The diagnostics tell when some last came in. It drops them:
 	// only whether the server refused the token counts.
 	module + "internal/serverctl": true,
-	module + "internal/store":     true,
-	module + "internal/tracker":   true,
+	// An envelope, which it writes to disk and reads back, can hold a status line
+	// with the use of the limits. Only hooks leave one there, and theirs hold none.
+	module + "internal/spool":   true,
+	module + "internal/store":   true,
+	module + "internal/tracker": true,
 }
 
 // build is a system and a processor, by their GOOS and GOARCH, with cgo or

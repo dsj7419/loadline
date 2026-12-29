@@ -1,4 +1,4 @@
-package forward_test
+package spool_test
 
 import (
 	"encoding/json"
@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/forward"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/spool"
 )
 
 // FuzzSpool_DrainTakesOrSetsAsideAnyFile drains a spool file that holds
@@ -33,7 +33,7 @@ func FuzzSpool_DrainTakesOrSetsAsideAnyFile(f *testing.F) {
 	} {
 		f.Add(seed)
 	}
-	queue := forward.Spool{Dir: filepath.Join(f.TempDir(), "spool")}
+	queue := spool.Queue{Dir: filepath.Join(f.TempDir(), "spool")}
 	bad := filepath.Join(queue.Dir, "bad")
 	const name = "1795284000000000000-0000000a.json"
 
