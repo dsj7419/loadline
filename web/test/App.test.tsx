@@ -311,7 +311,7 @@ describe('App', () => {
     );
 
     const items = within(screen.getByRole('region', { name: /alerts/i })).getAllByRole('listitem');
-    expect(items.map((item) => item.querySelector('.alert-kind')?.textContent)).toEqual(['On credits', 'Credits low']);
+    expect(items.map((item) => item.querySelector('.alert-kind')?.textContent)).toEqual(['On credits', 'Nearly spent']);
   });
 
   // A runs_out alert either forecasts a limit or says one has been reached,

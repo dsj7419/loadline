@@ -3,9 +3,9 @@ import { useId } from 'preact/hooks';
 import type { AccountView, CreditSource, CreditsView, ValuePerPctView, WindowView } from '../api/types';
 import {
   billedPerToken,
+  creditsOf,
   fixedAlertPct,
   isCurrent,
-  mayHaveCredits,
   paceInWords,
   paceTone,
   planOf,
@@ -28,13 +28,14 @@ type AccountCardProps = {
 
 /**
  * One account: who it is, and either its rate-limit windows or, for an
- * account billed per token, its spend, then, for a subscription, its usage
- * credits when it has any. The windows count down against the page's clock
+ * account billed per token, its spend, then its usage credits or its spend
+ * limit when it has any. The windows count down against the page's clock
  * and drop out as soon as they reset.
  */
 export function AccountCard({ account, now, range, weeklyAlertPct }: AccountCardProps) {
   const titleId = useId();
   const plan = planOf(account);
+  const credits = creditsOf(account);
   return (
     <article class="panel account" aria-labelledby={titleId}>
       <header class="account-head">
@@ -50,9 +51,7 @@ export function AccountCard({ account, now, range, weeklyAlertPct }: AccountCard
       ) : (
         <Windows account={account} ownerId={titleId} now={now.value} weeklyAlertPct={weeklyAlertPct} />
       )}
-      {mayHaveCredits(account) && account.credits !== null && (
-        <Credits credits={account.credits} now={now.value} />
-      )}
+      {credits !== null && <Credits credits={credits} now={now.value} />}
       {account.valuePerPct !== null && <ValuePerPct value={account.valuePerPct} now={now.value} />}
       <div class="account-foot">
         <ModelSplit
@@ -159,8 +158,8 @@ const noFigures: Readonly<Record<CreditSource, string | null>> = {
   unrecognised: 'This page does not know where the figures for these credits come from, so it leaves them out.',
 };
 
-// A subscription's usage credits: what they come to, unless there is nothing
-// to take figures from, and whether the account is on them.
+// A subscription's usage credits, or a spend limit: what they come to, unless
+// there is nothing to take figures from, and whether the account is on credits.
 function Credits({ credits, now }: CreditsProps) {
   const why = noFigures[credits.source];
   return (
@@ -190,7 +189,7 @@ function CreditFigures({ credits }: { readonly credits: CreditsView }) {
       class="credits-figures"
       title={estimate ? `Estimated from the last ${days} of usage` : 'As the spend limit reports them'}
     >
-      Credits {estimate ? '≈ ' : ''}
+      {estimate ? 'Credits ≈ ' : 'Spend limit '}
       <Amount usd={credits.spentUSD} /> of <Amount usd={credits.balanceUSD} /> used ·{' '}
       <Amount usd={credits.remainingUSD} /> left
     </p>

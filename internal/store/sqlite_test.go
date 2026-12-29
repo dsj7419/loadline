@@ -335,6 +335,44 @@ func TestSQLite_UsageMinuteUpsertAccumulates(t *testing.T) {
 	}
 }
 
+// A check adds what it used but no request, and a minute is a sign of credits
+// as soon as one of its calls is, in whatever order they came.
+func TestSQLite_UsageMinuteKeepsWhetherACallIsASignOfCredits(t *testing.T) {
+	call := domain.APIRequest{At: at(5), Session: s1, Model: opus, Input: 1, CostUSD: 0.5}
+	check, failed := call, call
+	check.Check, failed.Failed = true, true
+	for name, tc := range map[string]struct {
+		calls        []domain.APIRequest
+		wantRequests int
+		wantNoSign   bool
+	}{
+		"a call":                {[]domain.APIRequest{call}, 1, false},
+		"a check":               {[]domain.APIRequest{check}, 0, true},
+		"a reply that failed":   {[]domain.APIRequest{failed}, 1, true},
+		"a check, then a call":  {[]domain.APIRequest{check, call}, 1, false},
+		"a call, then a check":  {[]domain.APIRequest{call, check}, 1, false},
+		"a check and a failure": {[]domain.APIRequest{check, failed}, 1, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			for _, c := range tc.calls {
+				must(t, s.AddUsage(t.Context(), dirA, c))
+			}
+
+			got := load(t, s, at(-60)).Usage
+
+			n := len(tc.calls)
+			want := []tracker.UsageRow{{
+				Minute: at(0), BeganAt: at(5), Dir: dirA, Session: s1, Model: opus,
+				Input: int64(n), CostUSD: 0.5 * float64(n), Requests: tc.wantRequests, NoCreditSign: tc.wantNoSign,
+			}}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("usage\n got %+v\nwant %+v", got, want)
+			}
+		})
+	}
+}
+
 // A minute's usage keeps the earliest start of its calls, whatever order they
 // ended in, and a duration that cannot be one dates its call by its end.
 func TestSQLite_UsageMinuteKeepsItsEarliestStart(t *testing.T) {

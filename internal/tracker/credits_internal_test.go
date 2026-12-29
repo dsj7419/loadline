@@ -12,10 +12,13 @@ import (
 // limitReset is when the weekly window of atWeeklyLimit resets.
 var limitReset = time.Date(2026, 11, 26, 18, 0, 0, 0, time.UTC)
 
+// subscribed is an account that may have usage credits.
+var subscribed = domain.Account{Auth: domain.AuthSubscription}
+
 // atWeeklyLimit is an account whose weekly window reached its limit at since,
 // having been one point short of it a minute before.
 func atWeeklyLimit(since time.Time) *accountEntry {
-	return &accountEntry{samples: domain.WindowSamples{SevenDay: []domain.Sample{
+	return &accountEntry{account: subscribed, samples: domain.WindowSamples{SevenDay: []domain.Sample{
 		{At: since.Add(-time.Minute), UsedPct: 99, ResetsAt: limitReset},
 		{At: since, UsedPct: 100, ResetsAt: limitReset},
 	}}}
@@ -24,9 +27,9 @@ func atWeeklyLimit(since time.Time) *accountEntry {
 func TestCreditEstimate_OnCreditsWithNothingRecordedStillShows(t *testing.T) {
 	since := time.Date(2026, 11, 21, 18, 0, 0, 0, time.UTC)
 	entry := atWeeklyLimit(since)
-	entry.credits.recordCall(since.Add(-30*time.Second), 1)
-	entry.credits.recordCall(since.Add(5*time.Minute), 2.5)
-	entry.credits.recordCall(since.Add(8*time.Minute), 4)
+	entry.credits.recordCall(domain.CreditCall{BeganAt: since.Add(-30 * time.Second), CostUSD: 1})
+	entry.credits.recordCall(domain.CreditCall{BeganAt: since.Add(5 * time.Minute), CostUSD: 2.5})
+	entry.credits.recordCall(domain.CreditCall{BeganAt: since.Add(8 * time.Minute), CostUSD: 4})
 
 	got, show := entry.creditEstimate(nil, since.Add(10*time.Minute))
 
@@ -38,7 +41,7 @@ func TestCreditEstimate_OnCreditsWithNothingRecordedStillShows(t *testing.T) {
 
 func TestCreditEstimate_NothingRecordedAndNotOnCreditsShowsNothing(t *testing.T) {
 	since := time.Date(2026, 11, 21, 18, 0, 0, 0, time.UTC)
-	belowLimit := &accountEntry{samples: domain.WindowSamples{SevenDay: []domain.Sample{
+	belowLimit := &accountEntry{account: subscribed, samples: domain.WindowSamples{SevenDay: []domain.Sample{
 		{At: since, UsedPct: 99, ResetsAt: limitReset},
 	}}}
 	for name, tc := range map[string]struct {
@@ -50,7 +53,7 @@ func TestCreditEstimate_NothingRecordedAndNotOnCreditsShowsNothing(t *testing.T)
 		"on credits until the window's reset": {atWeeklyLimit(since), since.Add(time.Minute), limitReset},
 	} {
 		t.Run(name, func(t *testing.T) {
-			tc.entry.credits.recordCall(tc.called, 2.5)
+			tc.entry.credits.recordCall(domain.CreditCall{BeganAt: tc.called, CostUSD: 2.5})
 
 			if got, show := tc.entry.creditEstimate(nil, tc.now); show || got.Active {
 				t.Errorf("creditEstimate() = %+v, shown %v; want it off credits and not shown", got, show)
@@ -86,7 +89,7 @@ func TestAccountCredits_OnePassAgreesWithLookingThroughEverySpan(t *testing.T) {
 		var recorded []domain.CreditCall
 		for range rng.IntN(40) {
 			call := domain.CreditCall{BeganAt: at(rng.IntN(end)), CostUSD: float64(rng.IntN(4))}
-			credits.recordCall(call.BeganAt, call.CostUSD)
+			credits.recordCall(call)
 			recorded = append(recorded, call)
 		}
 		slices.SortStableFunc(recorded, byTime)

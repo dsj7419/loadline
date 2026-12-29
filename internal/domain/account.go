@@ -94,6 +94,28 @@ type APIRequest struct {
 	// DurationMS is how long the call took, zero when unknown, so the call
 	// began DurationMS before At.
 	DurationMS int64
+
+	// Check marks a request that Claude Code made by itself as it started, to
+	// look at the account's quota, a model or an API key. What it used counts,
+	// but it is no request of the user's.
+	Check bool
+	// Failed marks a call whose reply broke off.
+	Failed bool
+}
+
+// Requests returns how many requests of the user's r counts as.
+func (r APIRequest) Requests() int {
+	if r.Check {
+		return 0
+	}
+	return 1
+}
+
+// SignOfCredits reports whether r, made at a plan limit, shows its account to
+// be on usage credits. A check may be answered without them, and a reply that
+// broke off proves nothing.
+func (r APIRequest) SignOfCredits() bool {
+	return !r.Check && !r.Failed
 }
 
 // StartOf returns when the calls that took durationMS in all, and ended at

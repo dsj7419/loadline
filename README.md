@@ -474,12 +474,19 @@ Add an entry each time you buy credits; `addedAt` is an RFC 3339 time with its o
 card shows the estimate, marked with ≈ (`Credits ≈ $6.40 of $20 used · $13.60 left`). Its ON CREDITS
 badge shows whenever a subscription account at a limit goes on making calls, even with no credits
 recorded; the estimate needs recorded credits. Loadline alerts when an account starts using credits
-and when it has spent 80% of them. When a status line reports a spend limit, its own figures replace
-the estimate until an hour passes without one. Only subscription accounts show credits. The
-estimate counts the spend of the last 30 days, or of the last `retentionDays` when that is shorter,
-so a restart leaves it as it was, but for calls that began on either side of the moment a limit was
-reached or reset and ended in the same minute: the history keeps those as one. The credits row's
-tooltip says how many days it covers.
+and when it has spent 80% of them. The checks that Claude Code makes by itself as it starts, and
+replies that broke off, are no sign that an account is on credits, though their cost counts. Fast
+mode draws on usage credits even while the plan has room, and Loadline does not count that.
+
+The estimate counts the spend of the last 30 days, or of the last `retentionDays` when that is
+shorter, so a restart leaves it as it was, but for calls that began on either side of the moment a
+limit was reached or reset and ended in the same minute: the history keeps those as one. The credits
+row's tooltip says how many days it covers.
+
+Only subscription accounts have usage credits. A spend limit, which the status line reports behind a
+Claude apps gateway, is shown once its dollars are reported, however the account signs in, with an
+alert at 80% and its own figures: `Spend limit $12.50 of $50 used · $37.50 left`. It takes the place
+of an estimate, until the limit resets or an hour passes without a report.
 
 ## Troubleshooting
 

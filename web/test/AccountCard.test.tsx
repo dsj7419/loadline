@@ -257,11 +257,12 @@ describe('AccountCard', () => {
     expect(seenText(screen.getByRole('article', { name: 'Main' }))).not.toMatch(/runs out/);
   });
 
-  it('shows reported credits as they are, without the estimate mark', () => {
-    const reported = { ...onCredits, spentUSD: 314.12, balanceUSD: 500, remainingUSD: 185.88, source: 'reported' };
-    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits: reported })} now={signal(now)} />);
+  it.each(['subscription', 'api_key', 'third_party', 'unknown'])('shows the spend limit that is reported for an account that signs in with %s', (auth) => {
+    const reported = { ...onCredits, active: false, onCreditsSince: null, spentUSD: 314.12, balanceUSD: 500, remainingUSD: 185.88, source: 'reported' };
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ auth, credits: reported })} now={signal(now)} />);
 
-    expect(screen.getByText(wholeText('Credits $314.12 of $500 used · $185.88 left'))).toBeTruthy();
+    expect(screen.getByText(wholeText('Spend limit $314.12 of $500 used · $185.88 left'))).toBeTruthy();
+    expect(screen.queryByText('On credits')).toBeNull();
   });
 
   // What the server sends for an account on credits that has none recorded.
@@ -290,7 +291,7 @@ describe('AccountCard', () => {
   it('shows the figures as before for estimated and reported credits', () => {
     for (const [source, figures] of [
       ['estimate', 'Credits ≈ $6.40 of $20 used · $13.60 left'],
-      ['reported', 'Credits $6.40 of $20 used · $13.60 left'],
+      ['reported', 'Spend limit $6.40 of $20 used · $13.60 left'],
     ] as const) {
       const credits = { ...onCredits, source };
       const { unmount } = render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits })} now={signal(now)} />);
@@ -369,7 +370,7 @@ describe('AccountCard', () => {
     const reported = { ...onCredits, source: 'reported' };
     render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: week, credits: reported })} now={signal(now)} />);
 
-    const row = screen.getByText(wholeText('Credits $6.40 of $20 used · $13.60 left'));
+    const row = screen.getByText(wholeText('Spend limit $6.40 of $20 used · $13.60 left'));
     expect(row.getAttribute('title')).toBe('As the spend limit reports them');
   });
 });

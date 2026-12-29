@@ -556,7 +556,7 @@ func TestEvaluate_CreditMessagesNameTheAccountAndTheAmounts(t *testing.T) {
 		"reported": {
 			credits: domain.CreditEstimate{BalanceUSD: 500, SpentUSD: 450, Source: domain.CreditSourceReported},
 			want: map[domain.AlertKind]string{
-				domain.AlertCreditsLow: "Main has used $450.00 of its $500.00 in usage credits",
+				domain.AlertCreditsLow: "Main has used $450.00 of its $500.00 spend limit",
 			},
 		},
 	} {

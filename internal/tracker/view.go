@@ -55,9 +55,9 @@ type AccountView struct {
 	SpendMonthUSD float64 `json:"spendMonthUSD"`
 	// BudgetUSD is the daily budget, or 0 for none.
 	BudgetUSD float64 `json:"budgetUSD"`
-	// Credits is null unless the account is a subscription, and the owner
-	// recorded usage credits for it, a status line reported its spend limit
-	// within the last hour, or it is on credits now.
+	// Credits is null unless a status line reported the account's spend limit
+	// within the last hour, or the account is a subscription, and the owner
+	// recorded usage credits for it or it is on credits now.
 	Credits *CreditsView `json:"credits"`
 	// ValuePerPct is null unless the account is a subscription, a reading of
 	// its current weekly window whose age is known began the count, the usage
@@ -303,13 +303,12 @@ func (t *Tracker) buildView(now time.Time) View {
 		spend := usage.account(dir)
 
 		view := t.accountView(account, projections, spend, now)
-		// Usage credits are a subscription's; no other account has them.
+		credits, show := entry.creditEstimate(t.cfg.Accounts[dir].Credits, now)
+		if show {
+			view.Credits = creditsView(credits, t.cfg.CreditDays)
+		}
+		alerting.Credits[dir] = credits
 		if account.Auth == domain.AuthSubscription {
-			credits, show := entry.creditEstimate(t.cfg.Accounts[dir].Credits, now)
-			if show {
-				view.Credits = creditsView(credits, t.cfg.CreditDays)
-			}
-			alerting.Credits[dir] = credits
 			view.ValuePerPct = t.valuePerPct(entry, account.Limits.SevenDay)
 		}
 		accounts = append(accounts, view)

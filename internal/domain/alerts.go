@@ -194,14 +194,11 @@ func appendCreditAlerts(alerts []Alert, dir ConfigDir, label string, credits Cre
 		})
 	}
 	if creditsLow(credits) {
-		about := ""
-		if credits.Source == CreditSourceEstimate {
-			about = "about "
+		message := fmt.Sprintf("%s has used about $%.2f of its $%.2f in usage credits", label, credits.SpentUSD, credits.BalanceUSD)
+		if credits.Source == CreditSourceReported {
+			message = fmt.Sprintf("%s has used $%.2f of its $%.2f spend limit", label, credits.SpentUSD, credits.BalanceUSD)
 		}
-		alerts = append(alerts, Alert{
-			Kind: AlertCreditsLow, Dir: dir, Since: now,
-			Message: fmt.Sprintf("%s has used %s$%.2f of its $%.2f in usage credits", label, about, credits.SpentUSD, credits.BalanceUSD),
-		})
+		alerts = append(alerts, Alert{Kind: AlertCreditsLow, Dir: dir, Since: now, Message: message})
 	}
 	return alerts
 }

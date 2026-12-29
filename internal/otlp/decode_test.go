@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -144,6 +145,53 @@ func TestDecodeLogs_RealFixture(t *testing.T) {
 	}
 	if request != want {
 		t.Errorf("request = %+v, want %+v", request, want)
+	}
+}
+
+// The fixture holds a request of each kind that Claude Code 2.1.349 began to
+// log, written from its documentation, and an ordinary one.
+func TestDecodeLogs_TellsTheKindsOfRequestApart(t *testing.T) {
+	got, err := otlp.DecodeLogs(bytes.NewReader(filetest.Fixture(t, "api_request_kinds.json")), bodyLimit)
+	if err != nil {
+		t.Fatalf("DecodeLogs: %v", err)
+	}
+
+	call := func(sec int, model string, input, output int64, costUSD float64, durationMS int64) domain.APIRequest {
+		return domain.APIRequest{
+			At: time.Date(2026, time.December, 28, 9, 0, sec, 0, time.UTC), Session: fixtureSession, Email: "user@example.com",
+			Model: model, Input: input, Output: output, CostUSD: costUSD, DurationMS: durationMS,
+		}
+	}
+	check := func(r domain.APIRequest) domain.APIRequest { r.Check = true; return r }
+	failed := func(r domain.APIRequest) domain.APIRequest { r.Failed = true; return r }
+	want := []domain.APIRequest{
+		check(call(1, "claude-haiku-5-5", 8, 1, 0.0000013, 310)),
+		check(call(2, "claude-opus-5-5", 8, 1, 0.000052, 420)),
+		check(call(3, "claude-haiku-5-5", 8, 1, 0.0000013, 290)),
+		call(4, "claude-opus-5-5", 1200, 40, 0.0056, 1800),
+		failed(call(5, "claude-opus-5-5", 1200, 12, 0.00504, 2100)),
+		call(6, "claude-opus-5-5", 1200, 300, 0.0108, 5200),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("requests\n got %+v\nwant %+v", got, want)
+	}
+}
+
+// A request is an ordinary one unless its own record says otherwise in a word
+// that is known.
+func TestDecodeLogs_TakesAnUnknownKindForAnOrdinaryRequest(t *testing.T) {
+	for name, body := range map[string]string{
+		"an unknown source":        export("[]", apiRequest(strAttr("query_source", "quota_check_later"))),
+		"an unknown status":        export("[]", apiRequest(strAttr("request_status", "paused"))),
+		"a source that isn't text": export("[]", apiRequest(intAttr("query_source", 1))),
+		"a resource's source":      export(attrs(strAttr("query_source", "quota_check")), apiRequest()),
+		"a resource's status":      export(attrs(strAttr("request_status", "failed")), apiRequest()),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := decodeOne(t, body); got.Check || got.Failed {
+				t.Errorf("check %v, failed %v; want neither", got.Check, got.Failed)
+			}
+		})
 	}
 }
 

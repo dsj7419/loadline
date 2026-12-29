@@ -263,11 +263,8 @@ func TestTracker_ClockSetBackKeepsReadingsInOrderOfFreshness(t *testing.T) {
 // step moved it.
 func TestTracker_ClockSetBackKeepsAReportToItsHour(t *testing.T) {
 	h, _ := newSteppingHarness(t)
-	h.tr.SetAccount(domain.Account{Dir: dirA, Auth: domain.AuthSubscription})
 	h.clock.Set(at(2 * hour))
-	reporting := statusLine(2*hour, s1)
-	reporting.SpendLimit = &domain.SpendLimit{UsedUSD: 12.5, LimitUSD: 50}
-	h.tr.Apply(reporting)
+	h.tr.Apply(spendLimitLine(2*hour, 12.5, 50))
 
 	h.clock.Set(at(0))
 	h.tr.Snapshot()

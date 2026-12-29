@@ -34,6 +34,9 @@ type OnCreditsSpan struct{ From, To time.Time }
 type CreditCall struct {
 	BeganAt time.Time
 	CostUSD float64
+	// NoSign says that the call, though its cost counts, does not show the
+	// account to be on credits (see APIRequest.SignOfCredits).
+	NoSign bool
 }
 
 // Holds reports whether at falls inside the span.
@@ -78,9 +81,11 @@ type WindowSamples struct {
 }
 
 // SpendLimit is a spend limit as a status line reports it: what has been
-// spent against it and how much it allows, in US dollars.
+// spent against it and how much it allows, in US dollars, and when its period
+// ends, which is zero when unknown.
 type SpendLimit struct {
 	UsedUSD, LimitUSD float64
+	ResetsAt          time.Time
 }
 
 // CreditSource says where a CreditEstimate's figures come from.
@@ -313,7 +318,8 @@ func ForgetOnCreditsBefore(samples []Sample, oldest time.Time) []Sample {
 // before it was paid from the balance; a later grant only adds to the
 // balance. Costs that are not positive and finite count for nothing, and sums
 // stop at the largest finite amount, as Shares' do. The account is Active
-// while a span holds at now and a call, whatever it cost, began inside it.
+// while a span holds at now and a call that is a sign of credits, whatever it
+// cost, began inside it.
 //
 // The spans are as OnCreditsSpans returns them. The calls may come in any
 // order; in time order, as the tracker keeps them, they and the spans are
@@ -339,7 +345,7 @@ func EstimateCredits(grants []CreditGrant, spans []OnCreditsSpan, calls []Credit
 		if !held {
 			continue
 		}
-		if inside == current {
+		if inside == current && !call.NoSign {
 			estimate.Active, estimate.OnCreditsSince = true, spans[current].From
 		}
 		if granted && !call.BeganAt.Before(earliest) && isSpendable(call.CostUSD) {

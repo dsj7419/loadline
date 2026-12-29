@@ -242,6 +242,14 @@ All notable changes to Loadline are recorded here. The format follows
   made on usage credits. Before, such a call alone could mark the account as on credits until the
   window reset. The card, the alert and the estimated spend now count only the calls that began once
   the limit was reached, after a restart as well. (#95)
+- The checks that Claude Code makes by itself as it starts, of the quota, a model or an API key, are
+  no longer counted as requests. Neither they nor a reply that broke off mark an account at its limit
+  as on usage credits any more. Claude Code reports both from 2.1.349 on; their tokens and cost count.
+- A spend limit whose dollars the status line reports, as behind a Claude apps gateway, is shown
+  however the account signs in, until it resets, and is called a spend limit on the card and in its
+  alert. It was shown for subscription accounts only, as their credits, though such a gateway takes
+  the place of a subscription's sign-in. The alert that either is running out is headed **Nearly
+  spent**, where it said **Credits low**.
 - An open dashboard says so when it cannot read what the server sends, as after an upgrade, instead
   of standing still under "Live": it dims the last data it could read and offers a **Reload**
   button. When it can read the data but the server's version changed, it stays live and offers the

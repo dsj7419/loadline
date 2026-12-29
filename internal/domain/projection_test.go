@@ -85,6 +85,24 @@ func TestProject_SteadyBurnRunsOutBeforeReset(t *testing.T) {
 	}
 }
 
+// No newer reading means that no more is known to be used, so the line goes on
+// from now, not from the newest reading.
+func TestProject_GoesOnFromNowWhenTheNewestReadingIsOld(t *testing.T) {
+	samples := []domain.Sample{sampleAgo(90, 70), sampleAgo(60, 75), sampleAgo(30, 80)}
+
+	got := domain.Project(samples, later(1), t0)
+
+	if !got.Known || !near(got.RatePerHour, 10) {
+		t.Fatalf("Project() = %+v, want known, at 10 an hour", got)
+	}
+	if !nearTime(got.ETA, later(2)) {
+		t.Errorf("ETA = %v, want two hours from now (%v)", got.ETA, later(2))
+	}
+	if !near(got.AtReset, 90) {
+		t.Errorf("AtReset = %v, want 90, an hour's use more than the newest reading", got.AtReset)
+	}
+}
+
 func TestProject_SlowBurnOnPace(t *testing.T) {
 	samples := []domain.Sample{sampleAgo(60, 50), sampleAgo(30, 51), sampleAgo(0, 52)}
 

@@ -457,6 +457,10 @@ func callAt(sec int, costUSD float64) domain.CreditCall {
 	return domain.CreditCall{BeganAt: at(sec), CostUSD: costUSD}
 }
 
+func noSignAt(sec int, costUSD float64) domain.CreditCall {
+	return domain.CreditCall{BeganAt: at(sec), CostUSD: costUSD, NoSign: true}
+}
+
 func TestEstimateCredits_SumsOnlyInsideSpansAfterGrant(t *testing.T) {
 	spans := []domain.OnCreditsSpan{span(0, 1000)}
 	requests := []domain.CreditCall{
@@ -548,6 +552,15 @@ func TestEstimateCredits_ActiveNeedsRequestInsideOpenSpan(t *testing.T) {
 			requests: []domain.CreditCall{callAt(700, 0)},
 			since:    at(500),
 		},
+		"a request that is no sign of credits": {
+			spans:    []domain.OnCreditsSpan{span(500, -1)},
+			requests: []domain.CreditCall{noSignAt(700, 1)},
+		},
+		"a request beside one that is no sign of credits": {
+			spans:    []domain.OnCreditsSpan{span(500, -1)},
+			requests: []domain.CreditCall{callAt(700, 1), noSignAt(800, 1)},
+			since:    at(500),
+		},
 		"a span that ends after now is open": {
 			spans:    []domain.OnCreditsSpan{span(500, 20_000)},
 			requests: []domain.CreditCall{callAt(700, 1)},
@@ -565,6 +578,17 @@ func TestEstimateCredits_ActiveNeedsRequestInsideOpenSpan(t *testing.T) {
 				t.Errorf("active %v since %v, want active %v since %v", got.Active, got.OnCreditsSince, !tc.since.IsZero(), tc.since)
 			}
 		})
+	}
+}
+
+// Every call's cost counts, whether or not it is a sign of credits.
+func TestEstimateCredits_CountsTheCostOfACallThatIsNoSign(t *testing.T) {
+	got := domain.EstimateCredits([]domain.CreditGrant{grant(20, 0)}, []domain.OnCreditsSpan{span(500, -1)},
+		[]domain.CreditCall{noSignAt(700, 2)}, creditsNow)
+
+	want := domain.CreditEstimate{BalanceUSD: 20, SpentUSD: 2, RemainingUSD: 18, Source: domain.CreditSourceEstimate}
+	if got != want {
+		t.Errorf("EstimateCredits() = %+v, want %+v", got, want)
 	}
 }
 
