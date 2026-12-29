@@ -101,7 +101,7 @@ func TestAccountsAdd_SetsUpAnAccountThatSharesTheMainOne(t *testing.T) {
 	f.wantMainKept(before)
 	f.wantShared()
 	for name, want := range map[string]string{
-		".claude-b/skills/x.md": "a skill", ".claude-b/projects/harbor-api/session.jsonl": "a transcript",
+		".claude-b/skills/x.md": "a skill", ".claude-b/rules/tide.md": "a rule", ".claude-b/projects/harbor-api/session.jsonl": "a transcript",
 	} {
 		if got := f.read(name); got != want {
 			t.Errorf("%s holds %q; want %q", name, got, want)

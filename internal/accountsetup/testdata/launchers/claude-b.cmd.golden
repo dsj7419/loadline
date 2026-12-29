@@ -1,5 +1,5 @@
 @echo off
-rem Claude Code on account B: its own sign-in in %USERPROFILE%\.claude-b, everything else shared with %USERPROFILE%\.claude.
+rem Claude Code on account B: its own sign-in in %USERPROFILE%\.claude-b; skills, agents, commands, rules, plugins, CLAUDE.md, settings, prompt history, transcripts and file history shared with %USERPROFILE%\.claude.
 rem A --settings of your own takes the place of the shared settings.json: Claude Code reads the last one alone.
 rem Made by loadline accounts add; loadline accounts remove b takes it away.
 setlocal

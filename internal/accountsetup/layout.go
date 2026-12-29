@@ -2,8 +2,8 @@
 // account, ~/.claude-<name>, and the launchers in ~/.local/bin that start claude
 // on it. The account signs in for itself there. What it shares with the main
 // account's folder, ~/.claude, it reaches through links: skills, agents,
-// commands, plugins, projects, the file history and the prompt history. Its
-// CLAUDE.md imports the main account's. SharedCredentials says what, in a
+// commands, rules, plugins, projects, the file history and the prompt history.
+// Its CLAUDE.md imports the main account's. SharedCredentials says what, in a
 // settings file that accounts share, would leave them no sign-in of their own.
 //
 // Plan and PlanRemoval look and change nothing. The first says how to set the
@@ -40,7 +40,7 @@ import (
 
 // SharedDirs are the folders in the main account's folder that every other
 // account's folder links to.
-var SharedDirs = []string{"skills", "agents", "commands", "plugins", "projects", "file-history"}
+var SharedDirs = []string{"skills", "agents", "commands", "rules", "plugins", "projects", "file-history"}
 
 const (
 	mainDir = ".claude"

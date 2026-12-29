@@ -57,7 +57,7 @@ func newHome(t *testing.T) Layout {
 		".claude.json",
 		".claude/.credentials.json", ".claude/settings.local.json",
 		".claude/CLAUDE.md", ".claude/history.jsonl",
-		".claude/skills/moor/SKILL.md", ".claude/agents/pilot.md", ".claude/commands/dock.md",
+		".claude/skills/moor/SKILL.md", ".claude/agents/pilot.md", ".claude/commands/dock.md", ".claude/rules/tide.md",
 		".claude/plugins/config.json", ".claude/projects/harbor-api/session.jsonl", ".claude/file-history/harbor-api/1",
 		".claude/todos/1.json",
 	} {

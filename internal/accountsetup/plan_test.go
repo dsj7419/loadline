@@ -31,7 +31,7 @@ func TestPlan_NewAccount(t *testing.T) {
 
 		want := Setup{Steps: []Step{
 			{Op: MakeDir, Path: l.Folder, Mode: 0o700},
-			linked("skills"), linked("agents"), linked("commands"),
+			linked("skills"), linked("agents"), linked("commands"), linked("rules"),
 			{Op: MakeDir, Path: filepath.Join(l.Main, "plugins"), Mode: 0o700},
 			linked("plugins"), linked("projects"), linked("file-history"),
 			{Op: WriteNew, Path: filepath.Join(l.Main, "history.jsonl"), Mode: 0o600},
