@@ -417,9 +417,10 @@ shows every step and asks first; `--dry-run` only shows them.
 
 `loadline accounts remove work` takes out the links and the launchers, and then the entry in
 `config.json`. No file of yours is deleted: `~/.claude-work` stays, with all that is the account's own and
-the keys of its MCP servers, and the command says whether anything still needs it. A launcher that
-you have changed or put a comment in stays too. Close the account's sessions before you add or
-remove it.
+the keys of its MCP servers. The command says whether `~/.claude` or another account in
+`config.json` still needs it, and which links lead out of it: some programs that delete a folder also
+delete what the links in it lead to. A launcher that you have changed or put a comment in stays too.
+Close the account's sessions before you add or remove it.
 
 A session reports its config directory with its first event. To watch a directory, and label it,
 before any session has run there, list it under `accounts` in the config file. Labels default to

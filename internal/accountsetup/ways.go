@@ -55,7 +55,7 @@ func wayFrom(fsys FS, from string) (way, error) {
 		target := ""
 		if err == nil && entry.Reparse == fsperm.NameSurrogate {
 			if links++; links > mostLinks {
-				err = errors.New("the links lead in a circle")
+				err = fmt.Errorf("%s leads in a circle", from)
 			} else {
 				target, err = fsys.Target(path)
 			}
@@ -103,11 +103,11 @@ func (w way) passes(id fsperm.FileID) bool {
 	return slices.ContainsFunc(w.places, func(p place) bool { return p.id == id })
 }
 
-// into says where the way leads in the folder id, which name is a path of, and
-// from there on where it leaves that again. It returns false for a way that does
-// not come by the folder.
-func (w way) into(id fsperm.FileID, name string) (string, bool) {
-	at := slices.IndexFunc(w.places, func(p place) bool { return p.id == id })
+// into says where the way leads in the first of folders that it comes by, and from
+// there on where it leaves that again. folders has a path for each. It returns
+// false for a way that comes by none.
+func (w way) into(folders map[fsperm.FileID]string) (string, bool) {
+	at := slices.IndexFunc(w.places, func(p place) bool { return folders[p.id] != "" })
 	if at < 0 {
 		return "", false
 	}
@@ -121,7 +121,7 @@ func (w way) into(id fsperm.FileID, name string) (string, bool) {
 		}
 		last = next.path
 	}
-	led := filepath.Join(name, strings.TrimPrefix(last, folder))
+	led := filepath.Join(folders[w.places[at].id], strings.TrimPrefix(last, folder))
 	if last != w.to {
 		led += ", and from there to " + w.to
 	}
@@ -156,16 +156,14 @@ func onTheWay(ways []way, id fsperm.FileID) (way, bool) {
 }
 
 // linksIn returns the links in folder, at any depth. It goes on past a folder
-// that it cannot list, and returns the first error.
-func linksIn(fsys FS, folder string) ([]string, error) {
-	var found []string
-	var failed error
+// that it cannot list, and returns the error of each.
+func linksIn(fsys FS, folder string) (found []string, errs []error) {
 	for folders := []string{folder}; len(folders) > 0; {
-		at := folders[len(folders)-1]
-		folders = folders[:len(folders)-1]
+		at := folders[0]
+		folders = folders[1:]
 		inIt, links, err := fsys.List(at)
-		if err != nil && failed == nil {
-			failed = err
+		if err != nil {
+			errs = append(errs, err)
 		}
 		for _, name := range inIt {
 			folders = append(folders, filepath.Join(at, name))
@@ -175,5 +173,5 @@ func linksIn(fsys FS, folder string) ([]string, error) {
 		}
 	}
 	slices.Sort(found)
-	return found, failed
+	return found, errs
 }

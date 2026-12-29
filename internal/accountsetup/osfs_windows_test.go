@@ -308,3 +308,50 @@ func TestPlanRemoval_StopsAtALinkOfTheMainAccountWhoseOwnNameEndsInABlank(t *tes
 		t.Errorf("PlanRemoval = %+v, %v; want only the error %q", got, err, want)
 	}
 }
+
+// The drive can be away behind a link too. What is gone from one that is there
+// needs nothing any more.
+func TestTies_CannotTellWhatAnAccountOnADriveThatIsAwayNeeds(t *testing.T) {
+	const away, present = `Y:\`, `X:\`
+	for _, tt := range []struct {
+		name string
+		// make returns the account's folder.
+		make func(f *fakeFS, home string) string
+		want string
+	}{
+		{"on the drive", func(*fakeFS, string) string { return away + "c" }, away + "c cannot be searched, as " + away + " is not there now"},
+		{"below a link to the drive", func(f *fakeFS, home string) string {
+			f.link(filepath.Join(home, "hub"), away)
+			return filepath.Join(home, "hub", "c")
+		}, "HOME" + `\hub\c cannot be searched, as ` + away + " is not there now"},
+		{"a link to a folder on the drive", func(f *fakeFS, home string) string {
+			f.link(filepath.Join(home, "c"), away+"c")
+			return filepath.Join(home, "c")
+		}, "HOME" + `\c cannot be searched, as ` + away + " is not there now"},
+		{"gone from a drive that is there", func(*fakeFS, string) string { return present + "c" }, ""},
+		{"gone from below a link to one that is there", func(f *fakeFS, home string) string {
+			f.link(filepath.Join(home, "hub"), present)
+			return filepath.Join(home, "hub", "c")
+		}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f, l := fakeHome(t)
+			f.folder(l.Folder)
+			f.folder(present)
+			other := tt.make(f, l.Home)
+
+			found, err := Ties(l, []string{other}, f)
+			through, throughErr := Through(other, l.Folder, f)
+
+			want := strings.Replace(tt.want, "HOME", l.Home, 1)
+			for _, err := range []error{err, throughErr} {
+				if (err == nil) != (want == "") || err != nil && err.Error() != want {
+					t.Errorf("the error is %v; want %q", err, want)
+				}
+			}
+			if !reflect.DeepEqual(found, Connections{}) || len(through) > 0 {
+				t.Errorf("Ties = %+v, Through = %q; want none", found, through)
+			}
+		})
+	}
+}

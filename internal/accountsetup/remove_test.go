@@ -932,10 +932,13 @@ func TestTies_NamesTheFoldersThatItDoesNotSearch(t *testing.T) {
 	got, err := Ties(l, nil, OSFS{})
 
 	// The drive of a folder that is not there can be back tomorrow.
-	want := Connections{Elsewhere: []string{
-		filepath.Join(l.Main, "skills", "all") + " leads to " + elsewhere,
-		filepath.Join(l.Main, "skills", "gone") + " leads to " + gone,
-	}}
+	want := Connections{
+		Elsewhere: []string{
+			filepath.Join(l.Main, "skills", "all") + " leads to " + elsewhere,
+			filepath.Join(l.Main, "skills", "gone") + " leads to " + gone,
+		},
+		Out: []string{filepath.Join(l.Folder, "mine") + " leads to " + elsewhere},
+	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Ties = %+v, %v; want %+v", got, err, want)
 	}
@@ -984,6 +987,22 @@ func TestTies_FindsTheMainAccountsFolderAtTheRootThatTheAccountIsBelow(t *testin
 	}
 }
 
+// What is there can be lost, although nobody can look at it now.
+func TestTies_NamesALinkOutOfTheFolderThatCannotBeFollowed(t *testing.T) {
+	f, l := fakeHome(t)
+	f.folder(l.Folder)
+	link, locked := filepath.Join(l.Folder, "notes"), filepath.Join(l.Home, "locked")
+	f.folder(locked)
+	f.link(link, locked)
+	f.change(link, func(e *fakeEntry) { e.followErr = fs.ErrPermission })
+
+	got, err := Ties(l, nil, f)
+
+	if want := (Connections{Out: []string{link + " leads to " + locked}}); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Ties = %+v, %v; want %+v", got, err, want)
+	}
+}
+
 // A file that a cloud keeps is a reparse point as well, and leads nowhere else.
 func TestTies_LeavesOutWhatACloudKeeps(t *testing.T) {
 	f, l := fakeHome(t)
@@ -1001,8 +1020,10 @@ func TestTies_LeavesOutAFileElsewhere(t *testing.T) {
 	f.folder(l.Folder)
 	f.file(filepath.Join(l.Home, "dotfiles.md"), "Be brief.")
 	f.link(filepath.Join(l.Main, memoryFile), filepath.Join(l.Home, "dotfiles.md"))
+	f.link(filepath.Join(l.Folder, "mine.md"), filepath.Join(l.Home, "dotfiles.md"))
+	f.link(filepath.Join(l.Folder, "gone.md"), filepath.Join(l.Folder, "none.md"))
 	if got, err := Ties(l, nil, f); err != nil || !reflect.DeepEqual(got, Connections{}) {
-		t.Errorf("Ties = %+v, %v; want none: a file holds no links", got, err)
+		t.Errorf("Ties = %+v, %v; want none: a file holds no links, and a link to one goes alone", got, err)
 	}
 }
 
@@ -1084,6 +1105,68 @@ func TestTies_SaysWhenItCannotTell(t *testing.T) {
 				t.Errorf("Ties = %q, %v; want that it cannot tell", ties, err)
 			}
 		})
+	}
+}
+
+// What is known to connect the folders is said beside what cannot be searched.
+func TestTies_GoesOnPastWhatItCannotSearch(t *testing.T) {
+	f, l := fakeHome(t)
+	refused, unread, denied := errors.New("refused"), errors.New("cannot be read"), errors.New("denied")
+	in := func(name string) string { return filepath.Join(l.Folder, name) }
+	a, c, d, e := l.Main+"-a", l.Main+"-c", l.Main+"-d", l.Main+"-e"
+	big, gone := filepath.Join(l.Home, "big"), filepath.Join(l.Home, "gone")
+	f.folder(filepath.VolumeName(l.Home) + string(filepath.Separator))
+	f.folder(big)
+	f.folder(l.Folder, "a.md", "locked", "todos", "z.md")
+	f.folder(in("todos"))
+	f.folder(in("locked"))
+	f.change(in("locked"), func(e *fakeEntry) { e.readErr = unread })
+	for _, name := range []string{"a.md", "z.md"} {
+		f.file(in(name), "x")
+	}
+	f.change(in("a.md"), func(e *fakeEntry) { e.inspectErr = refused })
+	shared := filepath.Join(l.Main, "z.md")
+	f.file(shared, "x")
+	f.change(l.Main, func(e *fakeEntry) { e.names = append(e.names, "z.md") })
+	for _, path := range []string{shared, in("z.md")} {
+		f.change(path, func(e *fakeEntry) { e.ID, e.Names = f.entries[shared].ID, 2 })
+	}
+	f.folder(a)
+	f.change(a, func(e *fakeEntry) { e.inspectErr = denied })
+	f.link(c, gone)
+	for _, other := range []string{d, e} {
+		f.folder(other)
+		f.folder(filepath.Join(other, "locked"))
+		f.change(filepath.Join(other, "locked"), func(e *fakeEntry) { e.readErr = unread })
+		f.link(filepath.Join(other, "loop"), filepath.Join(other, "loop"))
+		f.link(filepath.Join(other, "mine"), in("todos"))
+	}
+	f.link(in("notes"), big)
+	f.link(filepath.Join(l.Main, "store"), big)
+
+	got, err := Ties(l, []string{a, c, d, e}, f)
+
+	want := Connections{
+		Ties: []string{
+			in("z.md") + " is the same file as " + shared,
+			filepath.Join(d, "mine") + " leads to " + in("todos"),
+			filepath.Join(e, "mine") + " leads to " + in("todos"),
+		},
+		Elsewhere: []string{filepath.Join(l.Main, "store") + " leads to " + big},
+		Out:       []string{in("notes") + " leads to " + big},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Ties = %+v; want %+v", got, want)
+	}
+	reasons := []string{
+		c + " cannot be searched, as " + gone + " is not there now", denied.Error(), unread.Error(), refused.Error(),
+		filepath.Join(d, "loop") + " leads in a circle", filepath.Join(e, "loop") + " leads in a circle",
+	}
+	if err == nil || err.Error() != strings.Join(reasons, "\n") {
+		t.Errorf("the error is %v; want each of %q once", err, reasons)
+	}
+	if missing := (*MissingError)(nil); !errors.As(err, &missing) || *missing != (MissingError{Folder: c, Missing: gone}) {
+		t.Errorf("the error tells of %+v; want of %s", missing, c)
 	}
 }
 

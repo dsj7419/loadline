@@ -4,6 +4,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -204,6 +205,216 @@ func TestAccountsRemove_NamesTheFoldersElsewhereBesideTheTies(t *testing.T) {
 		t.Errorf("stdout ends in another way than with both:\n%s", got.stdout)
 	}
 	wantLacks(t, "stdout", got.stdout, deletable)
+}
+
+// wantEnd checks what got says from "left" on, with want as inHome takes it.
+func (f *accountsFixture) wantEnd(got result, want string) {
+	f.t.Helper()
+	_, end, _ := strings.Cut(got.stdout, "left     ")
+	mustEqual(f.t, "the end of stdout", "left     "+end, f.inHome(want))
+}
+
+// inHome returns text with the paths in it that begin with HOME in the home
+// directory.
+func (f *accountsFixture) inHome(text string) string {
+	return regexp.MustCompile(`HOME/[^ ,\n]*[^ ,.\n]`).ReplaceAllStringFunc(text, func(path string) string {
+		return f.path(strings.TrimPrefix(path, "HOME/"))
+	})
+}
+
+// Some programs that delete a folder also delete what a link in it leads to. So
+// every link that leads out of the account's folder to another one is named, also
+// when that is on a drive that is not there now.
+func TestAccountsRemove_NamesEveryLinkOutOfTheFolder(t *testing.T) {
+	const (
+		tied    = "left     HOME/.claude-b in place. Do not delete it as it is, because it is still connected:\n"
+		holds   = "left     HOME/.claude-b in place: it holds the account's sign-in, its MCP servers and its own files"
+		first   = "Before you delete it, remove these links from it, but not what they lead to, because deleting it can also delete whatever that is by then:\n"
+		search  = "these links lead to folders elsewhere, which Loadline does not search. Look there for links to HOME/.claude-b before you delete it:\n"
+		nothing = holds + ", and nothing connects it with ~/.claude or another account in config.json any more. Delete it yourself if you no longer need it.\n"
+	)
+	for _, tt := range []struct {
+		name string
+		make func(f *accountsFixture)
+		// want is how the command ends, with HOME for the home directory.
+		want string
+	}{
+		{"into another account", func(f *accountsFixture) {
+			f.link(".claude-b/notes", ".claude-c/todos")
+		}, tied + "  HOME/.claude-b/notes leads to HOME/.claude-c/todos\n"},
+		{"to another account's folder itself", func(f *accountsFixture) {
+			f.link(".claude-b/c", ".claude-c")
+		}, tied + "  HOME/.claude-b/c leads to HOME/.claude-c\n"},
+		{"into the main account's folder, which another account's is a link to", func(f *accountsFixture) {
+			f.rename(".claude-c", "kept")
+			f.link(".claude-c", ".claude")
+			f.folder(".claude/todos")
+			f.link(".claude-b/notes", ".claude/todos")
+		}, tied + "  HOME/.claude-b/notes leads to HOME/.claude/todos\n"},
+		{"through another account and on", func(f *accountsFixture) {
+			f.link(".claude-c/store", "big")
+			f.link(".claude-b/notes", ".claude-c/store")
+		}, tied + "  HOME/.claude-b/notes leads to HOME/.claude-c/store, and from there to HOME/big\n" +
+			"There can be more: " + search + "  HOME/.claude-c/store leads to HOME/big\n"},
+		{"through another account into the main one", func(f *accountsFixture) {
+			f.link(".claude-b/notes", ".claude-c/skills")
+		}, tied + "  HOME/.claude-b/notes leads to HOME/.claude-c/skills, and from there to HOME/.claude/skills\n"},
+		{"by a folder elsewhere into another account", func(f *accountsFixture) {
+			f.link(".claude-b/notes", "hub", ".claude-c/todos")
+		}, tied + "  HOME/.claude-b/notes leads to HOME/.claude-c/todos\n"},
+		{"elsewhere", func(f *accountsFixture) {
+			f.link(".claude-b/old/notes", "big")
+		}, holds + ".\n" + first + "  HOME/.claude-b/old/notes leads to HOME/big\n"},
+		{"elsewhere, where a link leads back into the main account's folder", func(f *accountsFixture) {
+			f.link("big/skills", ".claude/skills")
+			f.link(".claude-b/notes", "big")
+		}, holds + ".\n" + first + "  HOME/.claude-b/notes leads to HOME/big\n"},
+		{"inside the folder", func(f *accountsFixture) {
+			f.link(".claude-b/notes", ".claude-b/todos")
+		}, nothing},
+		{"out of the folder and back into it", func(f *accountsFixture) {
+			f.link(".claude-b/notes", "hub", ".claude-b/todos")
+		}, nothing},
+		{"to a folder elsewhere that is not there now", func(f *accountsFixture) {
+			f.link(".claude-b/notes", "gone")
+			f.remove("gone")
+		}, holds + ".\n" + first + "  HOME/.claude-b/notes leads to HOME/gone\n"},
+		{"to a folder inside that is not there any more", func(f *accountsFixture) {
+			f.link(".claude-b/notes", ".claude-b/gone")
+			f.remove(".claude-b/gone")
+		}, nothing},
+		{"into the folder that another account has not any more", func(f *accountsFixture) {
+			f.link(".claude-b/notes", ".claude-c/todos")
+			f.rename(".claude-c", "kept")
+		}, holds + ".\n" + first + "  HOME/.claude-b/notes leads to HOME/.claude-c/todos\n"},
+		{"several, and one of the main account's that leads elsewhere", func(f *accountsFixture) {
+			f.link(".claude/mine", "dotfiles")
+			f.link(".claude-b/away", "big")
+			f.link(".claude-b/away-too", "big/projects")
+			f.link(".claude-b/c", ".claude-c/todos")
+			f.link(".claude-b/main", ".claude/projects")
+			f.link(".claude-b/self", ".claude-b/todos")
+		}, tied + "  HOME/.claude-b/c leads to HOME/.claude-c/todos\n" +
+			"  HOME/.claude-b/main leads to HOME/.claude/projects\n" +
+			"There can be more: " + search + "  HOME/.claude/mine leads to HOME/dotfiles\n" +
+			first + "  HOME/.claude-b/away leads to HOME/big\n  HOME/.claude-b/away-too leads to HOME/big/projects\n"},
+		{"elsewhere, as one of the main account's does", func(f *accountsFixture) {
+			f.link(".claude/mine", "dotfiles")
+			f.link(".claude-b/notes", "big")
+		}, holds + ". Loadline cannot tell whether something else needs it: " + search + "  HOME/.claude/mine leads to HOME/dotfiles\n" +
+			first + "  HOME/.claude-b/notes leads to HOME/big\n"},
+		{"into another account, and elsewhere", func(f *accountsFixture) {
+			f.link(".claude-b/c", ".claude-c/todos")
+			f.link(".claude-b/notes", "big")
+		}, tied + "  HOME/.claude-b/c leads to HOME/.claude-c/todos\n" + first + "  HOME/.claude-b/notes leads to HOME/big\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := usedAccount(t)
+			f.mustRun("add", "c", "--purpose", "Research", "--no-mcp")
+			for _, folder := range []string{".claude-c/todos", "big/projects", "dotfiles", "gone", ".claude-b/gone"} {
+				f.folder(folder)
+			}
+			tt.make(f)
+
+			got := f.mustRun("remove", "b")
+
+			f.wantEnd(got, tt.want)
+		})
+	}
+}
+
+// The rest is searched all the same.
+func TestAccountsRemove_SaysWhatItKnowsBesideWhatItCannotSearch(t *testing.T) {
+	const tie = "left     HOME/.claude-b in place. Do not delete it as it is, because it is still connected:\n" +
+		"  HOME/.claude/mine leads to HOME/.claude-b/todos\n" +
+		"There can be more, as Loadline cannot look everywhere ("
+	const (
+		cannot = "loadline: warning: Loadline cannot tell whether account \"C\" goes through this one: "
+		look   = " Look there too before you delete it.\n"
+		answer = " For an answer, bring back what is missing, or take an account that is gone for good out of config.json, and run this command again.\n"
+	)
+	for _, tt := range []struct {
+		name string
+		make func(f *accountsFixture)
+		// warning is all of stderr.
+		warning, want string
+	}{
+		{"an account's folder is a link to what is not there", func(f *accountsFixture) {
+			f.rename(".claude-c", "kept/c")
+			f.link(".claude-c", "kept/c")
+			f.rename("kept", "moved")
+		}, "loadline: warning: Loadline cannot tell whether account \"C\" goes through this one: HOME/.claude-c cannot be searched, as HOME/kept/c is not there now\n", tie + "HOME/.claude-c cannot be searched, as HOME/kept/c is not there now). " +
+			"For an answer, bring back what is missing, or take an account that is gone for good out of config.json, and run this command again.\n"},
+		{"a link in an account's folder leads in a circle", func(f *accountsFixture) {
+			f.circle(".claude-c/loop")
+		}, "loadline: warning: Loadline cannot tell whether account \"C\" goes through this one: HOME/.claude-c/loop leads in a circle\n", tie + "HOME/.claude-c/loop leads in a circle)." + look},
+		{
+			"one that leads in a circle beside one through the folder", func(f *accountsFixture) {
+				f.circle(".claude-c/loop")
+				f.link(".claude-c/ours", ".claude-b/skills")
+			}, "loadline: warning: account \"C\" goes through this one: HOME/.claude-c/ours leads to HOME/.claude-b/skills, and from there to HOME/.claude/skills. " +
+				"Such a way is cut when Loadline takes out the links here. Let these lead to where they end themselves, and then run this command.\n" +
+				"loadline: warning: Loadline cannot tell whether more of account \"C\" goes through this one: HOME/.claude-c/loop leads in a circle\n",
+			strings.Replace(tie, "There can", "  HOME/.claude-c/ours leads to HOME/.claude-b/skills\nThere can", 1) + "HOME/.claude-c/loop leads in a circle)." + look,
+		},
+		{"a link in the folder leads in a circle", func(f *accountsFixture) {
+			f.circle(".claude-b/loop")
+		}, "", tie + "HOME/.claude-b/loop leads in a circle)." + look},
+		{"links in two accounts lead in a circle", func(f *accountsFixture) {
+			f.circle(".claude/loop")
+			f.circle(".claude-c/loop")
+		}, cannot + "HOME/.claude-c/loop leads in a circle\n", tie + "HOME/.claude/loop leads in a circle; HOME/.claude-c/loop leads in a circle)." + look},
+		{
+			"four reasons, one of them an account that is not there", func(f *accountsFixture) {
+				f.mustRun("add", "d", "--purpose", "Drafts", "--no-mcp")
+				f.rename(".claude-d", "kept/d")
+				f.link(".claude-d", "kept/d")
+				f.rename("kept", "moved")
+				for _, name := range []string{".claude-b/loop", ".claude/loop", ".claude-c/loop"} {
+					f.circle(name)
+				}
+			}, cannot + "HOME/.claude-c/loop leads in a circle\n" +
+				strings.Replace(cannot, `"C"`, `"D"`, 1) + "HOME/.claude-d cannot be searched, as HOME/kept/d is not there now\n",
+			tie + "HOME/.claude-d cannot be searched, as HOME/kept/d is not there now; HOME/.claude-b/loop leads in a circle; HOME/.claude/loop leads in a circle; and 1 more)." + answer,
+		},
+		{
+			"five links in one account lead in a circle", func(f *accountsFixture) {
+				for _, name := range []string{"1", "2", "3", "4", "5"} {
+					f.circle(".claude-c/" + name)
+				}
+			}, cannot + "HOME/.claude-c/1 leads in a circle; HOME/.claude-c/2 leads in a circle; HOME/.claude-c/3 leads in a circle; and 2 more\n",
+			tie + "HOME/.claude-c/1 leads in a circle; HOME/.claude-c/2 leads in a circle; HOME/.claude-c/3 leads in a circle; and 2 more)." + look,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := usedAccount(t)
+			f.mustRun("add", "c", "--purpose", "Research", "--no-mcp")
+			f.link(".claude/mine", ".claude-b/todos")
+			tt.make(f)
+
+			got := f.run("", "remove", "b", "--yes")
+
+			f.wantEnd(got, tt.want)
+			mustEqual(t, "stderr", got.stderr, f.inHome(tt.warning))
+		})
+	}
+}
+
+// Claude Code can keep a link to a file in its folder. A link to a file goes
+// alone, whatever it leads to.
+func TestAccountsRemove_SaysNothingOfLinksToFiles(t *testing.T) {
+	f := usedAccount(t)
+	f.write(".claude-b/debug/one.txt", "a log")
+	f.write("elsewhere.txt", "a file")
+	fspermtest.Symlink(t, f.path(".claude-b/debug/latest"), f.path(".claude-b/debug/one.txt"))
+	fspermtest.Symlink(t, f.path(".claude-b/debug/gone"), f.path(".claude-b/debug/two.txt"))
+	fspermtest.Symlink(t, f.path(".claude-b/debug/away"), f.path("elsewhere.txt"))
+
+	got := f.mustRun("remove", "b")
+
+	if !strings.HasSuffix(got.stdout, f.leftLine()) {
+		t.Errorf("stdout ends in another way than with %q:\n%s", f.leftLine(), got.stdout)
+	}
 }
 
 // Another account can be set up on this one's links, by hand.

@@ -170,14 +170,28 @@ func (r accountRemoval) warnOfOthers(report accountReport) {
 	for _, other := range r.others {
 		named := nameAccount(other.Label, other.ConfigDir, "")
 		ties, err := accountsetup.Through(other.Folder(r.accounts.home), r.layout.Folder, accountsetup.OSFS{})
-		switch {
-		case err != nil:
-			report.warn(fmt.Sprintf("Loadline cannot tell whether account %s goes through this one: %v", named, err))
-		case len(ties) > 0:
+		through := "account"
+		if len(ties) > 0 {
 			report.warn(fmt.Sprintf("account %s goes through this one: %s. Such a way is cut when Loadline takes out the links here. "+
 				"Let these lead to where they end themselves, and then run this command.", named, strings.Join(ties, "; ")))
+			through = "more of account"
+		}
+		if err != nil {
+			report.warn(fmt.Sprintf("Loadline cannot tell whether %s %s goes through this one: %s", through, named, inOneLine(err)))
 		}
 	}
+}
+
+// inOneLine returns the text of err, which can join several: the first of them, and
+// how many more there are. An account can hold hundreds of links that Loadline
+// cannot follow.
+func inOneLine(err error) string {
+	const most = 3
+	reasons := strings.Split(err.Error(), "\n")
+	if more := len(reasons) - most; more > 0 {
+		reasons = append(reasons[:most], fmt.Sprintf("and %d more", more))
+	}
+	return strings.Join(reasons, "; ")
 }
 
 // sayWhatIsLeft ends the command with where the account's folder is. That it can
@@ -190,23 +204,44 @@ func (r accountRemoval) sayWhatIsLeft(report accountReport) {
 		others = append(others, other.Folder(r.accounts.home))
 	}
 	found, err := accountsetup.Ties(r.layout, others, accountsetup.OSFS{})
-	const unsearched = "these links lead to folders elsewhere, which Loadline does not search. Look there for links to %s before you delete it:"
+	const (
+		first      = "Before you delete it, remove these links from it, but not what they lead to, because deleting it can also delete whatever that is by then:"
+		unsearched = "these links lead to folders elsewhere, which Loadline does not search. Look there for links to %s before you delete it:"
+	)
+	reasons, answer, more := "", "", "There can be more: "
+	if err != nil {
+		reasons, more = inOneLine(err), "Besides, "
+		if missing := (*accountsetup.MissingError)(nil); errors.As(err, &missing) {
+			answer = " For an answer, bring back what is missing, or take an account that is gone for good out of config.json, and run this command again."
+		}
+	}
 	switch {
-	case err != nil:
-		report.line("left     %s %s. Loadline cannot tell whether something else needs it (%v), so do not delete it before you have looked.",
-			r.layout.Folder, holds, err)
-		return
 	case len(found.Ties) > 0:
 		report.line("left     %s in place. Do not delete it as it is, because it is still connected:", r.layout.Folder)
 		report.list(found.Ties)
-		if len(found.Elsewhere) > 0 {
-			report.line("There can be more: "+unsearched, r.layout.Folder)
+		if err != nil {
+			if answer == "" {
+				answer = " Look there too before you delete it."
+			}
+			report.line("There can be more, as Loadline cannot look everywhere (%s).%s", reasons, answer)
 		}
+	case err != nil:
+		report.line("left     %s %s. Loadline cannot tell whether something else needs it (%s), so do not delete it before you have looked.%s",
+			r.layout.Folder, holds, reasons, answer)
 	case len(found.Elsewhere) > 0:
 		report.line("left     %s %s. Loadline cannot tell whether something else needs it: "+unsearched, r.layout.Folder, holds, r.layout.Folder)
+	case len(found.Out) > 0:
+		report.line("left     %s %s.", r.layout.Folder, holds)
 	default:
-		report.line("left     %s %s, and nothing connects it with ~/.claude or another account any more. Delete it yourself if you no longer need it.",
+		report.line("left     %s %s, and nothing connects it with ~/.claude or another account in config.json any more. Delete it yourself if you no longer need it.",
 			r.layout.Folder, holds)
 	}
+	if len(found.Elsewhere) > 0 && (len(found.Ties) > 0 || err != nil) {
+		report.line(more+unsearched, r.layout.Folder)
+	}
 	report.list(found.Elsewhere)
+	if len(found.Out) > 0 {
+		report.line(first)
+		report.list(found.Out)
+	}
 }
