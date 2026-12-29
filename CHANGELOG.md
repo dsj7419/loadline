@@ -171,6 +171,10 @@ All notable changes to Loadline are recorded here. The format follows
 - When `loadline install` or `loadline uninstall` cannot edit a settings file, it removes the backup
   it has just made. If the settings have changed meanwhile or cannot be read, the backup may be the
   only copy of what they held, so it stays. The error names each file that stays. (#182)
+- On Windows, `loadline install` and `loadline uninstall` edit the `settings.json` they have read, also
+  when the name of a folder above it ends in a blank. With a folder beside that one whose name is the
+  same but for the blank, the edit could go into the `settings.json` below it, with no backup of that
+  file, and was reported for the first.
 - Two configuration folders that reach the same `settings.json`, through a junction, a `subst`
   drive or a symlinked parent, or because one folder's `settings.json` is a link to the other's,
   are edited once. They used to be edited twice, and the second edit failed because the first had

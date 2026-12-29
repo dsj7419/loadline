@@ -75,20 +75,25 @@ func TestJunction_TakesEveryPathAsItIs(t *testing.T) {
 func TestJunction_TargetSpelledAnotherWay(t *testing.T) {
 	top := t.TempDir()
 	target := filepath.Join(top, "target")
+	blank := target + " "
 	tokenIn(t, target)
+	tokenIn(t, `\\?\`+blank)
+	t.Cleanup(func() { _ = os.RemoveAll(`\\?\` + blank) })
 	t.Chdir(top)
 
-	for name, spelled := range map[string]string{
-		"a relative path":      "target",
-		"forward slashes":      filepath.ToSlash(target),
-		"the long-path prefix": `\\?\` + target,
+	for name, tc := range map[string]struct{ spelled, leadsTo string }{
+		"a relative path":      {"target", target},
+		"forward slashes":      {filepath.ToSlash(target), target},
+		"the long-path prefix": {`\\?\` + target, target},
+		// Only the prefix keeps the blank: without it, target is what opens.
+		"the long-path prefix and a blank at the end": {`\\?\` + blank, blank},
 	} {
 		t.Run(name, func(t *testing.T) {
 			link := filepath.Join(t.TempDir(), "link")
 
-			fspermtest.Junction(t, link, spelled)
+			fspermtest.Junction(t, link, tc.spelled)
 
-			assertLeadsTo(t, link, target)
+			assertLeadsTo(t, link, tc.leadsTo)
 		})
 	}
 }
