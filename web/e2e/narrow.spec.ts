@@ -115,14 +115,37 @@ test('the demo never scrolls sideways at 360 px, with or without the details ope
   expect(await sidewaysOverflow(page360(page))).toBe(0);
 });
 
-// The needs-you row carries both the short form of what it waits on and the
+// A needs-you row can carry both the short form of what it waits on and the
 // note that it runs on another account than its project's; the two together
 // must not widen the page at its narrowest width.
-test('a row with both a waiting prompt and an assignment note fits 360 px', async ({ dashboard: page }) => {
-  const sessions = page.getByRole('region', { name: 'Sessions' });
-  const row = sessions.getByRole('listitem').filter({ hasText: 'copper-lantern' });
-  await expect(row).toContainText('Edit …/copper-lantern/README.md');
-  await expect(row).toContainText('runs on Main; project assigned to B');
-  expect(await sidewaysOverflow(row)).toBe(0);
-  expect(await sidewaysOverflow(page360(page))).toBe(0);
+test('a row with both a waiting prompt and an assignment note fits 360 px', async ({ page }) => {
+  const server = await startScriptedServer(
+    viewOf({
+      sessions: [
+        sessionOf({
+          name: 'copper-lantern',
+          account: 'API',
+          assignedAccount: 'Work',
+          assignedBy: 'C:/Users/example/projects/copper-lantern',
+          mismatch: true,
+          state: 'needs_you',
+          waitReason: 'permission prompt',
+          waitTool: 'Edit',
+          waitTarget: '…/copper-lantern/README.md',
+          waitSince: '2026-11-21T17:58:48Z',
+          stateAt: '2026-11-21T17:58:48Z',
+        }),
+      ],
+    }),
+  );
+  try {
+    await page.goto(server.url);
+    const row = page.getByRole('listitem').filter({ hasText: 'copper-lantern' });
+    await expect(row).toContainText('Edit …/copper-lantern/README.md');
+    await expect(row).toContainText('runs on API; project assigned to Work');
+    expect(await sidewaysOverflow(row)).toBe(0);
+    expect(await sidewaysOverflow(page360(page))).toBe(0);
+  } finally {
+    await server.close();
+  }
 });

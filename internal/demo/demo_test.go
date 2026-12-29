@@ -151,9 +151,9 @@ func TestScenario_ShowsEveryNewField(t *testing.T) {
 		t.Errorf("the waiting session shows tool %q since %v, want both set", waiting.WaitTool, time.Time(waiting.WaitSince))
 	}
 
-	b := accountByLabel(t, v, "B")
-	if b.ValuePerPct == nil || b.ValuePerPct.USD <= 0 || time.Time(b.ValuePerPct.Since).IsZero() {
-		t.Errorf("B shows the value per percent %+v, want a positive estimate with a start time", b.ValuePerPct)
+	work := accountByLabel(t, v, "Work")
+	if work.ValuePerPct == nil || work.ValuePerPct.USD <= 0 || time.Time(work.ValuePerPct.Since).IsZero() {
+		t.Errorf("Work shows the value per percent %+v, want a positive estimate with a start time", work.ValuePerPct)
 	}
 
 	// Calls made on credits don't count towards the estimate, so Main's needs
@@ -170,41 +170,51 @@ func TestScenario_ShowsEveryNewField(t *testing.T) {
 	}
 }
 
-// The mismatched session runs on the account with the fuller week, never on
-// the emptier one: the screenshot must not show a session sitting on the
-// account that has the room for it.
-func TestScenario_TheMismatchNeverSitsOnTheEmptierAccount(t *testing.T) {
+// Loadline proposes no other account for a session, so its demo must not seem
+// to: the account that a misplaced session's project belongs to has no more
+// left than the one it runs on, whichever of their limits a reader compares.
+func TestScenario_NoSessionHasMoreLeftOnItsProjectsAccount(t *testing.T) {
 	v := seeded(t, now)
 
-	weeklyPct := make(map[string]float64)
-	var fullest string
-	for _, a := range v.Accounts {
-		if a.SevenDay == nil {
-			continue
-		}
-		weeklyPct[a.Label] = a.SevenDay.UsedPct
-		if a.SevenDay.UsedPct > weeklyPct[fullest] {
-			fullest = a.Label
-		}
-	}
-	if len(weeklyPct) < 2 {
-		t.Fatalf("want at least two accounts with a weekly window to compare, have %v", weeklyPct)
-	}
-
-	mismatches := 0
+	misplaced := 0
 	for _, s := range v.Sessions {
 		if !s.Mismatch {
 			continue
 		}
-		mismatches++
-		if s.Account != fullest {
-			t.Errorf("the mismatched session %s runs on %s (%.0f%%), want the fullest account %s (%.0f%%)",
-				s.Name, s.Account, weeklyPct[s.Account], fullest, weeklyPct[fullest])
+		misplaced++
+		runsOn := limitsUsedPct(t, accountByLabel(t, v, s.Account))
+		assigned := limitsUsedPct(t, accountByLabel(t, v, s.AssignedAccount))
+		if slices.Max(runsOn) >= 100 || slices.Max(assigned) >= 100 {
+			t.Errorf("session %s runs on %s and its project is assigned to %s, whose limits are used to %.0f%% and %.0f%%; want neither to have reached one",
+				s.Name, s.Account, s.AssignedAccount, runsOn, assigned)
+		}
+		if slices.Min(assigned) < slices.Max(runsOn) {
+			t.Errorf("session %s runs on %s, whose limits are used to %.0f%%, and its project is assigned to %s at %.0f%%; want no more left there",
+				s.Name, s.Account, runsOn, s.AssignedAccount, assigned)
 		}
 	}
-	if mismatches == 0 {
-		t.Error("no session is mismatched, so nothing proves the mismatch sits on the fuller account")
+	if misplaced == 0 {
+		t.Error("every session runs on its project's account, so nothing is compared")
 	}
+}
+
+// limitsUsedPct returns how much of each limit on its card the account has
+// used: its windows, and its daily budget.
+func limitsUsedPct(t *testing.T, a tracker.AccountView) []float64 {
+	t.Helper()
+	var used []float64
+	for _, w := range []*tracker.WindowView{a.FiveHour, a.SevenDay} {
+		if w != nil {
+			used = append(used, w.UsedPct)
+		}
+	}
+	if a.BudgetUSD > 0 {
+		used = append(used, 100*a.SpendTodayUSD/a.BudgetUSD)
+	}
+	if len(used) == 0 {
+		t.Fatalf("account %s shows no limit to compare", a.Label)
+	}
+	return used
 }
 
 func TestScenario_ProducesAllStates(t *testing.T) {
@@ -239,7 +249,7 @@ func TestScenario_PlansAreReportedOrConfigured(t *testing.T) {
 	for _, a := range accounts {
 		reported[a.Label], dirs[a.Label] = a.Plan, a.Dir
 	}
-	if want := map[string]string{"Main": maxTier, "B": maxTier, "API": ""}; !maps.Equal(reported, want) {
+	if want := map[string]string{"Main": maxTier, "Work": maxTier, "API": ""}; !maps.Equal(reported, want) {
 		t.Errorf("the scenario's accounts report the plans %v, want %v", reported, want)
 	}
 	named := make(map[domain.ConfigDir]string)
@@ -283,7 +293,7 @@ func TestScenario_MainReachedItsWeeklyLimitAndWorksOnCredits(t *testing.T) {
 	if credits.SpentUSD < 6 || credits.SpentUSD > 6.5 || credits.RemainingUSD != credits.BalanceUSD-credits.SpentUSD {
 		t.Errorf("Main has spent $%v and has $%v left, want about $6.20 of $20 spent", credits.SpentUSD, credits.RemainingUSD)
 	}
-	for _, a := range []string{"B", "API"} {
+	for _, a := range []string{"Work", "API"} {
 		if c := accountByLabel(t, seeded(t, now), a).Credits; c != nil {
 			t.Errorf("%s has credits %+v, want none", a, c)
 		}
@@ -303,21 +313,21 @@ func TestScenario_CreditsStayCoherentJustAfterMidnight(t *testing.T) {
 	}
 }
 
-func TestScenario_BShowsBothWindowsOnPace(t *testing.T) {
-	b := accountByLabel(t, seeded(t, now), "B")
+func TestScenario_WorkShowsBothWindowsOnPace(t *testing.T) {
+	work := accountByLabel(t, seeded(t, now), "Work")
 
-	if b.Auth != domain.AuthSubscription {
-		t.Errorf("B is %s, want a subscription", b.Auth)
+	if work.Auth != domain.AuthSubscription {
+		t.Errorf("Work is %s, want a subscription", work.Auth)
 	}
-	if b.SevenDay == nil || b.SevenDay.UsedPct != 9 {
-		t.Errorf("B's weekly window is %+v, want 9%% used", b.SevenDay)
+	if work.SevenDay == nil || work.SevenDay.UsedPct != 48 {
+		t.Errorf("Work's weekly window is %+v, want 48%% used", work.SevenDay)
 	}
-	if b.FiveHour == nil {
-		t.Fatal("B has no 5-hour window")
+	if work.FiveHour == nil {
+		t.Fatal("Work has no 5-hour window")
 	}
-	for name, w := range map[string]*tracker.WindowView{"weekly": b.SevenDay, "5-hour": b.FiveHour} {
+	for name, w := range map[string]*tracker.WindowView{"weekly": work.SevenDay, "5-hour": work.FiveHour} {
 		if w == nil || w.Projection == nil || w.Projection.RunsOutBeforeReset {
-			t.Errorf("B's %s window is %+v, want a projection that stays under the limit", name, w)
+			t.Errorf("Work's %s window is %+v, want a projection that stays under the limit", name, w)
 		}
 	}
 }
@@ -432,7 +442,7 @@ func TestScenario_SessionsShowWhatThePageDraws(t *testing.T) {
 
 // The demo raises the alerts that notify which its story holds: a session
 // waiting on you, and Main on its credits. Main has used its week up, which
-// its credits and weekly alerts say, so no alert says it is on pace to; B
+// its credits and weekly alerts say, so no alert says it is on pace to; Work
 // stays under its limits.
 func TestScenario_RaisesTheAlertsThatNotify(t *testing.T) {
 	v := seeded(t, now)
