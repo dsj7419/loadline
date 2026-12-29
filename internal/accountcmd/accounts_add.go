@@ -266,9 +266,17 @@ func (a accountAddition) remark(report accountReport) {
 }
 
 func (a accountAddition) apply(ctx context.Context, report accountReport, isNew bool) int {
+	state := "the account is not set up yet"
+	if a.change != config.AccountAdded {
+		state = "the account is not changed as planned yet"
+	}
+	state += ", and " + a.accounts.file + " is as it was"
+	if err := a.accounts.makeDir(); err != nil {
+		return report.endedBy(nil, err, state)
+	}
 	applied, err := takeAccountSteps(ctx, a.setup.Steps)
 	if err != nil {
-		return report.endedBy(applied.Steps, err, "the account is not set up yet, and "+a.accounts.file+" is as it was")
+		return report.endedBy(applied.Steps, err, state)
 	}
 	report.warn(applied.Warnings...)
 	for _, step := range applied.Steps {

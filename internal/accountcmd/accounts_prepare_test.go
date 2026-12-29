@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
@@ -46,23 +47,29 @@ func TestAccounts_PrepareALockedDataDirectoryBeforeReadingInIt(t *testing.T) {
 	}
 }
 
-// keepConfigApart moves the config out of the data directory, as it is by default
-// on Windows and Linux.
-func (f *accountsFixture) keepConfigApart() {
+// lookForConfigIn has the commands take config.json in folder for the config,
+// apart from the data directory, as it is by default on Windows and Linux.
+func (f *accountsFixture) lookForConfigIn(folder string) {
 	f.t.Helper()
 	paths, err := f.platform.Paths()
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	apart := f.path("settings/config.json")
-	if err := fsperm.MkdirAll(filepath.Dir(apart)); err != nil {
-		f.t.Fatal(err)
-	}
-	if err := os.Rename(paths.ConfigFile, apart); err != nil {
-		f.t.Fatal(err)
-	}
-	paths.ConfigFile = apart
+	paths.ConfigFile = filepath.Join(folder, "config.json")
 	f.platform.Paths = func() (config.Paths, error) { return paths, nil }
+}
+
+// keepConfigApart moves the config out of the data directory.
+func (f *accountsFixture) keepConfigApart() {
+	f.t.Helper()
+	was, folder := f.configFile(), f.path("settings")
+	if err := fsperm.MkdirAll(folder); err != nil {
+		f.t.Fatal(err)
+	}
+	f.lookForConfigIn(folder)
+	if err := os.Rename(was, f.configFile()); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 // accounts add writes nothing into a data directory apart from the config, so it
@@ -134,6 +141,96 @@ func TestAccounts_ADryRunIsRefusedTheDataDirectoryAsTheCommandIs(t *testing.T) {
 	}
 	f.wantRefused("holds notes.txt, which is not Loadline's", "add", "work", "--purpose", "client work", "--no-mcp")
 	f.wantRefused("holds notes.txt, which is not Loadline's", "remove", "ops")
+}
+
+// missDataDir gives f a data directory that is not there yet.
+func (f *accountsFixture) missDataDir() {
+	f.t.Helper()
+	f.loadlineHome = filepath.Join(f.t.TempDir(), "loadline")
+	f.t.Setenv("LOADLINE_HOME", f.loadlineHome)
+}
+
+// makeExposedDataDir makes the data directory as somebody else might, open to
+// others.
+func (f *accountsFixture) makeExposedDataDir() {
+	f.t.Helper()
+	if err := os.Mkdir(f.loadlineHome, 0o700); err != nil {
+		f.t.Fatal(err)
+	}
+	expose(f.t, f.loadlineHome)
+}
+
+func TestAccountsAdd_SecuresADataDirectoryMadeWhileItAsks(t *testing.T) {
+	f := newAccountsFixture(t)
+	f.missDataDir()
+
+	got := f.runIn(t.Context(), atQuestion(f.makeExposedDataDir), "add", "ops", "--purpose", "on call", "--no-mcp")
+
+	if got.code != 0 || got.stderr != "" {
+		t.Errorf("accounts add = %d, stderr %q; want 0 and none", got.code, got.stderr)
+	}
+	if _, err := f.config().AccountByLabel("Ops"); err != nil {
+		t.Errorf("the config does not list the account: %v", err)
+	}
+	if private, err := fsperm.DirPrivate(f.loadlineHome); err != nil || !private {
+		t.Errorf("DirPrivate = %t, %v; want the data directory private", private, err)
+	}
+	if private, err := fsperm.EntryPrivate(f.configFile()); err != nil || !private {
+		t.Errorf("EntryPrivate of the config = %t, %v; want true", private, err)
+	}
+}
+
+// What keeps the folder of config.json from being made or secured can turn up
+// while the question waits. The command ends then before it changes the account,
+// and does not call one that is there already not set up.
+func TestAccountsAdd_ChangesNothingWhenItCannotMakeTheFolderOfTheConfig(t *testing.T) {
+	const isNew, isThere = "the account is not set up yet", "the account is not changed as planned yet"
+	addNotes := func(f *accountsFixture) {
+		if err := os.WriteFile(filepath.Join(f.loadlineHome, "notes.txt"), []byte("not Loadline's"), 0o600); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	refusal := func(f *accountsFixture) error { return datadir.Verify(f.loadlineHome, f.platform.TrustFrom) }
+	for name, tt := range map[string]struct {
+		prepare, meanwhile func(f *accountsFixture)
+		why                func(f *accountsFixture) error
+		state              string
+	}{
+		"a data directory that holds something not Loadline's": {
+			prepare:   func(f *accountsFixture) { f.missDataDir() },
+			meanwhile: func(f *accountsFixture) { f.makeExposedDataDir(); addNotes(f) },
+			why:       refusal,
+			state:     isNew,
+		},
+		"the same, for an account whose entry alone changes": {
+			prepare:   func(f *accountsFixture) { f.mustRun("add", "ops", "--purpose", "support", "--no-mcp") },
+			meanwhile: addNotes,
+			why:       refusal,
+			state:     isThere,
+		},
+		"a file in the place of the folder, apart from the data directory": {
+			prepare:   func(f *accountsFixture) { f.lookForConfigIn(f.path("settings")) },
+			meanwhile: func(f *accountsFixture) { f.write("settings", "not a folder") },
+			why: func(f *accountsFixture) error {
+				return fmt.Errorf("%s: %w", f.configFile(), fsperm.MkdirAll(f.path("settings")))
+			},
+			state: isNew,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAccountsFixture(t)
+			tt.prepare(f)
+			var before map[string]string
+
+			got := f.runIn(t.Context(), atQuestion(func() { tt.meanwhile(f); before = f.tree() }), "add", "ops", "--purpose", "on call", "--no-mcp")
+
+			f.wantTree(before)
+			mustEqual(t, "stderr", got.stderr, fmt.Sprintf("loadline: %v\nloadline: %s, and %s is as it was.%s", tt.why(f), tt.state, f.configFile(), goesOnOnceRight))
+			if got.code != 1 {
+				t.Errorf("accounts add = %d; want 1", got.code)
+			}
+		})
+	}
 }
 
 // Only the command itself lets the user back in, so its dry run cannot read the

@@ -10,6 +10,14 @@ import (
 	"testing"
 )
 
+// expose lets every user of the computer write to dir.
+func expose(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Install lets the user back into the data directory alone, so it is no help with
 // a bin or a program that keeps them out itself.
 func TestAccountsAdd_SendsNobodyToInstallForAModeItLeaves(t *testing.T) {

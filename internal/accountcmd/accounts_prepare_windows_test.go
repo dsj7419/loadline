@@ -32,6 +32,12 @@ func (f *accountsFixture) moveBelowASharedFolder() {
 	f.configure(`{}`)
 }
 
+// expose lets every signed-in user write to dir.
+func expose(t *testing.T, dir string) {
+	t.Helper()
+	fspermtest.Permissive(t, dir)
+}
+
 // spoolEvents has events with these file names wait in the spool, and returns the
 // spool's path.
 func (f *accountsFixture) spoolEvents(names ...string) string {
