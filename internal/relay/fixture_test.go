@@ -1,10 +1,9 @@
-package cli_test
+package relay_test
 
 import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -12,69 +11,21 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"go.uber.org/goleak"
-
-	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/relay"
 	"github.com/dsj7419/loadline/internal/server"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
-
-// The hook and tap start the server as "<executable> serve". In these tests
-// the executable is the test binary, which must then exit at once instead
-// of running the tests again, and a copy of it standing in for a running
-// loadline waits until its test ends it. Otherwise every server a test
-// starts must be gone, goroutines and all, by the end of the run.
-//
-// The run is sealed: claude on PATH is a stand-in that fails the run, and
-// the home directory, Claude Code's config dir and Loadline's files are
-// temporary, with a config naming a port nothing listens on. Every command
-// takes that port where it would take the default one, as with a config that is
-// missing or cannot be loaded. A test that loses its fake claude or its port, as
-// a mutant of the code under test can make it, then reaches neither the user's
-// claude nor the user's server.
-func TestMain(m *testing.M) {
-	hermetictest.StandIn()
-	exetest.Play(parts)
-	exetest.Hold()
-	if len(os.Args) > 1 && os.Args[1] == "serve" {
-		os.Exit(0)
-	}
-	root, err := hermetictest.PrivateTemp("loadline-cli-")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
-	sealed, err := hermetictest.Seal()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		_ = os.RemoveAll(root)
-		os.Exit(1)
-	}
-	cli.SealedPlatform = sealed.Platform()
-	restore := cli.TrustFoldersFrom(root)
-	goleak.VerifyTestMain(m, goleak.Cleanup(func(code int) {
-		code = sealed.Finish(code)
-		restore()
-		_ = os.RemoveAll(root)
-		os.Exit(code)
-	}))
-}
-
-// parts are what a process of this test binary can play for exetest.As.
-var parts = map[string]func() (exitCode int){}
 
 // canary is planted in every content field of the test payloads. It must
 // never leave the process.
@@ -162,8 +113,8 @@ func newFixture(t *testing.T) *fixture {
 	return f
 }
 
-func (f *fixture) env() cli.Env {
-	return cli.Env{
+func (f *fixture) env() relay.Env {
+	return relay.Env{
 		Getenv:        func(name string) string { return f.vars[name] },
 		Home:          f.home,
 		Now:           f.clock.Now,
@@ -194,23 +145,10 @@ func (f *fixture) serverDown() {
 	if err != nil {
 		f.t.Fatalf("listen: %v", err)
 	}
-	f.cfg.Port = portOf(f.t, l.Addr())
+	f.cfg.Port = hermetictest.PortOf(f.t, l.Addr())
 	if err := l.Close(); err != nil {
 		f.t.Fatalf("close listener: %v", err)
 	}
-}
-
-func portOf(tb testing.TB, addr net.Addr) int {
-	tb.Helper()
-	_, portText, err := net.SplitHostPort(addr.String())
-	if err != nil {
-		tb.Fatalf("split address: %v", err)
-	}
-	port, err := strconv.Atoi(portText)
-	if err != nil {
-		tb.Fatalf("parse port: %v", err)
-	}
-	return port
 }
 
 // spooled returns the envelopes in the fixture's spool, leaving them there.
@@ -303,7 +241,7 @@ func (f *fixture) serve(opts ...func(*ingestServer)) *ingestServer {
 	}
 	ts := httptest.NewUnstartedServer(nil)
 	f.t.Cleanup(ts.Close)
-	port := portOf(f.t, ts.Listener.Addr())
+	port := hermetictest.PortOf(f.t, ts.Listener.Addr())
 	loadline := server.New(server.Deps{State: s.sink, Token: f.token(), Port: port}).Handler()
 	release := make(chan struct{})
 	// wait holds r, the arrival at index a, for d, and reports false when

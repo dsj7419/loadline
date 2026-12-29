@@ -40,6 +40,7 @@ import (
 	"github.com/dsj7419/loadline/internal/launch"
 	"github.com/dsj7419/loadline/internal/poll"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/relay"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
@@ -249,7 +250,7 @@ func freePort(t *testing.T) int {
 		t.Fatalf("listen: %v", err)
 	}
 	defer func() { _ = l.Close() }()
-	return portOf(t, l.Addr())
+	return hermetictest.PortOf(t, l.Addr())
 }
 
 // writeConfig writes the fixture's config, which names the fixture's port
@@ -715,7 +716,7 @@ func newHoldingLoadline(t *testing.T) *holdingLoadline {
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-	f.port = portOf(t, listener.Addr())
+	f.port = hermetictest.PortOf(t, listener.Addr())
 	f.server = &http.Server{Handler: http.HandlerFunc(f.answer), ConnState: f.noteConnection, ReadHeaderTimeout: hangBound}
 	f.release = sync.OnceFunc(func() {
 		close(f.released)
@@ -806,7 +807,7 @@ func TestServe_PortHeldByOtherAppFails(t *testing.T) {
 	}
 	go func() { _ = other.Serve(l) }()
 	t.Cleanup(func() { _ = other.Close() })
-	f.port = portOf(t, l.Addr())
+	f.port = hermetictest.PortOf(t, l.Addr())
 
 	err = cli.Serve(t.Context(), f.options())
 
@@ -1503,7 +1504,7 @@ func TestServe_DemoRefusesTheHooksSoTheySpool(t *testing.T) {
 		t.Errorf("Send to a demo server = %v, want a 503 refusal", err)
 	}
 
-	env := cli.Env{
+	env := relay.Env{
 		Getenv: func(string) string { return "" },
 		Home:   f.home,
 		Now:    f.clock.Now,
@@ -1513,7 +1514,7 @@ func TestServe_DemoRefusesTheHooksSoTheySpool(t *testing.T) {
 	cfg := config.Defaults()
 	cfg.Port = f.port
 	in := strings.NewReader(`{"session_id":"real-2","hook_event_name":"UserPromptSubmit"}`)
-	if code := cli.RunHook(t.Context(), in, env, f.paths, cfg); code != 0 {
+	if code := relay.RunHook(t.Context(), in, env, f.paths, cfg); code != 0 {
 		t.Fatalf("RunHook = %d, want 0", code)
 	}
 	spooled, err := os.ReadDir(f.paths.SpoolDir)

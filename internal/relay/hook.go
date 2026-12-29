@@ -1,4 +1,4 @@
-package cli
+package relay
 
 import (
 	"context"
@@ -23,8 +23,8 @@ var hookSendTimeout = 300 * time.Millisecond
 // sessionStart is the hook event that starts the server when none runs.
 const sessionStart = "SessionStart"
 
-// runHookCommand runs the hook command for this process.
-func runHookCommand(ctx context.Context, stdio console.IO, platform config.Platform) int {
+// RunHookCommand runs the hook command for this process.
+func RunHookCommand(ctx context.Context, stdio console.IO, platform config.Platform) int {
 	paths, err := platform.Paths()
 	if err != nil {
 		return console.ExitOK

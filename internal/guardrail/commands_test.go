@@ -24,8 +24,8 @@ var (
 	// accountCommands are the commands that start or set up an account, each
 	// with the function of accountPackage that runs it.
 	accountCommands = map[string]string{"start": "RunStart", "accounts": "RunAccounts", "shell-init": "RunShellInit"}
-	// otherCommands are the rest. Package cli runs them, and may reach usage.
-	// The package comment says why each one that does may.
+	// otherCommands are the rest. Packages cli and relay run them, and may reach
+	// usage. The package comment says why each one that does may.
 	otherCommands = []string{
 		"serve", "status", "open", "stop", "hook", "tap", "install", "uninstall", "token", "doctor",
 		"version", "help", "-h", "--help",

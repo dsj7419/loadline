@@ -59,32 +59,6 @@ func SendCall(t *testing.T, client forward.Client, session string, at time.Time)
 	sendCall(t, client, session, at)
 }
 
-// TapSendTimeout returns the bound on the tap's post.
-func TapSendTimeout() time.Duration { return tapSendTimeout }
-
-// HookSendTimeout returns the bound on the hook's post.
-func HookSendTimeout() time.Duration { return hookSendTimeout }
-
-// SetTapSendTimeout replaces the bound on the tap's post for the rest of the
-// test.
-func SetTapSendTimeout(t *testing.T, timeout time.Duration) {
-	t.Helper()
-
-	previous := tapSendTimeout
-	tapSendTimeout = timeout
-	t.Cleanup(func() { tapSendTimeout = previous })
-}
-
-// SetHookSendTimeout replaces the bound on the hook's post for the rest of
-// the test.
-func SetHookSendTimeout(t *testing.T, timeout time.Duration) {
-	t.Helper()
-
-	previous := hookSendTimeout
-	hookSendTimeout = timeout
-	t.Cleanup(func() { hookSendTimeout = previous })
-}
-
 // TrustFoldersFrom makes the check of the data directory take dir, with every
 // folder above it, as folders only the user can move, and returns what undoes
 // it. Tests work in temporary folders whose permissions they do not choose. It

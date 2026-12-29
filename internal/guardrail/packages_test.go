@@ -40,7 +40,10 @@ var mayReachUsage = map[string]bool{
 	module + "internal/otlp":     true,
 	module + "internal/poll":     true,
 	module + "internal/protocol": true,
-	module + "internal/server":   true,
+	// It hands the server what Claude Code tells a hook or the status line, the
+	// use of the limits included.
+	module + "internal/relay":  true,
+	module + "internal/server": true,
 	// It asks the running server to stop and who it is, and none of the answers
 	// holds usage. The diagnostics tell when some last came in. It drops them:
 	// only whether the server refused the token counts.

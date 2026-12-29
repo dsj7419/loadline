@@ -264,3 +264,13 @@ func TestRun_StdoutWriteFailure(t *testing.T) {
 		t.Errorf("stderr = %q, want it to report the write error", stderr.String())
 	}
 }
+
+func TestRun_HelpListsHookAndTap(t *testing.T) {
+	got := run(t, "help")
+
+	for _, command := range []string{"hook", "tap"} {
+		if !strings.Contains(got.stdout, "  "+command+" ") {
+			t.Errorf("help %q does not list %s", got.stdout, command)
+		}
+	}
+}

@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/relay"
 )
 
 // With LOADLINE_HOME, as on macOS, the config file is in the data directory,
@@ -43,10 +43,10 @@ func TestCommands_GoOnBesideABackupOfTheConfigFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	starts := &spawner{}
-	env := cli.Env{Getenv: func(string) string { return "" }, Home: f.home, Now: time.Now, Exe: testExe, Spawn: starts.spawn}
+	env := relay.Env{Getenv: func(string) string { return "" }, Home: f.home, Now: time.Now, Exe: testExe, Spawn: starts.spawn}
 	dir := t.TempDir()
 
-	if code := cli.RunHook(t.Context(), strings.NewReader(hookInput(t, "SessionStart", 0)), env, paths, cfg); code != 0 {
+	if code := relay.RunHook(t.Context(), strings.NewReader(`{"session_id":"s1","hook_event_name":"SessionStart"}`), env, paths, cfg); code != 0 {
 		t.Errorf("hook = %d, want 0", code)
 	}
 	if _, err := os.Stat(paths.TokenFile); err != nil {

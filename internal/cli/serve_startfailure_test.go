@@ -80,7 +80,7 @@ func holdPort(t *testing.T) int {
 	}
 	go func() { _ = other.Serve(l) }()
 	t.Cleanup(func() { _ = other.Close() })
-	return portOf(t, l.Addr())
+	return hermetictest.PortOf(t, l.Addr())
 }
 
 // A server that a hook or a status line started has a stderr that goes
