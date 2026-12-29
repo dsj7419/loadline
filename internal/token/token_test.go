@@ -352,7 +352,7 @@ func TestRotateToken_DoesNotRetryAnErrorThatIsNotAHold(t *testing.T) {
 	if _, err := token.Ensure(path); err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
-	token.SetRotateBudget(t, 40*time.Millisecond, 8*time.Millisecond)
+	token.SetRotateBudget(t, 40*time.Millisecond)
 	calls := 0
 	fail := errors.New("disk full")
 	token.SetRenameToken(t, func(string, string) error {
