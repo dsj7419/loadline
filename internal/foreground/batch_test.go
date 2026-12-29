@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/batchfile"
 )
 
 // cmd.exe acts on these characters inside quotes too, or ends the quotes or
@@ -65,8 +67,8 @@ func assertRefusal(t *testing.T, err error, want BatchError) {
 	if !ok || *refused != want {
 		t.Fatalf("the refusal is %#v, want %#v", err, want)
 	}
-	if !errors.Is(err, ErrUnsafeBatch) {
-		t.Errorf("errors.Is(%v, ErrUnsafeBatch) = false, want true", err)
+	if !errors.Is(err, batchfile.ErrUnsafe) {
+		t.Errorf("errors.Is(%v, batchfile.ErrUnsafe) = false, want true", err)
 	}
 }
 

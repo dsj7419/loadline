@@ -48,9 +48,8 @@ func writeBatch(t *testing.T, path, line string) {
 	}
 }
 
-// exitCodes are the exit codes Windows programs end with: 0xC000013A is that of
-// one that Ctrl+C ended.
-var exitCodes = []int{0, 1, 7, 255, 256, 0xC000013A}
+// exitCodes are exit codes that Windows programs end with.
+var exitCodes = []int{0, 1, 7, 255, 256, int(windows.STATUS_CONTROL_C_EXIT)}
 
 func TestRun_PassesTheExitCode(t *testing.T) {
 	claude := fakeclaude.Install(t, t.TempDir())

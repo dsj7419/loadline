@@ -13,8 +13,6 @@ import (
 	"github.com/dsj7419/loadline/internal/batchfile"
 )
 
-const createNoWindow = 0x08000000
-
 // skipWorkDirVar is the variable that, set to anything, keeps cmd.exe from
 // looking for a program in the working folder before it looks on PATH.
 const skipWorkDirVar = "NoDefaultCurrentDirectoryInExePath"
@@ -24,7 +22,7 @@ const skipWorkDirVar = "NoDefaultCurrentDirectoryInExePath"
 // flash each time Loadline polls. A batch file, such as npm's claude.cmd, runs
 // in the environment that batchEnv makes of env.
 func newCommand(ctx context.Context, path string, args, env []string) (*exec.Cmd, error) {
-	attr := &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	attr := &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 	if file := batchfile.FileRun(path); batchfile.Is(file) {
 		cmd, err := batchfile.Command(ctx, file, args)
 		if err != nil {
