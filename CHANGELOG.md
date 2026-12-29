@@ -21,6 +21,8 @@ All notable changes to Loadline are recorded here. The format follows
 - `loadline doctor` warns when an account that shares the main account's transcripts can delete them
   earlier than the main account does, and when an API key or another credential in the shared
   `settings.json` signs every account in. (#30)
+- `loadline install` ends by saying how to run Loadline when no `loadline` is on your `PATH`: which
+  folder to add, and the full path to run it by until then. It leaves `PATH` as it is.
 - A session in **Needs you** shows what it is waiting on, beside how long it has waited: the tool it
   asks to use, a question, or the reason when Claude Code names no tool. For a permission request it
   adds a short form of what the request is for, such as `Edit …/src/main.go`: a file's name and the

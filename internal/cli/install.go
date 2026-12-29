@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/launch"
+	"github.com/dsj7419/loadline/internal/onpath"
 	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/token"
 )
@@ -82,11 +83,22 @@ func runInstall(ctx context.Context, args []string, stdio console.IO, platform c
 	err = plan.handOverAndTidy(ctx, out, stdio)
 	if proceed {
 		out.Printf("%s\n", restartNotice)
+		sayHowToRun(out, filepath.FromSlash(plan.opts.Exe))
 	}
 	if err != nil {
 		return out.Exit(stdio, console.Fail(stdio, err))
 	}
 	return out.Exit(stdio, console.ExitOK)
+}
+
+// sayHowToRun says how to run the loadline installed at exe when PATH leads to
+// none: other messages tell the user to run loadline by its name.
+func sayHowToRun(out *console.Printer, exe string) {
+	if _, found := onpath.Find("loadline"); found {
+		return
+	}
+	out.Printf("loadline is not on PATH. To run it by its name, add this folder to PATH: %s\n", filepath.Dir(exe))
+	out.Printf("Until then, run it by its full path: %s\n", exe)
 }
 
 // checkAndRepairDataDir makes the only changes install makes before it asks.

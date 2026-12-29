@@ -46,6 +46,12 @@ func TestMain(m *testing.M) {
 		_ = os.RemoveAll(root)
 		os.Exit(1)
 	}
+	if err := loadlineOnPath(root); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code := sealed.Finish(1)
+		_ = os.RemoveAll(root)
+		os.Exit(code)
+	}
 	cli.SealedPlatform = sealed.Platform()
 	restore := cli.TrustFoldersFrom(root)
 	goleak.VerifyTestMain(m, goleak.Cleanup(func(code int) {
@@ -54,6 +60,19 @@ func TestMain(m *testing.M) {
 		_ = os.RemoveAll(root)
 		os.Exit(code)
 	}))
+}
+
+// loadlineOnPath puts a loadline into a folder of its own below root, first on
+// PATH. What install says does not depend on the computer's own PATH then.
+func loadlineOnPath(root string) error {
+	folder, err := os.MkdirTemp(root, "loadline-on-path-")
+	if err != nil {
+		return fmt.Errorf("make a folder on PATH: %w", err)
+	}
+	if err := putLoadline(folder); err != nil {
+		return err
+	}
+	return os.Setenv("PATH", folder+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
 // parts are what a process of this test binary can play for exetest.As.
