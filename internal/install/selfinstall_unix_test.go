@@ -27,12 +27,8 @@ func TestSelfInstall_ReplacesANonExecutableBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	changes, err := install.PlanSelfInstall(src, dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !install.HasEdits(changes) {
-		t.Errorf("PlanSelfInstall = %+v, want a replacement of the non-executable binary", changes)
+	if got, err := install.PlanSelfInstall(src, dataDir); got != install.Replace || err != nil {
+		t.Errorf("PlanSelfInstall = %d, %v; want Replace (%d) of the non-executable binary", got, err, install.Replace)
 	}
 
 	selfInstall(t, src, dataDir)
