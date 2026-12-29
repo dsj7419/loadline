@@ -253,7 +253,7 @@ func (f *serveFixture) keepAccountAndSession() {
 	}
 	session := domain.NewSession("s1", dir, t0.Add(-2*time.Hour))
 	session.State, session.StateAt, session.LastSeenAt, session.Subagents = domain.StateWorking, t0.Add(-time.Hour), t0.Add(-time.Hour), 2
-	session = session.WithSubagentIDs(domain.SubagentIDs{Running: []string{"agent-1", "agent-2"}})
+	session = session.WithSubagentIDs(domain.SubagentIDs{Running: []domain.SeenSubagent{{ID: "agent-1"}, {ID: "agent-2"}}})
 	cli.Record(f.t, history, func(r tracker.Recorder) {
 		r.AccountChanged(domain.Account{Dir: dir, Email: "kept@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription}, nil)
 		r.SessionChanged(session)

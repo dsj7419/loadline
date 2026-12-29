@@ -3,10 +3,11 @@ package domain
 // The notification types, a Notification hook's notification_type, that say
 // something about a session's state.
 const (
-	NotificationPermissionPrompt  = "permission_prompt"
-	NotificationElicitationDialog = "elicitation_dialog"
-	NotificationAgentNeedsInput   = "agent_needs_input"
-	NotificationIdlePrompt        = "idle_prompt"
+	NotificationPermissionPrompt     = "permission_prompt"
+	NotificationElicitationDialog    = "elicitation_dialog"
+	NotificationElicitationURLDialog = "elicitation_url_dialog"
+	NotificationAgentNeedsInput      = "agent_needs_input"
+	NotificationIdlePrompt           = "idle_prompt"
 )
 
 // ToolAskUserQuestion is the tool Claude asks the user a question with.
@@ -19,6 +20,7 @@ func NotificationTypes() []string {
 	return []string{
 		NotificationPermissionPrompt,
 		NotificationElicitationDialog,
+		NotificationElicitationURLDialog,
 		NotificationAgentNeedsInput,
 		NotificationIdlePrompt,
 	}

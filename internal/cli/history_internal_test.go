@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,7 +125,7 @@ func storedSession(t *testing.T, path string, dir domain.ConfigDir) {
 	s.PID = 4242
 	record(t, db, func(r tracker.Recorder) { r.SessionChanged(s) })
 	s.State, s.StateAt, s.LastSeenAt, s.Subagents = domain.StateWorking, restartT0.Add(-10*time.Minute), restartT0.Add(-time.Minute), 2
-	s = s.WithSubagentIDs(domain.SubagentIDs{Running: []string{"agent-1", "agent-2"}})
+	s = s.WithSubagentIDs(domain.SubagentIDs{Running: []domain.SeenSubagent{{ID: "agent-1"}, {ID: "agent-2"}}})
 	record(t, db, func(r tracker.Recorder) { r.SessionChanged(s) })
 }
 
@@ -272,7 +273,7 @@ func TestServe_TakesNoEventUntilTheHistoryIsRestored(t *testing.T) {
 		t.Fatalf("the history holds sessions %+v, want s1", kept.Sessions)
 	}
 	ids := kept.Sessions[0].SubagentIDs()
-	if kept.Sessions[0].Subagents != 2 || !reflect.DeepEqual(ids.Running, []string{"agent-1", "agent-2"}) || len(kept.Timelines["s1"]) != 2 {
+	if kept.Sessions[0].Subagents != 2 || !slices.Equal(ids.Running, []domain.SeenSubagent{{ID: "agent-1"}, {ID: "agent-2"}}) || len(kept.Timelines["s1"]) != 2 {
 		t.Errorf("the history keeps s1 with %d subagents, IDs %+v and timeline %+v; want 2, agent-1 and agent-2, and the two changes",
 			kept.Sessions[0].Subagents, ids, kept.Timelines["s1"])
 	}

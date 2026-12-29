@@ -138,6 +138,12 @@ All notable changes to Loadline are recorded here. The format follows
   It used to be shown as parked, or as idle in a process that did nothing, and not at all when it had
   begun more than a day before. One that is between two steps of its work, such as the rounds of a
   `/loop`, is shown as working. It was shown as idle, your turn, or could stay at **Starting**.
+- A subagent that Claude resumes counts as running again when Loadline had missed its first start or
+  got it late. Such a one was taken to have stopped for good. A stop that arrives after the subagent
+  was resumed no longer takes the resumed one off the count.
+- A session is shown under **Needs you** when Claude Code notifies you that an MCP server asks you to
+  open a web address. Run `loadline install` again: it adds that notification to the `Notification`
+  hook in your settings.
 - A session whose process has exited can be dismissed from the dashboard: **Dismiss** hides it until
   its state changes or the dashboard sees it run again. A line below the sessions says how many are
   dismissed, and shows them, each with a **Restore** button. The browser remembers a dismissal over a

@@ -94,14 +94,29 @@ func decodeMetrics(text string) (domain.Metrics, error) {
 	}, nil
 }
 
-// subagentsColumn is how a session's subagent IDs are kept in subagent_ids.
+// subagentsColumn is how a session's subagents are kept in subagent_ids. At
+// holds the time of each by its ID, but not one that isn't known: 0.1.1 wrote
+// the IDs alone.
 type subagentsColumn struct {
-	Running []string `json:"running"`
-	Stopped []string `json:"stopped"`
+	Running []string             `json:"running"`
+	Stopped []string             `json:"stopped"`
+	At      map[string]time.Time `json:"at,omitempty"`
 }
 
 func encodeSubagentIDs(ids domain.SubagentIDs) (string, error) {
-	data, err := json.Marshal(subagentsColumn{Running: ids.Running, Stopped: ids.Stopped})
+	c := subagentsColumn{At: map[string]time.Time{}}
+	keep := func(subagents []domain.SeenSubagent) []string {
+		kept := make([]string, len(subagents))
+		for i, seen := range subagents {
+			kept[i] = seen.ID
+			if !seen.At.IsZero() {
+				c.At[seen.ID] = seen.At
+			}
+		}
+		return kept
+	}
+	c.Running, c.Stopped = keep(ids.Running), keep(ids.Stopped)
+	data, err := json.Marshal(c)
 	if err != nil {
 		return "", fmt.Errorf("encode subagent IDs: %w", err)
 	}
@@ -113,7 +128,14 @@ func decodeSubagentIDs(text string) (domain.SubagentIDs, error) {
 	if err := json.Unmarshal([]byte(text), &c); err != nil {
 		return domain.SubagentIDs{}, fmt.Errorf("decode subagent IDs: %w", err)
 	}
-	return domain.SubagentIDs{Running: c.Running, Stopped: c.Stopped}, nil
+	restore := func(kept []string) []domain.SeenSubagent {
+		subagents := make([]domain.SeenSubagent, len(kept))
+		for i, id := range kept {
+			subagents[i] = domain.SeenSubagent{ID: id, At: c.At[id]}
+		}
+		return subagents
+	}
+	return domain.SubagentIDs{Running: restore(c.Running), Stopped: restore(c.Stopped)}, nil
 }
 
 // textOf is the text form of an enumeration value.

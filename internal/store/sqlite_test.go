@@ -139,7 +139,10 @@ func fullSession(id domain.SessionID) domain.Session {
 			LinesAdded: 120, LinesRemoved: 7, CacheHitRatio: 0.875,
 		},
 	}
-	return s.WithSubagentIDs(domain.SubagentIDs{Running: []string{"agent-1", "agent-2"}, Stopped: []string{"agent-9"}})
+	return s.WithSubagentIDs(domain.SubagentIDs{
+		Running: []domain.SeenSubagent{{ID: "agent-1", At: at(-50)}, {ID: "agent-2", At: at(-40).Add(time.Nanosecond)}},
+		Stopped: []domain.SeenSubagent{{ID: "agent-9", At: at(-45)}},
+	})
 }
 
 // assertEveryFieldSet fails the test when a field of v, or of a struct
@@ -171,6 +174,28 @@ func assertEveryFieldSet(t *testing.T, v any, except ...string) {
 		}
 	}
 	walk(reflect.ValueOf(v), reflect.TypeOf(v).Name())
+}
+
+// A history written by 0.1.1 has the IDs without their times. A stop ends such a
+// subagent and a start counts for one that stopped, whenever they were.
+func TestSQLite_ReadsSubagentIDsWithoutTimes(t *testing.T) {
+	s, path := openStore(t)
+	must(t, s.UpsertSession(t.Context(), sessionAt(s1, domain.StateWorking, -100)))
+	execDB(t, rawDB(t, path), `UPDATE sessions SET subagents = 1, subagent_ids = '{"running":["agent-1"],"stopped":["agent-9"]}' WHERE id = 's1'`)
+
+	got := load(t, s, at(-3600)).Sessions
+
+	want := domain.SubagentIDs{Running: []domain.SeenSubagent{{ID: "agent-1"}}, Stopped: []domain.SeenSubagent{{ID: "agent-9"}}}
+	if len(got) != 1 || got[0].Subagents != 1 || !reflect.DeepEqual(got[0].SubagentIDs(), want) {
+		t.Fatalf("sessions %+v, want one with %+v", got, want)
+	}
+	hook := func(name, agent string) domain.Hook {
+		return domain.Hook{At: at(0), Dir: got[0].Dir, Session: s1, Name: name, AgentID: agent}
+	}
+	after := domain.Apply(domain.Apply(got[0], hook("SubagentStop", "agent-1")), hook("SubagentStart", "agent-9")).SubagentIDs()
+	if want := []domain.SeenSubagent{{ID: "agent-9", At: at(0)}}; !reflect.DeepEqual(after.Running, want) {
+		t.Errorf("running %+v, want %+v", after.Running, want)
+	}
 }
 
 func TestSQLite_RoundTripRestored(t *testing.T) {

@@ -81,6 +81,27 @@ func TestTracker_ClockSetBackStillTakesWhatIsObservedAfter(t *testing.T) {
 	}
 }
 
+func TestTracker_ClockSetBackStillTakesTheStopOfASubagent(t *testing.T) {
+	ofAgent := func(sec int, name string) domain.Hook {
+		h := hook(sec, s1, name)
+		h.AgentID = "agent-1"
+		return h
+	}
+	h, _ := newSteppingHarness(t)
+	h.clock.Set(at(hour))
+	h.tr.Apply(hook(hour, s1, "UserPromptSubmit"))
+	h.tr.Apply(ofAgent(hour, "SubagentStart"))
+
+	h.clock.Set(at(5))
+	h.tr.ApplyPoll(dirA, at(5), []domain.Poll{busyPoll(5, s1)})
+	h.clock.Set(at(10))
+	h.tr.Apply(ofAgent(10, "SubagentStop"))
+
+	if got := h.session(s1).Subagents; got != 0 {
+		t.Errorf("%d subagents run after the stop, want none", got)
+	}
+}
+
 // Ten minutes back or less is taken as it is.
 func TestTracker_ClockSetBackTenMinutesMovesNothing(t *testing.T) {
 	h, logs := newSteppingHarness(t)

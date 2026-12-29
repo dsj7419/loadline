@@ -258,6 +258,12 @@ func TestApply(t *testing.T) {
 			want:   wantNeedsYou(20, "input needed"),
 		},
 		{
+			name:   "elicitation_url_dialog notification needs input",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{notification(20, "elicitation_url_dialog")},
+			want:   wantNeedsYou(20, "input needed"),
+		},
+		{
 			name:   "agent_needs_input notification needs input",
 			start:  sessionIn(domain.StateWorking, 10),
 			events: []domain.Event{notification(20, "agent_needs_input")},
@@ -1270,7 +1276,7 @@ var (
 		"SubagentStart", "SubagentStop", "SessionEnd", "TeammateIdle",
 	}
 	fuzzNotifications = []string{
-		"permission_prompt", "elicitation_dialog", "agent_needs_input", "idle_prompt", "auth_success", "",
+		"permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input", "idle_prompt", "auth_success", "",
 	}
 	fuzzSources    = []string{"startup", "resume", "clear", "compact", ""}
 	fuzzTools      = []string{"AskUserQuestion", "Bash", ""}

@@ -117,17 +117,34 @@ func TestApply_EndingForgetsTheSubagents(t *testing.T) {
 	}
 }
 
-// Agent IDs are unique to a subagent, so once its stop has been seen it never
-// runs again: a start delivered once more changes nothing.
-func TestApply_ASubagentSeenStoppedNeverCountsAgain(t *testing.T) {
-	got := applyAll(working(),
-		subagentHook(20, "SubagentStop", "agent-1"),
-		subagentHook(10, "SubagentStart", "agent-1"),
-		subagentHook(10, "SubagentStart", "agent-1"),
-	)
-
-	if got.Subagents != 0 {
-		t.Errorf("Subagents = %d, want 0", got.Subagents)
+// Claude Code resumes a subagent under the ID that it had. Whatever order its
+// hooks arrive in, it runs when the newest of them is a start.
+func TestApply_ASubagentRunsWhenItsNewestHookIsAStart(t *testing.T) {
+	start := func(sec int) domain.Event { return subagentHook(sec, "SubagentStart", "agent-1") }
+	stop := func(sec int) domain.Event { return subagentHook(sec, "SubagentStop", "agent-1") }
+	for name, tt := range map[string]struct {
+		hooks []domain.Event
+		want  int
+	}{
+		"a start that arrives late, twice":      {[]domain.Event{stop(20), start(10), start(10)}, 0},
+		"a start of the moment that it stopped": {[]domain.Event{stop(20), start(20)}, 0},
+		"a stop of the moment that it started":  {[]domain.Event{start(20), stop(20)}, 0},
+		"resumed":                               {[]domain.Event{start(10), stop(20), start(30)}, 1},
+		"resumed after a late start":            {[]domain.Event{stop(20), start(10), start(30)}, 1},
+		"resumed, its first start never seen":   {[]domain.Event{stop(20), start(30)}, 1},
+		"resumed, and stopped again":            {[]domain.Event{stop(20), start(30), stop(40)}, 0},
+		"resumed, and the start late":           {[]domain.Event{start(10), stop(20), stop(40), start(30)}, 0},
+		"resumed, and the first stop late":      {[]domain.Event{start(10), start(30), stop(20)}, 1},
+		"the first stop later than the second":  {[]domain.Event{stop(40), stop(20), start(30)}, 0},
+		"a whole run seen after the next stop":  {[]domain.Event{start(10), stop(40), stop(20), start(30)}, 0},
+		"resumed, and the first start late":     {[]domain.Event{start(30), start(10), stop(20)}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := applyAll(working(), tt.hooks...)
+			if got.Subagents != tt.want {
+				t.Errorf("Subagents = %d, want %d", got.Subagents, tt.want)
+			}
+		})
 	}
 }
 
@@ -153,7 +170,10 @@ func TestSubagentIDs_SurviveARestore(t *testing.T) {
 		subagentHook(12, "SubagentStop", "agent-3"),
 	)
 	kept := before.SubagentIDs()
-	if want := (domain.SubagentIDs{Running: []string{"agent-1", "agent-2"}, Stopped: []string{"agent-3"}}); !reflect.DeepEqual(kept, want) {
+	if want := (domain.SubagentIDs{
+		Running: []domain.SeenSubagent{{ID: "agent-1", At: at(10)}, {ID: "agent-2", At: at(11)}},
+		Stopped: []domain.SeenSubagent{{ID: "agent-3", At: at(12)}},
+	}); !reflect.DeepEqual(kept, want) {
 		t.Fatalf("SubagentIDs() = %+v, want %+v", kept, want)
 	}
 
@@ -162,29 +182,39 @@ func TestSubagentIDs_SurviveARestore(t *testing.T) {
 	restored = applyAll(restored,
 		subagentHook(20, "SubagentStop", "agent-1"),
 		subagentHook(21, "SubagentStart", "agent-2"),
-		subagentHook(22, "SubagentStart", "agent-3"),
+		subagentHook(9, "SubagentStart", "agent-3"),
 	)
 	if restored.Subagents != 1 {
-		t.Errorf("Subagents = %d, want 1: agent-1 stopped, agent-2 already counts and agent-3 stopped first", restored.Subagents)
+		t.Fatalf("Subagents = %d, want 1: agent-1 stopped, agent-2 already counts and agent-3 stopped after that start", restored.Subagents)
+	}
+	restored = applyAll(restored, subagentHook(10, "SubagentStop", "agent-2"), subagentHook(23, "SubagentStart", "agent-3"))
+	if restored.Subagents != 2 {
+		t.Errorf("Subagents = %d, want 2: that stop is older than agent-2's start, and agent-3 was resumed", restored.Subagents)
+	}
+	if want := (domain.SubagentIDs{
+		Running: []domain.SeenSubagent{{ID: "agent-2", At: at(21)}, {ID: "agent-3", At: at(23)}},
+		Stopped: []domain.SeenSubagent{{ID: "agent-1", At: at(20)}},
+	}); !reflect.DeepEqual(restored.SubagentIDs(), want) {
+		t.Errorf("SubagentIDs() = %+v, want %+v: each of them once", restored.SubagentIDs(), want)
 	}
 }
 
 func TestSubagentIDs_RestoreKeepsTheSetsSound(t *testing.T) {
-	var many []string
+	var many []domain.SeenSubagent
 	for i := range 40 {
-		many = append(many, fmt.Sprintf("agent-%d", i))
+		many = append(many, domain.SeenSubagent{ID: fmt.Sprintf("agent-%d", i), At: at(i)})
 	}
 	s := domain.Session{Subagents: 1}.WithSubagentIDs(domain.SubagentIDs{
-		Running: []string{"agent-a", "", "agent-a", "agent-b"},
+		Running: []domain.SeenSubagent{{ID: "agent-a"}, {}, {ID: "agent-a"}, {ID: "agent-b"}},
 		Stopped: many,
 	})
 
 	got := s.SubagentIDs()
-	if want := []string{"agent-a", "agent-b"}; !reflect.DeepEqual(got.Running, want) {
-		t.Errorf("running %q, want %q: empty and repeated IDs are left out", got.Running, want)
+	if want := []domain.SeenSubagent{{ID: "agent-a"}, {ID: "agent-b"}}; !reflect.DeepEqual(got.Running, want) {
+		t.Errorf("running %+v, want %+v: empty and repeated IDs are left out", got.Running, want)
 	}
 	if want := many[8:]; !reflect.DeepEqual(got.Stopped, want) {
-		t.Errorf("stopped %q, want the newest 32 %q", got.Stopped, want)
+		t.Errorf("stopped %+v, want the newest 32 %+v", got.Stopped, want)
 	}
 	if s.Subagents != 2 {
 		t.Errorf("Subagents = %d, want 2: every running ID counts", s.Subagents)

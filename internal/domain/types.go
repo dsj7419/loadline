@@ -246,10 +246,10 @@ type Session struct {
 	listedWithoutProcess bool
 	// Subagents is the number of subagents running.
 	Subagents int
-	// running and stopped are the IDs of the subagents counted as running,
-	// and of those whose stop came before their start. SubagentIDs and
-	// WithSubagentIDs carry them to and from a store.
-	running, stopped agentIDs
+	// running and stopped are the subagents counted as running, and those
+	// that stopped. SubagentIDs and WithSubagentIDs carry them to and from a
+	// store.
+	running, stopped seenSubagents
 	Metrics          Metrics
 }
 
