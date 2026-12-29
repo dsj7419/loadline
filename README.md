@@ -317,11 +317,11 @@ The dashboard groups sessions by state:
 
 | Group | States |
 | --- | --- |
-| Needs you | **Needs you:** waiting for a permission, an answer or a dialog. **Error:** the last turn failed. Once the session's process has gone, it moves to Ended an hour after the failure. |
-| Working | **Working:** running a turn. **Compacting:** compacting its context. |
+| Needs you | **Needs you:** waiting for a permission, an answer or a dialog, or a background session that Claude Code lists as `blocked`, also without a process. **Error:** the last turn failed. Once the session's process has gone, it moves to Ended an hour after the failure. |
+| Working | **Working:** running a turn, or a background session between steps of its work. **Compacting:** compacting its context. |
 | Other | **Unknown state:** a newer server sent a state this page doesn't know. Reload the page. |
 | Idle | **Idle:** finished, your turn. **Starting:** started, with no turn yet. |
-| Parked | A background session with no live process, which can be resumed. |
+| Parked | A finished background session with no live process, which can be resumed. |
 | Ended | **Ended:** ended, or missing from the poll with no status line for 30 s. **Error:** the last turn failed more than an hour ago, and the session's process has gone. |
 
 A session in **Needs you** says what it waits on, beside how long it has waited: the tool it asks to
@@ -330,11 +330,11 @@ time counts from the latest prompt, so an answer that leaves the session waiting
 again, and the row flashes briefly. If Loadline's server has restarted since that prompt, the time
 counts from when the session entered the state. The detail panel repeats it as **Waiting on**.
 
-A session whose process has gone has a **Dismiss** button, which hides it until its state changes or
-the dashboard sees it run again. The line below the list says how many are dismissed, and **Show**
-lists them, each with **Restore**. The dashboard keeps their IDs and times in the browser's local
-storage, so a dismissal holds for that browser and `port` only, and `loadline status` takes no notice
-of it.
+A session whose process has gone has a **Dismiss** button, unless it waits for you or is at work. The
+button hides it until its state changes or the dashboard sees it run again. The line below the list
+says how many are dismissed, and **Show** lists them, each with **Restore**. The dashboard keeps
+their IDs and times in the browser's local storage, so a dismissal holds for that browser and `port`
+only, and `loadline status` takes no notice of it.
 
 Claude Code keeps a background session in its own list, too. `claude rm <id>`, run for the same
 account, takes it off, along with a worktree that Claude made for it when that is safe to delete.
@@ -342,7 +342,9 @@ account, takes it off, along with a worktree that Claude made for it when that i
 
 A session's `SessionStart` hook starts the server when none is running, in the background and
 without a console window, and a status line that cannot reach the server starts it too. Binding the
-port keeps it to one server per machine. It exits after `idleExitMinutes` with no live session. When
+port keeps it to one server per machine. It exits after `idleExitMinutes` with no live session. A
+background session without a process, such as one that waits for you, doesn't keep it running: once
+the session goes on, Claude Code starts a process for it, whose hooks start the server again. When
 it restarts, it restores the recent sessions from its history, then applies the hook events that
 were spooled while it was down, then polls to find the sessions that ended meanwhile. Until the
 restore is done it refuses new events, and the hooks spool those too.

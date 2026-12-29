@@ -583,9 +583,9 @@ func (s *instance) listSessions(client claudecli.Client) func(context.Context, d
 		if err := checkDir(dir); err != nil {
 			s.failures.note("config dir not found; claude is not run for it", string(dir), err)
 			// claude would list no session there, once it had created the
-			// dir. With none of its sessions live, the dir is neither polled
+			// dir. With none of its sessions open, the dir is neither polled
 			// nor probed again until an event names it.
-			if !s.tracker.HasLiveIn(dir) {
+			if !s.tracker.HasOpenIn(dir) {
 				s.dropped.drop(dir)
 				s.prober.Forget(dir)
 			}

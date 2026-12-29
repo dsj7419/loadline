@@ -28,10 +28,12 @@ func TestHook_StartsProcess(t *testing.T) {
 	}
 }
 
+// The states are those of agent-view.md, "Read session state from a script":
+// a blocked session waits on its user and goes on once it has its answer.
 func TestPoll_Finished(t *testing.T) {
 	for bgState, want := range map[string]bool{
-		"done": true, "blocked": true, "stopped": true, "failed": true,
-		"working": false, "queued": false, "": false,
+		"done": true, "stopped": true, "failed": true,
+		"working": false, "blocked": false, "queued": false, "": false,
 	} {
 		t.Run(bgState, func(t *testing.T) {
 			if got := background(20, bgState).Finished(); got != want {

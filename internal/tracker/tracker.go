@@ -401,7 +401,7 @@ func restoredSession(s domain.Session, timeline []domain.Transition) domain.Sess
 	if s.State == domain.StateError && s.Kind == domain.KindBackground {
 		return s.PresumeExited()
 	}
-	s.Exited = !isLive(s)
+	s.Exited = !isOpen(s)
 	return s
 }
 
@@ -434,38 +434,41 @@ func (t *Tracker) KnownDirs() []domain.ConfigDir {
 	return slices.Sorted(maps.Keys(t.accounts))
 }
 
-// HasLive reports whether any session is live: neither parked nor ended, nor
-// hidden. A hidden one can live on, but only a sign of life settles that, and
-// one that is dead would otherwise keep the server up for good. It needs no
-// more than the polls a server without a live session makes, the first of them
-// at once.
-func (t *Tracker) HasLive() bool {
-	return t.anyLive(func(domain.Session) bool { return true })
+// HasLive reports whether any session keeps the server awake: one that is open,
+// in a process as far as is known, and not hidden. A hidden one can live on, but
+// only a sign of life settles that, and one that is dead would otherwise keep
+// the server up for good. It needs no more than the polls a server without a
+// live session makes, the first of them at once. A blocked session can be
+// without a process for days, and the hooks of the next one start the server
+// again.
+func (t *Tracker) HasLive() bool { return t.anyShown(runs) }
+
+// HasOpenIn reports whether any session of dir's account is open, in a process
+// or without one, and so would be missed by a poll that no longer lists it.
+func (t *Tracker) HasOpenIn(dir domain.ConfigDir) bool {
+	return t.anyShown(func(s domain.Session) bool { return s.Dir == dir && isOpen(s) })
 }
 
-// HasLiveIn reports whether any session of dir's account is live, as HasLive
-// has it.
-func (t *Tracker) HasLiveIn(dir domain.ConfigDir) bool {
-	return t.anyLive(func(s domain.Session) bool { return s.Dir == dir })
-}
-
-// anyLive reports whether any session that match accepts is live and not
-// hidden.
-func (t *Tracker) anyLive(match func(domain.Session) bool) bool {
+// anyShown reports whether match accepts any session that is not hidden.
+func (t *Tracker) anyShown(match func(domain.Session) bool) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := t.now()
 	for _, e := range t.sessions {
-		if match(e.session) && isLive(e.session) && !isHidden(e.session, now) {
+		if match(e.session) && !isHidden(e.session, now) {
 			return true
 		}
 	}
 	return false
 }
 
-func isLive(s domain.Session) bool {
+// isOpen reports whether s is neither parked nor ended.
+func isOpen(s domain.Session) bool {
 	return s.State != domain.StateParked && s.State != domain.StateEnded
 }
+
+// runs reports whether s is open in a process, as far as is known.
+func runs(s domain.Session) bool { return isOpen(s) && !s.ListedWithoutProcess() }
 
 // Snapshot returns the view as of now.
 func (t *Tracker) Snapshot() View {
@@ -561,8 +564,8 @@ func subjectOf(e domain.Event) (id domain.SessionID, dir domain.ConfigDir, at ti
 
 // opensSession reports whether e makes a session known that was not. An
 // absence never does, and neither does the record `claude agents --all`
-// keeps of a background session that started over a day ago and has no
-// process: it lists those forever, and each would come back every time the
+// keeps of a finished background session that started over a day ago and has
+// no process: it lists those forever, and each would come back every time the
 // old one expired.
 func opensSession(e domain.Event) bool {
 	switch e := e.(type) {
@@ -747,7 +750,7 @@ func (t *Tracker) expire(now time.Time) {
 // isAgedOut reports whether the view is done with s at now: it was parked, it
 // ended, or it failed and its process has gone, and that was a day ago.
 func isAgedOut(s domain.Session, now time.Time) bool {
-	finished := !isLive(s) || s.State == domain.StateError && s.Exited
+	finished := !isOpen(s) || s.State == domain.StateError && s.Exited
 	return finished && !s.StateAt.After(now.Add(-finishedKeep))
 }
 

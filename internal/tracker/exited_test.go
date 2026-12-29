@@ -149,8 +149,8 @@ func TestTracker_ARestoredOldFailureIsHiddenUntilItsProcessShows(t *testing.T) {
 			h.tr.Restore(tracker.Restored{Sessions: []domain.Session{failed}})
 			assertHidden := func(when string) {
 				t.Helper()
-				if got := sessionIDs(h.tr.Snapshot()); len(got) != 0 || h.tr.HasLive() || h.tr.HasLiveIn(dirA) {
-					t.Errorf("%s: sessions %v, live %t, live in its account %t; want none and neither", when, got, h.tr.HasLive(), h.tr.HasLiveIn(dirA))
+				if got := sessionIDs(h.tr.Snapshot()); len(got) != 0 || h.tr.HasLive() || h.tr.HasOpenIn(dirA) {
+					t.Errorf("%s: sessions %v, live %t, open in its account %t; want none and neither", when, got, h.tr.HasLive(), h.tr.HasOpenIn(dirA))
 				}
 			}
 			assertHidden("restored")
@@ -165,7 +165,7 @@ func TestTracker_ARestoredOldFailureIsHiddenUntilItsProcessShows(t *testing.T) {
 			h.clock.Set(at(10))
 			h.tr.ApplyPoll(dirA, at(10), []domain.Poll{liveFailure(10, s1)})
 			got := h.session(s1)
-			if got.State != domain.StateError || got.Exited || got.PID != pidA || !h.tr.HasLive() || !h.tr.HasLiveIn(dirA) {
+			if got.State != domain.StateError || got.Exited || got.PID != pidA || !h.tr.HasLive() || !h.tr.HasOpenIn(dirA) {
 				t.Errorf("listed with its process: %v, exited %t, pid %d; want it failed, live and in process %d", got.State, got.Exited, got.PID, pidA)
 			}
 			if !got.StateAt.Equal(failed.StateAt) || !got.StartedAt.Equal(failed.StartedAt) {
@@ -244,19 +244,21 @@ func TestTracker_AHiddenSessionThatEndsIsShownAsEnded(t *testing.T) {
 	}
 }
 
-func TestTracker_AHiddenSessionListedAtWorkIsShownWithoutItsProcess(t *testing.T) {
-	h := newHarness(t, tracker.Config{})
-	failed := restoredSession(s1, domain.StateError, at(-25*hour))
-	failed.Kind = domain.KindBackground
-	h.tr.Restore(tracker.Restored{Sessions: []domain.Session{failed}})
+func TestTracker_AHiddenSessionThatGoesOnIsShownWithoutItsProcess(t *testing.T) {
+	for bgState, want := range map[string]domain.State{"working": domain.StateWorking, "blocked": domain.StateNeedsYou} {
+		t.Run(bgState, func(t *testing.T) {
+			h := newHarness(t, tracker.Config{})
+			failed := restoredSession(s1, domain.StateError, at(-25*hour))
+			failed.Kind = domain.KindBackground
+			h.tr.Restore(tracker.Restored{Sessions: []domain.Session{failed}})
 
-	atWork := backgroundRecord(5, s1, "working", failed.StartedAt)
-	atWork.Status = "busy"
-	h.clock.Set(at(5))
-	h.tr.ApplyPoll(dirA, at(5), []domain.Poll{atWork})
+			h.clock.Set(at(5))
+			h.tr.ApplyPoll(dirA, at(5), []domain.Poll{backgroundRecord(5, s1, bgState, failed.StartedAt)})
 
-	if got := h.session(s1); got.State != domain.StateWorking || got.Exited || !got.StartedAt.Equal(failed.StartedAt) {
-		t.Errorf("%v, exited %t, started at %s; want it working, and started at %s as before", got.State, got.Exited, got.StartedAt, failed.StartedAt)
+			if got := h.session(s1); got.State != want || got.Exited || !got.StartedAt.Equal(failed.StartedAt) {
+				t.Errorf("%v, exited %t, started at %s; want %v, and started at %s as before", got.State, got.Exited, got.StartedAt, want, failed.StartedAt)
+			}
+		})
 	}
 }
 

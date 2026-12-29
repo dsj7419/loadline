@@ -1761,6 +1761,35 @@ func TestServe_ADeletedDirWithALiveSessionListsNothing(t *testing.T) {
 	}
 }
 
+// The same goes for a session without a process, which keeps no server up. One
+// deleted within its grace isn't missed by the first round.
+func TestServe_ADeletedDirWithABlockedSessionListsNothing(t *testing.T) {
+	f := newServeFixture(t)
+	b := f.dir(".claude-b")
+	f.mkdirs(b)
+	f.writeConfig(`{"accounts":[{"configDir":"~/.claude-b"}],"idleExitMinutes":0}`)
+	f.claude.setAgents(b, `[{"sessionId":"s1","kind":"background","state":"blocked","cwd":"/x"}]`)
+	f.start()
+	waitFor(t, "s1 needs you", func() bool {
+		s, ok := sessionByID(f.snapshot(), "s1")
+		return ok && s.State == domain.StateNeedsYou
+	})
+	f.waitArmed(poll.DefaultSlow)
+	f.statusLine(b, "s1")
+
+	if err := os.RemoveAll(string(b)); err != nil {
+		t.Fatal(err)
+	}
+	for end := f.clock.Now().Add(90 * time.Second); f.clock.Now().Before(end); {
+		f.clock.Advance(f.nextPollIn())
+	}
+	f.nextPollIn() // the last round has ended
+
+	if s, _ := sessionByID(f.snapshot(), "s1"); s.State != domain.StateEnded || !s.Lost {
+		t.Errorf("s1 is %v (lost %t) with its dir gone and no status line for over a minute, want ended and lost", s.State, s.Lost)
+	}
+}
+
 // The tracker moves its times back when the system clock is set back, and
 // the server's log says so.
 func TestServe_LogsTheClockBeingSetBack(t *testing.T) {

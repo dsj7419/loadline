@@ -48,13 +48,13 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //     session's own SessionStart, which reopens it.
 //   - A poll reopens an ended session when it shows a live process other
 //     than the one the session ended in (any process, if it ended lost). A
-//     background session's own verdict applies after the end as well, and
-//     parks a finished one.
+//     background session's own verdict applies after the end as well: it
+//     parks a finished one, and one that is blocked or working goes on.
 //   - A poll entry without a live process never moves the account. From
 //     another account it is the record the session left behind there, and
 //     changes nothing.
-//   - A session has exited once it has ended, or once a poll lists it with a
-//     background session's own verdict and no process. It runs again when a
+//   - A session has exited once it has ended, or once a poll lists it as a
+//     finished background session without a process. It runs again when a
 //     hook or a poll that is not stale names its process, or when it moves to
 //     any state but ended: not every Claude Code names the process its hooks
 //     come from. A session that such a hook brings back runs in a process that
@@ -69,6 +69,8 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //     any effect on the rest of the session.
 //   - An error lasts until a new turn: Stop, idle_prompt and an idle poll
 //     leave it in place.
+//   - Stop and idle_prompt end a turn, and a background session's work can go
+//     on after it. One that works or waits does so until a poll tells more.
 func Apply(s Session, e Event) Session {
 	switch e := e.(type) {
 	case Hook:
@@ -176,7 +178,7 @@ func noteHook(s Session, h Hook) Session {
 	if h.PID > 0 {
 		s = s.runIn(h.PID).settleExited(false)
 	}
-	s.Dir = h.Dir
+	s.Dir, s.listedWithoutProcess = h.Dir, false
 	return s
 }
 
@@ -236,7 +238,7 @@ func onNotification(s Session, h Hook) Session {
 	case NotificationElicitationDialog, NotificationAgentNeedsInput:
 		return moveTo(s, StateNeedsYou, reasonInput, h.At)
 	case NotificationIdlePrompt:
-		return moveTo(s, idleUnlessError(s.State), "", h.At)
+		return endTurn(s, h.At)
 	default:
 		return s
 	}
@@ -256,8 +258,16 @@ func onPostToolUse(s Session, h Hook) Session {
 	return moveTo(s, StateWorking, "", h.At)
 }
 
-func onStop(s Session, h Hook) Session {
-	return moveTo(s, idleUnlessError(s.State), "", h.At)
+func onStop(s Session, h Hook) Session { return endTurn(s, h.At) }
+
+// endTurn settles a session whose turn was over at at. With its turn, the work
+// of a background session need not be: it can go on by itself, or wait for the
+// user. Only the poll tells, so until then one at work or waiting stays so.
+func endTurn(s Session, at time.Time) Session {
+	if s.Kind == KindBackground && (s.State == StateWorking || s.State == StateNeedsYou) {
+		return s.forgetWait()
+	}
+	return moveTo(s, idleUnlessError(s.State), "", at)
 }
 
 // idleUnlessError is where a session settles when its turn is over: idle,
@@ -322,12 +332,14 @@ func (s Session) promptGone(p Poll) bool {
 		return true
 	}
 	state, reason, ok := reportedState(s.State, p)
-	return ok && (state != StateNeedsYou || !s.canWaitFor(reason))
+	// A blocked session whose status isn't waiting has no prompt open.
+	return ok && (state != StateNeedsYou || p.Status != "waiting" || !s.canWaitFor(reason))
 }
 
 // noteExit records whether the poll found the session's process gone. An
 // ended session stays exited whatever the poll lists: that can be the process
-// it ended in, on its way out.
+// it ended in, on its way out. A background session that goes on without its
+// process gets another, which is not known yet.
 func noteExit(s Session, p Poll) Session {
 	if s.State == StateEnded {
 		return s
@@ -335,9 +347,14 @@ func noteExit(s Session, p Poll) Session {
 	if p.PID > 0 {
 		return s.settleExited(false)
 	}
-	if _, settled := backgroundVerdict(p); settled {
-		return s.settleExited(true)
+	if _, _, settled := backgroundVerdict(p); settled {
+		s = s.settleExited(p.Finished())
+		if !s.Exited {
+			s.PID = 0
+		}
 	}
+	// An interactive session's entry may only leave its process out.
+	s.listedWithoutProcess = p.Kind == KindBackground
 	return s
 }
 
@@ -371,15 +388,13 @@ func pollState(s Session, p Poll) (state State, reason string, ok bool) {
 }
 
 // reopenState is the state a poll entry brings an ended session back to.
-// Without a process, only a background session's own verdict counts, and a
-// finished one is parked rather than ended because it can be resumed. A live
+// Without a process, only a background session's own verdict counts. A live
 // process counts unless it is the one the session ended in: the poll that
 // follows SessionEnd can still list the exiting process. A session that
 // ended lost had no such exit, so any live process brings it back.
 func reopenState(s Session, p Poll) (state State, reason string, ok bool) {
 	if p.PID == 0 {
-		state, ok = backgroundVerdict(p)
-		return state, "", ok
+		return backgroundVerdict(p)
 	}
 	if !s.Lost && p.PID == s.PID {
 		return s.State, "", false
@@ -395,8 +410,8 @@ func reopenState(s Session, p Poll) (state State, reason string, ok bool) {
 // current. ok is false when the entry reports nothing this version
 // understands.
 func reportedState(current State, p Poll) (state State, reason string, ok bool) {
-	if verdict, settled := backgroundVerdict(p); settled {
-		return verdict, "", true
+	if state, reason, ok = backgroundVerdict(p); ok {
+		return state, reason, true
 	}
 	switch p.Status {
 	case "busy":
@@ -408,6 +423,10 @@ func reportedState(current State, p Poll) (state State, reason string, ok bool) 
 	case "waiting":
 		return StateNeedsYou, p.WaitingFor, true
 	case "idle":
+		if p.Kind == KindBackground && p.BgState == "working" && current != StateError {
+			// Between two steps of its work.
+			return StateWorking, "", true
+		}
 		return idleUnlessError(current), "", true
 	default:
 		return current, "", false
@@ -415,23 +434,28 @@ func reportedState(current State, p Poll) (state State, reason string, ok bool) 
 }
 
 // backgroundVerdict is the state a background session's own state settles,
-// if it settles one. A finished session is parked only once its process has
-// gone; while the process lives, its status says what it is doing.
-func backgroundVerdict(p Poll) (verdict State, ok bool) {
+// if it settles one. Blocked always means that the session needs the user,
+// whatever its process does. For one that is done or working, the status of its
+// process counts while that lives. Without one, it is parked, as it can be
+// resumed, or between two steps of its work.
+func backgroundVerdict(p Poll) (verdict State, reason string, ok bool) {
 	if p.Kind != KindBackground {
-		return verdict, false
+		return verdict, "", false
 	}
 	switch p.BgState {
 	case "failed":
-		return StateError, true
+		return StateError, "", true
 	case "stopped":
-		return StateEnded, true
-	case "done", "blocked":
-		if p.PID == 0 {
-			return StateParked, true
-		}
+		return StateEnded, "", true
+	case "blocked":
+		return StateNeedsYou, p.WaitingFor, true
+	case "done":
+		return StateParked, "", p.PID == 0
+	case "working":
+		return StateWorking, "", p.PID == 0
+	default:
+		return verdict, "", false
 	}
-	return verdict, false
 }
 
 func applyAbsent(s Session, a Absent) Session {
@@ -553,9 +577,13 @@ func (s Session) WithoutWait() Session {
 
 // settleExited returns s with its process known to have gone, or to live.
 func (s Session) settleExited(exited bool) Session {
-	s.Exited, s.exitPresumed = exited, false
+	s.Exited, s.exitPresumed, s.listedWithoutProcess = exited, false, false
 	return s
 }
+
+// ListedWithoutProcess reports whether the newest poll listed s without a
+// process, and no hook has come since.
+func (s Session) ListedWithoutProcess() bool { return s.listedWithoutProcess }
 
 // PresumeExited returns s with its process taken to have gone, for a session
 // whose process may live on for all that is known. The next event that tells

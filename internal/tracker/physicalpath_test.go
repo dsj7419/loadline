@@ -335,6 +335,7 @@ func TestTracker_AResumedSessionHasItsFolderLookedUpAgain(t *testing.T) {
 	poll := busyPoll(10, s1)
 	poll.PID = pidB
 	ended := []domain.Event{sessionEnd(5, s1, "logout")}
+	blocked := backgroundRecord(5, s1, "blocked", at(-60))
 
 	for _, tc := range []struct {
 		name   string
@@ -344,6 +345,7 @@ func TestTracker_AResumedSessionHasItsFolderLookedUpAgain(t *testing.T) {
 		{name: "resumed after its end", before: ended, by: resume},
 		{name: "resumed after its end, seen by the poll", before: ended, by: poll},
 		{name: "resumed while its former process has left no end", by: resume},
+		{name: "in a new process after it was blocked without one", before: []domain.Event{blocked}, by: poll},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

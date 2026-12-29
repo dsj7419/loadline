@@ -206,7 +206,7 @@ export type SessionView = {
   readonly mismatch: boolean;
   /** 0 when the process is unknown or has exited. */
   readonly pid: Int;
-  /** The session's process has gone. */
+  /** The session's process has gone, and it doesn't go on by itself in another. */
   readonly exited: boolean;
   readonly startedAt: Timestamp;
   readonly stateAt: Timestamp;

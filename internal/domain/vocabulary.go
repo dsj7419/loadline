@@ -40,10 +40,11 @@ func (h Hook) StartsProcess() bool {
 }
 
 // Finished reports whether p's BgState says that the background session's work
-// is over. Its process may still be there.
+// is over. Its process may still be there. A blocked session isn't finished:
+// it needs something from the user and then goes on.
 func (p Poll) Finished() bool {
 	switch p.BgState {
-	case "done", "blocked", "stopped", "failed":
+	case "done", "stopped", "failed":
 		return true
 	default:
 		return false

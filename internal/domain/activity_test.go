@@ -107,7 +107,6 @@ func TestSession_ABackgroundRecordWithNoProcessHasExited(t *testing.T) {
 		"failed":  domain.StateError,
 		"stopped": domain.StateEnded,
 		"done":    domain.StateParked,
-		"blocked": domain.StateParked,
 	} {
 		t.Run(bgState, func(t *testing.T) {
 			s := applyAll(fresh(), liveBackground(10, "working", "busy"), background(20, bgState))
@@ -123,6 +122,30 @@ func TestSession_ABackgroundRecordWithNoProcessHasExited(t *testing.T) {
 			t.Errorf("exited %t, failed at %s; want it exited, and failed at 10s as before", s.Exited, sinceT0(s.StateAt))
 		}
 	})
+}
+
+// Claude Code starts a new process for such a session once the user has
+// answered, or for its next step, so it isn't over with the old one.
+func TestSession_ABackgroundRecordThatGoesOnHasNotExited(t *testing.T) {
+	for bgState, want := range map[string]domain.State{
+		"blocked": domain.StateNeedsYou,
+		"working": domain.StateWorking,
+	} {
+		for name, start := range map[string]domain.Session{
+			"at work":   applyAll(fresh(), liveBackground(10, "working", "busy")),
+			"failed":    failedAt20(),
+			"parked":    parkedAt20(),
+			"ended":     knownPID(endedAt(20)),
+			"presumed":  presumedAt20(),
+			"never run": fresh(),
+		} {
+			t.Run(bgState+", once "+name, func(t *testing.T) {
+				if s := domain.Apply(start, background(30, bgState)); s.State != want || s.Exited || s.PID != 0 {
+					t.Errorf("state %v, exited %t, process %d; want %v, not exited, in no process", s.State, s.Exited, s.PID, want)
+				}
+			})
+		}
+	}
 }
 
 func TestSession_AnEndedSessionHasExited(t *testing.T) {
@@ -358,7 +381,7 @@ func TestSession_APresumedExitStandsWhenNothingShowsTheProcess(t *testing.T) {
 		"missing, soon after a status line":       {status(50), absent(60)},
 		"missing from another account":            {otherAccounts},
 		"its old record listed in another":        {pollOnB(background(60, "failed"))},
-		"listed at work without a process":        {background(60, "working")},
+		"listed without a process or a state":     {background(60, "")},
 		"listed by a poll older than its failure": {liveBackground(10, "working", "idle")},
 		"missing from a poll older than that":     {absent(10)},
 		"a status line":                           {status(60)},
