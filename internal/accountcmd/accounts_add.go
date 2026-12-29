@@ -16,7 +16,6 @@ import (
 	"github.com/dsj7419/loadline/internal/accountsetup"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/install"
 )
 
@@ -31,10 +30,8 @@ const installedIsAnotherProgram = "The installed Loadline is another version, wh
 // writes to config.json. A dry run, and a config apart from the data directory,
 // leave a locked data directory locked, with the installed program out of reach.
 func (f addFlags) refuseIfAnotherInstalled(paths config.Paths, report accountReport) (int, bool) {
-	another, err := installedIsAnother(paths.DataDir)
-	// Outside Windows, install lets the user back into the data directory alone,
-	// which does not help with a bin or a program that keeps them out itself.
-	if datadir.SecureLetsRead(filepath.Dir(install.InstalledPath(paths.DataDir)), err) {
+	another, err := install.AnotherInstalled(paths.DataDir)
+	if install.SecureLetsCompare(paths.DataDir, err) {
 		if *f.dryRun && paths.ConfigInDataDir() {
 			err = f.putRightFirst(err)
 		} else {
@@ -49,21 +46,6 @@ func (f addFlags) refuseIfAnotherInstalled(paths config.Paths, report accountRep
 	}
 	_, _ = fmt.Fprint(report.stdio.Err, installedIsAnotherProgram)
 	return console.ExitFailure, false
-}
-
-// installedIsAnother reports whether the installed binary differs from the one
-// now running. install plans a replacement (an update) for a different binary
-// and an addition where none is installed, which tells the two apart.
-func installedIsAnother(dataDir string) (bool, error) {
-	src, err := os.Executable()
-	if err != nil {
-		return false, fmt.Errorf("find the running binary: %w", err)
-	}
-	changes, err := install.PlanSelfInstall(src, dataDir)
-	if err != nil {
-		return false, err
-	}
-	return slices.ContainsFunc(changes, func(c install.Change) bool { return c.Action == install.ActionUpdate }), nil
 }
 
 // addFlags are the flags of accounts add.

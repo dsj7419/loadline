@@ -242,6 +242,10 @@ func Serve(ctx context.Context, o ServeOptions) error {
 		default:
 			unrecorded = lock.Record(serverlock.Holder{Port: port, PID: os.Getpid(), PortGiven: o.Port != 0})
 		}
+		if err := mayStartServer(ctx, o.Paths); err != nil {
+			_ = listener.Close()
+			return failToStart(err)
+		}
 	}
 	// Read once the history and the port are ours, so a token rotate that swaps
 	// the token under the history lock has finished first. A demo holds no lock

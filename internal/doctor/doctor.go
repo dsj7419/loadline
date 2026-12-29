@@ -107,8 +107,9 @@ type Deps struct {
 	Holder func() (serverlock.Holder, bool)
 	// ReplacesBinary reports whether `loadline install`, run from this
 	// loadline, would replace the binary at Exe. Install then hands over
-	// whatever server it finds on Port. It only reads.
-	ReplacesBinary func() bool
+	// whatever server it finds on Port. It only reads, and fails when the two
+	// cannot be compared.
+	ReplacesBinary func() (bool, error)
 	// Getenv reads the environment Claude Code starts in, which each settings
 	// file's env overrides, and IsFile reports whether a file exists. Run
 	// looks with them for a git that PATH may lead Claude Code to from some
@@ -174,7 +175,7 @@ func Run(ctx context.Context, d Deps) []Check {
 		checks = append(checks, checkSettings(path, target, d)...)
 	}
 	checks = append(checks, checkSharing(d)...)
-	checks = append(checks, checkBinary(d.Exe))
+	checks = append(checks, checkBinary(d))
 
 	client := d.Client
 	client.Token, client.HealthTimeout = token, serverclient.PatientTimeout
@@ -522,9 +523,9 @@ func pending(changes []install.Change) string {
 	return fmt.Sprintf("%s and %d more", strings.Join(paths[:shownChanges], ", "), len(paths)-shownChanges)
 }
 
-func checkBinary(exe string) Check {
+func checkBinary(d Deps) Check {
 	const name = "binary"
-	path := filepath.FromSlash(exe)
+	path := filepath.FromSlash(d.Exe)
 	info, err := os.Stat(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -535,6 +536,14 @@ func checkBinary(exe string) Check {
 		return Check{Name: name, Status: Fail, Detail: path + " is not a file; " + installHint}
 	case !install.Executable(info.Mode()):
 		return Check{Name: name, Status: Fail, Detail: path + " is not executable; " + installHint}
+	}
+	switch another, err := d.ReplacesBinary(); {
+	case err != nil:
+		return Check{Name: name, Status: Warn, Detail: fmt.Sprintf("cannot be compared with this loadline: %v", err)}
+	case another:
+		// The installed one can be the newer of the two, so the line says what
+		// install would put there.
+		return Check{Name: name, Status: Warn, Detail: path + " is another version than this loadline; loadline install replaces it with this one, " + d.Version}
 	}
 	return Check{Name: name, Status: OK, Detail: path}
 }

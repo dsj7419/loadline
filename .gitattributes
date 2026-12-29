@@ -11,3 +11,6 @@ internal/config/testdata/edit/crlf_bom.* -text
 
 *.woff2 binary
 *.png binary
+
+# Histories that a released version wrote.
+internal/store/testdata/history-*/** binary

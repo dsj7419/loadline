@@ -10,6 +10,7 @@ import (
 	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/timer"
@@ -68,7 +69,8 @@ func runOpenCommand(ctx context.Context, args []string, stdio console.IO, platfo
 // a login code the server mints for it, and returns 0, or 1 with the reason
 // on stderr. When nothing has the configured port, it starts a server first,
 // with --no-open so that the server does not open a window of its own, and
-// waits up to 3 s for it to answer. It waits as long for whatever has the
+// waits up to 3 s for it to answer, unless another version has to be replaced
+// before a server may start (mayStartServer). It waits as long for whatever has the
 // port but does not answer yet, and when it cannot tell whether anything has
 // it, and then starts nothing.
 func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
@@ -99,6 +101,12 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
 			return console.Fail(stdio, silentPortError(cfg.Port, serverHealthTimeout+serverStartWait))
 		}
 	default:
+		// Why a server does not start goes to its log alone, where the user of
+		// open does not look. In a data directory that keeps the user out, only
+		// the server can tell, once it has let them back in.
+		if err := mayStartServer(ctx, o.Paths); err != nil && !install.SecureLetsCompare(o.Paths.DataDir, err) {
+			return console.Fail(stdio, err)
+		}
 		start := serverctl.StartOptions{Exe: o.Exe, Spawn: o.Spawn, After: o.After, Wait: serverStartWait}
 		if _, err := startServer(ctx, client, cfg.Port, start); err != nil {
 			return console.Fail(stdio, fmt.Errorf("%w; run loadline serve to see why", err))
