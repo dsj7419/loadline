@@ -403,7 +403,8 @@ func TestStatusEvent_MapsTheSpendLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StatusEvent: %v", err)
 	}
-	if want := (domain.SpendLimit{UsedUSD: 314.12, LimitUSD: 500}); event.SpendLimit == nil || *event.SpendLimit != want {
+	want := domain.SpendLimit{UsedUSD: 314.12, LimitUSD: 500, ResetsAt: time.Unix(1740787200, 0).UTC()}
+	if event.SpendLimit == nil || *event.SpendLimit != want {
 		t.Errorf("SpendLimit = %+v, want %+v", event.SpendLimit, want)
 	}
 	if event.Limits.FiveHour != nil || event.Limits.SevenDay != nil {
@@ -436,6 +437,7 @@ func TestStatusEvent_SpendLimitWithoutUsableFiguresIsNotReported(t *testing.T) {
 		"a share alone":           `{"used_percentage":62.8,"period":"monthly"}`,
 		"no amount spent":         `{"limit_usd":500}`,
 		"no limit":                `{"used_usd":314.12}`,
+		"no amounts yet":          `{"used_percentage":0,"resets_at":1740787200}`,
 		"null amounts":            `{"used_usd":null,"limit_usd":null}`,
 		"text for an amount":      `{"used_usd":"314.12","limit_usd":500}`,
 		"a negative amount spent": `{"used_usd":-1,"limit_usd":500}`,
@@ -470,8 +472,8 @@ func TestStatusInput_RemarshalKeepsAReportedZeroSpend(t *testing.T) {
 
 // The tap forwards only what the dashboard reads. The status line's version,
 // repository, fast mode, total duration, remaining context and cache warmth,
-// and its spend limit's share, reset time and period, stay behind with the
-// fields Loadline never mirrored.
+// and its spend limit's share and period, stay behind with the fields Loadline
+// never mirrored.
 func TestStatusInput_ForwardsOnlyWhatTheDashboardReads(t *testing.T) {
 	in := decodeStatus(t, []byte(`{
 		"session_id": "s", "version": "2.1.330", "fast_mode": true,
@@ -487,7 +489,7 @@ func TestStatusInput_ForwardsOnlyWhatTheDashboardReads(t *testing.T) {
 
 	want := `{"session_id":"s","workspace":{"project_dir":"/work/project"},"cost":{"total_cost_usd":1.5},` +
 		`"context_window":{"used_percentage":42.5},"prompt_cache":{"hit_ratio":0.75},` +
-		`"rate_limits":{"spend_limit":{"used_usd":314.12,"limit_usd":500}}}`
+		`"rate_limits":{"spend_limit":{"used_usd":314.12,"limit_usd":500,"resets_at":1740787200}}}`
 	if got != want {
 		t.Errorf("Marshal =\n%s\nwant\n%s", got, want)
 	}

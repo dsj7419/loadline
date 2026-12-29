@@ -335,7 +335,7 @@ func (t *Tracker) Restore(s Restored) {
 	for _, row := range s.Usage {
 		t.usage.add(row.Dir, row.Session, row.Model, row.Minute, usageOfRow(row))
 		if entry, ok := t.accounts[row.Dir]; ok {
-			entry.credits.recordCall(row.began(), row.CostUSD)
+			entry.credits.recordCall(domain.CreditCall{BeganAt: row.began(), CostUSD: row.CostUSD, NoSign: row.NoCreditSign})
 		}
 	}
 	for dir, base := range s.ValueBases {
@@ -652,7 +652,7 @@ func (t *Tracker) attach(s *sessionEntry, r domain.APIRequest) {
 	entry := t.account(dir)
 	t.usage.add(dir, r.Session, r.Model, r.At, usageOf(r))
 	began := domain.StartOf(ended, r.DurationMS)
-	entry.credits.recordCall(began, r.CostUSD)
+	entry.credits.recordCall(domain.CreditCall{BeganAt: began, CostUSD: r.CostUSD, NoSign: !r.SignOfCredits()})
 	t.rec.UsageRecorded(dir, r, entry.countCall(began, ended, r.CostUSD, t.newest))
 	if entry.account.Email == "" && r.Email != "" {
 		entry.account.Email = r.Email

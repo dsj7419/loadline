@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { unrecognised, type AuthKind } from '../src/api/types';
 import {
   billedPerToken,
+  creditsOf,
   isCurrent,
-  mayHaveCredits,
   paceTone,
   paceInWords,
   planOf,
@@ -38,16 +38,27 @@ describe('billedPerToken', () => {
   });
 });
 
-describe('mayHaveCredits', () => {
+describe('creditsOf', () => {
+  const credits = { balanceUSD: 20, spentUSD: 5, remainingUSD: 15, days: 30, onCreditsSince: null, active: false };
+
   it.each<[AuthKind, boolean]>([
     ['subscription', true],
     [unrecognised, true],
     ['api_key', false],
     ['third_party', false],
     ['unknown', false],
-  ])('takes an account that signs in by %s as one that may have credits: %s', (auth, want) => {
-    expect(mayHaveCredits(accountOf({ auth }))).toBe(want);
+  ])('takes the estimate of an account that signs in by %s: %s', (auth, want) => {
+    const account = accountOf({ auth, credits: { ...credits, source: 'estimate' } });
+    expect(creditsOf(account)).toBe(want ? account.credits : null);
   });
+
+  it.each<AuthKind>(['subscription', unrecognised, 'api_key', 'third_party', 'unknown'])(
+    'takes a reported spend limit of an account that signs in by %s',
+    (auth) => {
+      const account = accountOf({ auth, credits: { ...credits, source: 'reported' } });
+      expect(creditsOf(account)).toBe(account.credits);
+    },
+  );
 });
 
 describe('planOf', () => {

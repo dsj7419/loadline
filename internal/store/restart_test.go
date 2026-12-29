@@ -285,6 +285,34 @@ func TestTracker_ACallBegunAfterTheLimitStaysOnCreditsAfterARestart(t *testing.T
 	}
 }
 
+// A check, or a reply that failed, is no more a sign of credits after a
+// restart than before it.
+func TestRestart_ACheckStaysNoSignOfCredits(t *testing.T) {
+	for name, mark := range map[string]func(r *domain.APIRequest){
+		"a check":             func(r *domain.APIRequest) { r.Check = true },
+		"a reply that failed": func(r *domain.APIRequest) { r.Failed = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertARestartChangesNothing(t, creditsRun{
+				play: func(c *clocktest.Clock, tr *tracker.Tracker) {
+					signIn(c, tr, -600)
+					tr.Apply(limitsLine(-600, &domain.Window{UsedPct: 100, ResetsAt: at(5 * days)}))
+					c.Set(at(-300))
+					call := callAt(-300, 2)
+					mark(&call)
+					tr.RecordAPI(call)
+				},
+				check: func(t *testing.T, credits *tracker.CreditsView) {
+					t.Helper()
+					if credits != nil {
+						t.Errorf("credits %+v, want none", credits)
+					}
+				},
+			})
+		})
+	}
+}
+
 // run has a new tracker go through one run of the server over s, at sec: it
 // restores what the history kept and records what play does. It returns what
 // the tracker shows at the end.

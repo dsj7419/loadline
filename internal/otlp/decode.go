@@ -39,7 +39,23 @@ const (
 	attrCostUSD       = "cost_usd"
 	attrCostUSDMicros = "cost_usd_micros"
 	attrDurationMS    = "duration_ms"
+	attrQuerySource   = "query_source"
+	attrRequestStatus = "request_status"
 )
+
+// statusFailed is the request_status of a call whose reply broke off.
+const statusFailed = "failed"
+
+// isCheck reports whether a query_source names one of the requests that
+// Claude Code makes as it starts, which its documentation says to leave out
+// of a count of requests.
+func isCheck(querySource string) bool {
+	switch querySource {
+	case "quota_check", "model_validation", "verify_api_key":
+		return true
+	}
+	return false
+}
 
 const microsPerUnit = 1e6
 
@@ -215,8 +231,9 @@ func (v anyValue) float() (float64, bool) {
 
 // inheritable reports whether a record may take the attribute from its
 // resource. A resource describes the process that emits events, not any one
-// event, so the attributes that name an event and say when it happened, its
-// time and its duration, are the record's own.
+// event, so the attributes that name an event, say when it happened, its time
+// and its duration, and tell what kind of request it was, are the record's
+// own.
 func inheritable(key string) bool {
 	switch key {
 	case attrSession, attrEmail, attrModel, attrInput, attrOutput, attrCacheRead, attrCacheWrite,
@@ -301,6 +318,8 @@ func (rec logRecord) apiRequest(inherited map[string]anyValue) (domain.APIReques
 		CacheWrite: attrs.count(attrCacheWrite),
 		CostUSD:    cost(attrs),
 		DurationMS: attrs.count(attrDurationMS),
+		Check:      isCheck(attrs.text(attrQuerySource)),
+		Failed:     attrs.text(attrRequestStatus) == statusFailed,
 	}, true
 }
 

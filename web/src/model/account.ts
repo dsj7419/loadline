@@ -1,4 +1,4 @@
-import { unrecognised, type AccountView, type WindowView } from '../api/types';
+import { unrecognised, type AccountView, type CreditsView, type WindowView } from '../api/types';
 import { formatPct, formatReset, paceCap } from './format';
 
 // What the page makes of an account: its sign-in, its limits, and how its
@@ -13,12 +13,14 @@ export function billedPerToken(account: AccountView): boolean {
 }
 
 /**
- * Whether an account may have usage credits, which come with a subscription.
- * An account that signs in a way the page does not know may be one, and hiding
+ * The credits to show for an account, or null for none. A spend limit is shown
+ * whatever the account signs in with. Usage credits come with a subscription,
+ * which an account that signs in a way the page does not know may be: hiding
  * its credits would say it has none.
  */
-export function mayHaveCredits(account: AccountView): boolean {
-  return account.auth === 'subscription' || account.auth === unrecognised;
+export function creditsOf(account: AccountView): CreditsView | null {
+  const { auth, credits } = account;
+  return credits?.source === 'reported' || auth === 'subscription' || auth === unrecognised ? credits : null;
 }
 
 /** What the page calls an account's plan; empty when there is nothing to say of it. */

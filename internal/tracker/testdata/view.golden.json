@@ -114,15 +114,7 @@
       "spendWeekUSD": 6,
       "spendMonthUSD": 6,
       "budgetUSD": 5,
-      "credits": {
-        "balanceUSD": 50,
-        "spentUSD": 12.5,
-        "remainingUSD": 37.5,
-        "days": 30,
-        "onCreditsSince": null,
-        "active": false,
-        "source": "reported"
-      },
+      "credits": null,
       "valuePerPct": null,
       "models": [
         {
@@ -178,7 +170,15 @@
       "spendWeekUSD": 0,
       "spendMonthUSD": 0,
       "budgetUSD": 0,
-      "credits": null,
+      "credits": {
+        "balanceUSD": 50,
+        "spentUSD": 12.5,
+        "remainingUSD": 37.5,
+        "days": 30,
+        "onCreditsSince": null,
+        "active": false,
+        "source": "reported"
+      },
       "valuePerPct": null,
       "models": [],
       "modelsWeek": []
@@ -670,6 +670,54 @@
         },
         {
           "at": "2026-11-21T17:56:00Z",
+          "state": "idle",
+          "reason": ""
+        }
+      ]
+    },
+    {
+      "id": "7a8b9c0d-1e2f-4a3b-84c5-d6e7f8a9b0c1",
+      "dir": "/home/dev/.claude-new",
+      "account": ".claude-new",
+      "kind": "interactive",
+      "state": "idle",
+      "waitReason": "",
+      "waitTool": "",
+      "waitTarget": "",
+      "waitSince": null,
+      "name": "tidal-chart",
+      "project": "/home/dev/src/tides",
+      "assignedAccount": "",
+      "assignedBy": "",
+      "mismatch": false,
+      "pid": 6301,
+      "exited": false,
+      "startedAt": "2026-11-21T17:45:00Z",
+      "stateAt": "2026-11-21T17:46:00Z",
+      "lastSeenAt": "2026-11-21T17:46:00Z",
+      "lastActivityAt": "2026-11-21T17:46:00Z",
+      "subagents": 0,
+      "model": "Sonnet 5.5",
+      "effort": "medium",
+      "contextPct": 12,
+      "contextLeft": 350000,
+      "contextLeftEstimated": true,
+      "costUSD": 2.4,
+      "cacheHitRatio": 0,
+      "linesAdded": 0,
+      "linesRemoved": 0,
+      "share": 0,
+      "lost": false,
+      "replaces": "",
+      "models": [],
+      "timeline": [
+        {
+          "at": "2026-11-21T17:45:00Z",
+          "state": "starting",
+          "reason": ""
+        },
+        {
+          "at": "2026-11-21T17:46:00Z",
           "state": "idle",
           "reason": ""
         }

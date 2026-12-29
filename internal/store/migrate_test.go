@@ -233,8 +233,8 @@ const secondSchemaRows = `
 var secondSchemaTables = []string{"accounts", "sessions", "state_changes", "limit_samples", "usage_minutes"}
 
 // rowsOf returns every row of each of tables, in the order they were written,
-// with every column in its text form but a session's name, which the fourth
-// version of the schema drops.
+// with every column of the second version of the schema in its text form but
+// a session's name, which the fourth drops.
 func rowsOf(t *testing.T, db *sql.DB, tables []string) map[string][]string {
 	t.Helper()
 	kept := make(map[string][]string)
@@ -257,7 +257,7 @@ func rowsOf(t *testing.T, db *sql.DB, tables []string) map[string][]string {
 			}
 			var row []string
 			for i, column := range columns {
-				if column != "name" {
+				if column != "name" && column != "no_credit_sign" {
 					row = append(row, fmt.Sprintf("%s=%v", column, values[i]))
 				}
 			}
@@ -359,6 +359,11 @@ func TestOpen_KeepsEveryRowOfTheSecondSchema(t *testing.T) {
 	}
 	if got := loadAll(t, s); len(got.Accounts) != 2 || len(got.Sessions) != 2 || len(got.Usage) != 2 || len(got.ValueBases) != 0 {
 		t.Errorf("restored %+v, want both accounts, both sessions, both usage rows and no value base", got)
+	}
+	for _, row := range loadAll(t, s).Usage {
+		if row.NoCreditSign {
+			t.Errorf("usage %+v is no sign of credits, want it taken as one, as before", row)
+		}
 	}
 	resetsAt := crashT0.Add(96 * time.Hour)
 	base := tracker.ValueBase{

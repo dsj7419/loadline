@@ -20,8 +20,8 @@ var update = flag.Bool("update", false, "rewrite testdata/view.golden.json from 
 const goldenPath = "testdata/view.golden.json"
 
 // The golden scenario's accounts beyond the three every test uses: one on a
-// cloud provider, one whose sign-in is not known yet, and a subscription on
-// usage credits that none are recorded for.
+// cloud provider, one behind a gateway, whose sign-in is not known, and a
+// subscription on usage credits that none are recorded for.
 const (
 	dirCloud  domain.ConfigDir = "/home/dev/.claude-cloud"
 	dirNew    domain.ConfigDir = "/home/dev/.claude-new"
@@ -41,6 +41,7 @@ const (
 	clearedID    domain.SessionID = "1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"
 	successorID  domain.SessionID = "2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a"
 	retiredID    domain.SessionID = "5e6f7a8b-9c0d-4e1f-a2b3-c4d5e6f7a8b9"
+	gatewayID    domain.SessionID = "7a8b9c0d-1e2f-4a3b-84c5-d6e7f8a9b0c1"
 	studioID     domain.SessionID = "6f7a8b9c-0d1e-4f2a-b3c4-d5e6f7a8b9c0"
 )
 
@@ -196,18 +197,22 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 	tr.Apply(hookAt(now.Add(-4*time.Second), dirA, startingID, 4103, "SessionStart"))
 
 	// Idle on the second account. Its status line carries that account's
-	// limits: a flat seven-day window, a five-hour window with too few
-	// samples to project, and the spend limit of the gateway it signs in
-	// through.
+	// limits: a flat seven-day window, and a five-hour window with too few
+	// samples to project.
 	tr.Apply(hookAt(minutes(-45), dirB, idleID, 5203, "SessionStart"))
 	tr.Apply(hookAt(minutes(-10), dirB, idleID, 5203, "UserPromptSubmit"))
 	tr.Apply(hookAt(minutes(-4), dirB, idleID, 5203, "Stop"))
 	ledger := statusAt(now, dirB, idleID, "quiet-ledger", "/home/dev/notes", sonnet)
 	ledger.Limits.FiveHour = &domain.Window{UsedPct: 10, ResetsAt: now.Add(3 * time.Hour)}
 	ledger.Limits.SevenDay = &domain.Window{UsedPct: 4, ResetsAt: now.Add(5 * 24 * time.Hour)}
-	ledger.SpendLimit = &domain.SpendLimit{UsedUSD: 12.5, LimitUSD: 50}
 	tr.Apply(ledger)
 	tr.RecordAPI(requestAt(minutes(-9), idleID, "Sonnet 5.5", 28000, 3500, 110000, 7000, 3))
+
+	// Idle behind a gateway, whose spend limit its status line carries.
+	tr.Apply(hookAt(minutes(-15), dirNew, gatewayID, 6301, "SessionStart"))
+	behindGateway := statusAt(minutes(-14), dirNew, gatewayID, "tidal-chart", "/home/dev/src/tides", sonnet)
+	behindGateway.SpendLimit = &domain.SpendLimit{UsedUSD: 12.5, LimitUSD: 50}
+	tr.Apply(behindGateway)
 
 	// A finished background session.
 	tr.Apply(domain.Poll{

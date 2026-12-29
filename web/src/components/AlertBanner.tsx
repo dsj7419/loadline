@@ -8,7 +8,7 @@ const kindLabels: Readonly<Record<AlertKind, string>> = {
   needs_you: 'Needs you',
   runs_out: 'Limit',
   credits_active: 'On credits',
-  credits_low: 'Credits low',
+  credits_low: 'Nearly spent',
   budget: 'Budget',
   weekly_threshold: 'Weekly limit',
   context_high: 'Context',

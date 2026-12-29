@@ -118,6 +118,12 @@ var migrations = []string{
 	CREATE TABLE rebuild_pending (pending INTEGER) STRICT;
 
 	PRAGMA user_version = 4;`,
+
+	// Set on a row none of whose calls shows its account to be on credits. The
+	// rows already there do not say, and stay taken as before.
+	`ALTER TABLE usage_minutes ADD COLUMN no_credit_sign INTEGER NOT NULL DEFAULT 0;
+
+	PRAGMA user_version = 5;`,
 }
 
 const readVersionSQL = `PRAGMA user_version`

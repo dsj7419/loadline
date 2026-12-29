@@ -124,19 +124,27 @@ func (w *StatusWindow) UnmarshalJSON(b []byte) error {
 type StatusSpendLimit struct {
 	UsedUSD  *float64 `json:"used_usd,omitempty"`
 	LimitUSD *float64 `json:"limit_usd,omitempty"`
+	// ResetsAt is in Unix seconds.
+	ResetsAt int64 `json:"resets_at,omitempty"`
 }
 
 // UnmarshalJSON reads a spend limit leniently, as StatusWindow's does: an
-// amount that is absent, null or not a number leaves its pointer nil, and a
-// spend limit that is not an object stays empty.
+// amount that is absent, null or not a number leaves its pointer nil, a reset
+// time that is not a whole number of seconds is left at zero, and a spend limit
+// that is not an object stays empty.
 func (s *StatusSpendLimit) UnmarshalJSON(b []byte) error {
 	var fields struct {
 		UsedUSD  json.RawMessage `json:"used_usd"`
 		LimitUSD json.RawMessage `json:"limit_usd"`
+		ResetsAt json.RawMessage `json:"resets_at"`
 	}
 	_ = json.Unmarshal(b, &fields) // the mismatches this reports are the leniency above
 
 	s.UsedUSD, s.LimitUSD = optionalNumber(fields.UsedUSD), optionalNumber(fields.LimitUSD)
+	var resetsAt int64
+	if json.Unmarshal(fields.ResetsAt, &resetsAt) == nil {
+		s.ResetsAt = resetsAt
+	}
 	return nil
 }
 
@@ -213,7 +221,7 @@ func spendLimit(s *StatusSpendLimit) *domain.SpendLimit {
 	if s == nil || !usableAmount(s.UsedUSD) || !usableAmount(s.LimitUSD) {
 		return nil
 	}
-	return &domain.SpendLimit{UsedUSD: *s.UsedUSD, LimitUSD: *s.LimitUSD}
+	return &domain.SpendLimit{UsedUSD: *s.UsedUSD, LimitUSD: *s.LimitUSD, ResetsAt: unixSeconds(s.ResetsAt)}
 }
 
 func usableAmount(usd *float64) bool {

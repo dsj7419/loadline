@@ -8,8 +8,8 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 )
 
-// reportedFor is how long a reported spend limit stands without a newer
-// status line reporting it again.
+// reportedFor is how long a reported spend limit stands at most without a
+// newer status line reporting it again.
 const reportedFor = time.Hour
 
 // creditHistory is how far back the tracker holds what credit estimates read.
@@ -34,12 +34,12 @@ type accountCredits struct {
 	reportedAt time.Time
 }
 
-// recordCall adds a call that began at began in its place in time order.
+// recordCall adds call in its place in time order.
 // Calls come in as they end, which is nearly the order they began in, so the
 // place is almost always at or near the end.
-func (c *accountCredits) recordCall(began time.Time, costUSD float64) {
-	i := sort.Search(len(c.calls), func(i int) bool { return c.calls[i].BeganAt.After(began) })
-	c.calls = slices.Insert(c.calls, i, domain.CreditCall{BeganAt: began, CostUSD: costUSD})
+func (c *accountCredits) recordCall(call domain.CreditCall) {
+	i := sort.Search(len(c.calls), func(i int) bool { return c.calls[i].BeganAt.After(call.BeganAt) })
+	c.calls = slices.Insert(c.calls, i, call)
 }
 
 // observe takes the spend limit a status line at at reported. A line that
@@ -53,8 +53,12 @@ func (c *accountCredits) observe(l *domain.SpendLimit, at time.Time) {
 }
 
 // reportedAsOf returns the reported spend limit while it still stands at now.
+// It ends with its period: what is spent after that counts for the next one.
 func (c *accountCredits) reportedAsOf(now time.Time) (domain.SpendLimit, bool) {
 	if c.reported == nil || !now.Before(c.reportedAt.Add(reportedFor)) {
+		return domain.SpendLimit{}, false
+	}
+	if resets := c.reported.ResetsAt; !resets.IsZero() && !now.Before(resets) {
 		return domain.SpendLimit{}, false
 	}
 	return *c.reported, true
@@ -76,7 +80,8 @@ func (c *accountCredits) prune(spans []domain.OnCreditsSpan, horizon, oldest tim
 	c.calls = kept
 }
 
-// shift moves the times of the calls and the report by d.
+// shift moves the times of the calls and the report by d. The limit's reset
+// time stays, as those of an account's windows do.
 func (c *accountCredits) shift(d time.Duration) {
 	for i := range c.calls {
 		c.calls[i].BeganAt = c.calls[i].BeganAt.Add(d)
@@ -85,17 +90,21 @@ func (c *accountCredits) shift(d time.Duration) {
 }
 
 // creditEstimate returns the account's credits as of now, and whether the
-// view shows them: when the owner recorded grants, when a status line reported
-// a spend limit that still stands, or, with neither to take figures from,
-// while the account is on credits. Only a subscription has usage credits, so
-// the caller asks for no other's.
+// view shows them. A spend limit that a status line reported and that still
+// stands is shown, whatever the account signs in with. The rest is a
+// subscription's, as no other account has usage credits: an estimate when the
+// owner recorded grants, and with none, that the account is on credits.
 func (a *accountEntry) creditEstimate(grants []domain.CreditGrant, now time.Time) (domain.CreditEstimate, bool) {
-	spans := domain.OnCreditsSpans(a.samples, now)
-	estimate := domain.EstimateCredits(grants, spans, a.credits.callsIn(spans), now)
+	var estimate domain.CreditEstimate
+	subscription := a.account.Auth == domain.AuthSubscription
+	if subscription {
+		spans := domain.OnCreditsSpans(a.samples, now)
+		estimate = domain.EstimateCredits(grants, spans, a.credits.callsIn(spans), now)
+	}
 	if reported, standing := a.credits.reportedAsOf(now); standing {
 		return estimate.WithReported(reported), true
 	}
-	if len(grants) > 0 {
+	if subscription && len(grants) > 0 {
 		return estimate, true
 	}
 	estimate.Source = domain.CreditSourceUnrecorded

@@ -53,11 +53,13 @@ type WindowProjections struct {
 	FiveHour, SevenDay Projection
 }
 
-// Project fits a straight line to the usage samples of the last two hours and
-// extends it to resetsAt. Only the samples since the window last reset count:
-// a fall of resetDropPoints or more between two samples marks a reset, and
-// everything before it describes the previous window. Samples may come in any
-// order; the caller's slice is not changed.
+// Project fits a straight line to the usage samples of the last two hours, and
+// lets usage go on at that rate from now until resetsAt. It starts from the
+// newest sample, however old: without a newer one, no more is known to be
+// used. Only the samples since the window last reset count: a fall of
+// resetDropPoints or more between two samples marks a reset, and everything
+// before it describes the previous window. Samples may come in any order; the
+// caller's slice is not changed.
 //
 // The result is unknown without minProjectionSamples samples spanning
 // minProjectionSpan, or when resetsAt is not after now.

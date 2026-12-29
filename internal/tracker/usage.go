@@ -25,7 +25,7 @@ const (
 
 // UsageRow is the usage of one session and model within one minute: that of
 // the calls that ended in Minute. BeganAt is when the earliest of them began,
-// zero when that was not kept.
+// zero when that was not kept. Requests leaves out Claude Code's own checks.
 type UsageRow struct {
 	Minute, BeganAt                      time.Time
 	Dir                                  domain.ConfigDir
@@ -34,6 +34,9 @@ type UsageRow struct {
 	Input, Output, CacheRead, CacheWrite int64
 	CostUSD                              float64
 	Requests                             int
+	// NoCreditSign says that no call of the row can show its account to be on
+	// credits.
+	NoCreditSign bool
 }
 
 // began is when a credit estimate takes the row's calls to have begun: with
@@ -117,7 +120,7 @@ func addCost(a, b float64) float64 {
 }
 
 func usageOf(r domain.APIRequest) usage {
-	return usage{input: r.Input, output: r.Output, cacheRead: r.CacheRead, cacheWrite: r.CacheWrite, costUSD: r.CostUSD, requests: 1}
+	return usage{input: r.Input, output: r.Output, cacheRead: r.CacheRead, cacheWrite: r.CacheWrite, costUSD: r.CostUSD, requests: r.Requests()}
 }
 
 func usageOfRow(r UsageRow) usage {

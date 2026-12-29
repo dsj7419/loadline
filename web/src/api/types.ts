@@ -100,9 +100,9 @@ export type AccountView = {
   /** The daily budget, or 0 for none. */
   readonly budgetUSD: number;
   /**
-   * Null unless the account is a subscription, and usage credits were
-   * recorded for it, its spend limit was reported within the hour, or it is
-   * on credits now.
+   * Null unless the account's spend limit was reported within the hour and
+   * has not reset, or the account is a subscription, and usage credits were recorded for it or
+   * it is on credits now.
    */
   readonly credits: CreditsView | null;
   /**

@@ -1,6 +1,7 @@
 package tracker_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -17,6 +18,14 @@ var weekResets = at(0).Add(5 * 24 * time.Hour)
 
 func weekly(sec int, pct float64) domain.Status {
 	return withWindows(statusLine(sec, s1), nil, window(pct, weekResets))
+}
+
+// spendLimitLine is a status line of s1 behind a Claude apps gateway: it
+// reports what has been spent of a limit, and no window of a subscription.
+func spendLimitLine(sec int, used, limit float64) domain.Status {
+	line := statusLine(sec, s1)
+	line.SpendLimit = &domain.SpendLimit{UsedUSD: used, LimitUSD: limit}
+	return line
 }
 
 // newSubscribedHarness is a harness whose accounts, dirA unless dirs are
@@ -106,13 +115,14 @@ func TestView_ShowsOnCreditsForASubscriptionWithNothingRecorded(t *testing.T) {
 	}
 }
 
-// A spend limit's own figures are shown for as long as they stand, and with
-// no grants to estimate from, the account still shows as on credits after.
+// An account that a gateway signed in, and then a subscription, keeps the
+// spend limit's own figures for as long as they stand. With no grants to
+// estimate from, it still shows as on credits after.
 func TestTracker_OnCreditsOutlivesAReportWithNothingRecorded(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{Alerts: defaultAlerts})
-	reporting := weekly(0, 100)
-	reporting.SpendLimit = &domain.SpendLimit{UsedUSD: 12.5, LimitUSD: 50}
-	h.tr.Apply(reporting)
+	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+	h.tr.Apply(spendLimitLine(0, 12.5, 50))
+	h.tr.SetAccount(domain.Account{Dir: dirA, Auth: domain.AuthSubscription})
+	h.tr.Apply(weekly(20, 100))
 	h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 2))
 
 	for _, tc := range []struct {
@@ -121,10 +131,10 @@ func TestTracker_OnCreditsOutlivesAReportWithNothingRecorded(t *testing.T) {
 	}{
 		{3599, tracker.CreditsView{
 			BalanceUSD: 50, SpentUSD: 12.5, RemainingUSD: 37.5, Days: 30,
-			OnCreditsSince: tracker.Timestamp(at(0)), Active: true, Source: domain.CreditSourceReported,
+			OnCreditsSince: tracker.Timestamp(at(20)), Active: true, Source: domain.CreditSourceReported,
 		}},
 		{3600, tracker.CreditsView{
-			Days: 30, OnCreditsSince: tracker.Timestamp(at(0)), Active: true, Source: domain.CreditSourceUnrecorded,
+			Days: 30, OnCreditsSince: tracker.Timestamp(at(20)), Active: true, Source: domain.CreditSourceUnrecorded,
 		}},
 	} {
 		h.clock.Set(at(tc.sec))
@@ -135,56 +145,60 @@ func TestTracker_OnCreditsOutlivesAReportWithNothingRecorded(t *testing.T) {
 }
 
 func TestTracker_ReportedSpendLimitReplacesTheEstimate(t *testing.T) {
-	reporting := func(sec int, used, limit float64) domain.Status {
-		st := weekly(sec, 100)
-		st.SpendLimit = &domain.SpendLimit{UsedUSD: used, LimitUSD: limit}
-		return st
-	}
-	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
-	h.tr.Apply(weekly(0, 100))
-	h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 2))
-	h.tr.Apply(reporting(60, 314.25, 500))
+	h := newHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
+	h.tr.Apply(spendLimitLine(0, 314.25, 500))
+	h.tr.SetAccount(domain.Account{Dir: dirA, Auth: domain.AuthSubscription})
 	// A newer line without a spend limit is no news of it, and an older one
 	// that arrives late is stale.
-	h.tr.Apply(weekly(90, 100))
-	h.tr.Apply(reporting(45, 1, 2))
+	h.tr.Apply(weekly(20, 100))
+	h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 2))
+	h.tr.Apply(spendLimitLine(-15, 1, 2))
 	h.clock.Set(at(100))
 
 	want := tracker.CreditsView{
 		BalanceUSD: 500, SpentUSD: 314.25, RemainingUSD: 185.75, Days: 30,
-		OnCreditsSince: tracker.Timestamp(at(0)), Active: true, Source: domain.CreditSourceReported,
+		OnCreditsSince: tracker.Timestamp(at(20)), Active: true, Source: domain.CreditSourceReported,
 	}
 	if got := h.account(dirA).Credits; got == nil || *got != want {
 		t.Errorf("credits %+v, want %+v", got, want)
 	}
 }
 
-func TestTracker_ReportedSpendLimitIsShownWithoutGrants(t *testing.T) {
-	h := newSubscribedHarness(t, tracker.Config{})
-	st := statusLine(0, s1)
-	st.SpendLimit = &domain.SpendLimit{UsedUSD: 12.5, LimitUSD: 50}
-	h.tr.Apply(st)
+// A spend limit is shown however the account signs in: what Claude Code says
+// of a gateway's sign-in is not documented.
+func TestTracker_ReportedSpendLimitIsShownForEverySignIn(t *testing.T) {
+	for _, auth := range []domain.AuthKind{domain.AuthUnknown, domain.AuthSubscription, domain.AuthAPIKey, domain.AuthThirdParty} {
+		t.Run(auth.String(), func(t *testing.T) {
+			h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+			h.tr.SetAccount(domain.Account{Dir: dirA, Auth: auth})
+			h.tr.Apply(spendLimitLine(0, 45, 50))
 
-	want := tracker.CreditsView{BalanceUSD: 50, SpentUSD: 12.5, RemainingUSD: 37.5, Days: 30, Source: domain.CreditSourceReported}
-	if got := h.account(dirA).Credits; got == nil || *got != want {
-		t.Errorf("credits %+v, want %+v", got, want)
+			v := h.tr.Snapshot()
+
+			want := tracker.CreditsView{BalanceUSD: 50, SpentUSD: 45, RemainingUSD: 5, Days: 30, Source: domain.CreditSourceReported}
+			if got := h.account(dirA).Credits; got == nil || *got != want {
+				t.Errorf("credits %+v, want %+v", got, want)
+			}
+			if low := alertsOfKind(v, domain.AlertCreditsLow); len(low) != 1 {
+				t.Errorf("credits_low alerts %+v, want one: 90%% of the limit is spent", low)
+			}
+			h.clock.Set(at(3600))
+			if got := h.account(dirA).Credits; got != nil {
+				t.Errorf("credits %+v an hour after the report, want none", got)
+			}
+		})
 	}
 }
 
 // A line observed before the newest report and delivered after it is stale,
 // however far the clock has moved on by then.
 func TestTracker_AnOlderReportDeliveredLateIsStale(t *testing.T) {
-	reporting := func(sec int, used, limit float64) domain.Status {
-		st := statusLine(sec, s1)
-		st.SpendLimit = &domain.SpendLimit{UsedUSD: used, LimitUSD: limit}
-		return st
-	}
-	h := newSubscribedHarness(t, tracker.Config{})
+	h := newHarness(t, tracker.Config{})
 	h.clock.Set(at(60))
-	h.tr.Apply(reporting(60, 314.25, 500))
+	h.tr.Apply(spendLimitLine(60, 314.25, 500))
 
 	h.clock.Set(at(70))
-	h.tr.Apply(reporting(45, 1, 2))
+	h.tr.Apply(spendLimitLine(45, 1, 2))
 
 	want := tracker.CreditsView{BalanceUSD: 500, SpentUSD: 314.25, RemainingUSD: 185.75, Days: 30, Source: domain.CreditSourceReported}
 	if got := h.account(dirA).Credits; got == nil || *got != want {
@@ -362,17 +376,14 @@ func TestNew_KeepsItsOwnCopyOfTheGrants(t *testing.T) {
 	}
 }
 
-// Usage credits are a subscription's: an account billed otherwise, or whose
-// sign-in is not known yet, shows none and raises no credit alerts, whatever
-// its config and status lines say.
-func TestTracker_CreditsOnlyForSubscriptions(t *testing.T) {
+// Usage credits are a subscription's: none are estimated for an account billed
+// otherwise, or whose sign-in is not known yet, whatever its config holds.
+func TestTracker_EstimatesCreditsOnlyForSubscriptions(t *testing.T) {
 	for _, auth := range []domain.AuthKind{domain.AuthAPIKey, domain.AuthThirdParty, domain.AuthUnknown} {
 		t.Run(auth.String(), func(t *testing.T) {
 			h := newHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
 			h.tr.SetAccount(domain.Account{Dir: dirA, Auth: auth})
-			reporting := weekly(0, 100)
-			reporting.SpendLimit = &domain.SpendLimit{UsedUSD: 19, LimitUSD: 20}
-			h.tr.Apply(reporting)
+			h.tr.Apply(weekly(0, 100))
 			h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 17))
 
 			v := h.tr.Snapshot()
@@ -384,6 +395,48 @@ func TestTracker_CreditsOnlyForSubscriptions(t *testing.T) {
 				if alerts := alertsOfKind(v, kind); len(alerts) != 0 {
 					t.Errorf("%s alerts %+v, want none", kind, alerts)
 				}
+			}
+		})
+	}
+}
+
+// Claude Code checks an account by requests of its own, and a reply can break
+// off: what they cost counts, but neither shows that a call at a limit went
+// through on credits.
+func TestTracker_ChecksAndFailedRepliesAreNoSignOfCredits(t *testing.T) {
+	check, failed := request(at(30), s1, "Haiku 5.5", 0.25), request(at(30), s1, "Haiku 5.5", 0.25)
+	check.Check, failed.Failed = true, true
+	for name, tc := range map[string]struct {
+		call         domain.APIRequest
+		wantRequests int
+	}{
+		"a check":             {check, 0},
+		"a reply that failed": {failed, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newSubscribedHarness(t, tracker.Config{Alerts: defaultAlerts})
+			h.tr.Apply(weekly(0, 100))
+			h.tr.RecordAPI(tc.call)
+			h.clock.Set(at(60))
+
+			v := h.tr.Snapshot()
+
+			if got := h.account(dirA).Credits; got != nil {
+				t.Errorf("credits %+v, want none", got)
+			}
+			if alerts := alertsOfKind(v, domain.AlertCreditsActive); len(alerts) != 0 {
+				t.Errorf("credits_active alerts %+v, want none", alerts)
+			}
+			want := []tracker.ModelTotal{{
+				Model: "Haiku 5.5", Input: 100, Output: 50, CacheRead: 1000, CacheWrite: 10, CostUSD: 0.25, Requests: tc.wantRequests,
+			}}
+			if got := h.account(dirA).Models; !slices.Equal(got, want) {
+				t.Errorf("models today %+v, want %+v", got, want)
+			}
+
+			h.tr.RecordAPI(request(at(60), s1, "Haiku 5.5", 0.25))
+			if got := h.account(dirA).Credits; got == nil || !got.Active {
+				t.Errorf("credits %+v after a call that was answered, want on credits", got)
 			}
 		})
 	}
@@ -535,11 +588,11 @@ func TestTracker_ReportedSpendLimitExpiresAfterAnHour(t *testing.T) {
 		"without grants, gone": {},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := newSubscribedHarness(t, tracker.Config{Accounts: tc.grants, Alerts: defaultAlerts})
+			h := newHarness(t, tracker.Config{Accounts: tc.grants, Alerts: defaultAlerts})
 			resets := at(50)
-			reporting := withWindows(statusLine(0, s1), nil, window(100, resets))
-			reporting.SpendLimit = &domain.SpendLimit{UsedUSD: 12.5, LimitUSD: 50}
-			h.tr.Apply(reporting)
+			h.tr.Apply(spendLimitLine(0, 12.5, 50))
+			h.tr.SetAccount(domain.Account{Dir: dirA, Auth: domain.AuthSubscription})
+			h.tr.Apply(withWindows(statusLine(20, s1), nil, window(100, resets)))
 			h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 2))
 			// A later line, of the window begun at the reset, that reports no
 			// spend limit.
@@ -553,6 +606,47 @@ func TestTracker_ReportedSpendLimitExpiresAfterAnHour(t *testing.T) {
 			got := h.account(dirA).Credits
 			if (got == nil) != (tc.afterAll == nil) || (got != nil && *got != *tc.afterAll) {
 				t.Errorf("credits %+v an hour after the report, want %+v", got, tc.afterAll)
+			}
+		})
+	}
+}
+
+// statusline.md: Claude Code drops a spend limit "once its resets_at time
+// passes", and the dollars of the next period can come minutes after its
+// percentage. A line has no spend limit until they do.
+func TestTracker_ReportedSpendLimitEndsWithItsPeriod(t *testing.T) {
+	const reported, never = 0, -1
+	for name, tc := range map[string]struct {
+		resets time.Time
+		gone   int
+	}{
+		"reset within the hour":         {at(600), 600},
+		"reset after the hour":          {at(2 * hour), hour},
+		"no reset reported":             {time.Time{}, hour},
+		"reset before the line came in": {at(reported - 1), never},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+			line := spendLimitLine(reported, 49, 50)
+			line.SpendLimit.ResetsAt = tc.resets
+			h.tr.Apply(line)
+			h.tr.Apply(statusLine(300, s1))
+
+			for _, sec := range []int{reported, 599, 600, hour - 1, hour} {
+				h.clock.Set(at(sec))
+				want := sec < tc.gone
+				alerted := len(alertsOfKind(h.tr.Snapshot(), domain.AlertCreditsLow)) == 1
+				if got := h.account(dirA).Credits; (got != nil) != want || alerted != want {
+					t.Errorf("at %d s: credits %+v, alerted %t; want both: %t", sec, got, alerted, want)
+				}
+			}
+
+			next := spendLimitLine(hour+300, 1, 50)
+			next.SpendLimit.ResetsAt = at(25 * hour)
+			h.clock.Set(at(hour + 300))
+			h.tr.Apply(next)
+			if got := h.account(dirA).Credits; got == nil || got.SpentUSD != 1 {
+				t.Errorf("credits %+v once the next period's dollars came, want $1 spent", got)
 			}
 		})
 	}
