@@ -20,6 +20,7 @@ import (
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // driveRoot returns a folder that lets every signed-in user modify what is
@@ -324,6 +325,36 @@ func TestDoctor_ReportsADataDirOthersCanMoveAside(t *testing.T) {
 	want := "✖ data directory: " + tools + " lets "
 	if got.code != 1 || !strings.Contains(got.stdout, want) || !strings.Contains(got.stdout, "replace the binary every hook runs") {
 		t.Errorf("doctor = %d, stdout:\n%s\nwant 1 and a line that starts %q", got.code, got.stdout, want)
+	}
+}
+
+// homeBelow points LOADLINE_HOME at a data directory in a folder, tools, of a
+// private one, and returns both. Its config keeps every command off the real
+// port and the real claude.
+func homeBelow(t *testing.T) (tools, home string) {
+	t.Helper()
+	root := pathtest.PrivateTop(t)
+	t.Cleanup(cli.TrustFoldersFrom(root))
+	tools = filepath.Join(root, "tools")
+	home = filepath.Join(tools, "loadline")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeConfigPort(t, home, freePort(t))
+	t.Setenv("LOADLINE_HOME", home)
+	return tools, home
+}
+
+// Whoever owns a folder above the data directory may move it aside.
+func TestInstallServeAndDoctor_RefuseADataDirBelowAFolderWhoseOwnerTheUserMayNotRead(t *testing.T) {
+	tools, _ := homeBelow(t)
+	fspermtest.WithholdOwner(t, tools)
+
+	refusal := "the owner of " + tools + ", above the data directory, cannot be read (" + windows.ERROR_ACCESS_DENIED.Error() + "), " +
+		"so Loadline cannot tell who may move the data directory aside: set LOADLINE_HOME to a folder of your own, " +
+		"or have that folder's owner let you read its permissions"
+	if got, want := assertRefusedByAll(t, refusal), "✖ data directory: "+refusal+"\n"; got != want {
+		t.Errorf("all of them refuse it with\n%s\nwant\n%s", got, want)
 	}
 }
 

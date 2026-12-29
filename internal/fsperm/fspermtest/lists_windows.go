@@ -68,7 +68,7 @@ func SetAccessList(tb testing.TB, path, sddl string) {
 // nothing from the folder above.
 func SetAccessListAsIs(tb testing.TB, path, sddl string) {
 	tb.Helper()
-	storeAsIs(tb, path, sddl, windows.FILE_FLAG_BACKUP_SEMANTICS)
+	storeAsIs(tb, path, sddl, windows.WRITE_DAC|windows.READ_CONTROL, windows.FILE_FLAG_BACKUP_SEMANTICS)
 }
 
 // SetAccessListOfItself is SetAccessListAsIs for path itself: a link, such as
@@ -76,12 +76,12 @@ func SetAccessListAsIs(tb testing.TB, path, sddl string) {
 // to.
 func SetAccessListOfItself(tb testing.TB, path, sddl string) {
 	tb.Helper()
-	storeAsIs(tb, path, sddl, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT)
+	storeAsIs(tb, path, sddl, windows.WRITE_DAC|windows.READ_CONTROL, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT)
 }
 
 // storeAsIs stores the access list sddl describes on what path, opened with
-// flags, is, exactly as written.
-func storeAsIs(tb testing.TB, path, sddl string, flags uint32) {
+// access and flags, is, exactly as written.
+func storeAsIs(tb testing.TB, path, sddl string, access, flags uint32) {
 	tb.Helper()
 	sd, err := windows.SecurityDescriptorFromString(sddl)
 	if err != nil {
@@ -102,7 +102,7 @@ func storeAsIs(tb testing.TB, path, sddl string, flags uint32) {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	handle, err := windows.CreateFile(name, windows.WRITE_DAC|windows.READ_CONTROL,
+	handle, err := windows.CreateFile(name, access,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
 		windows.OPEN_EXISTING, flags, 0)
 	if err != nil {
@@ -148,6 +148,17 @@ func Hide(tb testing.TB, folder string) error {
 		skiptest.OutsideCI(tb, "this account can look at the folder all the same, so the test proves nothing")
 	}
 	return err
+}
+
+// WithholdOwner keeps the user from reading who owns folder, which the test
+// created, and its permissions, until the test ends. An OWNER RIGHTS entry takes
+// that right from an owner, who has it otherwise whatever the list says.
+func WithholdOwner(tb testing.TB, folder string) {
+	tb.Helper()
+	SetAccessListAsIs(tb, folder, "D:P(D;;RC;;;OW)(A;;FA;;;WD)")
+	tb.Cleanup(func() {
+		storeAsIs(tb, folder, "D:P(A;OICI;FA;;;"+UserSID(tb)+")", windows.WRITE_DAC, windows.FILE_FLAG_BACKUP_SEMANTICS)
+	})
 }
 
 // PrivateInAnotherOrder stores on path, a file the test created in a
