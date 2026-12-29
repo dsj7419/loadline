@@ -193,7 +193,14 @@ func (f *accountsFixture) claude() string {
 	return filepath.Join(f.bin(), filepath.Base(claudeStandIn(f.t)))
 }
 
-func (f *accountsFixture) configFile() string { return filepath.Join(f.loadlineHome, "config.json") }
+func (f *accountsFixture) configFile() string {
+	f.t.Helper()
+	paths, err := f.platform.Paths()
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return paths.ConfigFile
+}
 
 // configure writes the config, with claude by its path unless contents has one.
 func (f *accountsFixture) configure(contents string) {

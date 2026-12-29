@@ -1,8 +1,10 @@
 package accountcmd_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,30 +30,93 @@ func (f *accountsFixture) moveBelowASharedFolder() {
 	f.configure(`{}`)
 }
 
-// The config of a locked data directory cannot be read before the user is let
-// back in, so accounts add and accounts remove prepare the directory first, as
-// install does.
-func TestAccounts_PrepareALockedDataDirectoryBeforeReadingItsConfig(t *testing.T) {
-	f := newAccountsFixture(t)
-	for _, tt := range []struct {
-		args   []string
-		listed bool
+// spoolEvents has events with these file names wait in the spool, and returns the
+// spool's path.
+func (f *accountsFixture) spoolEvents(names ...string) string {
+	f.t.Helper()
+	spool := filepath.Join(f.loadlineHome, "spool")
+	if err := fsperm.MkdirAll(spool); err != nil {
+		f.t.Fatal(err)
+	}
+	for _, name := range names {
+		if err := os.WriteFile(filepath.Join(spool, name), []byte("{}"), 0o600); err != nil {
+			f.t.Fatal(err)
+		}
+	}
+	return spool
+}
+
+// Preparing the data directory makes anew only the spool and what is empty, so
+// the installed program stays, and accounts add still finds that it is another
+// version.
+func TestAccountsAdd_RefusesAnotherInstalledProgramInADataDirectoryItPrepares(t *testing.T) {
+	for name, tt := range map[string]struct {
+		spoil func(f *accountsFixture)
+		says  string
 	}{
-		{[]string{"add", "ops", "--purpose", "on call", "--no-mcp", "--yes"}, true},
-		{[]string{"remove", "ops", "--yes"}, false},
+		"locked": {spoil: func(f *accountsFixture) { fspermtest.LockOut(f.t, f.loadlineHome) }},
+		"others could write to it": {
+			spoil: func(f *accountsFixture) {
+				fspermtest.Permissive(f.t, f.loadlineHome)
+				fspermtest.Permissive(f.t, f.spoolEvents("1700000000-0a1b2c3d.json"))
+				if others := fspermtest.Others(f.t, filepath.Join(f.loadlineHome, "bin"), fspermtest.Any); len(others) == 0 {
+					f.t.Fatal("the program's folder admits nobody else; the test proves nothing")
+				}
+			},
+			says: "Note: other users of the computer could write to the spool, so it was made anew and 1 waiting hook event was dropped.\n",
+		},
 	} {
-		fspermtest.LockOut(t, f.loadlineHome)
+		t.Run(name, func(t *testing.T) {
+			f := newAccountsFixture(t)
+			f.moveBelowASharedFolder()
+			f.installProgram("the loadline of an earlier install")
+			if err := fsperm.MkdirAll(filepath.Join(f.loadlineHome, "spool")); err != nil {
+				t.Fatal(err)
+			}
+			before := f.tree()
+			tt.spoil(f)
 
-		got := f.run("", tt.args...)
+			got := f.run("", "add", "ops", "--purpose", "on call", "--no-mcp", "--yes")
 
-		if got.code != 0 {
-			t.Fatalf("accounts %s = %d\n%s\n%s", tt.args[0], got.code, got.stdout, got.stderr)
-		}
-		if _, err := f.config().AccountByLabel("Ops"); (err == nil) != tt.listed {
-			t.Errorf("after accounts %s the config lists the account: %t, want %t", tt.args[0], err == nil, tt.listed)
-		}
-		if private, err := fsperm.DirPrivate(f.loadlineHome); err != nil || !private {
-			t.Errorf("after accounts %s: DirPrivate = %t, %v; want the data directory private", tt.args[0], private, err)
+			if got.code != 1 || got.stderr != installedIsAnotherLine || got.stdout != tt.says {
+				t.Errorf("accounts add = %d, stdout %q, stderr %q; want 1, %q and the whole refusal", got.code, got.stdout, got.stderr, tt.says)
+			}
+			if private, err := fsperm.DirPrivate(f.loadlineHome); err != nil || !private {
+				t.Errorf("DirPrivate = %t, %v; want the data directory private", private, err)
+			}
+			f.wantTree(before)
+		})
+	}
+}
+
+// A program that another process holds is nothing that install puts right.
+func TestAccountsAdd_SaysNoMoreThanWhyItCannotReadAHeldProgram(t *testing.T) {
+	f := newAccountsFixture(t)
+	program := f.installThisProgram()
+	fspermtest.HoldAsRenaming(t, program)
+	_, held := os.ReadFile(program)
+
+	got := f.run("", "add", "ops", "--purpose", "on call", "--no-mcp", "--yes")
+
+	if want := fmt.Sprintf("loadline: read %s: %v\n", program, held); got.code != 1 || got.stderr != want {
+		t.Errorf("accounts add = %d, stderr:\n%s\nwant 1 and:\n%s", got.code, got.stderr, want)
+	}
+}
+
+// A dry run tells, and the data directory stays open to others as it was.
+func TestAccounts_ADryRunPreparesNothing(t *testing.T) {
+	f := newAccountsFixture(t)
+	f.moveBelowASharedFolder()
+	f.mustRun("add", "ops", "--purpose", "on call", "--no-mcp")
+	fspermtest.Permissive(t, f.spoolEvents("1700000000-0a1b2c3d.json"))
+	fspermtest.Permissive(t, f.loadlineHome)
+	before, others := f.tree(), fspermtest.Others(t, f.loadlineHome, fspermtest.Any)
+	for _, args := range [][]string{{"add", "work", "--purpose", "client work", "--no-mcp", "--dry-run"}, {"remove", "ops", "--dry-run"}} {
+		f.mustRun(args...)
+
+		f.wantTree(before)
+		if now := fspermtest.Others(t, f.loadlineHome, fspermtest.Any); len(others) == 0 || !slices.Equal(now, others) {
+			t.Errorf("after accounts %s the data directory admits %q, want it as it was: %q", args[0], now, others)
 		}
 	}
 }
@@ -95,15 +160,7 @@ func TestAccountsAdd_PreparesAnExposedDataDirectoryBeforeWritingConfig(t *testin
 func TestAccountsAdd_ReportsDroppedSpoolEventsWhenConfigIsInTheDataDir(t *testing.T) {
 	f := newAccountsFixture(t)
 	f.moveBelowASharedFolder()
-	spool := filepath.Join(f.loadlineHome, "spool")
-	if err := fsperm.MkdirAll(spool); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"1700000000-0a1b2c3d.json", "1700000001-1b2c3d4e.json"} {
-		if err := os.WriteFile(filepath.Join(spool, name), []byte("{}"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	spool := f.spoolEvents("1700000000-0a1b2c3d.json", "1700000001-1b2c3d4e.json")
 	fspermtest.Permissive(t, spool)
 
 	got := f.run("", "add", "ops", "--purpose", "on call", "--no-mcp", "--yes")
@@ -119,26 +176,26 @@ func TestAccountsAdd_ReportsDroppedSpoolEventsWhenConfigIsInTheDataDir(t *testin
 	}
 }
 
-// accounts remove refuses a data directory for the reasons install refuses it:
-// here a spool others could write to that holds a file that is not Loadline's,
-// which making the spool anew would take away.
-func TestAccountsRemove_RefusesAnExposedSpoolHoldingSomethingNotLoadlines(t *testing.T) {
+// accounts add and accounts remove refuse a data directory for the reasons
+// install refuses it: here a spool others could write to that holds a file that
+// is not Loadline's, which making the spool anew would take away.
+func TestAccounts_RefuseAnExposedSpoolHoldingSomethingNotLoadlines(t *testing.T) {
 	f := newAccountsFixture(t)
 	f.moveBelowASharedFolder()
 	f.mustRun("add", "ops", "--purpose", "on call", "--no-mcp")
-	spool := filepath.Join(f.loadlineHome, "spool")
-	if err := fsperm.MkdirAll(spool); err != nil {
-		t.Fatal(err)
-	}
+	spool := f.spoolEvents()
 	foreign := filepath.Join(spool, "someone-elses.txt")
 	if err := os.WriteFile(foreign, []byte("not Loadline's"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	fspermtest.Permissive(t, spool)
+	before := f.tree()
+	for _, args := range [][]string{{"add", "work", "--purpose", "client work", "--no-mcp", "--yes"}, {"remove", "ops", "--yes"}} {
+		got := f.run("", args...)
 
-	got := f.run("", "remove", "ops", "--yes")
-
-	if got.code != 1 || !strings.Contains(got.stderr, "which is not Loadline's") {
-		t.Errorf("accounts remove = %d, stderr %q; want it to refuse, naming the file that is not Loadline's", got.code, got.stderr)
+		if got.code != 1 || !strings.Contains(got.stderr, "which is not Loadline's") {
+			t.Errorf("accounts %s = %d, stderr %q; want it to refuse, naming the file that is not Loadline's", args[0], got.code, got.stderr)
+		}
+		f.wantTree(before)
 	}
 }
