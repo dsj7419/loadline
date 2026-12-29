@@ -320,12 +320,17 @@ func TestFoldersOf_ReturnsEveryFolderDownToEachFile(t *testing.T) {
 	}
 }
 
-const doctorLike = module + "internal/x/doctorlike"
+const (
+	doctorLike = module + "internal/x/doctorlike"
+	// otherwiseNamed is a path that does not end in its package's name.
+	otherwiseNamed = "example.com/usage/v2"
+)
 
-// doctorLikeDeps is a graph where doctorLike reaches usage and packageY does
-// not.
+// doctorLikeDeps is a graph where doctorLike and otherwiseNamed reach usage and
+// packageY does not.
 var doctorLikeDeps = map[string][]string{
 	doctorLike:                  {"fmt", module + "internal/forward", "net/http"},
+	otherwiseNamed:              {"net/http"},
 	packageY:                    {"fmt"},
 	module + "internal/forward": {"fmt", "net/http"},
 }
@@ -371,6 +376,7 @@ const (
 	soundRun = `package cli
 
 		import "github.com/dsj7419/loadline/internal/accountcmd"
+		import hooks "github.com/dsj7419/loadline/internal/x/doctorlike"
 
 		const usage = "Usage"
 
@@ -387,6 +393,8 @@ const (
 				return accountcmd.RunStart(args[1:])
 			case "status":
 				return runStatus()
+			case "hook":
+				return hooks.Weekly()
 			case "accounts":
 				return accountcmd.RunAccounts(args[1:])
 			case "shell-init":
@@ -479,7 +487,12 @@ func TestRunProblems_CatchesARunThatCouldPassUsageOn(t *testing.T) {
 		"a switch on something else":     {beforeSwitch, "switch pick(args)", []string{"does not end in a switch"}},
 		"a switch on another argument":   {beforeSwitch, "switch args[1]", []string{"does not end in a switch"}},
 		"a switch on nothing":            {beforeSwitch, "switch", []string{"does not end in a switch"}},
-		"a file that imports usage":      {`import "`, "import _ \"net/http\"\nimport \"", []string{"cli.go", "net/http"}},
+		"a package's usage before it":    {beforeSwitch, "if hooks.Weekly() > 90 { return 1 }\n" + beforeSwitch, []string{"cli.go uses Weekly", short(doctorLike)}},
+		"a package's usage handed over":  {start, "return accountcmd.RunStart(args[hooks.Weekly():])", []string{"cli.go uses Weekly", short(doctorLike)}},
+		"a package's usage by default":   {"default:", "default:\nreturn hooks.Weekly()", []string{"cli.go uses Weekly", short(doctorLike)}},
+		"a package without its name":     {"import hooks ", "import . ", []string{"cli.go uses every name", short(doctorLike)}},
+		"a package by a name of its own": {`import "`, "import \"" + otherwiseNamed + "\"\nimport \"", []string{"cli.go imports", otherwiseNamed}},
+		"a file that imports usage":      {`import "`, "import _ \"net/http\"\nimport \"", []string{"cli.go imports", "net/http"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if strings.Count(soundRun, tc.sound) != 1 {

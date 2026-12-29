@@ -77,12 +77,6 @@ func runProblems(files map[string]*ast.File, taint map[string]bool) []string {
 	}
 
 	var problems []string
-	for _, spec := range files[runFile].Imports {
-		if pkg := unquoted(spec.Path); taint[pkg] {
-			problems = append(problems, fmt.Sprintf(
-				"Run is in %s, which imports %s, so any of its cases could read usage: take the usage out of that package, or move what needs it to another file", runFile, short(pkg)))
-		}
-	}
 	own := ownNames(files)
 	forEveryCommand := func(node ast.Node) {
 		for _, name := range used(node, own) {
@@ -108,7 +102,7 @@ func runProblems(files map[string]*ast.File, taint map[string]bool) []string {
 		return true
 	})
 
-	accountCases := map[ast.Node]bool{}
+	accountCases, otherCases := map[ast.Node]bool{}, map[ast.Node]bool{}
 	missing := maps.Clone(accountCommands)
 	for _, clause := range casesOf(commands) {
 		if clause.List == nil {
@@ -130,11 +124,31 @@ func runProblems(files map[string]*ast.File, taint map[string]bool) []string {
 			case !slices.Contains(otherCommands, command):
 				problems = append(problems, fmt.Sprintf(
 					"loadline %s is a new command: if it starts or sets up an account, put it in package accountcmd and in accountCommands, and otherwise in otherCommands", command))
+			default:
+				otherCases[clause] = true
 			}
 		}
 	}
 	for _, command := range slices.Sorted(maps.Keys(missing)) {
 		problems = append(problems, fmt.Sprintf("the command %s is missing from Run: if it has a new name, change it in accountCommands too", command))
+	}
+	for _, spec := range files[runFile].Imports {
+		pkg := unquoted(spec.Path)
+		if !taint[pkg] {
+			continue
+		}
+		// No use is found of a blank import, nor of a package whose name is not
+		// the last part of its path, and that one could be used for any command.
+		if len(takenFrom(pkg, files[runFile], nil)) == 0 {
+			problems = append(problems, fmt.Sprintf(
+				"%s imports %s, which reaches usage, and shows no use of it, so which commands it serves cannot be checked: "+
+					"remove the import if nothing needs it, and give it a name otherwise", runFile, short(pkg)))
+		}
+		for _, taken := range takenFrom(pkg, files[runFile], otherCases) {
+			problems = append(problems, fmt.Sprintf(
+				"%s uses %s of %s outside the cases of the commands that may reach usage, so one that starts or sets up an account could be given some: "+
+					"such a command has to do without it, and any other can name it in its own case or in another file", runFile, taken, short(pkg)))
+		}
 	}
 	return append(problems, wayRoundProblems(files, accountCases)...)
 }

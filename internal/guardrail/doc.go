@@ -21,11 +21,11 @@
 //   - The commands. Those that start or set up an account are in package
 //     accountcmd, which is checked as any other package. The tests check that
 //     cli.Run sends exactly those commands there and hands them nothing of
-//     package cli, and that nothing else in that package calls them. Only
-//     package cli may lead to accountcmd, and cmd/loadline through it: another
-//     package that may reach usage could choose an account by it and start
-//     claude there. A new command has to be put in one of two lists.
-//     cmd/loadline may use only Run of package cli.
+//     package cli or of a package that reaches usage, and that nothing else in
+//     package cli calls them. Only package cli may lead to accountcmd, and
+//     cmd/loadline through it: another package that may reach usage could
+//     choose an account by it and start claude there. A new command has to be
+//     put in one of two lists. cmd/loadline may use only Run of package cli.
 //   - The wording. No text a user reads, in the product or its documents,
 //     matches a phrase in testdata/phrases.txt. That is every string in Go and
 //     in a stylesheet, everything but comments and class attributes in
@@ -61,11 +61,12 @@
 //   - A package leads to accountcmd: leave it to the user to run the command.
 //     If the package only needs a helper that sits beside the commands, move
 //     the helper to a package of its own.
-//   - Run could read usage for every command, or in any of its cases: do that
-//     in the function of the command that shows usage, in another file. What
-//     every command needs can be a constant, or in a package that reaches no
-//     usage. The tests read names, so something of another kind that has the
-//     name of a function, variable or type of package cli needs a new name.
+//   - Run could read usage for every command, or in the case of one that starts
+//     or sets up an account: do that in the case of the command that shows
+//     usage, or in its function in another file. What every command needs can be
+//     a constant, or in a package that reaches no usage. The tests read names,
+//     so something of another kind that has the name of a function, variable or
+//     type of package cli needs a new name.
 //   - A command is new: if it starts or sets up an account, it belongs in
 //     package accountcmd and in accountCommands. Any other goes in
 //     otherCommands.
@@ -89,9 +90,10 @@
 //     package or in the environment, where a command that starts or sets up an
 //     account could read it. Package cli could do so before Run. That is not
 //     seen.
-//   - What a command of package cli does itself is not checked. It could choose
-//     an account by usage and run loadline start as a program, or call Run by
-//     another name.
+//   - What a command that may reach usage does itself is not checked. It could
+//     choose an account by it and run loadline start as a program or, in
+//     package cli, through Run. Only a plain call of Run is seen there, not one
+//     by another name or as (Run)(args), nor one by a package Run is handed to.
 //   - Usage that comes without an import is not seen: from a file, from the
 //     output of another program, or over a connection made without net/http.
 //   - Packages are read for each system and processor of a release, with cgo
