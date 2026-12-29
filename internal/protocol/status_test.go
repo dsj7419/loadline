@@ -317,6 +317,32 @@ func TestStatusEvent_UltraFixture(t *testing.T) {
 	}
 }
 
+// The one is from 2.1.329. The other has the shape that changelog 2.1.336 gives
+// the percentage: of the auto-compact window, 400K here.
+func TestStatusEvent_TheContextLeftGoesByTheWindowOfThePercentage(t *testing.T) {
+	for fixture, want := range map[string]struct {
+		pct       float64
+		left      int64
+		estimated bool
+	}{
+		"status_ultra.json":       {68, 320_396, false},
+		"status_autocompact.json": {75, 100_000, true},
+	} {
+		t.Run(fixture, func(t *testing.T) {
+			env := protocol.Envelope{At: envelopeTime, ConfigDir: "/home/dev/.claude"}
+			event, err := protocol.StatusEvent(env, decodeStatus(t, filetest.Fixture(t, fixture)))
+			if err != nil {
+				t.Fatalf("StatusEvent: %v", err)
+			}
+			left, estimated := event.Metrics.ContextLeft()
+			if event.Metrics.ContextPct != want.pct || left != want.left || estimated != want.estimated {
+				t.Errorf("%v%% used, %d left, estimated %t; want %v%%, %d, %t",
+					event.Metrics.ContextPct, left, estimated, want.pct, want.left, want.estimated)
+			}
+		})
+	}
+}
+
 func TestStatusEvent_ResetsAtSeconds(t *testing.T) {
 	event := statusEvent(t, `{"session_id":"s","rate_limits":{`+
 		`"five_hour":{"used_percentage":10,"resets_at":1800000000},`+

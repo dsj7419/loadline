@@ -40,8 +40,9 @@ const sessionDefaults = {
   subagents: 0,
   model: 'Opus 5.5',
   effort: 'high',
-  contextPct: 31,
+  contextPct: 31, // 62,000 tokens of a 200K window
   contextLeft: 138_000,
+  contextLeftEstimated: false,
   costUSD: 1.25,
   cacheHitRatio: 0.9,
   linesAdded: 12,

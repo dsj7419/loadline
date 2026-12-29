@@ -162,6 +162,7 @@ const sessionView = shape<SessionView>({
   effort: text,
   contextPct: finite,
   contextLeft: integer,
+  contextLeftEstimated: flag,
   costUSD: finite,
   cacheHitRatio: finite,
   linesAdded: integer,

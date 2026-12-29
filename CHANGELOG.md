@@ -103,6 +103,11 @@ All notable changes to Loadline are recorded here. The format follows
 - The dashboard colours the weekly limit and a session's context bar by `alerts.weeklyPct` and
   `alerts.contextPct`, so each turns red where its alert fires, and amber from five sixths of that.
   The percentages were fixed, whatever `config.json` said. (#137)
+- The tokens left in a session's context go by the same window as the percentage beside them. From
+  Claude Code 2.1.336 on, that is the window at which it compacts the conversation, and a session at
+  75% of a 400K window was shown with 700k left, counted from the model's 1M. It now reads `about
+  100k left`, worked out from the percentage. Below 6%, which is too little to tell the window by,
+  no number is shown.
 - While it reconnects, the dashboard says `Reconnecting. Showing the last update.` It used to dim the
   page, with no more than a word in the header to say why. A page that is out of date is no longer
   dimmed, which made its text hard to read; the line that says so stays in sight as you scroll.

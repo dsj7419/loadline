@@ -98,11 +98,15 @@ export function modelText(session: SessionView): ModelText {
 }
 
 /**
- * The tokens left in a context window, as they follow its percentage: · 138k
- * left. Null for 0, which stands for a window of unknown size.
+ * The tokens left in a session's context, as they follow its percentage: ·
+ * 138k left, or · about 100k left for an estimate. Null for 0, which also
+ * stands for a number that can't be told.
  */
-export function contextLeftText(left: number): string | null {
-  return left > 0 ? `· ${formatTokens(left)} left` : null;
+export function contextLeftText({
+  contextLeft,
+  contextLeftEstimated,
+}: Pick<SessionView, 'contextLeft' | 'contextLeftEstimated'>): string | null {
+  return contextLeft > 0 ? `· ${contextLeftEstimated ? 'about ' : ''}${formatTokens(contextLeft)} left` : null;
 }
 
 /**

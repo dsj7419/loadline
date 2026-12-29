@@ -1,19 +1,19 @@
+import type { SessionView } from '../api/types';
 import { usageTone } from '../model/account';
 import { contextLeftText } from '../model/describe';
 import { formatPct } from '../model/format';
 
 type ContextBarProps = {
-  readonly pct: number;
-  /** Tokens left in the window; 0 when its size is unknown. */
-  readonly left: number;
+  readonly session: SessionView;
   /** The percentage from which the session alerts. */
   readonly alertPct: number;
 };
 
-/** How full a session's context window is: a short bar, the percentage and the tokens left. */
-export function ContextBar({ pct, left, alertPct }: ContextBarProps) {
+/** How full a session's context is: a short bar, the percentage and the tokens left. */
+export function ContextBar({ session, alertPct }: ContextBarProps) {
+  const pct = session.contextPct;
   const filled = Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : 0;
-  const leftText = contextLeftText(left);
+  const leftText = contextLeftText(session);
   return (
     <span class={`ctx tone-${usageTone(pct, alertPct)}`}>
       <span class="ctx-label" aria-hidden="true">
