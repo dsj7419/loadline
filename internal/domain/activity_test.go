@@ -156,7 +156,7 @@ func TestSession_AnEndedSessionHasExited(t *testing.T) {
 		"stopped, its process still there":  {liveBackground(20, "stopped", "idle")},
 		"its process listed as it exits":    {sessionEnd(20, "other"), poll(21, "idle")},
 		"another hook of its process after": {sessionEnd(20, "other"), hook(21, "Stop")},
-		"listed without a process after":    {sessionEnd(20, "other"), exited(25)},
+		"missing from the poll after":       {sessionEnd(20, "other"), absent(25)},
 		"listed as stopped after":           {sessionEnd(20, "other"), background(25, "stopped")},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -177,7 +177,7 @@ func TestSession_ALiveProcessIsNotExited(t *testing.T) {
 		{"new", fresh(), nil},
 		{"at work", fresh(), []domain.Event{poll(20, "busy")}},
 		{"in the background, listed at work without a process", fresh(), []domain.Event{background(20, "working")}},
-		{"in a terminal, listed without a process", fresh(), []domain.Event{exited(20)}},
+		{"in a terminal, just missing from the poll", fresh(), []domain.Event{absent(20)}},
 		{"failed, its process still there", fresh(), []domain.Event{liveBackground(20, "failed", "idle")}},
 		{"its last turn failed", fresh(), []domain.Event{hook(20, "StopFailure")}},
 		{"failed, then listed with a process", failedAt20(), []domain.Event{liveBackground(30, "failed", "idle")}},

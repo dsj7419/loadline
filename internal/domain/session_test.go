@@ -111,13 +111,6 @@ func waiting(sec int, waitingFor string) domain.Poll {
 	return p
 }
 
-// exited is an interactive session's entry after its process has gone.
-func exited(sec int) domain.Poll {
-	p := poll(sec, "")
-	p.PID = 0
-	return p
-}
-
 // background is a background session's entry with no live process.
 func background(sec int, bgState string) domain.Poll {
 	return domain.Poll{
@@ -390,6 +383,12 @@ func TestApply(t *testing.T) {
 			want:   wantIn(domain.StateStarting, 0),
 		},
 		{
+			name:   "SessionStart of a fork keeps a new session starting",
+			start:  fresh(),
+			events: []domain.Event{sessionStart(5, "fork")},
+			want:   wantIn(domain.StateStarting, 0),
+		},
+		{
 			name:   "SessionStart compact on working session keeps working",
 			start:  sessionIn(domain.StateWorking, 10),
 			events: []domain.Event{sessionStart(20, "compact")},
@@ -562,9 +561,9 @@ func TestApply(t *testing.T) {
 			want:   wantIn(domain.StateWorking, 10),
 		},
 		{
-			name:   "poll of an exited process changes nothing",
+			name:   "background entry without a process in an unknown state changes nothing",
 			start:  sessionIn(domain.StateIdle, 10),
-			events: []domain.Event{exited(20)},
+			events: []domain.Event{background(20, "resuming")},
 			want:   wantIn(domain.StateIdle, 10),
 		},
 		{
@@ -752,9 +751,9 @@ func TestApply(t *testing.T) {
 			want:   wantIn(domain.StateStarting, 30),
 		},
 		{
-			name:   "poll of an exited process does not reopen",
+			name:   "background entry without a process in an unknown state does not reopen",
 			start:  endedAt(20),
-			events: []domain.Event{exited(30)},
+			events: []domain.Event{background(30, "resuming")},
 			want:   wantEnded(20, "prompt_input_exit"),
 		},
 		{
@@ -1160,10 +1159,10 @@ func TestApply_PollFills(t *testing.T) {
 	})
 
 	t.Run("keeps the known process and name when the poll has none", func(t *testing.T) {
-		first := poll(10, "busy")
+		first := liveBackground(10, "working", "busy")
 		first.Name = "refactor"
 
-		s := domain.Apply(domain.Apply(fresh(), first), exited(20))
+		s := domain.Apply(domain.Apply(fresh(), first), background(20, "done"))
 		if s.PID != pid || s.Name != "refactor" {
 			t.Errorf("pid %d, name %q; want %d, refactor", s.PID, s.Name, pid)
 		}
@@ -1278,7 +1277,7 @@ var (
 	fuzzNotifications = []string{
 		"permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input", "idle_prompt", "auth_success", "",
 	}
-	fuzzSources    = []string{"startup", "resume", "clear", "compact", ""}
+	fuzzSources    = []string{"startup", "resume", "clear", "compact", "fork", ""}
 	fuzzTools      = []string{"AskUserQuestion", "Bash", ""}
 	fuzzStatuses   = []string{"busy", "waiting", "idle", "paused", ""}
 	fuzzBgStates   = []string{"working", "blocked", "done", "failed", "stopped", "queued", ""}
