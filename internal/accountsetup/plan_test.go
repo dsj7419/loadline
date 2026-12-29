@@ -13,7 +13,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fslink"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
 func TestPlan_NewAccount(t *testing.T) {
@@ -393,7 +393,7 @@ func TestPlan_SaysWhatIsInTheWayAndWhatToDo(t *testing.T) {
 		},
 		{
 			"the main account's folder is on a volume without a drive letter",
-			func(f *fakeFS, l Layout, _ string) { f.change(l.Main, refuse(fsperm.ErrNoDriveLetter)) },
+			func(f *fakeFS, l Layout, _ string) { f.change(l.Main, refuse(fspath.ErrNoDriveLetter)) },
 			".claude", "cannot be opened by Loadline (the volume has no drive letter). Nothing was changed.",
 		},
 		{
@@ -426,7 +426,7 @@ func TestPlan_SaysWhatIsInTheWayAndWhatToDo(t *testing.T) {
 			"a folder of the main account's is in a cloud's keep, and the cloud has lost it",
 			func(f *fakeFS, l Layout, _ string) {
 				f.change(filepath.Join(l.Main, "projects"), func(e *fakeEntry) {
-					e.Link, e.Reparse, e.followErr = true, fsperm.CloudFile, fs.ErrNotExist
+					e.Link, e.Reparse, e.followErr = true, fspath.CloudFile, fs.ErrNotExist
 				})
 			},
 			".claude/projects", "cannot be opened by Loadline (file does not exist). Nothing was changed.",
@@ -478,7 +478,7 @@ func TestPlan_SaysWhatIsInTheWayAndWhatToDo(t *testing.T) {
 			func(f *fakeFS, l Layout, other string) {
 				f.folder(other)
 				f.link(filepath.Join(l.Folder, "agents"), other)
-				f.change(filepath.Join(l.Folder, "agents"), refuse(fsperm.ErrNoDriveLetter))
+				f.change(filepath.Join(l.Folder, "agents"), refuse(fspath.ErrNoDriveLetter))
 			},
 			".claude-b/agents", "cannot be followed to HOME/.claude/agents (the volume has no drive letter). Move it aside and re-run.",
 		},
@@ -608,7 +608,7 @@ func TestPlan_LeavesAHistoryThatIsNoOrdinaryFile(t *testing.T) {
 		"a folder":                  func(f *fakeFS, path, _ string) { f.folder(path) },
 		"a file in a cloud's keep": func(f *fakeFS, path, _ string) {
 			f.file(path, "")
-			f.change(path, func(e *fakeEntry) { e.Link, e.Reparse = true, fsperm.CloudFile })
+			f.change(path, func(e *fakeEntry) { e.Link, e.Reparse = true, fspath.CloudFile })
 		},
 	} {
 		for _, inMain := range []bool{true, false} {
@@ -1067,7 +1067,7 @@ func TestOSFS_FollowsEveryLink(t *testing.T) {
 	folderAt(t, folder)
 	linkAt(t, first, folder)
 	linkAt(t, second, first)
-	want, err := fsperm.Inspect(folder)
+	want, err := fspath.Inspect(folder)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1089,10 +1089,10 @@ func TestOSFS_FollowsEveryLink(t *testing.T) {
 // LinkDir can make no junction there, which would come out only once the links
 // before it are made.
 func TestOSFS_DoesNotFollowToAVolumeWithoutADriveLetter(t *testing.T) {
-	replace(t, &finalPath, func(string) (string, error) { return "", fsperm.ErrNoDriveLetter })
+	replace(t, &finalPath, func(string) (string, error) { return "", fspath.ErrNoDriveLetter })
 
-	if got, err := (OSFS{}).Follow(t.TempDir()); !errors.Is(err, fsperm.ErrNoDriveLetter) || got != (fsperm.Entry{}) {
-		t.Errorf("Follow = %+v, %v; want fsperm.ErrNoDriveLetter", got, err)
+	if got, err := (OSFS{}).Follow(t.TempDir()); !errors.Is(err, fspath.ErrNoDriveLetter) || got != (fspath.Entry{}) {
+		t.Errorf("Follow = %+v, %v; want fspath.ErrNoDriveLetter", got, err)
 	}
 }
 

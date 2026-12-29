@@ -8,14 +8,14 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
 // readLink returns where the symbolic link at path leads. A relative target
 // counts from the folder that holds the link, and is joined to that folder's
 // path as it is written: taking out a ".." here would skip a link before it,
 // which the system follows first.
-func readLink(path string, _ fsperm.Entry) (string, error) {
+func readLink(path string, _ fspath.Entry) (string, error) {
 	target, err := os.Readlink(path)
 	if err != nil {
 		return "", err
@@ -37,7 +37,7 @@ func linkDir(link, target string) error {
 // removeLink removes the name path with unlink, which refuses a folder.
 // os.Remove would go on to rmdir, and so remove an empty folder that had taken
 // the link's place.
-func removeLink(path string, _ fsperm.Entry) error { return unlink(path) }
+func removeLink(path string, _ fspath.Entry) error { return unlink(path) }
 
 // removeName takes the name path from the file that has it. A folder counts
 // more than one name, for the folders in it, and has one.

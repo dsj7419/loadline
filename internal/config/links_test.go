@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/config"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/projectmap"
@@ -111,7 +111,7 @@ func TestLoad_ReadsAConfigThroughALink(t *testing.T) {
 // links.
 func linkedHome(t *testing.T) (linked, physical string) {
 	t.Helper()
-	top, err := fsperm.FinalPath(t.TempDir())
+	top, err := fspath.FinalPath(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

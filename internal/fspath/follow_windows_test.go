@@ -1,4 +1,4 @@
-package fsperm_test
+package fspath_test
 
 import (
 	"errors"
@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
@@ -29,7 +30,7 @@ func TestFollow_TellsAFolderWhoseNameEndsInABlankFromTheOneBesideIt(t *testing.T
 	})
 	fspermtest.Junction(t, link, `\\?\`+blank)
 
-	got, err := fsperm.Follow(link)
+	got, err := fspath.Follow(link)
 
 	// With a separator after it, the blank is not at the end of the path.
 	if want := pathtest.FolderID(t, blank+`\`); err != nil || got.ID != want || want == pathtest.FolderID(t, beside) {
@@ -51,11 +52,11 @@ func TestFollow_IsRefusedAFolderThatKeepsTheUserOut(t *testing.T) {
 	})
 
 	for _, path := range []string{locked, link} {
-		if got, err := fsperm.Follow(path); !errors.Is(err, fs.ErrPermission) || got != (fsperm.Entry{}) {
+		if got, err := fspath.Follow(path); !errors.Is(err, fs.ErrPermission) || got != (fspath.Entry{}) {
 			t.Errorf("Follow(%s) = %+v, %v; want fs.ErrPermission", path, got, err)
 		}
 	}
-	if got, err := fsperm.Follow(unlisted); err != nil || got.ID != pathtest.FolderID(t, unlisted) {
+	if got, err := fspath.Follow(unlisted); err != nil || got.ID != pathtest.FolderID(t, unlisted) {
 		t.Errorf("Follow of a folder that the user may not list = %+v, %v; want the folder", got, err)
 	}
 }

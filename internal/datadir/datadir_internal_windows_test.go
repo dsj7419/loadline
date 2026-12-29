@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
@@ -288,8 +289,8 @@ func TestMake_ChangesNothingUnderATemporaryNameItRefusesInAFolderThatKeptTheUser
 		fspermtest.Grant(t, path, fspermtest.Read, windows.NO_INHERITANCE)
 		before = fspermtest.AccessList(t, path)
 	})
-	lookAs(t, path, func() (fsperm.Entry, error) {
-		return fsperm.Entry{Link: true, Reparse: fsperm.NameSurrogate, Names: 1}, nil
+	lookAs(t, path, func() (fspath.Entry, error) {
+		return fspath.Entry{Link: true, Reparse: fspath.NameSurrogate, Names: 1}, nil
 	})
 
 	if err := Make(dir); err == nil || !strings.HasPrefix(err.Error(), path+" is a link") {
@@ -427,7 +428,7 @@ func TestEveryStep_PassesOverATemporaryFileThatStartsBeingDeletedAfterItWasJudge
 		t.Run(tt.name, func(t *testing.T) {
 			dir := home(t)
 			path := filepath.Join(dir, ".token-1234")
-			lookAs(t, path, func() (fsperm.Entry, error) { return fsperm.Entry{Names: 1}, nil })
+			lookAs(t, path, func() (fspath.Entry, error) { return fspath.Entry{Names: 1}, nil })
 			if tt.ownerAnswered {
 				ownedBy(t, path, fsperm.Owner{})
 			}

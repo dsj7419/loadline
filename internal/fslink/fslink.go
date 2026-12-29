@@ -4,7 +4,7 @@
 //
 // Taking a link out never touches what it leads to, and nothing here takes out
 // anything but a link, or one of several names of a file. What a path is comes
-// from fsperm.Inspect, which follows no link. Every path must be absolute: a
+// from fspath.Inspect, which follows no link. Every path must be absolute: a
 // relative one, or an empty one, would name whatever the working folder makes
 // of it.
 package fslink
@@ -15,7 +15,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
 // ErrNotALink is the answer for a path that stands for no other path: an
@@ -44,9 +44,9 @@ var (
 	errTargetIsALink   = errors.New("the target is itself a link, not the file")
 )
 
-// inspect is fsperm.Inspect. Tests replace it to change a path between the
+// inspect is fspath.Inspect. Tests replace it to change a path between the
 // look at it and what is done about it.
-var inspect = fsperm.Inspect
+var inspect = fspath.Inspect
 
 // createHardLink is os.Link. Tests replace it: not every file system at hand
 // refuses a hard link.
@@ -77,7 +77,7 @@ func Target(path string) (string, error) {
 // A junction leads only to a folder on a drive of this computer. On Windows a
 // target on a network share gives ErrNetworkTarget, whether its path or a
 // mapped drive says so, and one on a volume without a drive letter gives
-// fsperm.ErrNoDriveLetter.
+// fspath.ErrNoDriveLetter.
 func LinkDir(link, target string) error {
 	err := requireAbsolute(link, target)
 	if err == nil {
@@ -199,19 +199,19 @@ func RemoveName(path string) error {
 }
 
 // inspectLink inspects path, and fails with ErrNotALink unless it is a link
-// that stands for another path. fsperm.Entry.Link says more than that: it also
+// that stands for another path. fspath.Entry.Link says more than that: it also
 // holds for a cloud file and a reparse point of an unknown kind, whose own data
 // the path may be.
-func inspectLink(path string) (fsperm.Entry, error) {
+func inspectLink(path string) (fspath.Entry, error) {
 	if err := requireAbsolute(path); err != nil {
-		return fsperm.Entry{}, err
+		return fspath.Entry{}, err
 	}
 	entry, err := inspect(path)
 	if err != nil {
-		return fsperm.Entry{}, err
+		return fspath.Entry{}, err
 	}
-	if entry.Reparse != fsperm.NameSurrogate {
-		return fsperm.Entry{}, ErrNotALink
+	if entry.Reparse != fspath.NameSurrogate {
+		return fspath.Entry{}, ErrNotALink
 	}
 	return entry, nil
 }

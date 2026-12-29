@@ -16,7 +16,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/costtest"
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/pathtest"
@@ -322,7 +322,7 @@ func TestApply_WritesAFileTheSystemCannotPlace(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			jsonedit.SetFinalPath(t, func(path string) (string, error) {
-				return "", fmt.Errorf("resolve %s: %w", path, fsperm.ErrNoDriveLetter)
+				return "", fmt.Errorf("resolve %s: %w", path, fspath.ErrNoDriveLetter)
 			})
 			path := filepath.Join(t.TempDir(), "settings.json")
 			original := []byte(`{"model": "opus"}`)
@@ -363,7 +363,7 @@ func TestApply_RefusesAFileThatGoesAwayWhileTheSystemCannotPlaceIt(t *testing.T)
 				t.Error(err)
 			}
 		}
-		return "", fmt.Errorf("resolve %s: %w", path, fsperm.ErrNoDriveLetter)
+		return "", fmt.Errorf("resolve %s: %w", path, fspath.ErrNoDriveLetter)
 	})
 
 	backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)

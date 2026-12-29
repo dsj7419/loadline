@@ -1,4 +1,4 @@
-package fsperm_test
+package fspath_test
 
 import (
 	"errors"
@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
@@ -49,13 +49,13 @@ func TestFollow_TellsWhatAPathLeadsTo(t *testing.T) {
 			if tt.toFile {
 				target = file
 			}
-			want, err := fsperm.Inspect(target)
+			want, err := fspath.Inspect(target)
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			for _, from := range []string{path, target} {
-				if got, err := fsperm.Follow(from); err != nil || got != want {
+				if got, err := fspath.Follow(from); err != nil || got != want {
 					t.Errorf("Follow(%s) = %+v, %v; want %+v", from, got, err, want)
 				}
 			}
@@ -75,7 +75,7 @@ func TestFollow_FailsWhereAPathLeadsNowhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{gone, broken} {
-		if got, err := fsperm.Follow(path); !errors.Is(err, fs.ErrNotExist) || got != (fsperm.Entry{}) {
+		if got, err := fspath.Follow(path); !errors.Is(err, fs.ErrNotExist) || got != (fspath.Entry{}) {
 			t.Errorf("Follow(%s) = %+v, %v; want fs.ErrNotExist", path, got, err)
 		}
 	}
@@ -84,7 +84,7 @@ func TestFollow_FailsWhereAPathLeadsNowhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Remove(gone) })
-	if got, err := fsperm.Follow(broken); err == nil || errors.Is(err, fs.ErrNotExist) || got != (fsperm.Entry{}) {
+	if got, err := fspath.Follow(broken); err == nil || errors.Is(err, fs.ErrNotExist) || got != (fspath.Entry{}) {
 		t.Errorf("Follow of a link in a circle = %+v, %v; want another error than fs.ErrNotExist", got, err)
 	}
 }

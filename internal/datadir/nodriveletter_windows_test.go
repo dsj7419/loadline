@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
 func TestSecure_RefusesADataDirectoryOnAVolumeWithoutADriveLetter(t *testing.T) {
@@ -27,8 +27,8 @@ func TestSecure_RefusesADataDirectoryOnAVolumeWithoutADriveLetter(t *testing.T) 
 
 	want := home + " is on a volume Windows gives no drive letter to, as some RAM disks, container mounts and network redirectors are, " +
 		"so Loadline cannot check the folders that hold it: set LOADLINE_HOME to a folder on a disk with a drive letter, such as one in your user profile"
-	if err == nil || err.Error() != want || !errors.Is(err, fsperm.ErrNoDriveLetter) {
-		t.Errorf("Secure(%s) = %v; want the error %q, which wraps fsperm.ErrNoDriveLetter", home, err, want)
+	if err == nil || err.Error() != want || !errors.Is(err, fspath.ErrNoDriveLetter) {
+		t.Errorf("Secure(%s) = %v; want the error %q, which wraps fspath.ErrNoDriveLetter", home, err, want)
 	}
 	if _, err := os.Lstat(home); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Secure(%s) made it, or it cannot be read: %v; want it refused before anything is made", home, err)

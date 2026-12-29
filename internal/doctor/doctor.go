@@ -24,7 +24,7 @@ import (
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/pathkey"
 	"github.com/dsj7419/loadline/internal/rootcause"
@@ -383,9 +383,9 @@ func symlinked(path string) []Check {
 	return nil
 }
 
-// finalPath is fsperm.FinalPath. Tests replace it: a volume without a drive
+// finalPath is fspath.FinalPath. Tests replace it: a volume without a drive
 // letter, or one mounted in a folder, takes an administrator to make.
-var finalPath = fsperm.FinalPath
+var finalPath = fspath.FinalPath
 
 // leadsTo returns where link leads: the path the system has for it, or else
 // what the link holds. The settings file has been read through link, so where
@@ -427,7 +427,7 @@ func linkedFolder(name, called, folder, rel string) []Check {
 // which the doctor can name. A cloud file or a deduplicated file is a reparse
 // point, but no link: it is where its name says.
 func isLink(path string) bool {
-	link, err := fsperm.IsNameSurrogate(path)
+	link, err := fspath.IsNameSurrogate(path)
 	return err == nil && link
 }
 

@@ -12,20 +12,21 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
 // inspectAs makes the walk take each path in seen for the entry it maps to,
 // for the rest of the test, and look at no other path. A change to seen
 // shows from the next look on.
-func inspectAs(t *testing.T, seen map[string]fsperm.Entry) {
+func inspectAs(t *testing.T, seen map[string]fspath.Entry) {
 	t.Helper()
 	previous := inspect
-	inspect = func(path string) (fsperm.Entry, error) {
+	inspect = func(path string) (fspath.Entry, error) {
 		entry, ok := seen[path]
 		if !ok {
 			t.Errorf("looked at %s, which the test does not expect", path)
-			return fsperm.Entry{}, fmt.Errorf("read %s: %w", path, fs.ErrNotExist)
+			return fspath.Entry{}, fmt.Errorf("read %s: %w", path, fs.ErrNotExist)
 		}
 		return entry, nil
 	}
@@ -45,10 +46,10 @@ func TestLeftovers_DoNotMatchAnotherFilesTemporaryNameThatSharesTheLow64Bits(t *
 			t.Fatal(err)
 		}
 	}
-	tokens := fsperm.FullFileID(7, [16]byte{0: 0x2a, 8: 1})
-	anothers := fsperm.FullFileID(7, [16]byte{0: 0x2a, 8: 2})
+	tokens := fspath.FullFileID(7, [16]byte{0: 0x2a, 8: 1})
+	anothers := fspath.FullFileID(7, [16]byte{0: 0x2a, 8: 2})
 	// The token has a second name, which is not writing.
-	seen := map[string]fsperm.Entry{token: {Names: 2, ID: tokens}, writing: {Names: 1, ID: anothers}}
+	seen := map[string]fspath.Entry{token: {Names: 2, ID: tokens}, writing: {Names: 1, ID: anothers}}
 	inspectAs(t, seen)
 
 	if own, err := leftovers(token, tokens); err != nil || len(own) != 0 {
@@ -65,7 +66,7 @@ func TestLeftovers_DoNotMatchAnotherFilesTemporaryNameThatSharesTheLow64Bits(t *
 
 	// The same name with the token's own ID is its leftover, and is the
 	// second name: the whole ID decides.
-	seen[writing] = fsperm.Entry{Names: 2, ID: tokens}
+	seen[writing] = fspath.Entry{Names: 2, ID: tokens}
 	if own, err := leftovers(token, tokens); err != nil || !slices.Equal(own, []string{writing}) {
 		t.Errorf("leftovers = %q, %v; want %s, the token's own", own, err, writing)
 	}
@@ -86,8 +87,8 @@ func TestJudgeNames_RefusesANameElsewhereBesideTheTokensOwnLeftover(t *testing.T
 			t.Fatal(err)
 		}
 	}
-	tokens := fsperm.FullFileID(7, [16]byte{0: 0x2a})
-	inspectAs(t, map[string]fsperm.Entry{token: {Names: 3, ID: tokens}, leftover: {Names: 3, ID: tokens}})
+	tokens := fspath.FullFileID(7, [16]byte{0: 0x2a})
+	inspectAs(t, map[string]fspath.Entry{token: {Names: 3, ID: tokens}, leftover: {Names: 3, ID: tokens}})
 
 	if _, err := judgeNames(token, false); !errors.Is(err, errMoreNames) {
 		t.Errorf("judgeNames = %v; want the token's name elsewhere refused beside its own leftover", err)
@@ -310,8 +311,8 @@ func TestJudge_LooksAgainAtTheTokenAfterAShortCountWhateverTheTime(t *testing.T)
 			t.Skipf("cannot make a hard link here: %v", err)
 		}
 		stalled := false
-		lookAs(t, token, func() (fsperm.Entry, error) {
-			entry, err := fsperm.Inspect(token)
+		lookAs(t, token, func() (fspath.Entry, error) {
+			entry, err := fspath.Inspect(token)
 			if !stalled {
 				stalled = true
 				if err := os.Remove(temporary); err != nil {
@@ -388,10 +389,10 @@ func verdictName(verdict temporaryVerdict) string {
 
 // lookAs makes the walk take path for what look returns, for the rest of the
 // test, and every other path for what it is.
-func lookAs(t *testing.T, path string, look func() (fsperm.Entry, error)) {
+func lookAs(t *testing.T, path string, look func() (fspath.Entry, error)) {
 	t.Helper()
 	previous := inspect
-	inspect = func(p string) (fsperm.Entry, error) {
+	inspect = func(p string) (fspath.Entry, error) {
 		if p == path {
 			return look()
 		}
@@ -408,23 +409,23 @@ func lookAs(t *testing.T, path string, look func() (fsperm.Entry, error)) {
 func TestJudgeTemporary_TellsWhatItFindsUnderTheName(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
-		look    fsperm.Entry
+		look    fspath.Entry
 		lookErr error
 		// fails is set when judgeTemporary is to return the look's error.
 		fails bool
 		want  temporaryVerdict
 	}{
-		{name: "a file with that name alone", look: fsperm.Entry{Names: 1}, want: inPlace},
-		{name: "a link", look: fsperm.Entry{Link: true, Reparse: fsperm.NameSurrogate, Names: 1}, want: aLink},
-		{name: "a folder", look: fsperm.Entry{Folder: true, Names: 1}, want: goneOrGoing},
+		{name: "a file with that name alone", look: fspath.Entry{Names: 1}, want: inPlace},
+		{name: "a link", look: fspath.Entry{Link: true, Reparse: fspath.NameSurrogate, Names: 1}, want: aLink},
+		{name: "a folder", look: fspath.Entry{Folder: true, Names: 1}, want: goneOrGoing},
 		{name: "nothing", lookErr: fs.ErrNotExist, want: goneOrGoing},
 		{name: "a look that fails", lookErr: errors.New("the device is not ready"), fails: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), ".token-1")
-			lookAs(t, path, func() (fsperm.Entry, error) {
+			lookAs(t, path, func() (fspath.Entry, error) {
 				if tt.lookErr != nil {
-					return fsperm.Entry{}, fmt.Errorf("read %s: %w", path, tt.lookErr)
+					return fspath.Entry{}, fmt.Errorf("read %s: %w", path, tt.lookErr)
 				}
 				return tt.look, nil
 			})
@@ -455,8 +456,8 @@ func TestMake_RefusesALinkFoundUnderATemporaryName(t *testing.T) {
 	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	lookAs(t, path, func() (fsperm.Entry, error) {
-		return fsperm.Entry{Link: true, Reparse: fsperm.NameSurrogate, Names: 1}, nil
+	lookAs(t, path, func() (fspath.Entry, error) {
+		return fspath.Entry{Link: true, Reparse: fspath.NameSurrogate, Names: 1}, nil
 	})
 
 	if err := Make(dir); err == nil || !strings.HasPrefix(err.Error(), path+" is a link") {

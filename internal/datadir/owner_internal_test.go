@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
@@ -183,7 +184,7 @@ func offeredFile(path string) string {
 // short name, as it does on CI.
 func onDisk(t *testing.T, path string) string {
 	t.Helper()
-	held, err := fsperm.Resolved(path)
+	held, err := fspath.Resolved(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -662,7 +663,7 @@ func TestTakeBackDataDir_DoesNotWalkADataDirectoryOutsideTheProfile(t *testing.T
 	inProfileAnswers(t, func(string) (bool, error) { return false, nil })
 	previous := inspect
 	looked := 0
-	inspect = func(path string) (fsperm.Entry, error) {
+	inspect = func(path string) (fspath.Entry, error) {
 		looked++
 		return previous(path)
 	}

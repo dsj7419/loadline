@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/pathkey"
 )
 
@@ -119,11 +119,11 @@ func SameConfigDir(a, b domain.ConfigDir) bool {
 	if a == b {
 		return true
 	}
-	first, err := fsperm.Follow(string(a))
+	first, err := fspath.Follow(string(a))
 	if err != nil {
 		return false
 	}
-	second, err := fsperm.Follow(string(b))
+	second, err := fspath.Follow(string(b))
 	return err == nil && first.ID == second.ID
 }
 

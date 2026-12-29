@@ -1,4 +1,4 @@
-package fsperm
+package fspath
 
 import (
 	"encoding/binary"

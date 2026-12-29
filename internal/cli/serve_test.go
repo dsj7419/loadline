@@ -34,7 +34,7 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/poll"
@@ -1294,7 +1294,7 @@ func TestServe_AssignsAFolderReachedThroughALink(t *testing.T) {
 	fspermtest.LinkFolder(t, linked, folder)
 	// The home directory can itself be reached through a link, as the
 	// temporary folder is on macOS.
-	really, err := fsperm.FinalPath(f.home)
+	really, err := fspath.FinalPath(f.home)
 	if err != nil {
 		t.Fatal(err)
 	}

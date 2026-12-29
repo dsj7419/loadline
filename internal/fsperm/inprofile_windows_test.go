@@ -13,6 +13,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
@@ -210,16 +211,16 @@ func TestInProfile_TellsTheProfileFromItsCopyOnAClonedVolume(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	profileFolder, err := Inspect(profile)
+	profileFolder, err := fspath.Inspect(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	heldCopy := mustFinalPath(t, copied)
 	asked := false
 	previous := inspect
-	inspect = func(path string) (Entry, error) {
+	inspect = func(path string) (fspath.Entry, error) {
 		entry, err := previous(path)
-		if final, finalErr := FinalPath(path); err == nil && finalErr == nil && final == heldCopy {
+		if final, finalErr := fspath.FinalPath(path); err == nil && finalErr == nil && final == heldCopy {
 			asked, entry.ID = true, profileFolder.ID
 		}
 		return entry, err
@@ -244,10 +245,10 @@ func TestInProfile_TellsTheProfileFromAnotherFolderThatTookItsPath(t *testing.T)
 	profileAt(t, profile)
 	looks := 0
 	previous := inspect
-	inspect = func(path string) (Entry, error) {
+	inspect = func(path string) (fspath.Entry, error) {
 		entry, err := previous(path)
 		if looks++; looks > 1 {
-			entry.ID = FullFileID(0x5eed, [16]byte{1})
+			entry.ID = fspath.FullFileID(0x5eed, [16]byte{1})
 		}
 		return entry, err
 	}
@@ -257,47 +258,6 @@ func TestInProfile_TellsTheProfileFromAnotherFolderThatTookItsPath(t *testing.T)
 
 	if err != nil || in || looks != 2 {
 		t.Errorf("InProfile = %t, %v, after %d looks at the profile's path; want false after 2", in, err, looks)
-	}
-}
-
-// Resolved gives a path as InProfile judges it: each link followed, each
-// short name in full, and the part that does not exist yet as written.
-func TestResolved(t *testing.T) {
-	root := t.TempDir()
-	long := filepath.Join(root, "a folder with a long name")
-	target := filepath.Join(root, "target")
-	for _, dir := range []string{long, target} {
-		if err := os.Mkdir(dir, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	short := fspermtest.ShortName(t, long)
-	fspermtest.Junction(t, filepath.Join(root, "link"), target)
-	heldRoot := mustFinalPath(t, root)
-
-	for _, tt := range []struct {
-		name, path, want string
-		short            bool
-	}{
-		{name: "a folder by its own names", path: long, want: filepath.Join(heldRoot, "a folder with a long name")},
-		{
-			name: "a path not made yet, by a short name", path: filepath.Join(short, "loadline"), short: true,
-			want: filepath.Join(heldRoot, "a folder with a long name", "loadline"),
-		},
-		{name: "a path not made yet, through a junction", path: filepath.Join(root, "link", "loadline"), want: filepath.Join(heldRoot, "target", "loadline")},
-		{name: "a path not made yet, with a separator at its end", path: filepath.Join(root, "loadline") + `\`, want: filepath.Join(heldRoot, "loadline")},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			if tt.short && short == long {
-				t.Skipf("the volume of %s makes no 8.3 short names (fsutil 8dot3name query shows it)", root)
-			}
-
-			got, err := Resolved(tt.path)
-
-			if err != nil || got != tt.want {
-				t.Errorf("Resolved(%s) = %q, %v; want %q", tt.path, got, err, tt.want)
-			}
-		})
 	}
 }
 

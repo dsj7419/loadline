@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/projectmap"
 )
 
@@ -110,9 +110,9 @@ var joinersAsTheyAre = strings.NewReplacer(`\\`, `\\`, `\u200c`, "\u200c", `\u20
 // QuoteLabel quotes label for an error as %q does, but shows the joiners in it as they are.
 func QuoteLabel(label string) string { return joinersAsTheyAre.Replace(strconv.Quote(label)) }
 
-// finalPath is fsperm.FinalPath. Tests replace it: no file system at hand fails
+// finalPath is fspath.FinalPath. Tests replace it: no file system at hand fails
 // to say where a folder is, or says how often it was asked.
-var finalPath = fsperm.FinalPath
+var finalPath = fspath.FinalPath
 
 // ProjectMap returns the map of Projects, which says which account a folder
 // belongs to. home is the user's home directory, which a project's path may

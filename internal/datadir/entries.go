@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
@@ -160,12 +161,12 @@ func CheckLink(path string) error {
 
 // linkProblem reports path, one of Loadline's own files or folders, which
 // Inspect read as entry, a link, in the words its kind calls for.
-func linkProblem(path string, entry fsperm.Entry) string {
+func linkProblem(path string, entry fspath.Entry) string {
 	const advice = "remove it, then run loadline install"
 	switch entry.Reparse {
-	case fsperm.CloudFile:
+	case fspath.CloudFile:
 		return cloudFileProblem(path, entry.Tag)
-	case fsperm.OtherReparse:
+	case fspath.OtherReparse:
 		return unknownReparseProblem(path, entry.Tag) + advice
 	default:
 		return path + " is a link, which Loadline's own files must never be: " + advice
@@ -195,11 +196,11 @@ func moreNamesProblem(path string) string {
 // not elevated, or not root, cannot give a file another owner.
 var foreignOwner = fsperm.ForeignOwner
 
-// inspect is fsperm.Inspect. Tests replace it: no volume at hand gives two
+// inspect is fspath.Inspect. Tests replace it: no volume at hand gives two
 // files IDs that differ only above their low 64 bits, as ReFS can, and no
 // reparse point a test can make, but a link, lets the system open the path
 // through it, as one its filter handles does.
-var inspect = fsperm.Inspect
+var inspect = fspath.Inspect
 
 // betweenLookAndCount runs in each attempt of judgeTemporary, between its
 // look at a temporary name and its count of that file's names in the
@@ -221,7 +222,7 @@ type tree struct {
 	// name when moreNames is set, where the walk stopped, or "". linked is
 	// what the walk read of it.
 	link      string
-	linked    fsperm.Entry
+	linked    fspath.Entry
 	moreNames bool
 	// locked is the first folder among them that the user may not list, or
 	// "": what it holds is not in paths.
@@ -330,7 +331,7 @@ type repair struct {
 // the config file has none of its own: any second name is refused. When tidy
 // is set, judgeNames tries to remove those leftovers, as far as it can for
 // a moment, and judges the file again.
-func judgeNames(path string, tidy bool) (fsperm.Entry, error) {
+func judgeNames(path string, tidy bool) (fspath.Entry, error) {
 	entry, err := inspect(path)
 	if err != nil || entry.Link || entry.Folder || entry.Names == 1 {
 		return entry, err
@@ -356,7 +357,7 @@ func judgeNames(path string, tidy bool) (fsperm.Entry, error) {
 // (configCopy) has none, and its temporary name is never one: an edit renames
 // its file into place, and never links it, so someone else gave the file its
 // second name, and it is not Loadline's to remove.
-func leftovers(path string, id fsperm.FileID) ([]string, error) {
+func leftovers(path string, id fspath.FileID) ([]string, error) {
 	if configCopy(filepath.Base(path)) {
 		return nil, nil
 	}
@@ -367,7 +368,7 @@ func leftovers(path string, id fsperm.FileID) ([]string, error) {
 
 // namesIn returns the names in dir of the file id tells of, among those of
 // its regular files that pass keep.
-func namesIn(dir string, id fsperm.FileID, keep func(name string) bool) ([]string, error) {
+func namesIn(dir string, id fspath.FileID, keep func(name string) bool) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", dir, err)
@@ -457,11 +458,11 @@ func temporaryRefusal(path string, err error) (string, error) {
 // finds it there, so that its permissions keep the user out
 // (keptOutProblem).
 //
-// The look is fsperm.Inspect itself, not inspect, which tests replace to
+// The look is fspath.Inspect itself, not inspect, which tests replace to
 // have the walk find a file other than it is: this one must find the file
 // as it is.
 func keptOut(path string) (string, error) {
-	_, err := fsperm.Inspect(path)
+	_, err := fspath.Inspect(path)
 	switch {
 	case isGoneOrGoing(err):
 		return "", nil
@@ -520,13 +521,13 @@ func profileRefusal(path string, err error) error {
 // pending between the step and the look is not mistaken for one that keeps the
 // user out.
 //
-// As in keptOut, the look is fsperm.Inspect itself.
+// As in keptOut, the look is fspath.Inspect itself.
 func refusalSentence(path string, err error, sentence func() string) error {
 	if !errors.Is(err, fs.ErrPermission) {
 		return err
 	}
 	lookErr := settle(func() error {
-		_, e := fsperm.Inspect(path)
+		_, e := fspath.Inspect(path)
 		return e
 	})
 	switch {
@@ -655,8 +656,8 @@ func removal(dir, path string) string {
 // config file's temporary name any second name counts as one elsewhere. A
 // healthy file, whose count matches at once, or which has one name, is never
 // waited for.
-func judgeTemporary(path string) (fsperm.Entry, temporaryVerdict, error) {
-	var entry fsperm.Entry
+func judgeTemporary(path string) (fspath.Entry, temporaryVerdict, error) {
+	var entry fspath.Entry
 	err := settle(func() (err error) {
 		entry, err = inspect(path)
 		if err != nil || entry.Link || entry.Folder || entry.Names == 1 {
@@ -695,7 +696,7 @@ func judgeTemporary(path string) (fsperm.Entry, temporaryVerdict, error) {
 // link and has no name elsewhere (judgeNames, which tidies when tidy is
 // set). judged is false when the walk is to go no further with path: it is
 // gone, or it is what the walk stopped at.
-func (t *tree) judge(path string, tidy bool) (entry fsperm.Entry, judged bool, err error) {
+func (t *tree) judge(path string, tidy bool) (entry fspath.Entry, judged bool, err error) {
 	// What the path itself is, read even when its own list keeps the user
 	// out, as one in a folder that was just made listable may.
 	err = settle(func() (err error) {

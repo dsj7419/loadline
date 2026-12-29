@@ -23,7 +23,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/demo"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/logfile"
 	"github.com/dsj7419/loadline/internal/loopback"
@@ -128,7 +128,7 @@ type ServeOptions struct {
 	// demand.
 	removeAside func(dataDir string) ([]string, error)
 	// physicalPath returns the path a session's folder really has, with every
-	// link on the way followed. Nil means fsperm.FinalPath.
+	// link on the way followed. Nil means fspath.FinalPath.
 	physicalPath func(path string) (string, error)
 	// beforeHistoryClose, when set, is called as the server shuts down,
 	// just before it writes what the history still holds and closes it.
@@ -486,7 +486,7 @@ func newInstance(ctx context.Context, o ServeOptions, cfg config.Config, project
 		// looking one up would only bother its drive.
 		trackerCfg.PhysicalPath = o.physicalPath
 		if trackerCfg.PhysicalPath == nil {
-			trackerCfg.PhysicalPath = fsperm.FinalPath
+			trackerCfg.PhysicalPath = fspath.FinalPath
 		}
 	}
 	// Credit estimates count no further back than the history keeps, which

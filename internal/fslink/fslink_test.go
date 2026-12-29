@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
@@ -51,7 +51,7 @@ func emptyFolderAt(t *testing.T, path string) {
 func afterTheLook(t *testing.T, path string, swap func()) {
 	t.Helper()
 	previous := inspect
-	inspect = func(p string) (fsperm.Entry, error) {
+	inspect = func(p string) (fspath.Entry, error) {
 		entry, err := previous(p)
 		if p == path {
 			swap()

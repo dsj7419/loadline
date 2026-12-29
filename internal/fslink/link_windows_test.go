@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
@@ -33,7 +33,7 @@ func TestLinkDir_MakesAJunction(t *testing.T) {
 
 	mustLinkDir(t, link, target)
 
-	got, err := fsperm.Inspect(link)
+	got, err := fspath.Inspect(link)
 	if err != nil || got.Tag != windows.IO_REPARSE_TAG_MOUNT_POINT || !got.Folder {
 		t.Errorf("Inspect(%s) = %+v, %v; want a folder with the tag IO_REPARSE_TAG_MOUNT_POINT", link, got, err)
 	}
@@ -164,8 +164,8 @@ func TestLinkDir_RefusesATargetNoJunctionLeadsTo(t *testing.T) {
 		{`//server.example/share/skills`, ErrNetworkTarget},
 		{`\\?\UNC\server.example\share\skills`, ErrNetworkTarget},
 		{`\\?\unc\server.example\share\skills`, ErrNetworkTarget},
-		{`\\?\Volume{0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f}\skills`, fsperm.ErrNoDriveLetter},
-		{`\\.\pipe\skills`, fsperm.ErrNoDriveLetter},
+		{`\\?\Volume{0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f}\skills`, fspath.ErrNoDriveLetter},
+		{`\\.\pipe\skills`, fspath.ErrNoDriveLetter},
 	} {
 		link := filepath.Join(t.TempDir(), "skills")
 		if err := LinkDir(link, tt.target); !errors.Is(err, tt.want) {
@@ -251,7 +251,7 @@ func TestLinkDir_DirectorySymlinkWhereElevated(t *testing.T) {
 	shared, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
 	folderAt(t, shared)
 	fspermtest.Symlink(t, link, shared)
-	if got, err := fsperm.Inspect(link); err != nil || got.Tag != windows.IO_REPARSE_TAG_SYMLINK || !got.Folder {
+	if got, err := fspath.Inspect(link); err != nil || got.Tag != windows.IO_REPARSE_TAG_SYMLINK || !got.Folder {
 		t.Fatalf("Inspect(%s) = %+v, %v; want a directory symbolic link, or the test proves nothing", link, got, err)
 	}
 	before := filetest.Tree(t, top)
@@ -286,7 +286,7 @@ func TestTarget_ReadsAJunctionPowerShellMade(t *testing.T) {
 	}
 	// PowerShell writes a short 8.3 name on the way, as the temporary folder's
 	// path may hold, in its long form.
-	top, err := fsperm.FinalPath(t.TempDir())
+	top, err := fspath.FinalPath(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -450,7 +450,7 @@ func TestJunctionThatHoldsADeviceName(t *testing.T) {
 	top := t.TempDir()
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
 	folderAt(t, target)
-	final, err := fsperm.FinalPath(target)
+	final, err := fspath.FinalPath(target)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -571,15 +571,15 @@ func TestRemoveLink_RefusesAFolderAVolumeIsMountedIn(t *testing.T) {
 			t.Errorf("unmount %s from %s: %v", volume, mounted, err)
 		}
 	})
-	before, err := fsperm.Inspect(mounted)
-	if err != nil || before.Reparse != fsperm.NameSurrogate {
+	before, err := fspath.Inspect(mounted)
+	if err != nil || before.Reparse != fspath.NameSurrogate {
 		t.Fatalf("Inspect(%s) = %+v, %v; want a link, or the test proves nothing", mounted, before, err)
 	}
 
 	if err := RemoveLink(mounted); !errors.Is(err, ErrNotALink) {
 		t.Errorf("RemoveLink = %v; want ErrNotALink", err)
 	}
-	if after, err := fsperm.Inspect(mounted); err != nil || after != before {
+	if after, err := fspath.Inspect(mounted); err != nil || after != before {
 		t.Errorf("afterwards the folder is %+v, %v; want it as it was, %+v", after, err, before)
 	}
 	held, err := os.ReadDir(mounted)
@@ -605,7 +605,7 @@ func TestRemoveLink_RefusesACloudOrOtherReparsePoint(t *testing.T) {
 				path := filepath.Join(t.TempDir(), "skills")
 				make(t, path)
 				fspermtest.PlantReparsePoint(t, path, tag)
-				before, err := fsperm.Inspect(path)
+				before, err := fspath.Inspect(path)
 				if err != nil || before.Tag != tag {
 					t.Fatalf("Inspect = %+v, %v; want tag 0x%08X, or the test proves nothing", before, err, tag)
 				}
@@ -616,7 +616,7 @@ func TestRemoveLink_RefusesACloudOrOtherReparsePoint(t *testing.T) {
 				if got, err := Target(path); !errors.Is(err, ErrNotALink) {
 					t.Errorf("Target = %q, %v; want ErrNotALink", got, err)
 				}
-				if after, err := fsperm.Inspect(path); err != nil || after != before {
+				if after, err := fspath.Inspect(path); err != nil || after != before {
 					t.Errorf("afterwards the path is %+v, %v; want it as it was, %+v", after, err, before)
 				}
 			})
@@ -645,7 +645,7 @@ func TestRemoveLink_RefusesWhatTookTheLinksPlace(t *testing.T) {
 			if err := RemoveLink(link); !errors.Is(err, ErrNotALink) {
 				t.Errorf("RemoveLink = %v; want ErrNotALink", err)
 			}
-			if got, err := fsperm.Inspect(link); err != nil || got.Link {
+			if got, err := fspath.Inspect(link); err != nil || got.Link {
 				t.Errorf("afterwards the path is %+v, %v; want what took the link's place", got, err)
 			}
 		})

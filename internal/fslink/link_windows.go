@@ -12,12 +12,12 @@ import (
 
 	"golang.org/x/sys/windows"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
-// finalPath is fsperm.FinalPath. Tests replace it: no drive at hand stands for
+// finalPath is fspath.FinalPath. Tests replace it: no drive at hand stands for
 // a network share, and not every user may make a symbolic link.
-var finalPath = fsperm.FinalPath
+var finalPath = fspath.FinalPath
 
 // setReparsePoint makes the empty folder that handle is open on the reparse
 // point data describes, a REPARSE_DATA_BUFFER. Tests replace it: every volume
@@ -33,7 +33,7 @@ var setFileInformation = windows.SetFileInformationByHandle
 
 // readLink returns where the link at path leads, read as entry. Only a
 // symbolic link and a junction say so in a form that Windows defines.
-func readLink(path string, entry fsperm.Entry) (string, error) {
+func readLink(path string, entry fspath.Entry) (string, error) {
 	if entry.Tag != windows.IO_REPARSE_TAG_SYMLINK && entry.Tag != windows.IO_REPARSE_TAG_MOUNT_POINT {
 		// os.Readlink would say that the path does not exist.
 		return "", fmt.Errorf("only what made a link with the tag 0x%08X can tell where it leads", entry.Tag)
@@ -138,7 +138,7 @@ func junctionTarget(target string) (string, error) {
 	}
 	held := strings.TrimPrefix(abs, `\\?\`)
 	if volume := filepath.VolumeName(held); len(volume) != len("C:") {
-		return "", fsperm.ErrNoDriveLetter
+		return "", fspath.ErrNoDriveLetter
 	}
 	if err := requireFolder(abs); err != nil {
 		return "", err
@@ -230,7 +230,7 @@ func makeFolder(path string) (windows.Handle, error) {
 // itself, sees that what it opened is a link of the same kind and no mounted
 // volume, and has that deleted, whatever has the name by then. RemoveDirectory
 // and DeleteFile do the same, but look at nothing in between.
-func removeLink(path string, entry fsperm.Entry) error {
+func removeLink(path string, entry fspath.Entry) error {
 	link, err := openPath(path, windows.DELETE|windows.FILE_READ_ATTRIBUTES, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS)
 	if err != nil {
 		return err

@@ -21,7 +21,7 @@ func FinishEdit(t *testing.T, data []byte, want Config, home string) ([]byte, er
 	return (&accountEdit{doc: doc, cfg: want, home: home}).finish()
 }
 
-// SetFinalPath replaces fsperm.FinalPath for the rest of the test.
+// SetFinalPath replaces fspath.FinalPath for the rest of the test.
 func SetFinalPath(t *testing.T, f func(path string) (string, error)) {
 	t.Helper()
 

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/dsj7419/loadline/internal/fslink"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 )
 
 // FS is what Plan, PlanRemoval, Ties and Classify look at the accounts' folders
@@ -15,9 +15,9 @@ import (
 // error too, since the answer would be about that one.
 type FS interface {
 	// Inspect tells what path itself is, a link not followed.
-	Inspect(path string) (fsperm.Entry, error)
+	Inspect(path string) (fspath.Entry, error)
 	// Follow tells what path leads to, every link followed.
-	Follow(path string) (fsperm.Entry, error)
+	Follow(path string) (fspath.Entry, error)
 	// Target returns the absolute path that the link at path leads to. What is
 	// no link to another path, as a file that a cloud keeps, gives an error.
 	Target(path string) (string, error)
@@ -33,36 +33,36 @@ type FS interface {
 	SameFile(a, b string) (bool, error)
 }
 
-// finalPath is fsperm.FinalPath. Tests replace it: they cannot count on a folder
+// finalPath is fspath.FinalPath. Tests replace it: they cannot count on a folder
 // on a volume without a drive letter.
-var finalPath = fsperm.FinalPath
+var finalPath = fspath.FinalPath
 
 // OSFS is the FS of this computer.
 type OSFS struct{}
 
 // readsAsWritten fails where the system takes path for another one. A separator
 // at the end of path does not matter.
-func readsAsWritten(path string) error { return fsperm.TakenForAnother(filepath.Clean(path)) }
+func readsAsWritten(path string) error { return fspath.TakenForAnother(filepath.Clean(path)) }
 
-// Inspect is fsperm.Inspect.
-func (OSFS) Inspect(path string) (fsperm.Entry, error) {
+// Inspect is fspath.Inspect.
+func (OSFS) Inspect(path string) (fspath.Entry, error) {
 	if err := readsAsWritten(path); err != nil {
-		return fsperm.Entry{}, err
+		return fspath.Entry{}, err
 	}
-	return fsperm.Inspect(path)
+	return fspath.Inspect(path)
 }
 
-// Follow is fsperm.Follow. It fails where fsperm.FinalPath cannot name what path
+// Follow is fspath.Follow. It fails where fspath.FinalPath cannot name what path
 // leads to, as on a volume that Windows gives no drive letter: no junction can be
 // made to that.
-func (OSFS) Follow(path string) (fsperm.Entry, error) {
+func (OSFS) Follow(path string) (fspath.Entry, error) {
 	if err := readsAsWritten(path); err != nil {
-		return fsperm.Entry{}, err
+		return fspath.Entry{}, err
 	}
 	if _, err := finalPath(path); err != nil {
-		return fsperm.Entry{}, err
+		return fspath.Entry{}, err
 	}
-	return fsperm.Follow(path)
+	return fspath.Follow(path)
 }
 
 // Target is fslink.Target.

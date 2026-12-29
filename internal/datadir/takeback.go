@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
@@ -22,7 +23,7 @@ func takeBackDataDir(owner fsperm.Owner, dir, reported string) string {
 	if !owner.Gone {
 		return ""
 	}
-	if held, err := fsperm.Resolved(dir); err == nil {
+	if held, err := fspath.Resolved(dir); err == nil {
 		if in, err := inProfile(held); err == nil && in && holdsOnlyLoadlines(dir) {
 			return takeBack(owner, dir, true)
 		}
@@ -37,7 +38,7 @@ func takeBackDataDir(owner fsperm.Owner, dir, reported string) string {
 // the user's: what an account that may still exist owns, or what is outside
 // the profile, may be someone else's, which the user must not take.
 //
-// The command names path as the system resolves it (fsperm.Resolved), every
+// The command names path as the system resolves it (fspath.Resolved), every
 // link followed and each short name in full, which is where the profile is
 // asked about, and what takeown then takes, whatever link or short name the
 // path as given holds, and the offer calls it a folder or a file, as it is.
@@ -47,7 +48,7 @@ func takeBack(owner fsperm.Owner, path string, recursive bool) string {
 	if !owner.Gone {
 		return ""
 	}
-	held, err := fsperm.Resolved(path)
+	held, err := fspath.Resolved(path)
 	if err != nil {
 		return ""
 	}
@@ -100,7 +101,7 @@ func holdsOnlyLoadlines(dir string) bool {
 	if foreign, err := foreignEntry(dir); err != nil || foreign != "" {
 		return false
 	}
-	names := fileNames{has: map[fsperm.FileID]uint64{}, reached: map[fsperm.FileID]uint64{}}
+	names := fileNames{has: map[fspath.FileID]uint64{}, reached: map[fspath.FileID]uint64{}}
 	if !names.walk(dir) {
 		return false
 	}
@@ -115,7 +116,7 @@ func holdsOnlyLoadlines(dir string) bool {
 // fileNames counts, for each file a walk comes to, how many names it has
 // and by how many of them the walk came to it.
 type fileNames struct {
-	has, reached map[fsperm.FileID]uint64
+	has, reached map[fspath.FileID]uint64
 }
 
 // walk goes through everything below folder, without following a link,
@@ -129,7 +130,7 @@ func (n fileNames) walk(folder string) bool {
 	for _, listed := range entries {
 		path := filepath.Join(folder, listed.Name())
 		entry, err := inspect(path)
-		if err != nil || entry.Reparse != fsperm.NotReparse {
+		if err != nil || entry.Reparse != fspath.NotReparse {
 			return false
 		}
 		if entry.Folder {

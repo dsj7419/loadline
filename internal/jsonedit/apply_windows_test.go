@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/filetest"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/pathtest"
@@ -121,12 +121,12 @@ func TestApply_GivesTheSystemsReasonWhenNeitherWayResolves(t *testing.T) {
 	original := []byte(`{"model": "opus"}`)
 	filetest.Write(t, filepath.Join(configDir, "settings.json"), original)
 	path := filepath.Join(link, "settings.json")
-	systemsReason := fmt.Errorf("resolve %s: %w", path, fsperm.ErrNoDriveLetter)
+	systemsReason := fmt.Errorf("resolve %s: %w", path, fspath.ErrNoDriveLetter)
 	jsonedit.SetFinalPath(t, func(string) (string, error) { return "", systemsReason })
 
 	backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
 
-	if backup != "" || !errors.Is(err, fsperm.ErrNoDriveLetter) || err.Error() != systemsReason.Error() {
+	if backup != "" || !errors.Is(err, fspath.ErrNoDriveLetter) || err.Error() != systemsReason.Error() {
 		t.Errorf("Apply = %q, %v; want no backup and the error %q", backup, err, systemsReason)
 	}
 	if got := filetest.Read(t, filepath.Join(configDir, "settings.json")); !bytes.Equal(got, original) {
@@ -335,13 +335,13 @@ func TestApply_RefusesAnotherFileThanItReadWhereTheSystemCannotPlaceIt(t *testin
 	filetest.Write(t, filepath.Join(beside, "settings.json"), original)
 	was, besideWas := filetest.Tree(t, dir), filetest.Tree(t, beside)
 	jsonedit.SetFinalPath(t, func(path string) (string, error) {
-		return "", fmt.Errorf("resolve %s: %w", path, fsperm.ErrNoDriveLetter)
+		return "", fmt.Errorf("resolve %s: %w", path, fspath.ErrNoDriveLetter)
 	})
 
 	backup, err := jsonedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
 
-	if !errors.Is(err, fsperm.ErrNoDriveLetter) {
-		t.Errorf("Apply = %v, want an error that wraps fsperm.ErrNoDriveLetter", err)
+	if !errors.Is(err, fspath.ErrNoDriveLetter) {
+		t.Errorf("Apply = %v, want an error that wraps fspath.ErrNoDriveLetter", err)
 	}
 	wantRefused(t, backup, err, path, "its real path cannot be found, so nothing was written to it: the volume has no drive letter")
 	filetest.WantTree(t, dir, was)

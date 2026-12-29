@@ -28,7 +28,7 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
 
@@ -170,7 +170,7 @@ type startFixture struct {
 
 func newStartFixture(t *testing.T) *startFixture {
 	t.Helper()
-	root, err := fsperm.FinalPath(t.TempDir())
+	root, err := fspath.FinalPath(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

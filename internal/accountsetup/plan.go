@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/pathkey"
 )
 
@@ -389,13 +389,13 @@ func (p *planner) memory() error {
 }
 
 // look inspects path, and reports false where nothing has that name.
-func look(fsys FS, path string) (fsperm.Entry, bool, error) {
+func look(fsys FS, path string) (fspath.Entry, bool, error) {
 	entry, err := fsys.Inspect(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return fsperm.Entry{}, false, nil
+		return fspath.Entry{}, false, nil
 	case err != nil:
-		return fsperm.Entry{}, false, err
+		return fspath.Entry{}, false, err
 	}
 	return entry, true, nil
 }
