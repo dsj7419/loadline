@@ -1882,11 +1882,9 @@ func (f *serveFixture) plantAside() (installed string, aside []string) {
 	f.t.Helper()
 	installed = filepath.FromSlash(installedExe(f.paths.DataDir))
 	aside = []string{installed + ".old", installed + ".old-1"}
-	if err := os.MkdirAll(filepath.Dir(installed), 0o700); err != nil {
-		f.t.Fatal(err)
-	}
-	for _, path := range append([]string{installed}, aside...) {
-		if err := os.WriteFile(path, []byte("a loadline binary"), 0o600); err != nil {
+	installThis(f.t, f.paths)
+	for _, path := range aside {
+		if err := os.WriteFile(path, []byte("an earlier loadline"), 0o600); err != nil {
 			f.t.Fatal(err)
 		}
 	}

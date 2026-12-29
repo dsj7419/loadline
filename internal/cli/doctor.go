@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/claudecli"
@@ -73,7 +74,7 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 			}
 			return historyAt(paths.ServerLock).Recorded()
 		},
-		ReplacesBinary: func() bool { return replacesBinary(paths.DataDir) },
+		ReplacesBinary: sync.OnceValues(func() (bool, error) { return install.ReplacesInstalled(paths.DataDir) }),
 		Getenv:         os.Getenv,
 		IsFile:         isFile,
 		WorkDir:        workDir,
@@ -96,18 +97,6 @@ func otherAccounts(cfg config.Config, home string) []string {
 		}
 	}
 	return folders
-}
-
-// replacesBinary reports whether install, run from this binary, would replace
-// the one installed in dataDir. When that cannot be read, install fails and
-// replaces nothing.
-func replacesBinary(dataDir string) bool {
-	src, err := os.Executable()
-	if err != nil {
-		return false
-	}
-	changes, err := install.PlanSelfInstall(src, dataDir)
-	return err == nil && install.HasEdits(changes)
 }
 
 // doctorConfig loads the config file at path. A broken file must not hide

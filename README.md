@@ -52,6 +52,11 @@ Loadline needs Claude Code 2.1.300 or later, on Windows, macOS or Linux.
    `bin\loadline.exe.old`; install removes it once nothing runs it. On macOS and Linux the running
    binary is replaced in place, and nothing is left beside it.
 
+   Install a new version before you run it. While another version is installed, `loadline serve` and
+   `loadline open` do not start a server that would write the history in a format the installed one
+   may not be able to read. They tell you to run `loadline install` first, and which version that
+   installs.
+
 3. Start a new Claude Code session. Its first hook starts the Loadline server, which opens the
    dashboard. Sessions that were already running show up fully once you restart them.
 
@@ -494,7 +499,8 @@ Run `loadline doctor`. It checks, and marks each line ✔, ! or ✖:
   that (short of the folders straight under the root) is a link, so that the token goes into the
   file it ends up in, and on macOS and Linux when its mode lets group or others read the token, as a
   rewrite by Claude Code can leave it.
-- **binary:** the installed binary exists.
+- **binary:** the installed binary exists, with a warning when it is another version than the
+  `loadline` you typed. Your sessions run the installed one.
 - **server:** a Loadline server answers on the configured port, with a warning when it runs another
   version than the `loadline` you typed, which says whether `loadline install` hands it over, or
   when it is a demo, which keeps the server from starting there. When none answers, it names what

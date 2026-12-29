@@ -101,6 +101,11 @@ func TestServe_LogsWhyItCouldNotStart(t *testing.T) {
 			f.port = holdPort(t)
 			return fmt.Sprintf("port %d is in use by another program", f.port)
 		},
+		"another version is installed": func(t *testing.T, f *serveFixture) string {
+			t.Helper()
+			installAnother(t, f.paths)
+			return anotherInstalled
+		},
 		"a token file that holds no token": func(t *testing.T, f *serveFixture) string {
 			t.Helper()
 			// Nearly a token, which the log must not repeat.
@@ -155,6 +160,11 @@ func TestRunServe_SaysWhyItDoesNotServe(t *testing.T) {
 			port := holdPort(t)
 			hermetictest.WriteConfig(t, paths.ConfigFile, `{}`, port)
 			return fmt.Sprintf("port %d is in use by another program", port)
+		},
+		"another version is installed": func(t *testing.T, paths config.Paths) string {
+			t.Helper()
+			installAnother(t, paths)
+			return anotherInstalled
 		},
 		"a token file that holds no token": func(t *testing.T, paths config.Paths) string {
 			t.Helper()

@@ -2,7 +2,11 @@ package doctor
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
@@ -75,8 +79,10 @@ func endServePort(holder *serverlock.Holder, port int) string {
 // handed over. Of the others that is not certain: a server of 0.1.0 cannot be
 // asked.
 func installAdvice(d Deps, running serverclient.Info, holder *serverlock.Holder, took serverctl.TokenAnswer) string {
+	// Where the two binaries cannot be compared, install fails and replaces none.
+	replaces, _ := d.ReplacesBinary()
 	handover := serverctl.Handover{
-		Port: d.Port, Version: d.Version, Replaced: d.ReplacesBinary(),
+		Port: d.Port, Version: d.Version, Replaced: replaces,
 		Answer: serverclient.PortAnswer{IsLoadline: true, Server: running}, Holder: holder,
 	}
 	switch decision := handover.Decide(); decision {
@@ -146,12 +152,24 @@ func makeWay(holder *serverlock.Holder, port int) string {
 	return ""
 }
 
+// startAdvice says what starts a server where nothing keeps one from starting.
+// loadline serve may refuse while the installed program is not known to be this
+// one. A session starts that program in any case.
+func startAdvice(d Deps) string {
+	const session = "the next Claude Code session starts it"
+	replaces, err := d.ReplacesBinary()
+	if _, statErr := os.Stat(filepath.FromSlash(d.Exe)); !errors.Is(statErr, fs.ErrNotExist) && (replaces || err != nil) {
+		return session
+	}
+	return session + ", or run loadline serve"
+}
+
 // noServerCheck is the server check when nothing answers as Loadline at url,
 // on d.Port, while holder, if known, holds the data directory. otherProgram
 // says that something else answers there: no session then starts a server on
 // that port, and install moves none to it.
 func noServerCheck(d Deps, url string, otherProgram bool, holder *serverlock.Holder) Check {
-	why := cmp.Or(makeWay(holder, d.Port), "the next Claude Code session starts it, or run loadline serve")
+	why := cmp.Or(makeWay(holder, d.Port), startAdvice(d))
 	switch {
 	case otherProgram && d.PortGuessed:
 		why = fmt.Sprintf("another program has the default port %d, and the config, which cannot be read, may name another: "+

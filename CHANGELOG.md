@@ -61,6 +61,11 @@ All notable changes to Loadline are recorded here. The format follows
   may be a demo from 0.1.1 or earlier, or another installation's, is left running, and install says
   so, and what to do instead. `loadline doctor` warns about a server of another version, and says
   what install will do with it. (#33)
+- 0.2.0 keeps the history in a format that 0.1.0 and 0.1.1 cannot read. So while another version is
+  installed, `loadline serve` and `loadline open` do not start a server that would change the format:
+  they leave the history as it is and tell you to run `loadline install` first, and which version
+  that installs. `loadline doctor` warns when the installed Loadline is another version than the one
+  you run.
 - When a server does not take the installation's token, install says how to go on, and not only that
   it left the server running. If that server holds the data directory, as your own does when its token
   file was replaced while it ran, install names the process to end. (#33)

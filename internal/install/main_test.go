@@ -17,12 +17,16 @@ import (
 // instead of running the tests.
 const helperEnv = "LOADLINE_INSTALL_HELPER"
 
+// parts are what a process of this test binary can play for exetest.As.
+var parts = map[string]func() (exitCode int){askWhetherInstalled: tellWhetherInstalled}
+
 // The tests run loadline's own tap, which reads Loadline's config and may
 // start a server. The run is sealed, so that one that lost the config a test
 // gave it would find a port nothing listens on, and a stand-in for claude,
 // rather than the user's own.
 func TestMain(m *testing.M) {
 	hermetictest.StandIn()
+	exetest.Play(parts)
 	exetest.Hold()
 	if os.Getenv(helperEnv) == "loadline" {
 		// Anything but the tap, such as the server a tap may start, exits at

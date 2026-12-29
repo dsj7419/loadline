@@ -34,3 +34,10 @@ func HoldAsRenaming(tb testing.TB, path string) (release func()) {
 	tb.Cleanup(release)
 	return release
 }
+
+// Unreadable keeps the test itself from reading the file at path, which its
+// folder still lists, until the test ends.
+func Unreadable(tb testing.TB, path string) {
+	tb.Helper()
+	HoldAsRenaming(tb, path)
+}

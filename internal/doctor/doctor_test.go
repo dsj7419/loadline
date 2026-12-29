@@ -27,6 +27,7 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/doctor"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/install"
@@ -123,8 +124,10 @@ type world struct {
 	holder      *serverlock.Holder
 	holderAsked int
 
-	// replacesBinary says that install would replace the installed binary.
+	// replacesBinary says that install would replace the installed binary, and
+	// notCompared why that cannot be told.
 	replacesBinary bool
+	notCompared    error
 }
 
 // newWorld returns a world whose server is made as edit says.
@@ -196,7 +199,7 @@ func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 			}
 			return *w.holder, true
 		},
-		ReplacesBinary: func() bool { return w.replacesBinary },
+		ReplacesBinary: func() (bool, error) { return w.replacesBinary, w.notCompared },
 		Getenv:         func(string) string { return "" },
 		IsFile:         func(string) bool { return false },
 		WorkDir:        dir,
@@ -806,6 +809,63 @@ func TestDoctor_MissingBinaryFails(t *testing.T) {
 		Status: doctor.Fail,
 		Detail: filepath.FromSlash(w.exe) + " does not exist; run loadline install",
 	}})
+}
+
+// A session runs the installed binary, whatever loadline the user typed.
+func TestDoctor_WarnsUnlessTheInstalledBinaryIsThisOne(t *testing.T) {
+	for name, tt := range map[string]struct {
+		replaces    bool
+		notCompared error
+		says        string
+	}{
+		"another one":                 {replaces: true, says: "%s is another version than this loadline; loadline install replaces it with this one, 0.2.0"},
+		"one that cannot be compared": {notCompared: errors.New("made-up fault"), says: "cannot be compared with this loadline: made-up fault"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.deps.Version = "0.2.0"
+			w.replacesBinary, w.notCompared = tt.replaces, tt.notCompared
+			detail := strings.ReplaceAll(tt.says, "%s", filepath.FromSlash(w.exe))
+
+			got := w.run()
+
+			assertChecks(t, named(got, "binary"), []doctor.Check{{Name: "binary", Status: doctor.Warn, Detail: detail}})
+		})
+	}
+}
+
+// The server of a loadline that is not the installed one may refuse to start,
+// and says then to run loadline install, as the binary's line does.
+func TestDoctor_AdvisesNoServeWhileAnotherBinaryIsInstalled(t *testing.T) {
+	const session = "the next Claude Code session starts it"
+	for name, tt := range map[string]struct {
+		edit func(w *world)
+		want string
+	}{
+		"this one":                    {edit: func(*world) {}, want: session + ", or run loadline serve"},
+		"another one":                 {edit: func(w *world) { w.replacesBinary = true }, want: session},
+		"one that cannot be compared": {edit: func(w *world) { w.notCompared = errors.New("made-up fault") }, want: session},
+		"one in a folder that keeps the user out": {edit: func(w *world) {
+			fspermtest.LockOut(w.t, filepath.Dir(filepath.FromSlash(w.exe)))
+			w.notCompared = fs.ErrPermission
+		}, want: session},
+		"none": {edit: func(w *world) {
+			filetest.Remove(w.t, filepath.FromSlash(w.exe))
+			w.replacesBinary = true
+		}, want: session + ", or run loadline serve"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.listener.Close()
+			tt.edit(w)
+
+			got := w.run()
+
+			assertChecks(t, named(got, "server"), []doctor.Check{{
+				Name: "server", Status: doctor.Fail, Detail: "no Loadline server answers at " + wire.BaseURL(w.port) + "; " + tt.want,
+			}})
+		})
+	}
 }
 
 func TestDoctor_FeedStaleWarns(t *testing.T) {
