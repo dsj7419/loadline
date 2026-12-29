@@ -57,7 +57,6 @@ func end(code int) int {
 	return code
 }
 
-// handOver hands over with Run and returns the exit code to end with.
 func handOver() int {
 	h, err := readHandOff(os.Args[1])
 	if err != nil {
@@ -82,7 +81,7 @@ func readHandOff(path string) (h handOff, err error) {
 	return h, err
 }
 
-// write puts the hand-off in a file for a launcher, and returns its path.
+// write returns the path of a file with the hand-off, for a launcher.
 func (h handOff) write(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "handoff")
@@ -99,7 +98,6 @@ func (h handOff) write(t *testing.T) string {
 	return path
 }
 
-// launcher returns the command that runs a launcher with h.
 func launcher(t *testing.T, h handOff) *exec.Cmd {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), exetest.Path(t), h.write(t)) //nolint:gosec // G204: the running test binary

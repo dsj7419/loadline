@@ -1,13 +1,10 @@
-// Package wire names what Loadline's server and its clients must agree on:
-// the paths the server answers, the header that carries the ingest token, the
-// form of a login code, and the loopback address with all that follows from it.
-// The server's routes and its check of a request's host and origin go by it,
-// and so does whatever calls the server or writes its address into Claude
-// Code's settings.
+// Package wire names what Loadline's server and its clients must agree on: the
+// paths the server answers, the header that carries the ingest token, the form
+// of a login code, and the loopback address with all that follows from it.
 //
-// These are not free to change. The settings of an installed Loadline name
-// the address, the path of the logs and the header, and a hook, a status line
-// or an install of one version calls a server of another.
+// These are not free to change. The settings of an installed Loadline name the
+// address, the path of the logs and the header, and a hook, a status line or an
+// install of one version calls a server of another.
 package wire
 
 import (
@@ -29,23 +26,22 @@ const (
 	LogsPath = "/v1/logs"
 )
 
-// The paths of the routes that tell of the server and its state, sign a
-// browser in, and stop the server.
+// The paths of the other routes.
 const (
 	// HealthPath tells that a Loadline server answers, and its version.
 	HealthPath = "/healthz"
 	// SnapshotPath gives the view of the accounts and sessions. The
 	// dashboard's page names it in its own code too.
 	SnapshotPath = "/api/snapshot"
-	// EventsPath streams that view as it changes. No Go client reads it: the
-	// dashboard's page does, and names the same path in its own code.
+	// EventsPath streams that view as it changes. Only the dashboard's page
+	// reads it, and names it in its own code too.
 	EventsPath = "/api/events"
 	// DiagPath gives the server's diagnostics.
 	DiagPath = "/api/diag"
 	// LoginCodePath mints a login code.
 	LoginCodePath = "/api/login-code"
 	// LoginPath trades a login code, in the query's code, for the dashboard's
-	// cookie. A browser opens it.
+	// cookie.
 	LoginPath = "/login"
 	// StopPath has the server stop.
 	StopPath = "/api/stop"
@@ -56,8 +52,8 @@ const TokenHeader = "X-Loadline-Token" //nolint:gosec // G101: the name of the h
 
 const (
 	scheme = "http://"
-	// loopback is written as a number, since a name resolves as the hosts
-	// file says.
+	// loopback is a number, since a name resolves as the hosts file says, which
+	// can point it at an address that other machines reach.
 	loopback = "127.0.0.1"
 	// loopbackName is the name a browser may be given in place of loopback.
 	loopbackName = "localhost"
@@ -83,8 +79,7 @@ func IsLoginCode(code string) bool {
 }
 
 // OTLPHeaderPrefix is what stands before the token where the OpenTelemetry
-// exporter's settings list the headers it sends: the name of TokenHeader, in
-// lower case, and an equals sign.
+// exporter's settings list the headers it sends.
 func OTLPHeaderPrefix() string { return strings.ToLower(TokenHeader) + "=" }
 
 // ListenAddress is where the server listens: port of the IPv4 loopback

@@ -23,25 +23,19 @@ const jobListAttribute = 0x0002000d
 const shutdownLevel = 0x280 - 1
 
 // tethered is a running program that Windows ends when this process ends, even
-// if that is killed and can do nothing more itself. A shell that kills it means
-// the program: PowerShell does so at a Ctrl+C, when the program's input or
-// output goes elsewhere.
+// if that is killed. A shell that kills it means the program: PowerShell does
+// so at a Ctrl+C, when the program's input or output goes elsewhere.
 //
 // The tether is a job object that ends its processes once its last handle is
-// closed. Only this process has one.
+// closed, and only this process has one. It holds the program alone. What the
+// program starts goes on: claude can leave a process running on purpose. The
+// exception is a program that has put itself in a job of its own. What it
+// starts is in both jobs, unless its own lets it go, and ends when this process
+// is killed.
 //
-// The job holds the program alone. What the program starts is not in it, and
-// goes on when the program ends or this process is killed: claude can leave a
-// process running on purpose. The exception is a program that has put itself in
-// a job of its own. What it starts stays in that one, and so in this one too,
-// unless its own lets it go. It goes on when the program ends, since the limits
-// then come off this job, but ends when this process is killed.
-//
-// For a batch file the program is cmd.exe, and what the file runs goes on too,
-// as it does when PowerShell kills the cmd.exe of a batch file that is typed
-// there. npm's claude differs in that: beside claude.cmd it puts a claude.ps1,
-// which PowerShell runs instead, and then claude itself is what PowerShell
-// kills.
+// For a batch file the program is cmd.exe, and what the file runs goes on, as
+// it does when PowerShell kills the cmd.exe of a batch file that is typed
+// there.
 type tethered struct {
 	process, job windows.Handle
 }
@@ -54,10 +48,10 @@ func startTethered(cmd *exec.Cmd) (*tethered, error) {
 	if cmd.Err != nil {
 		return nil, cmd.Err
 	}
-	// When the console closes, Windows tells the program first, as the newer
-	// process in it, and this one only once that has ended. When the user logs
-	// off, the order is that of the levels. This process must not end first, or
-	// it would cut short the time that the program has to finish.
+	// This process must not end before the program, or it would cut short the
+	// time that the program has to finish. When the console closes, Windows
+	// tells the newer process first. When the user logs off, the order is that
+	// of the levels.
 	if err := windows.SetProcessShutdownParameters(shutdownLevel, 0); err != nil {
 		return nil, err
 	}
@@ -83,8 +77,7 @@ func (p *tethered) wait() (int, error) {
 		return 0, err
 	}
 	// What the program has left running can be in the job too, and closing the
-	// job must not end it. Should the limits stay on, there is no other way to
-	// spare it: the job is closed at the latest when this process ends.
+	// job must not end it. If the limits stay on, nothing else can spare it.
 	_ = limit(p.job, 0)
 	var code uint32
 	if err := windows.GetExitCodeProcess(p.process, &code); err != nil {
@@ -118,11 +111,10 @@ func limit(job windows.Handle, flags uint32) error {
 
 // createProcess starts cmd in job and returns its process.
 //
-// Windows creates the process in the job, so there is no moment at which this
-// process can be killed and leave the program behind. os/exec cannot ask for
-// that. It could only start the program suspended, to be put in the job and
-// resumed, and a kill before that would leave a process that never runs and
-// never ends, and that holds the shell's pipes open.
+// Windows creates the process in the job, which os/exec cannot ask for, so this
+// process cannot be killed at a moment that leaves the program behind. One that
+// is started suspended, and only then put in the job, could be left there for
+// good.
 func createProcess(job windows.Handle, cmd *exec.Cmd) (windows.Handle, error) {
 	program, err := windows.UTF16PtrFromString(batchfile.WithExtension(cmd.Path))
 	if err != nil {
@@ -189,12 +181,11 @@ func commandLine(cmd *exec.Cmd) string {
 
 // environmentBlock returns the environment os/exec would start cmd with, as
 // Windows takes it: sorted by the names, each variable with a NUL at its end,
-// and one more NUL. What a variable holds differs only for half of a surrogate
-// pair, which a path on Windows can hold: it arrives as it is, where os/exec
-// puts U+FFFD for each of the bytes that Go spells it with.
+// and one more NUL. Only half of a surrogate pair, which a path on Windows can
+// hold, differs: it arrives as it is, where os/exec puts U+FFFD for each of its
+// bytes.
 func environmentBlock(cmd *exec.Cmd) ([]uint16, error) {
-	// Environ would leave out a variable that holds a NUL, where Start refuses
-	// to run the program without it.
+	// Environ would leave out a variable that holds a NUL. Start refuses it.
 	if slices.ContainsFunc(cmd.Env, func(variable string) bool { return strings.ContainsRune(variable, 0) }) {
 		return nil, syscall.EINVAL
 	}

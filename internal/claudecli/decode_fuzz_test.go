@@ -11,10 +11,9 @@ import (
 	"github.com/dsj7419/loadline/internal/filetest"
 )
 
-// FuzzAgents reads whatever claude prints for `agents --json`. It gives the
-// polls or an error, never both; every poll is keyed by a session, stamped
-// with the dir and time it was asked for, of a kind Loadline knows, and
-// storable, and there are never more than the 5000 entries Agents accepts.
+// FuzzAgents checks what holds for whatever claude prints for `agents --json`:
+// Agents gives the polls or an error, never both, and every poll is one that
+// can be stored.
 func FuzzAgents(f *testing.F) {
 	for _, seed := range [][]byte{
 		filetest.Fixture(f, "agents.json"),
@@ -53,11 +52,9 @@ func FuzzAgents(f *testing.F) {
 	})
 }
 
-// FuzzAuthStatus reads whatever claude prints for `auth status`, and exits
-// with. Only exit code 0, or 1 with a report, which is how claude says
-// nobody is logged in, gives a status; the account that status describes is
-// the dir it was asked about, probed when it was asked, signed in a way
-// Loadline knows.
+// FuzzAuthStatus checks what holds for whatever claude prints for `auth
+// status`, and exits with: no exit code above 1 gives a status, and the account
+// of a status signs in in a way Loadline knows.
 func FuzzAuthStatus(f *testing.F) {
 	for _, seed := range [][]byte{
 		filetest.Fixture(f, "auth_status.json"),

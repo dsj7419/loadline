@@ -9,17 +9,13 @@ import (
 	"syscall"
 )
 
-// execve replaces this process with the program at path. It returns only when
-// it fails.
+// execve returns only when it fails.
 var execve = syscall.Exec
 
-// nameToStart returns the name the program at path is started by.
 func nameToStart(path string) string { return path }
 
 func exit(code int) { os.Exit(code) }
 
-// errNoInterpreter is why a program that is there cannot start when the system
-// says that there is no such file.
 var errNoInterpreter = errors.New("it is there, but the interpreter or loader it needs is missing")
 
 // run replaces this process with program, whose own name is the first of its

@@ -30,8 +30,7 @@ type Runner interface {
 }
 
 // exitCoder is what Client needs of the error a failed child process produces,
-// such as *exec.ExitError. Asking for the method alone lets a fake Runner
-// report an exit code without running a process.
+// such as *exec.ExitError.
 type exitCoder interface{ ExitCode() int }
 
 // loggedOutExitCode is the code `claude auth status` exits with when nobody is
@@ -41,20 +40,20 @@ const loggedOutExitCode = 1
 // Client reads session and account state from claude.
 type Client struct{ R Runner }
 
-// maxAgentEntries is the most entries Agents accepts, counting those it
-// skips. Far more sessions than any machine runs, it keeps the output cap of
-// four MiB from multiplying into memory: four MiB of `0,` is two million
+// maxAgentEntries is the most entries Agents accepts, counting those it skips.
+// It is far more sessions than any machine runs, and keeps an output within
+// maxOutputBytes from multiplying in memory: four MiB of `0,` is two million
 // elements.
 const maxAgentEntries = 5000
 
 // Agents lists the sessions of the account in dir, as `claude agents --json
-// --all` reports them, with every poll stamped at. An entry without a
-// sessionId has nothing to key on and is skipped.
+// --all` reports them, with every poll stamped at. An entry without a sessionId
+// has nothing to key on and is skipped.
 //
 // Claude Code's output evolves, so a field of an unexpected type reads as
-// absent instead of failing the poll, and unknown fields and kinds are
-// ignored. Output that is not a JSON array, or lists more than 5000 entries,
-// is an error.
+// absent instead of failing the poll, and unknown fields and kinds are ignored.
+// Output that is not a JSON array, or has more than maxAgentEntries, is an
+// error.
 func (c Client) Agents(ctx context.Context, dir domain.ConfigDir, at time.Time) ([]domain.Poll, error) {
 	out, err := c.R.Run(ctx, dir, "agents", "--json", "--all")
 	if err != nil {
@@ -68,9 +67,9 @@ func (c Client) Agents(ctx context.Context, dir domain.ConfigDir, at time.Time) 
 	return polls, nil
 }
 
-// decodeAgents reads the array one element at a time. Growing the result from
-// empty, rather than sizing it from a count in the input, keeps what a hostile
-// or broken output can make it allocate in proportion to what it holds.
+// decodeAgents reads the array one element at a time, and grows the result from
+// empty, so that a broken output cannot make it allocate more than in
+// proportion to what it holds.
 func decodeAgents(out []byte, dir domain.ConfigDir, at time.Time) ([]domain.Poll, error) {
 	dec := json.NewDecoder(bytes.NewReader(out))
 
@@ -183,8 +182,7 @@ func startTime(unixMilli int64) time.Time {
 }
 
 // AuthStatus is the part of `claude auth status` that Loadline reads. Claude
-// Code documents LoggedIn and AuthMethod; the rest are optional and may be
-// empty.
+// Code documents AuthMethod and its values. The other strings may be empty.
 type AuthStatus struct {
 	LoggedIn bool
 	// AuthMethod is none, claude.ai, oauth_token, api_key, api_key_helper or
@@ -211,11 +209,10 @@ type authStatusReport struct {
 	PlanTier         lenient[string] `json:"planTier"`
 }
 
-// AuthStatus asks claude who the account in dir is signed in as. Exit code 1
-// with a readable report is how claude says nobody is logged in; it is a
-// result, with LoggedIn false, and not an error. Any other failure, or output
-// that is not a JSON object with a loggedIn field, is an error: an error
-// object is not a logout.
+// AuthStatus asks claude who the account in dir is signed in as. That nobody
+// is, which claude reports with exit code 1, is a result and not an error. Any
+// other failure is an error, and so is output without a loggedIn field,
+// whatever the exit code: an error object is not a logout.
 func (c Client) AuthStatus(ctx context.Context, dir domain.ConfigDir) (AuthStatus, error) {
 	out, runErr := c.R.Run(ctx, dir, "auth", "status", "--json")
 	if runErr != nil && !exitedLoggedOut(runErr) {
@@ -225,7 +222,6 @@ func (c Client) AuthStatus(ctx context.Context, dir domain.ConfigDir) (AuthStatu
 	status, err := decodeAuthStatus(out)
 	if err != nil {
 		if runErr != nil {
-			// Exit code 1 without a report is a failure, not a logout.
 			return AuthStatus{}, fmt.Errorf("read auth status of %s: %w", dir, runErr)
 		}
 		return AuthStatus{}, fmt.Errorf("decode auth status of %s: %w", dir, err)

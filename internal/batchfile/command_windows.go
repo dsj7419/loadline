@@ -12,19 +12,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Command returns the command that runs the batch file program with args, as
-// they are, and that the end of ctx kills. program is the name the file is
-// started by (FileRun). The line is the CmdLine of the command's SysProcAttr,
-// and a caller that sets others there has to keep it.
+// Command returns the command that runs the batch file program with args, and
+// that the end of ctx kills. program is the name the file is started by
+// (FileRun). The line is the CmdLine of the command's SysProcAttr, and a caller
+// that sets others there has to keep it.
 //
 // The error is an UnsafeError when cmd.exe would act on the path or an
-// argument (Check). It wraps fs.ErrNotExist or fs.ErrPermission when there is
-// no such file to run (CheckFile), and is a LineError when the line is longer than
-// cmd.exe takes.
-//
-// The command starts cmd.exe itself. Left to start the batch file, Windows
-// would run whatever program COMSPEC names, which need not read the line as
-// cmd.exe does, and with none of the switches that commandLine sets.
+// argument, and a LineError when the line is longer than cmd.exe takes. It
+// wraps fs.ErrNotExist or fs.ErrPermission when there is no such file to run.
 func Command(ctx context.Context, program string, args []string) (*exec.Cmd, error) {
 	if err := Check(program, args); err != nil {
 		return nil, err
@@ -41,6 +36,8 @@ func Command(ctx context.Context, program string, args []string) (*exec.Cmd, err
 	if length := len(units) - 1; length > longestLine {
 		return nil, &LineError{Length: length}
 	}
+	// Left to start the batch file itself, Windows would run whatever program
+	// COMSPEC names, which need not read the line as cmd.exe does.
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return nil, err
@@ -72,18 +69,13 @@ func CheckFile(path string) error {
 // commandLine returns the command line that has cmd.exe run the batch file at
 // path with args.
 //
-// Quotes keep cmd.exe from ending the path or an argument at a blank, a comma
-// or any other character that Check lets through. With /s it takes off the
-// first and the last quote on the line, which are there for that, and no
-// others; without it, that depends on what is between them. With /d it does
-// not first run the commands that the registry's AutoRun value may hold, and
-// with /v:off it does not expand !name!, in quotes too, where the registry's
-// DelayedExpansion value says to. A batch file can still switch that on for
-// itself.
+// With /s cmd.exe takes off the first and the last quote on the line, and no
+// others. With /d it does not first run the commands that the registry's
+// AutoRun value may hold, and with /v:off it does not expand !name!, in quotes
+// too, where the registry's DelayedExpansion value says to.
 //
-// An argument that is safe without quotes has none: a batch file that takes
-// its arguments by number would see them, and %1 would be "agents", quotes and
-// all.
+// An argument that is safe without quotes has none: a batch file that takes its
+// arguments by number would see them, and %1 would be "agents", quotes and all.
 func commandLine(path string, args []string) string {
 	var line strings.Builder
 	line.WriteString(`cmd.exe /d /v:off /s /c "` + quote(path))

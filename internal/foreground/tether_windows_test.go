@@ -26,22 +26,26 @@ import (
 // These tests end a launcher and then look at what else still runs. What they
 // watch is a worker, which the program under the launcher is or has started.
 
-// asWorker is the part of a program that works until its standard input ends,
-// and asStarter that of one that starts a worker. A nested launcher is in as
-// many job objects, each in the one before, as Windows allows.
+// What a copy of the test binary plays here to show what goes on:
+//   - asWorker works until its standard input ends.
+//   - asStarter starts a worker.
+//   - asNestedLauncher is a waiting launcher in as many job objects, each in
+//     the one before, as Windows allows.
 const (
 	asWorker         = "worker"
 	asStarter        = "starter"
 	asNestedLauncher = "nested launcher"
 )
 
-// asShutdownLevel is the part of a program whose exit code is the level that
-// Windows shuts it down at, asSorted that of one that says whether its
-// environment is sorted, and asWriter that of one that writes to the handle
-// that handleVar names. asStreamless is that of a waiting launcher without the
-// standard streams that missingVar names, and asSleeper that of a program that
-// needs none: it writes its process ID, and which streams it has, to the
-// file that sleeperVar names, and runs until it is killed.
+// And to show what the program is given:
+//   - asShutdownLevel ends with the level that Windows shuts it down at.
+//   - asSorted says whether its environment is sorted.
+//   - asWriter writes to the handle that handleVar names.
+//   - asStreamless is a waiting launcher without the standard streams that
+//     missingVar names.
+//   - asSleeper needs no standard streams. It writes its process ID, and which
+//     streams it has, to the file that sleeperVar names, and runs until it is
+//     killed.
 const (
 	asShutdownLevel = "shutdown level"
 	asSorted        = "sorted"
@@ -313,9 +317,8 @@ func (s *scene) said(t *testing.T) string {
 	return string(said)
 }
 
-// A shell can end the launcher at any time and means the program, which must
-// not work on unseen. This also shows that the program has no handle to its job
-// object, which would keep that open.
+// This also shows that the program has no handle to its job object, which would
+// keep that open.
 func TestRun_TheProgramEndsWhenTheLauncherIsKilled(t *testing.T) {
 	path := exetest.Path(t)
 	for name, path := range map[string]string{"with its extension": path, "without its extension": strings.TrimSuffix(path, ".exe")} {
@@ -329,8 +332,6 @@ func TestRun_TheProgramEndsWhenTheLauncherIsKilled(t *testing.T) {
 	}
 }
 
-// startedByTheProgram are the ways in which the program starts what it leaves
-// running.
 var startedByTheProgram = []struct {
 	name  string
 	flags uint32
@@ -340,8 +341,6 @@ var startedByTheProgram = []struct {
 	{name: "a child with no window", flags: windows.CREATE_NO_WINDOW},
 }
 
-// Claude can leave a process running on purpose, such as a server that it
-// started for the user. It goes on as it does without a launcher.
 func TestRun_WhatTheProgramStartedGoesOn(t *testing.T) {
 	for _, tc := range startedByTheProgram {
 		env := partOf(t, asStarter, fmt.Sprintf("%s=%d", workerFlagsVar, tc.flags))
@@ -361,9 +360,8 @@ func TestRun_WhatTheProgramStartedGoesOn(t *testing.T) {
 	}
 }
 
-// A program can put itself in a job object of its own, as cargo does. What it
-// then starts is in that one, and so in the one that the program is tethered
-// with too.
+// cargo puts itself in a job object of its own, for one. What such a program
+// starts is in that one, and so in the one that it is tethered with too.
 func TestRun_WhatAProgramInAJobOfItsOwnStartedGoesOn(t *testing.T) {
 	for _, tc := range startedByTheProgram {
 		t.Run(tc.name, func(t *testing.T) {
@@ -419,9 +417,6 @@ func TestRun_TheProgramEndsWithALauncherThatLacksAStream(t *testing.T) {
 	}
 }
 
-// The program of a batch file is cmd.exe, and what the file runs is only what
-// cmd.exe has started. PowerShell leaves the same behind when it kills the
-// cmd.exe of a batch file that is typed there.
 func TestRun_OnlyCmdEndsWhenTheLauncherOfABatchFileIsKilled(t *testing.T) {
 	shim := filepath.Join(t.TempDir(), "claude.cmd")
 	writeShim(t, shim, exetest.Path(t))
@@ -452,9 +447,6 @@ func TestRun_TheProgramRunsWhereNoJobObjectCanBeNested(t *testing.T) {
 	}
 }
 
-// When the user logs off, Windows ends the processes of a higher level first.
-// If the launcher were not after the program, its end would cut short the time
-// that the program has to finish.
 func TestRun_TheLauncherIsShutDownAfterTheProgram(t *testing.T) {
 	program, err := Run(exetest.Path(t), nil, partOf(t, asShutdownLevel))
 	if err != nil {
@@ -489,9 +481,9 @@ func TestEnvironmentBlock_EndsWithAnEmptyString(t *testing.T) {
 	}
 }
 
-// Of a variable that is there twice the last value counts, and a program that is
-// given no SYSTEMROOT gets this process's, since many cannot start without it.
-// Half a character stays what it is.
+// Of a variable that is there twice the last value counts, and many programs
+// cannot start without SYSTEMROOT, so one that is given none gets this
+// process's.
 func TestEnvironmentBlock_Variables(t *testing.T) {
 	root := "SYSTEMROOT=" + os.Getenv("SYSTEMROOT")
 	for _, tc := range []struct {

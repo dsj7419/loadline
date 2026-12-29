@@ -19,7 +19,6 @@ type BatchLineError = batchfile.LineError
 // cmd.exe cannot work in. cmd.exe would run it in the Windows folder instead,
 // where the program would do its work in the wrong place.
 type WorkDirError struct {
-	// Dir is the working folder.
 	Dir string
 }
 

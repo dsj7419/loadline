@@ -246,9 +246,7 @@ func TestAgents_Errors(t *testing.T) {
 	}
 }
 
-// maxAgentEntries is the most entries Agents accepts: far more than any
-// machine runs, so that the output cap of four MiB cannot multiply into
-// memory.
+// maxAgentEntries is written out here, so that the tests hold Agents to it.
 const maxAgentEntries = 5000
 
 func TestAgents_EntryCap(t *testing.T) {
@@ -412,8 +410,6 @@ func TestAuthStatus_ReportWithoutLoggedInIsAnError(t *testing.T) {
 }
 
 func TestAuthStatus_MistypedDocumentedFieldsAreErrors(t *testing.T) {
-	// Reading these as absent would turn a signed-in account into a signed-out
-	// one, or lose its sign-in method.
 	for _, out := range []string{
 		`{"loggedIn":"yes"}`,
 		`{"loggedIn":true,"authMethod":3}`,

@@ -16,8 +16,6 @@ import (
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 )
 
-// The program reads what is typed, prints for itself and works in the folder
-// the terminal is in, as if it had been started there by hand.
 func TestRun_HandsOverTheStreamsAndTheWorkingFolder(t *testing.T) {
 	report := filepath.Join(t.TempDir(), "report")
 	cmd := launcher(t, handOff{
@@ -54,7 +52,7 @@ func TestRun_HandsOverTheStreamsAndTheWorkingFolder(t *testing.T) {
 }
 
 // Unix would run a bare name from the working folder, which can be any
-// project's, and Windows look it up on PATH.
+// project's, and os/exec on Windows would look it up on PATH.
 func TestRun_RefusesAPathThatIsNotAbsolute(t *testing.T) {
 	t.Chdir(filepath.Dir(fakeclaude.Install(t, t.TempDir())))
 	report := filepath.Join(t.TempDir(), "report")
@@ -78,8 +76,8 @@ func TestRun_RefusesAPathThatIsNotAbsolute(t *testing.T) {
 	}
 }
 
-// An unsafe argument is refused before anything looks for the batch file, let
-// alone runs it. Only Windows runs one through cmd.exe.
+// The file is not there: the refusal comes before anything looks for it. Only
+// Windows runs a batch file through cmd.exe.
 func TestRun_ChecksBatchFilesFirst(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "claude.cmd")
 

@@ -26,8 +26,8 @@ func TestLocate_RefusesAPathWithoutItsDriveOrRoot(t *testing.T) {
 	}
 }
 
-// For a path without an extension Windows runs the program that has one, whatever
-// has the path itself.
+// For a path without an extension os/exec runs the program that has one,
+// whatever is at the path itself.
 func TestLocate_AProgramBesideAFolderOfItsName(t *testing.T) {
 	shim := shimIn(t, t.TempDir())
 	configured := strings.TrimSuffix(shim, filepath.Ext(shim))
@@ -40,8 +40,6 @@ func TestLocate_AProgramBesideAFolderOfItsName(t *testing.T) {
 	}
 }
 
-// Windows looks in the working folder before it looks on PATH, unless
-// noWorkDirVar is set.
 func TestLocate_WindowsLooksInTheWorkingFolderFirst(t *testing.T) {
 	work := t.TempDir()
 	shimIn(t, work)
@@ -76,8 +74,7 @@ func TestLocate_WindowsLooksInTheWorkingFolderFirst(t *testing.T) {
 	}
 }
 
-// A claude that PATH names by an absolute entry is the one the user chose,
-// also while Loadline works in its folder.
+// A claude that PATH names by an absolute entry is the one the user chose.
 func TestLocate_TakesTheClaudeOnPATHWhileInItsFolder(t *testing.T) {
 	onPath := shimIn(t, t.TempDir())
 	t.Chdir(filepath.Dir(onPath))
@@ -89,7 +86,7 @@ func TestLocate_TakesTheClaudeOnPATHWhileInItsFolder(t *testing.T) {
 	}
 }
 
-// Windows passes over an empty entry of PATH.
+// On Windows os/exec passes over an empty entry of PATH.
 func TestLocate_PassesOverAnEmptyPATHEntry(t *testing.T) {
 	work := t.TempDir()
 	shimIn(t, work)

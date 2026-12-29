@@ -18,9 +18,9 @@ import (
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
-// runClaude runs the program at path, which is or starts the stand-in for
-// claude, with args and with env added to its environment. It returns the exit
-// code and the stand-in's report.
+// runClaude returns the exit code of the program at path, which is or starts
+// the stand-in for claude, and the stand-in's report. env is added to the
+// environment.
 func runClaude(t *testing.T, path string, args []string, env ...string) (int, fakeclaude.Report) {
 	t.Helper()
 	report := filepath.Join(t.TempDir(), "report")
@@ -81,8 +81,7 @@ func TestRun_ArgumentsArriveVerbatim(t *testing.T) {
 	}
 }
 
-// The environment is the whole of what the program gets, as on Unix. Windows
-// programs cannot start without SYSTEMROOT, which os/exec adds.
+// Many Windows programs cannot start without SYSTEMROOT, so os/exec adds it.
 func TestRun_TheEnvironmentIsTheOneGiven(t *testing.T) {
 	t.Setenv("LOADLINE_ACCOUNT", "B")
 	t.Setenv("CLAUDE_CONFIG_DIR", `D:\work\.claude`)
@@ -99,7 +98,6 @@ func TestRun_TheEnvironmentIsTheOneGiven(t *testing.T) {
 	}
 }
 
-// With no environment given the program gets none, not this process's own.
 func TestRun_NoEnvironmentIsAnEmptyOne(t *testing.T) {
 	report := filepath.Join(t.TempDir(), "report")
 	t.Setenv(fakeclaude.ReportVar, report)
@@ -125,9 +123,8 @@ var promptArgs = []string{
 	"fix the bug", "(urgent)", "a,b;c=d", "é", `C:\x\`, "", `C:\a b\`, "why?", "a\tb", "a@b", "a\u00a0b", loneSurrogate, "/?", "fix it!", "a!OS!b",
 }
 
-// cmd.exe reads the command line of a batch file again, by rules of its own.
-// From a folder with any of these names, it could take the program's name to
-// end early and run what the first part names, which the stand-in here is.
+// From a folder with any of these names, cmd.exe could take the program's name
+// to end early and run what the first part names, which the stand-in here is.
 func TestRun_ABatchFileGetsItsArguments(t *testing.T) {
 	claude := fakeclaude.Install(t, t.TempDir())
 	for _, tc := range []struct{ name, folder, standIn string }{
@@ -164,10 +161,10 @@ func TestRun_ABatchFileGetsItsArguments(t *testing.T) {
 	}
 }
 
-// A batch file may also take its arguments by number. cmd.exe splits what is
-// not in quotes at a comma, a semicolon, an equals sign or a vertical tab, not
-// only at a blank. And the program takes a backslash before a quote, which the
-// batch file can write around an argument, for a part of the text.
+// cmd.exe splits what is not in quotes at a comma, a semicolon, an equals sign
+// or a vertical tab, not only at a blank. And the program takes a backslash
+// before a quote, which the batch file can write around an argument, for a part
+// of the text.
 func TestRun_ABatchFileGetsEachArgumentByItsNumber(t *testing.T) {
 	shim := filepath.Join(t.TempDir(), "claude.cmd")
 	writeBatch(t, shim, `@"`+fakeclaude.Install(t, t.TempDir())+`" "%~1" "%~2" "%~3"`)
@@ -183,8 +180,6 @@ func TestRun_ABatchFileGetsEachArgumentByItsNumber(t *testing.T) {
 	}
 }
 
-// Windows finds a file under more names than cmd.exe does. A batch file runs
-// under all of them that Windows knows it by, or is refused.
 func TestRun_ABatchFileHoweverItIsNamed(t *testing.T) {
 	t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
 	claude := fakeclaude.Install(t, t.TempDir())
@@ -215,9 +210,7 @@ func TestRun_ABatchFileHoweverItIsNamed(t *testing.T) {
 	})
 }
 
-// Windows runs a batch file with the program that COMSPEC names, and a cmd.exe
-// that is looked up can be anyone's. Another program need not read a command
-// line as cmd.exe does, or be one the user wants to run.
+// A cmd.exe that is looked up, or that the environment names, can be anyone's.
 func TestRun_ABatchFileRunsInTheSystemsOwnCmd(t *testing.T) {
 	shim := filepath.Join(t.TempDir(), "claude.cmd")
 	writeShim(t, shim, fakeclaude.Install(t, t.TempDir()))
@@ -298,9 +291,6 @@ func forEachFolderWithNoDriveLetter(t *testing.T, test func(t *testing.T, dir st
 	}
 }
 
-// The working folder is what claude works on, and what its account is chosen
-// by. cmd.exe would run the batch file in the Windows folder instead, so it
-// must not run at all.
 func TestRun_ABatchFileIsRefusedInAFolderCmdCannotWorkIn(t *testing.T) {
 	shim := filepath.Join(t.TempDir(), "claude.cmd")
 	writeShim(t, shim, fakeclaude.Install(t, t.TempDir()))
@@ -319,7 +309,6 @@ func TestRun_ABatchFileIsRefusedInAFolderCmdCannotWorkIn(t *testing.T) {
 	})
 }
 
-// No cmd.exe is between Loadline and an executable.
 func TestRun_AnExecutableRunsInAnyFolder(t *testing.T) {
 	claude := fakeclaude.Install(t, t.TempDir())
 	forEachFolderWithNoDriveLetter(t, func(t *testing.T, dir string) {
@@ -330,7 +319,6 @@ func TestRun_AnExecutableRunsInAnyFolder(t *testing.T) {
 	})
 }
 
-// A missing claude is what is wrong wherever it was to run.
 func TestRun_AMissingBatchFileIsNamedBeforeTheFolderIs(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "claude.cmd")
 	t.Chdir(`\\?\` + t.TempDir())
@@ -364,8 +352,8 @@ func TestCmdWorksIn(t *testing.T) {
 	}
 }
 
-// cmd.exe first runs whatever commands the registry's AutoRun value holds,
-// which could print, or change the folder, unless it is told not to.
+// The commands in the registry's AutoRun value could print, or change the
+// folder.
 func TestRun_ABatchFileRunsWithoutTheRegistrysAutoRun(t *testing.T) {
 	dir := t.TempDir()
 	shim, line := filepath.Join(dir, "claude.cmd"), filepath.Join(dir, "line.txt")
@@ -384,9 +372,6 @@ func TestRun_ABatchFileRunsWithoutTheRegistrysAutoRun(t *testing.T) {
 	}
 }
 
-// cmd.exe takes a line of up to 8191 UTF-16 units. For a longer one it would
-// print an error of its own and give exit code 1, which would pass for
-// claude's.
 func TestRun_ABatchFilesLineIsNoLongerThanCmdTakes(t *testing.T) {
 	const longest = 8191
 	dir := t.TempDir()
@@ -407,8 +392,8 @@ func TestRun_ABatchFilesLineIsNoLongerThanCmdTakes(t *testing.T) {
 	}
 }
 
-// A program that is missing is an error, even beside a batch file with its
-// whole name and an extension more, which nobody named.
+// Nobody named the batch file that has the program's whole name and an
+// extension more.
 func TestRun_MissingProgramIsNotExist(t *testing.T) {
 	t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
 	for _, tc := range []struct{ name, beside string }{
@@ -514,7 +499,6 @@ func TestRun_AFolderIsPermission(t *testing.T) {
 	}
 }
 
-// A file that is there but no program is neither missing nor forbidden.
 func TestRun_AFileThatIsNoProgramIsAnotherError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "claude.exe")
 	if err := os.WriteFile(path, []byte("no program"), 0o700); err != nil {

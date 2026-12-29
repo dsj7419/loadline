@@ -36,15 +36,15 @@ func run(program string, args, env []string) (int, error) {
 	// Never nil, which os/exec takes for this process's own environment.
 	cmd.Env = append([]string{}, env...)
 
-	// Windows sends a Ctrl+C, a Ctrl+Break and the closing of the console to
-	// every process in it, the program included, and by default they end a
-	// process. Taking them, before there is a program to miss one, keeps this
-	// process waiting. It must not pass them on, or the program would get each
-	// twice. Nothing reads the channel: signals that do not fit are dropped.
+	// Windows sends a Ctrl+C, a Ctrl+Break and the closing of the console,
+	// which is a SIGTERM here, to every process in the console, and by default
+	// they end a process. This one takes them before there is a program to miss
+	// one, and does not pass them on, or the program would get each twice.
+	// Nothing reads the channel: signals that do not fit are dropped.
 	//
-	// They stay taken for good. One that comes between the end of the program
-	// and that of this process would otherwise end this process with an exit
-	// code of its own in place of the program's.
+	// They stay taken for good. One that comes after the end of the program
+	// would otherwise end this process with an exit code of its own in place of
+	// the program's.
 	ignored := make(chan os.Signal, 1)
 	signal.Notify(ignored, os.Interrupt, syscall.SIGTERM)
 
@@ -62,7 +62,7 @@ func run(program string, args, env []string) (int, error) {
 		// takes for a command to look up.
 		return 0, fs.ErrNotExist
 	case errors.Is(err, windows.ERROR_FILENAME_EXCED_RANGE):
-		// CreateProcess says this of a command line of more than 32,767
+		// CreateProcess says this of a command line of more than 32,766
 		// characters. A program's path is never as long.
 		return 0, syscall.E2BIG
 	default:
@@ -72,9 +72,9 @@ func run(program string, args, env []string) (int, error) {
 
 // exit ends this process at once. os.Exit has Windows first end the other
 // threads and then let the DLLs finish, and nothing can handle a console event
-// that comes meanwhile: it ends the process with an exit code of its own. The
-// closing of the console does come just then when the program ends at it, since
-// Windows turns to this process once the program has ended.
+// that comes meanwhile. The closing of the console does come just then when the
+// program ends at it, since Windows turns to this process once the program has
+// ended.
 func exit(code int) {
 	_ = windows.TerminateProcess(windows.CurrentProcess(), uint32(code)) //nolint:gosec // G115: the 32 bits of a Windows exit code
 	os.Exit(code)

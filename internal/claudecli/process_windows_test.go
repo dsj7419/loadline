@@ -26,8 +26,8 @@ func processAlive(pid int) bool {
 	return err == nil && event == uint32(windows.WAIT_TIMEOUT)
 }
 
-// TestExec_RunKillsWhatACmdShimStarted is the case of an npm install: claude
-// is a .cmd file, cmd.exe runs it, and the real program is cmd.exe's child.
+// An npm install puts a claude.cmd on PATH. cmd.exe runs it, and the real
+// program is cmd.exe's child.
 func TestExec_RunKillsWhatACmdShimStarted(t *testing.T) {
 	dir := t.TempDir()
 	shim := filepath.Join(dir, "claude.cmd")

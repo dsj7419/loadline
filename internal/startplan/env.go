@@ -5,12 +5,11 @@ import (
 	"strings"
 )
 
-// An environment on Windows can hold one variable in two spellings, as Git
-// Bash passes them on. A program that asks for the variable, in any spelling,
-// gets the first from Windows, and in Node too. But os/exec, given both,
-// starts a program with the last. So here the first entry of a name counts
-// and the later ones are left out: a program that os/exec starts with the rest
-// reads what it would have read without Loadline.
+// On Windows an environment can hold one variable in two spellings, as Git Bash
+// passes them on. Windows gives a program the first of them, but os/exec, given
+// both, starts a program with the last. So here the first entry of a name
+// counts and the later ones are left out: the program reads what it would have
+// read without Loadline.
 
 // override returns the value of OverrideVar in environ, or "" when it is
 // unset.
@@ -24,9 +23,8 @@ func override(environ []string, fold bool) string {
 }
 
 // without returns the first entry of each variable in environ, but none of the
-// variables names, and none whose name os/exec would mistake for ConfigDirVar
-// or OverrideVar. Names that differ in letter case are the same when fold is
-// set. The result is a new slice, and never nil.
+// variables names, and none that os/exec would mistake for ConfigDirVar or
+// OverrideVar (isMistakable). The result is a new slice, and never nil.
 //
 // An entry without an equals sign sets no variable, and stays. So does one that
 // begins with an equals sign, as =C:=C:\work does, in which cmd.exe keeps the
@@ -51,7 +49,7 @@ func without(environ []string, fold bool, names ...string) []string {
 }
 
 // isVariable reports whether name names variable, which is ConfigDirVar or
-// OverrideVar. With fold, letter case is ignored in ASCII letters alone: no
+// OverrideVar. strings.EqualFold ignores case in ASCII letters alone here: no
 // other character folds to a letter that is in one of the two.
 func isVariable(name, variable string, fold bool) bool {
 	return name == variable || fold && strings.EqualFold(name, variable)
@@ -68,8 +66,7 @@ func isMistakable(name string, fold bool) bool {
 }
 
 // nameKey returns what the names of one variable have in common. With fold it
-// is the name in lower case, by which os/exec tells names apart on Windows, so
-// that os/exec finds no two entries to choose from.
+// is the name in lower case, by which os/exec tells names apart on Windows.
 func nameKey(name string, fold bool) string {
 	if fold {
 		return strings.ToLower(name)

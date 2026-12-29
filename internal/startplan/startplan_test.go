@@ -244,7 +244,6 @@ func TestMake_DefaultAccountClearsTheConfigDir(t *testing.T) {
 	})
 }
 
-// Plain claude makes its default config dir when there is none.
 func TestMake_DefaultAccountNeedsNoFolder(t *testing.T) {
 	in := startIn(mainProject)
 	in.Exists = func(string) (bool, error) { return false, nil }
@@ -550,8 +549,6 @@ func TestMake_FoldsVariableNamesOnlyWhenTold(t *testing.T) {
 	})
 }
 
-// Git Bash can pass on one variable in two spellings, of which Windows gives a
-// program the first.
 func TestMake_KeepsTheFirstEntryOfEachName(t *testing.T) {
 	environ := []string{
 		"ANTHROPIC_API_KEY=first", "Path=/first", "CLAUDE_CONFIG_DIR=/srv/first", "NOVALUE", "EMPTY=",
@@ -593,8 +590,6 @@ func TestMake_KeepsTheFirstEntryOfEachName(t *testing.T) {
 	}
 }
 
-// The lower case of İ (U+0130) is an i, so os/exec takes a name with it for
-// ours and could pass it on instead. Windows keeps the two apart.
 func TestMake_LeavesOutNamesThatOnlyLookLikeOurs(t *testing.T) {
 	const configDir, override = "CLAUDE_CONF\u0130G_DIR", "loadl\u0130ne_account"
 	for _, tt := range []struct {
@@ -621,7 +616,6 @@ func TestMake_LeavesOutNamesThatOnlyLookLikeOurs(t *testing.T) {
 	}
 }
 
-// os/exec keeps the last entry of a name, so it must find no more than one.
 func TestMake_LeavesOsExecNothingToDrop(t *testing.T) {
 	for _, workDir := range []string{noProject, mainProject, workProject} {
 		in := startIn(workDir)
@@ -639,8 +633,6 @@ func TestMake_LeavesOsExecNothingToDrop(t *testing.T) {
 	}
 }
 
-// cmd.exe keeps the working folder of each drive in a variable whose name
-// begins with an equals sign.
 func TestMake_KeepsDriveEntries(t *testing.T) {
 	for _, workDir := range []string{noProject, mainProject, workProject} {
 		in := startIn(workDir)
@@ -668,8 +660,6 @@ func TestMake_KeepsVariablesWithSimilarNames(t *testing.T) {
 	}
 }
 
-// os/exec runs a program whose environment is nil in that of this process,
-// OverrideVar included.
 func TestMake_EmptyEnvironmentIsNotNil(t *testing.T) {
 	for _, environ := range [][]string{nil, {"LOADLINE_ACCOUNT="}} {
 		in := startIn(noProject)

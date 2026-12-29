@@ -38,14 +38,16 @@ import (
 // standard input and writes its consoleResult to its standard output.
 const asDriver = "driver"
 
-// asWaitingLauncher is the part of a launcher that hands over only once it has
-// read a byte of its standard input or that has ended, and asCloser that of a
-// program that closes its console. asLateLauncher is that of a launcher that
-// raises the console event that eventVar names once Run has returned, and
-// asEnder that of a program that only ends. asSlowLauncher is that of a
-// launcher that takes its time to end, and asLeaver that of a program that ends
-// at once and leaves behind one of the part asLateCloser, which then closes the
-// console.
+// What else a copy of the test binary plays in these tests:
+//   - asWaitingLauncher is a launcher that hands over only once it has read a
+//     byte of its standard input, or that has ended.
+//   - asCloser closes its console.
+//   - asLateLauncher is a launcher that raises the console event that eventVar
+//     names once Run has returned.
+//   - asEnder only ends.
+//   - asSlowLauncher is a launcher that takes its time to end.
+//   - asLeaver ends at once and leaves an asLateCloser behind.
+//   - asLateCloser closes the console once the launcher has begun to end.
 const (
 	asWaitingLauncher = "waiting launcher"
 	asCloser          = "closer"
@@ -56,7 +58,6 @@ const (
 	asLateCloser      = "late closer"
 )
 
-// eventVar holds the number of a console event.
 const eventVar = "LOADLINE_FOREGROUND_EVENT"
 
 func init() {
@@ -335,9 +336,6 @@ func startInJob(t *testing.T, cmd *exec.Cmd) (kill func()) {
 	return func() { _ = windows.TerminateJobObject(job, 1) }
 }
 
-// Windows sends Ctrl+C and Ctrl+Break to the program as well as to the process
-// that waits for it. That one must neither end at them, as it would by
-// default, nor pass them on, which would interrupt the program twice.
 func TestRun_ConsoleEventsReachTheProgramOnce(t *testing.T) {
 	forEachKindOfClaude(t, func(t *testing.T, path string) consoleResult {
 		t.Helper()
@@ -369,20 +367,14 @@ func TestRun_StartsNoNewConsoleOrGroup(t *testing.T) {
 	})
 }
 
-// When a console closes, Windows ends each process in it: at once, or if the
-// process handles that, when it is done or has taken too long. The program
-// gets to finish its work, and the launcher to say how it ended. Only an
-// executable is tried here, since cmd.exe does not handle it, and the exit code
-// of a batch file is then that of cmd.exe.
+// Only an executable is tried here, since cmd.exe does not handle the closing,
+// and the exit code of a batch file is then that of cmd.exe.
 func TestRun_OutlivesTheClosingOfTheConsole(t *testing.T) {
 	cmd := launcherAs(t, asWaitingLauncher, handOff{Path: exetest.Path(t), Env: partOf(t, asCloser)})
 
 	runLauncherInNewConsole(t, cmd)
 }
 
-// An event can also come between the end of the program and that of the
-// launcher, as the closing does when the program ends at it. By default it
-// would end the launcher with an exit code of its own.
 func TestRun_AnEventAfterTheProgramLeavesTheExitCode(t *testing.T) {
 	for name, event := range map[string]uint32{"Ctrl+C": windows.CTRL_C_EVENT, "the closing of the console": windows.CTRL_CLOSE_EVENT} {
 		t.Run(name, func(t *testing.T) {
@@ -393,8 +385,6 @@ func TestRun_AnEventAfterTheProgramLeavesTheExitCode(t *testing.T) {
 	}
 }
 
-// The event can come as late as when the launcher is ending. Nothing in a
-// process can handle one by then.
 func TestExit_TheClosingOfTheConsoleComesTooLate(t *testing.T) {
 	cmd := launcherAs(t, asSlowLauncher, handOff{Path: exetest.Path(t), Env: partOf(t, asLeaver)})
 

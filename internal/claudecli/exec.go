@@ -23,8 +23,7 @@ const (
 	defaultTimeout = 10 * time.Second
 	// defaultWaitDelay bounds how long Run waits for the output pipes to close
 	// once claude has exited or been killed. A background process that claude
-	// leaves behind with the pipes still open would otherwise hold Run until
-	// it exits itself.
+	// leaves behind can hold them open for as long as it runs.
 	defaultWaitDelay = 2 * time.Second
 
 	// maxOutputBytes caps the stdout Run keeps: far more than the list of
@@ -55,12 +54,10 @@ type Exec struct {
 	// upgrade after Loadline starts is picked up.
 	Path string
 	// DefaultDir is the configuration directory that claude uses with no
-	// CLAUDE_CONFIG_DIR set. Running for it clears the variable, so that a
-	// value inherited from Loadline's own environment cannot redirect the
-	// call to another account.
+	// CLAUDE_CONFIG_DIR set. Running for it clears the variable.
 	DefaultDir domain.ConfigDir
 	// Timeout bounds each call, including starting the process. Zero means
-	// ten seconds.
+	// defaultTimeout, ten seconds.
 	Timeout time.Duration
 
 	// waitDelay overrides defaultWaitDelay when positive.
@@ -68,43 +65,40 @@ type Exec struct {
 }
 
 // NewExec returns an Exec for the claude binary the config names. Claude Code's
-// default config dir comes from the home directory alone: the server may have
-// been started by another account's hook, and inherited that account's
-// CLAUDE_CONFIG_DIR, which polling the default dir must clear.
+// default config dir comes from the home directory alone: a server that another
+// account's hook started has inherited that account's CLAUDE_CONFIG_DIR.
 func NewExec(cfg config.Config, home string) Exec {
 	return Exec{Path: cfg.ClaudePath, DefaultDir: config.ResolveConfigDir("", home)}
 }
 
-// Run runs claude with args for the account in dir and returns what it wrote
-// to stdout. The child's stdin is empty, and its stderr is quoted, cut short,
-// in the error. Its environment is Loadline's own, as ExecEnv narrows it.
+// Run runs claude with args for the account in dir and returns what it wrote to
+// stdout. The child's stdin is empty, and its environment is Loadline's own, as
+// ExecEnv narrows it.
 //
-// When Run gives up on the child, because of the timeout, a canceled context
-// or too much output, it stops the child's descendants as well: an npm-installed
-// claude is a script that runs the real program as a child of its own. A child
-// that exits by itself is not followed: what it left running stays. Its exit
-// code counts, even when the timeout passes before the pipes are closed.
+// When Run gives up on the child, because of the timeout, a canceled context or
+// too much output, it stops the child's descendants as well: an npm-installed
+// claude is a script that runs the real program as a child of its own. What a
+// child that exits by itself left running stays. Its exit code counts, even
+// when the timeout passes before the pipes are closed.
 //
 // A claude that Locate refuses is not run. Nor is a batch file, such as npm's
 // claude.cmd, when cmd.exe, which runs it, would act on a character in its path
-// or in args. The error then wraps batchfile.ErrUnsafe, and says what to do.
+// or in args. That error wraps batchfile.ErrUnsafe, and says what to do.
 //
 // When claude exits with a non-zero code Run returns its output along with an
-// error that wraps the *exec.ExitError, because some commands report through
-// the exit code and the output together. For every other failure (a start
-// that failed, a timeout, a canceled context, output beyond four MiB) it
-// returns no output.
+// error that wraps the *exec.ExitError and quotes the stderr, cut short: some
+// commands report through the exit code and the output together. With every
+// other error it returns no output.
 func (e Exec) Run(ctx context.Context, dir domain.ConfigDir, args ...string) ([]byte, error) {
 	return e.RunWithInput(ctx, dir, nil, args...)
 }
 
 // RunWithInput is Run with input on the child's stdin. A child may exit without
-// reading all of it, and what counts then is its exit code. One that neither
-// reads nor exits is stopped at the timeout. With a nil input the child's stdin
-// is the null device, as it is for Run, and not a pipe.
+// reading all of it, and what counts then is its exit code. With a nil input
+// the child's stdin is the null device, as it is for Run, and not a pipe.
 //
-// Nothing here repeats input. But claude may, in what it prints, and the error
-// quotes its stderr: a caller with a secret in input must not pass the error on.
+// The error quotes claude's stderr, in which claude may repeat the input: a
+// caller with a secret there must not pass the error on.
 func (e Exec) RunWithInput(ctx context.Context, dir domain.ConfigDir, input []byte, args ...string) ([]byte, error) {
 	path, err := Locate(e.Path)
 	if err != nil {
@@ -203,15 +197,13 @@ func describe(args []string) string {
 	return strings.Join(append([]string{binaryName}, args...), " ")
 }
 
-// ExecEnv returns base with the account's configuration directory applied. It
-// drops the variables of the Claude Code session whose hook may have started
-// Loadline, as sessionenv.Strip does, CLAUDE_CONFIG_DIR among them: that
-// session's API key or token would sign claude in as its account, whichever
-// account claude runs for. It then sets CLAUDE_CONFIG_DIR to dir unless dir
-// is the folder defaultDir (config.SameConfigDir), where claude looks without
-// being told. A claude that leads back to loadline start, which would choose an
-// account itself, is stopped there by sessionenv.StartsVar. ExecEnv does not
-// modify base.
+// ExecEnv returns base for a claude that runs for the account in dir. It drops
+// the variables of the Claude Code session whose hook may have started Loadline
+// (sessionenv.Strip), CLAUDE_CONFIG_DIR among them. It then sets
+// CLAUDE_CONFIG_DIR to dir unless dir is the folder defaultDir
+// (config.SameConfigDir), where claude looks without being told.
+// sessionenv.StartsVar keeps a claude that leads back to loadline start from
+// having it choose an account of its own. ExecEnv does not modify base.
 func ExecEnv(base []string, dir, defaultDir domain.ConfigDir) []string {
 	env := append(sessionenv.Strip(base), sessionenv.StartsVar+"="+strconv.Itoa(sessionenv.StartLimit))
 	if !config.SameConfigDir(dir, defaultDir) {
@@ -220,9 +212,8 @@ func ExecEnv(base []string, dir, defaultDir domain.ConfigDir) []string {
 	return env
 }
 
-// cappedBuffer keeps the first limit bytes written to it and discards the
-// rest. Discarding, rather than failing the write, keeps the child draining
-// into it instead of blocking on a full pipe.
+// cappedBuffer keeps the first limit bytes written to it and discards the rest.
+// A write that failed instead would leave the child blocked on a full pipe.
 type cappedBuffer struct {
 	buf   bytes.Buffer
 	limit int

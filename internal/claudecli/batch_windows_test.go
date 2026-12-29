@@ -92,10 +92,10 @@ func TestExec_RunFindsTheExtensionOfAnAbsolutePath(t *testing.T) {
 	}
 }
 
-// cmd.exe, which runs a batch file, reads the command line by rules of its own.
-// It can take the file's path to end at any of these characters, run what the
-// first part names, and after an & run the rest as a command, whose path then
-// begins in the working folder. In each folder claude.cmd runs, or is refused.
+// cmd.exe can take the file's path to end at any of these characters, run what
+// the first part names, and after an & run the rest as a command, whose path
+// then begins in the working folder. In each folder claude.cmd runs, or is
+// refused.
 func TestExec_RunRunsABatchFileInItsFolderOrRefusesIt(t *testing.T) {
 	for _, tc := range []struct {
 		name, folder string
@@ -195,7 +195,7 @@ func (r *recorder) Run(_ context.Context, _ domain.ConfigDir, args ...string) ([
 }
 
 // A claude.cmd made by hand may take its arguments by number, where quotes
-// around one would show. Every command Loadline runs arrives without.
+// around one would show.
 func TestExec_RunHandsABatchFileEachOfLoadlinesCommands(t *testing.T) {
 	var r recorder
 	client := Client{R: &r}
@@ -223,8 +223,7 @@ func TestExec_RunHandsABatchFileEachOfLoadlinesCommands(t *testing.T) {
 	}
 }
 
-// An argument that cmd.exe would act on is refused too, and not repeated. No
-// other folder helps there.
+// No other folder helps against an argument, so the advice names none.
 func TestExec_RunRefusesAnArgumentCmdExeWouldActOn(t *testing.T) {
 	dir := t.TempDir()
 	plant(t, dir, "claude.cmd")
@@ -240,8 +239,8 @@ func TestExec_RunRefusesAnArgumentCmdExeWouldActOn(t *testing.T) {
 	}
 }
 
-// cmd.exe opens no path that begins with \\?\. The ? is in no folder's name,
-// so it is the prefix that has to go, from wherever the path was read.
+// The ? is in no folder's name, so it is the prefix that has to go, from
+// wherever the path was read.
 func TestExec_RunSaysToDropThePrefixCmdExeCannotRead(t *testing.T) {
 	dir := t.TempDir()
 	plant(t, dir, "claude.cmd")
@@ -275,7 +274,6 @@ func TestExec_RunSaysHowToWriteAPathOnAShareForCmdExe(t *testing.T) {
 	}
 }
 
-// cmd.exe would run claude.cmd.bat for a claude.cmd that is gone.
 func TestExec_RunReportsAMissingBatchFile(t *testing.T) {
 	dir := t.TempDir()
 	plant(t, dir, "claude.cmd.bat")
@@ -321,9 +319,7 @@ func TestExec_RunReadsPATHAsLocateDoes(t *testing.T) {
 	}
 }
 
-// npm's claude.cmd runs node by its name when node.exe is not beside it. What
-// a batch file calls is found by the entries of PATH that are absolute, as
-// claude itself is, and never through the working folder.
+// npm's claude.cmd runs node by its name when node.exe is not beside it.
 func TestExec_RunKeepsWhatABatchFileCallsOutOfTheWorkingFolder(t *testing.T) {
 	work, npm := t.TempDir(), t.TempDir()
 	tools := filepath.Join(t.TempDir(), "loadline;tools")
@@ -408,7 +404,6 @@ func TestBatchEnv(t *testing.T) {
 	}
 }
 
-// Loadline polls every few seconds, and each time a window would flash.
 func TestNewCommand_HasNoWindow(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -425,7 +420,6 @@ func TestNewCommand_HasNoWindow(t *testing.T) {
 	}
 }
 
-// What bounds a claude that is a program bounds one that cmd.exe runs.
 func TestExec_RunBoundsABatchFileAsAnyClaude(t *testing.T) {
 	batch := func(t *testing.T, mode string) Exec {
 		t.Helper()
