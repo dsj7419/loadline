@@ -157,13 +157,24 @@ func loadAccountMap(ctx context.Context, platform config.Platform) (accountMap, 
 	return m, nil
 }
 
-// prepareDataDirForConfig secures the data directory, as install does, before
-// an accounts command reads anything in it and writes config.json there. It
-// prints the note securing returns and refuses with the exit code when it
-// refuses. A dry run writes nothing, and a config file apart from the data
-// directory needs no securing.
-func prepareDataDirForConfig(paths config.Paths, trustFrom string, dryRun bool, report accountReport) (int, bool) {
-	if dryRun || !paths.ConfigInDataDir() {
+// prepareDataDir refuses the data directory where install refuses it, and secures
+// it as install does before the command reads anything in it and writes
+// config.json there. It prints the note securing returns, and returns false with
+// the exit code when it refuses. A dry run secures nothing: it is refused what
+// Verify refuses, and ends when only securing would let it read the config.
+// A config file apart from the data directory needs neither.
+func (f changeFlags) prepareDataDir(paths config.Paths, trustFrom string, report accountReport) (int, bool) {
+	if !paths.ConfigInDataDir() {
+		return console.ExitOK, true
+	}
+	if err := datadir.Verify(paths.DataDir, trustFrom); err != nil {
+		return report.endsWith(err), false
+	}
+	if *f.dryRun {
+		// What the file says is not judged here, so no home is needed.
+		if _, err := config.Load(paths.ConfigFile, ""); datadir.SecureLetsRead(paths.ConfigFile, err) {
+			return report.endsWith(f.putRightFirst(err)), false
+		}
 		return console.ExitOK, true
 	}
 	note, err := datadir.SecureIfPresent(paths.DataDir, trustFrom)
@@ -174,6 +185,10 @@ func prepareDataDirForConfig(paths config.Paths, trustFrom string, dryRun bool, 
 		return report.endsWith(err), false
 	}
 	return console.ExitOK, true
+}
+
+func (f changeFlags) putRightFirst(err error) error {
+	return datadir.PutRightFirst(err, "loadline "+f.Name())
 }
 
 // replace writes edited over the config that m holds, unless an interrupt came

@@ -28,7 +28,7 @@ func runAccountsRemove(ctx context.Context, args []string, stdio console.IO, pla
 	if err != nil {
 		return report.endsWith(err)
 	}
-	if code, ok := prepareDataDirForConfig(paths, platform.TrustFrom, *flags.dryRun, report); !ok {
+	if code, ok := flags.prepareDataDir(paths, platform.TrustFrom, report); !ok {
 		return code
 	}
 	m, err := loadAccountMap(ctx, platform)

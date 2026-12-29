@@ -249,10 +249,10 @@ All notable changes to Loadline are recorded here. The format follows
 - `loadline accounts add` and `loadline accounts remove` prepare the data directory as `loadline install`
   does before they write `config.json` into it, as they do under a custom `LOADLINE_HOME` and by default
   on macOS: they let you back into one whose permissions keep you out, make it private, say how many
-  hook events that dropped, and refuse what `loadline install` refuses. Where `config.json` is
-  elsewhere, as by default on Windows and Linux, they leave the data directory as it is, and `loadline
-  accounts add` sends you to `loadline install` when its permissions keep you out of the installed
-  Loadline.
+  hook events that dropped, and refuse what `loadline install` refuses. With `--dry-run` they refuse
+  what `loadline install --dry-run` refuses. Where `config.json` is elsewhere, as by default on Windows
+  and Linux, they leave the data directory as it is, and `loadline accounts add` sends you to `loadline
+  install` when its permissions keep you out of the installed Loadline.
 - `loadline accounts add` stops, leaves your accounts and `config.json` as they are and tells you to run
   `loadline install` first when the installed Loadline, the one every Claude Code hook runs, is a
   different version than the one you run the command with. What it writes to `config.json` can be more

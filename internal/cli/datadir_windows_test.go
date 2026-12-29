@@ -462,7 +462,7 @@ func TestInstall_DryRunSaysThatInstallRepairsTheConfig(t *testing.T) {
 
 			got := run(t, append(install, flags...)...)
 
-			want := fmt.Sprintf("loadline: read config %s: %v; loadline install puts this right first\n", path, denied)
+			want := fmt.Sprintf("loadline: read config %s: %v; loadline install puts this right first, or says what keeps you out\n", path, denied)
 			if got.code != 1 || got.stderr != want || got.stdout != "" {
 				t.Errorf("install %s = %d, stdout %q, stderr:\n%s\nwant 1, nothing, and:\n%s", name, got.code, got.stdout, got.stderr, want)
 			}

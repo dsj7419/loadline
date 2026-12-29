@@ -1,7 +1,9 @@
 package accountcmd_test
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -118,6 +120,73 @@ func TestAccounts_ADryRunPreparesNothing(t *testing.T) {
 		if now := fspermtest.Others(t, f.loadlineHome, fspermtest.Any); len(others) == 0 || !slices.Equal(now, others) {
 			t.Errorf("after accounts %s the data directory admits %q, want it as it was: %q", args[0], now, others)
 		}
+	}
+}
+
+// Windows says of a config that is not in a locked data directory that it is not
+// there, so the installed program is the first thing a dry run cannot read.
+func TestAccountsAdd_ADryRunSaysThatTheCommandOpensALockedDataDirectoryWithNoConfig(t *testing.T) {
+	f := newAccountsFixture(t)
+	program := f.installThisProgram()
+	if err := os.Remove(f.configFile()); err != nil {
+		t.Fatal(err)
+	}
+	fspermtest.LockOut(t, f.loadlineHome)
+	_, denied := os.Stat(program)
+
+	got := f.run("", "add", "ops", "--purpose", "on call", "--no-mcp", "--dry-run")
+
+	want := fmt.Sprintf("loadline: read %s: %v; loadline accounts add puts this right first, or says what keeps you out\n", program, denied)
+	if got.code != 1 || got.stderr != want || got.stdout != "" {
+		t.Errorf("accounts add = %d, stdout %q, stderr:\n%s\nwant 1, nothing, and:\n%s", got.code, got.stdout, got.stderr, want)
+	}
+}
+
+// A dry run promises only what securing the data directory does, so where that is
+// no help it says what the command says.
+func TestAccountsRemove_ADryRunPromisesNothingThatSecuringLeaves(t *testing.T) {
+	for name, tt := range map[string]struct {
+		spoil func(f *accountsFixture)
+		says  string
+	}{
+		"a denial on the data directory": {
+			spoil: func(f *accountsFixture) {
+				allowed := "(A;OICI;FA;;;" + fspermtest.UserSID(f.t) + ")"
+				f.t.Cleanup(func() { fspermtest.SetAccessList(f.t, f.loadlineHome, "D:P"+allowed) })
+				fspermtest.SetAccessList(f.t, f.loadlineHome, "D:P(D;OICI;0x1;;;"+fspermtest.UserSID(f.t)+")"+allowed)
+			},
+			says: "keeps you out, and Loadline cannot let you back in",
+		},
+		"a config that another program holds": {
+			spoil: func(f *accountsFixture) { fspermtest.HoldAsRenaming(f.t, f.configFile()) },
+			says:  "another program may have it open",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAccountsFixture(t)
+			f.mustRun("add", "ops", "--purpose", "on call", "--no-mcp")
+			tt.spoil(f)
+			f.wantRefusedAlike(tt.says, "remove", "ops")
+		})
+	}
+}
+
+// Whoever can move the folder above can put a data directory of their own in
+// place of Loadline's, so none is made there either.
+func TestAccountsAdd_MakesNoDataDirectoryInAFolderOthersCanMove(t *testing.T) {
+	f := newAccountsFixture(t)
+	shared := filepath.Join(t.TempDir(), "shared")
+	if err := os.Mkdir(shared, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fspermtest.Permissive(t, shared)
+	missing := filepath.Join(shared, "loadline")
+	t.Setenv("LOADLINE_HOME", missing)
+
+	f.wantRefused(shared+" lets ", "add", "ops", "--purpose", "on call", "--no-mcp")
+
+	if _, err := os.Lstat(missing); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("looking at %s gives %v; want no data directory made", missing, err)
 	}
 }
 
