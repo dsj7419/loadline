@@ -78,13 +78,14 @@ func isFile(path string) bool {
 }
 
 // settingsFiles returns the settings.json in each config dir, or in ~/.claude
-// when none is given, once each however the dir is spelled. Each dir must
-// exist: a missing one is more likely a typo than an account.
+// when none is given, once each however the dir is spelled. A leading ~/ is
+// the home folder, as in config.json, since not every shell expands it. Each
+// dir must exist: a missing one is more likely a typo than an account.
 func settingsFiles(dirs []string) ([]string, error) {
+	home, homeErr := os.UserHomeDir()
 	if len(dirs) == 0 {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, fmt.Errorf("find the home directory: %w", err)
+		if homeErr != nil {
+			return nil, fmt.Errorf("find the home directory: %w", homeErr)
 		}
 		dirs = []string{string(config.ResolveConfigDir("", home))}
 	}
@@ -92,7 +93,11 @@ func settingsFiles(dirs []string) ([]string, error) {
 	files := make([]string, 0, len(dirs))
 	seen := map[string]bool{}
 	for _, dir := range dirs {
-		abs, err := config.AbsDir(dir)
+		expanded, err := config.ExpandHome(dir, home)
+		if err != nil {
+			return nil, fmt.Errorf("--config-dir %w", err)
+		}
+		abs, err := config.AbsDir(expanded)
 		if err != nil {
 			return nil, fmt.Errorf("resolve config dir %s: %w", dir, err)
 		}

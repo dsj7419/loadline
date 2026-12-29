@@ -342,17 +342,26 @@ func (a AccountSetting) Folder(home string) string {
 
 // expanded returns ConfigDir with a leading ~/ or ~\ read as home.
 func (a AccountSetting) expanded(home string) string {
-	if rest, fromHome := cutHomePrefix(a.ConfigDir); fromHome {
-		return filepath.Join(home, rest)
-	}
-	return a.ConfigDir
+	path, _ := underHome(a.ConfigDir, home)
+	return path
 }
 
-// cutHomePrefix returns dir after a leading ~/ or ~\, and whether it had one.
-func cutHomePrefix(dir string) (string, bool) {
+// ExpandHome returns dir with a leading ~/ or ~\ read as home, and any other
+// dir as it is. A dir that has one is an error when home is empty, not known.
+func ExpandHome(dir, home string) (string, error) {
+	path, fromHome := underHome(dir, home)
+	if fromHome && home == "" {
+		return "", fmt.Errorf("%q starts from the home directory, which is not known", dir)
+	}
+	return path, nil
+}
+
+// underHome returns dir with a leading ~/ or ~\ read as home, and whether it
+// had one.
+func underHome(dir, home string) (string, bool) {
 	for _, prefix := range []string{"~/", `~\`} {
 		if rest, ok := strings.CutPrefix(dir, prefix); ok {
-			return rest, true
+			return filepath.Join(home, rest), true
 		}
 	}
 	return dir, false
@@ -365,11 +374,10 @@ func (a AccountSetting) validate(home string) error {
 	if strings.TrimSpace(a.ConfigDir) == "" {
 		return errors.New("configDir must not be empty")
 	}
-	_, fromHome := cutHomePrefix(a.ConfigDir)
-	switch {
-	case fromHome && home == "":
-		return fmt.Errorf("configDir %q starts from the home directory, which is not known", a.ConfigDir)
-	case !fromHome && !filepath.IsAbs(a.ConfigDir):
+	if _, err := ExpandHome(a.ConfigDir, home); err != nil {
+		return fmt.Errorf("configDir %w", err)
+	}
+	if _, fromHome := underHome(a.ConfigDir, home); !fromHome && !filepath.IsAbs(a.ConfigDir) {
 		return fmt.Errorf("configDir %q must be an absolute path or start with ~/", a.ConfigDir)
 	}
 	if err := checkLine("label", a.Label, maxLabelLength); err != nil {
