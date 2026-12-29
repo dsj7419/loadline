@@ -159,8 +159,8 @@ func runSpawner() int {
 // child is a reporter a test is about to start.
 type child struct {
 	report, hold string
-	// reaped, once the test has opened the child as its browser through
-	// OpenBrowser, is closed when the reaper has waited for the child.
+	// reaped, once the test has started the child with StartWindowed, is
+	// closed when the reaper has waited for the child.
 	reaped <-chan struct{}
 	// opened is set once the test has opened the child as its browser
 	// through Open, which says nothing of its reaper.
@@ -204,10 +204,10 @@ func (c *child) open(url string, b launch.Browser) error {
 	return err
 }
 
-// openBrowser opens url in b, which starts the child, with OpenBrowser, and
-// keeps what says when the child has been reaped.
-func (c *child) openBrowser(url string, b launch.Browser) error {
-	reaped, err := launch.OpenBrowser(url, b)
+// startWindowed starts exe, the child, with StartWindowed, and keeps what says
+// when the child has been reaped.
+func (c *child) startWindowed(exe string) error {
+	reaped, err := launch.StartWindowed(exe)
 	c.reaped = reaped
 	return err
 }

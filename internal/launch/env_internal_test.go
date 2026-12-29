@@ -72,7 +72,7 @@ func TestCommands_KeepTheSessionsClaudeVariablesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertSessionStripped(t, "the server a hook starts", server)
-	browser, err := browserCommand("browser", "http://127.0.0.1:8289/login?code=0")
+	browser, err := windowedCommand("browser", "http://127.0.0.1:8289/login?code=0")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -31,7 +31,7 @@ func TestCommands_FailWithoutAHomeDirectory(t *testing.T) {
 	if _, err := serverCommand("loadline", "serve"); err == nil {
 		t.Error("serverCommand without a home directory succeeded, want an error")
 	}
-	if _, err := browserCommand("browser", "http://127.0.0.1:8289/"); err == nil {
-		t.Error("browserCommand without a home directory succeeded, want an error")
+	if _, err := windowedCommand("browser", "http://127.0.0.1:8289/"); err == nil {
+		t.Error("windowedCommand without a home directory succeeded, want an error")
 	}
 }

@@ -10,6 +10,6 @@ import "syscall"
 // not reach it.
 func serverAttr() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setsid: true} }
 
-// browserAttr starts a browser in a session of its own too, so that closing
+// windowedAttr starts a browser in a session of its own too, so that closing
 // the terminal that ran loadline open does not close the browser it started.
-func browserAttr() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setsid: true} }
+func windowedAttr() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setsid: true} }
