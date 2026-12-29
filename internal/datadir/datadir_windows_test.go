@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
@@ -670,13 +671,19 @@ func TestSecure_LeavesOutAFileOfLoadlinesThatIsBeingDeleted(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			home, top := loadlineHome(t)
 			event := filepath.Join(home, "spool", "1-0000000a.json")
-			time.AfterFunc(20*time.Millisecond, fspermtest.DeletePending(t, event))
+			release := fspermtest.DeletePending(t, event)
 
-			if err := prepare(home, top); err != nil {
+			var err error
+			deadlinetest.Waited(t, func() {
+				time.AfterFunc(20*time.Millisecond, release)
+				err = prepare(home, top)
+			})
+
+			if err != nil {
 				t.Errorf("%s: %v", name, err)
 			}
 			if _, err := os.Lstat(event); !errors.Is(err, fs.ErrNotExist) {
-				t.Errorf("%s is still there (%v): the test meant it deleted while %s looked", event, err, name)
+				t.Errorf("%s is still there (%v), want %s to wait until it has gone", event, err, name)
 			}
 		})
 	}

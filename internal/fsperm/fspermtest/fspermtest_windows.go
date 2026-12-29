@@ -34,6 +34,15 @@ func Permissive(tb testing.TB, dir string) {
 	Grant(tb, dir, modify, windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT)
 }
 
+// PermissiveDir returns a temporary folder of the test's own that is
+// Permissive.
+func PermissiveDir(tb testing.TB) string {
+	tb.Helper()
+	dir := tb.TempDir()
+	Permissive(tb, dir)
+	return dir
+}
+
 // Grant adds an entry to the access list of path, a file or directory the
 // test created, that gives every signed-in user mask, with inheritance as
 // EXPLICIT_ACCESS takes it: NO_INHERITANCE for path alone, or

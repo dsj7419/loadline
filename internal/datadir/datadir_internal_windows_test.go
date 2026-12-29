@@ -12,55 +12,65 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
-// going writes one of Loadline's files and has it deleted soon after, as a
+// whileGoing runs look on one of Loadline's files that is being deleted, as a
 // drain deletes a spooled event between the walk that lists it and the look
 // at its access list: Windows refuses to open it meanwhile, with "access
-// denied".
-func going(t *testing.T) string {
+// denied". The deletion ends only while look waits, so one that doesn't wait
+// ends with the file still there, which fails the test.
+func whileGoing(t *testing.T, look func(path string)) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "1-0000000a.json")
 	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	time.AfterFunc(20*time.Millisecond, fspermtest.DeletePending(t, path))
-	return path
+	release := fspermtest.DeletePending(t, path)
+
+	deadlinetest.Waited(t, func() {
+		time.AfterFunc(20*time.Millisecond, release)
+		look(path)
+	})
+
+	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("%s is still there (%v), want it waited for until it has gone", path, err)
+	}
 }
 
 func TestClearOwnEntries_WaitsOutADeletionAndLeavesOutWhatHasGone(t *testing.T) {
-	path := going(t)
-
-	if err := clearOwnEntries(path); err != nil {
-		t.Errorf("clearOwnEntries(%s), deleted meanwhile: %v; want nil", path, err)
-	}
+	whileGoing(t, func(path string) {
+		if err := clearOwnEntries(path); err != nil {
+			t.Errorf("clearOwnEntries(%s), deleted meanwhile: %v; want nil", path, err)
+		}
+	})
 }
 
 func TestEntryProblem_WaitsOutADeletionAndLeavesOutWhatHasGone(t *testing.T) {
-	path := going(t)
-
-	if got, err := entryProblem(path); err != nil || got != "" {
-		t.Errorf("entryProblem(%s), deleted meanwhile = %q, %v; want \"\", nil", path, got, err)
-	}
+	whileGoing(t, func(path string) {
+		if got, err := entryProblem(path); err != nil || got != "" {
+			t.Errorf("entryProblem(%s), deleted meanwhile = %q, %v; want \"\", nil", path, got, err)
+		}
+	})
 }
 
 func TestOwnerProblem_WaitsOutADeletionAndLeavesOutWhatHasGone(t *testing.T) {
-	path := going(t)
-
-	if got, err := ownerProblem(filepath.Dir(path), path); err != nil || got != "" {
-		t.Errorf("ownerProblem(%s), deleted meanwhile = %q, %v; want \"\", nil", path, got, err)
-	}
+	whileGoing(t, func(path string) {
+		if got, err := ownerProblem(filepath.Dir(path), path); err != nil || got != "" {
+			t.Errorf("ownerProblem(%s), deleted meanwhile = %q, %v; want \"\", nil", path, got, err)
+		}
+	})
 }
 
 func TestOwnFileProblem_WaitsOutADeletionAndLeavesOutWhatHasGone(t *testing.T) {
-	path := going(t)
-
-	if got, err := ownFileProblem(filepath.Dir(path), path, ""); err != nil || got != "" {
-		t.Errorf("ownFileProblem(%s), deleted meanwhile = %q, %v; want \"\", nil", path, got, err)
-	}
+	whileGoing(t, func(path string) {
+		if got, err := ownFileProblem(filepath.Dir(path), path, ""); err != nil || got != "" {
+			t.Errorf("ownFileProblem(%s), deleted meanwhile = %q, %v; want \"\", nil", path, got, err)
+		}
+	})
 }
 
 // A step that was refused on one of Loadline's own files tells nothing of why.

@@ -2,11 +2,13 @@ package datadir
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sync"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
@@ -29,7 +31,8 @@ func onFirstLook(t *testing.T, path string, f func()) {
 
 // profileGoingAway runs each check of a data directory whose browser profile
 // goes, through gone, right after the walk finds it, and reports any that
-// fails or reports a problem.
+// fails, reports a problem or ends before the profile has gone. A timer that
+// gone sets runs out only while the check waits.
 func profileGoingAway(t *testing.T, gone func(t *testing.T, profile string)) {
 	t.Helper()
 	for step, check := range map[string]func(dir, top string) error{
@@ -55,8 +58,14 @@ func profileGoingAway(t *testing.T, gone func(t *testing.T, profile string)) {
 			}
 			onFirstLook(t, profile, func() { gone(t, profile) })
 
-			if err := check(dir, top); err != nil {
+			var err error
+			deadlinetest.Waited(t, func() { err = check(dir, top) })
+
+			if err != nil {
 				t.Errorf("%s = %v; want the data directory taken, its profile gone", step, err)
+			}
+			if _, err := os.Lstat(profile); !errors.Is(err, fs.ErrNotExist) {
+				t.Errorf("%s ended with its profile still there (%v), want it to wait for that to go", step, err)
 			}
 		})
 	}

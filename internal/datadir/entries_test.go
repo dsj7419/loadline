@@ -3,11 +3,12 @@ package datadir_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/filetest"
 )
 
 // What an edit of the config file (fileedit.Apply) leaves beside it, and
@@ -132,10 +133,10 @@ func TestMake_RefusesAFolderNamedLikeTheSystemsOwnFiles(t *testing.T) {
 	}
 }
 
-// The token has two names for a moment while another caller puts it in
-// place: its temporary name goes once the link is made. Make waits that out
-// rather than take the token for a file that also lives elsewhere.
-func TestMake_WaitsForTheTokensTemporaryNameToGo(t *testing.T) {
+// The token has two names while another caller puts it in place, and keeps them
+// when that caller ends before it removes the temporary one. Make removes that
+// name rather than take the token for a file that also lives elsewhere.
+func TestMake_RemovesTheTokensTemporaryNameBesideIt(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "loadline")
 	token := filepath.Join(home, "token")
 	if err := os.MkdirAll(home, 0o700); err != nil {
@@ -148,10 +149,13 @@ func TestMake_WaitsForTheTokensTemporaryNameToGo(t *testing.T) {
 	if err := os.Link(token, temporary); err != nil {
 		t.Skipf("cannot make a hard link here: %v", err)
 	}
-	time.AfterFunc(20*time.Millisecond, func() { _ = os.Remove(temporary) })
 
 	if err := datadir.Make(home); err != nil {
-		t.Errorf("Make = %v, want it to wait for %s to go", err, temporary)
+		t.Errorf("Make = %v, want the token taken", err)
+	}
+
+	if names := filetest.Names(t, home); !slices.Equal(names, []string{"token"}) {
+		t.Errorf("the data directory holds %q, want the token alone", names)
 	}
 }
 
