@@ -31,8 +31,8 @@ const (
 	// exits, so that a test can look at it while it runs.
 	holdEnv = "LOADLINE_LAUNCH_HOLD"
 	// LingerEnv, when set, has the reporter run on for lingerAfterExit once
-	// it has written that it is exiting, as a race-enabled binary on a
-	// loaded machine may take a while to exit.
+	// it has written that it is exiting, as a program on a loaded machine may
+	// take a while to exit.
 	LingerEnv = "LOADLINE_LAUNCH_LINGER"
 
 	// asReporter reports on itself and exits.
@@ -49,6 +49,10 @@ const (
 	// that a goroutine left waiting for a lingering child is still there for
 	// goleak to find.
 	lingerAfterExit = 2 * time.Second
+	// ReapLimit is how long a test waits for a browser it opened to exit and be
+	// reaped before it takes it to hang. It decides nothing else: each wait ends
+	// as soon as the browser is gone.
+	ReapLimit = 30 * time.Second
 )
 
 // Main is the TestMain of a package whose tests start its test binary again. In
@@ -238,8 +242,8 @@ func (c *Child) release(t *testing.T) {
 	}
 }
 
-// WaitExit waits until the child has written that it is about to exit. A
-// race-enabled child can still take a second or more to do so.
+// WaitExit waits until the child has written that it is about to exit. It can
+// still run for a while then.
 func (c *Child) WaitExit(t *testing.T) {
 	t.Helper()
 	if _, err := os.Stat(c.report); errors.Is(err, fs.ErrNotExist) && t.Failed() {
@@ -257,13 +261,12 @@ func (c *Child) WaitExit(t *testing.T) {
 func (c *Child) WaitReaped(t *testing.T) bool {
 	t.Helper()
 	c.reapWaited = true
-	limit := ReapLimit()
 	switch {
 	case c.Reaped != nil:
 		select {
 		case <-c.Reaped:
-		case <-time.After(limit):
-			t.Errorf("%s still ran %v after it said it was exiting, so its reaper still waits for it", c.Process(), limit)
+		case <-time.After(ReapLimit):
+			t.Errorf("%s still ran %v after it said it was exiting, so its reaper still waits for it", c.Process(), ReapLimit)
 			return false
 		}
 	case c.opened:
@@ -272,10 +275,10 @@ func (c *Child) WaitReaped(t *testing.T) bool {
 		// That holds only for a package whose tests run one at a time: Find
 		// cannot tell one test's goroutines from another's, so beside a
 		// parallel test it would wait on goroutines that are not the reaper.
-		deadline := time.Now().Add(limit)
+		deadline := time.Now().Add(ReapLimit)
 		for err := goleak.Find(); err != nil; err = goleak.Find() {
 			if time.Now().After(deadline) {
-				t.Errorf("%s still ran %v after it said it was exiting, so Open's reaper still waits for it: %v", c.Process(), limit, err)
+				t.Errorf("%s still ran %v after it said it was exiting, so Open's reaper still waits for it: %v", c.Process(), ReapLimit, err)
 				return false
 			}
 		}
@@ -290,21 +293,6 @@ func (c *Child) Process() string {
 		return "the started program, which never reported its process ID,"
 	}
 	return fmt.Sprintf("the started program, process %d,", c.pid)
-}
-
-// raceSlowdown is how much longer the race detector may make a test binary
-// take to exit.
-const raceSlowdown = 5
-
-// ReapLimit is how long a test's end waits for a browser it opened to exit
-// and be reaped: well past lingerAfterExit, and raceSlowdown times longer
-// under the race detector, which slows a test binary's exit.
-func ReapLimit() time.Duration {
-	const limit = 10 * time.Second
-	if raceEnabled {
-		return raceSlowdown * limit
-	}
-	return limit
 }
 
 func waitForFile(t *testing.T, path, what string) {

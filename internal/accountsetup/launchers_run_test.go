@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
 
@@ -90,7 +89,7 @@ func try(t *testing.T, l Layout, cmd *exec.Cmd, workDir string, code uint32) (go
 		"HOME="+l.Home, "USERPROFILE="+l.Home, "CLAUDE_CONFIG_DIR="+filepath.Join(l.Home, ".claude-other"),
 		callVar+"="+path, exitVar+"="+strconv.FormatUint(uint64(code), 10), cutOffVar+"="+cutOff,
 		directClaude+"="+claude, directSettings+"="+filepath.Join(l.Main, settingsName), directDir+"="+l.Folder,
-		exetest.NoExitDelay,
+		"GORACE="+os.Getenv("GORACE"),
 	)
 	output, err := cmd.CombinedOutput()
 	if cmd.ProcessState == nil {

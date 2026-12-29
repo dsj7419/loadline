@@ -100,10 +100,10 @@ func TestSpawnDetached_FailsForAMissingProgram(t *testing.T) {
 	}
 }
 
-// A browser may run on for a while after it has said it is exiting, as a
-// race-enabled binary on a loaded machine does, so a test's end waits on
-// reaped rather than on the browser saying so. That holds only if reaped is
-// closed once the reaper has waited for the browser, and never before.
+// A browser may run on for a while after it has said it is exiting, as any
+// program does on a loaded machine, so a test's end waits on reaped rather than
+// on the browser saying so. That holds only if reaped is closed once the reaper
+// has waited for the browser, and never before.
 func TestStartWindowed_ClosesReapedOnlyOnceTheBrowserHasExited(t *testing.T) {
 	// Registered first, so that it runs last, once the child's own cleanup
 	// has waited on reaped. This browser lingers past goleak's retries, so a

@@ -108,5 +108,5 @@ func launcher(t *testing.T, h handOff) *exec.Cmd {
 // claudeEnv is the test's own environment with extra added, and with report as
 // the file the stand-in for claude reports to.
 func claudeEnv(report string, extra ...string) []string {
-	return append(append(os.Environ(), fakeclaude.ReportVar+"="+report, exetest.NoExitDelay), extra...)
+	return append(append(os.Environ(), fakeclaude.ReportVar+"="+report), extra...)
 }
