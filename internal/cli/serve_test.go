@@ -515,12 +515,16 @@ func (f *serveFixture) passDebounce(dirs int) {
 // nextPollIn waits until the poller of a single dir has scheduled its next
 // poll, which it does once the poll before has come back, and returns how far
 // off that is: the fast interval while a session is live, the slow one while
-// none is. With several dirs, the next poll can be one scheduled earlier.
+// none is. With several dirs, it can be that of a dir whose poll is back while
+// another's still runs, so a test that has claude run for more than one fails.
 // The poller's timer is the one just armed for either: the drain's and the
 // idle check's come to have 5 s left too, and a move of the clock to one of
 // those would leave the poller's short of its whole interval for good.
 func (f *serveFixture) nextPollIn() time.Duration {
 	f.t.Helper()
+	if dirs := f.claude.dirsCalled(agentsCommand); len(dirs) > 1 {
+		f.t.Fatalf("claude ran for %v, want one dir alone, or the next poll can be of any", dirs)
+	}
 	var next time.Duration
 	waitFor(f.t, "the poller to schedule its next poll", func() bool {
 		armed := f.clock.JustArmed()
@@ -1781,6 +1785,10 @@ func TestServe_ADeletedDirWithALiveSessionListsNothing(t *testing.T) {
 // deleted within its grace isn't missed by the first round.
 func TestServe_ADeletedDirWithABlockedSessionListsNothing(t *testing.T) {
 	f := newServeFixture(t)
+	// With the default dir missing, every poll on the clock is one of b.
+	if err := os.Remove(string(f.defaultDir())); err != nil {
+		t.Fatal(err)
+	}
 	b := f.dir(".claude-b")
 	f.mkdirs(b)
 	f.writeConfig(`{"accounts":[{"configDir":"~/.claude-b"}],"idleExitMinutes":0}`)
