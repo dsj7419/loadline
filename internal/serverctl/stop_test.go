@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/procwatch"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -44,7 +45,7 @@ func cannotWatch(pid int) (*procwatch.Process, error) {
 }
 
 func TestStopServer_Outcomes(t *testing.T) {
-	token := tokenFor(1)
+	token := servertest.Token(1)
 	ask := func(t *testing.T, client serverclient.Client) (string, error) {
 		t.Helper()
 		return stopServer(t.Context(), client, serverctl.StopOptions{Wait: hangBound})
@@ -58,51 +59,51 @@ func TestStopServer_Outcomes(t *testing.T) {
 	})
 
 	t.Run("a server that stops", func(t *testing.T) {
-		fake := newFakeLoadline(t, ours(token))
+		fake := servertest.Start(t, servertest.Ours(token))
 
-		got, err := ask(t, fake.client(token))
+		got, err := ask(t, fake.Client(token))
 
 		if got != "stopped" || err != nil {
 			t.Errorf("StopServer = %s, %v; want stopped", got, err)
 		}
-		if fake.answers() {
+		if fake.Answers() {
 			t.Error("StopServer said stopped while the server still answers")
 		}
 	})
 
 	for _, status := range []int{http.StatusMethodNotAllowed, http.StatusNotFound} {
 		t.Run(fmt.Sprintf("a server without the route, %d", status), func(t *testing.T) {
-			fake := newFakeLoadline(t, ours(token), earlier(status))
+			fake := servertest.Start(t, servertest.Ours(token), servertest.Earlier(status))
 
-			if got, err := ask(t, fake.client(token)); got != "cannot ask" || err != nil {
+			if got, err := ask(t, fake.Client(token)); got != "cannot ask" || err != nil {
 				t.Errorf("StopServer = %s, %v; want cannot ask", got, err)
 			}
-			if !fake.answers() {
+			if !fake.Answers() {
 				t.Error("the server stopped answering, want it left running")
 			}
 		})
 	}
 
 	t.Run("another installation's server", func(t *testing.T) {
-		fake := newFakeLoadline(t, ours(tokenFor(2)))
+		fake := servertest.Start(t, servertest.Ours(servertest.Token(2)))
 
-		if got, err := ask(t, fake.client(token)); got != "not ours" || err != nil {
+		if got, err := ask(t, fake.Client(token)); got != "not ours" || err != nil {
 			t.Errorf("StopServer = %s, %v; want not ours", got, err)
 		}
-		if !fake.answers() {
+		if !fake.Answers() {
 			t.Error("the server stopped answering, want it left running")
 		}
 	})
 
-	for name, edit := range map[string]func(*fakeLoadline){
-		"an answer that names no process": func(f *fakeLoadline) { f.answer, f.lingers = `{"stopping":true}`, true },
-		"an answer that is no JSON":       func(f *fakeLoadline) { f.answer, f.lingers = `stopping`, true },
-		"a server error":                  func(f *fakeLoadline) { f.refuse = http.StatusInternalServerError },
+	for name, edit := range map[string]func(*servertest.Server){
+		"an answer that names no process": func(f *servertest.Server) { f.Answer, f.Lingers = `{"stopping":true}`, true },
+		"an answer that is no JSON":       func(f *servertest.Server) { f.Answer, f.Lingers = `stopping`, true },
+		"a server error":                  func(f *servertest.Server) { f.Refuse = http.StatusInternalServerError },
 	} {
 		t.Run(name, func(t *testing.T) {
-			fake := newFakeLoadline(t, ours(token), edit)
+			fake := servertest.Start(t, servertest.Ours(token), edit)
 
-			if got, err := ask(t, fake.client(token)); got != "failed" || err == nil {
+			if got, err := ask(t, fake.Client(token)); got != "failed" || err == nil {
 				t.Errorf("StopServer = %s, %v; want failed, with why", got, err)
 			}
 		})
@@ -111,11 +112,11 @@ func TestStopServer_Outcomes(t *testing.T) {
 	// The server stops answering well before its process exits, which is
 	// what frees its binary and the history: stopped means both.
 	t.Run("a server whose process lives on", func(t *testing.T) {
-		fake := newFakeLoadline(t, ours(token), func(f *fakeLoadline) { f.keepsProcess = true })
+		fake := servertest.Start(t, servertest.Ours(token), func(f *servertest.Server) { f.KeepsProcess = true })
 		clock := clocktest.New(t0)
 		done := make(chan string, 1)
 		go func() {
-			got, _ := stopServer(context.Background(), fake.client(token), serverctl.StopOptions{Wait: time.Minute, After: clock.AfterFunc})
+			got, _ := stopServer(context.Background(), fake.Client(token), serverctl.StopOptions{Wait: time.Minute, After: clock.AfterFunc})
 			done <- got
 		}()
 
@@ -131,8 +132,8 @@ func TestStopServer_Outcomes(t *testing.T) {
 		waitPollArmed(t, clock)
 		// The fake closes its listener on a goroutine of its own, which the
 		// clock does not wait for.
-		waitFor(t, "the fake to stop answering, with only its process left", func() bool { return !fake.answers() })
-		fake.process.End()
+		waitFor(t, "the fake to stop answering, with only its process left", func() bool { return !fake.Answers() })
+		fake.Process.End()
 		clock.Advance(serverctl.PollEvery)
 
 		if got := receiveWithin(t, done); got != "stopped" {
@@ -141,11 +142,11 @@ func TestStopServer_Outcomes(t *testing.T) {
 	})
 
 	t.Run("a server whose process outlives the wait", func(t *testing.T) {
-		fake := newFakeLoadline(t, ours(token), func(f *fakeLoadline) { f.keepsProcess = true })
+		fake := servertest.Start(t, servertest.Ours(token), func(f *servertest.Server) { f.KeepsProcess = true })
 		clock := clocktest.New(t0)
 		done := make(chan string, 1)
 		go func() {
-			got, _ := stopServer(context.Background(), fake.client(token), serverctl.StopOptions{Wait: time.Minute, After: clock.AfterFunc})
+			got, _ := stopServer(context.Background(), fake.Client(token), serverctl.StopOptions{Wait: time.Minute, After: clock.AfterFunc})
 			done <- got
 		}()
 
@@ -160,9 +161,9 @@ func TestStopServer_Outcomes(t *testing.T) {
 	// Windows may refuse to let the process be watched. Once the server is
 	// silent there is nothing more to wait for, and that is said as it is.
 	t.Run("a server whose process cannot be watched", func(t *testing.T) {
-		fake := newFakeLoadline(t, ours(token), func(f *fakeLoadline) { f.keepsProcess = true })
+		fake := servertest.Start(t, servertest.Ours(token), func(f *servertest.Server) { f.KeepsProcess = true })
 
-		if got, err := stopServer(t.Context(), fake.client(token), serverctl.StopOptions{Wait: hangBound, Watch: cannotWatch}); got != "unwatched" || err != nil {
+		if got, err := stopServer(t.Context(), fake.Client(token), serverctl.StopOptions{Wait: hangBound, Watch: cannotWatch}); got != "unwatched" || err != nil {
 			t.Errorf("StopServer = %s, %v; want unwatched", got, err)
 		}
 	})
@@ -174,9 +175,9 @@ func TestStopServer_Outcomes(t *testing.T) {
 	t.Run("a port that answers on though the server's process exited", func(t *testing.T) {
 		gone := exetest.Start(t)
 		gone.End()
-		fake := newFakeLoadline(t, ours(token), func(f *fakeLoadline) { f.process, f.lingers = gone, true })
+		fake := servertest.Start(t, servertest.Ours(token), func(f *servertest.Server) { f.Process, f.Lingers = gone, true })
 
-		if got, err := ask(t, fake.client(token)); got != "stopped" || err != nil {
+		if got, err := ask(t, fake.Client(token)); got != "stopped" || err != nil {
 			t.Errorf("StopServer = %s, %v; want stopped", got, err)
 		}
 	})
@@ -184,12 +185,12 @@ func TestStopServer_Outcomes(t *testing.T) {
 	// The next server has the port before the asked one is ever seen
 	// silent. It is not asked to stop in its turn.
 	t.Run("the next server has the port at once", func(t *testing.T) {
-		fake := newFakeLoadline(t, ours(token), func(f *fakeLoadline) { f.successor = "0.1.1-next" })
+		fake := servertest.Start(t, servertest.Ours(token), func(f *servertest.Server) { f.Successor = "0.1.1-next" })
 
-		if got, err := ask(t, fake.client(token)); got != "stopped" || err != nil {
+		if got, err := ask(t, fake.Client(token)); got != "stopped" || err != nil {
 			t.Errorf("StopServer = %s, %v; want stopped", got, err)
 		}
-		if n := fake.stopsAsked(); n != 1 {
+		if n := fake.StopsAsked(); n != 1 {
 			t.Errorf("%d stop requests reached the port, want the one: the next server was asked to stop too", n)
 		}
 	})
@@ -197,11 +198,11 @@ func TestStopServer_Outcomes(t *testing.T) {
 	// A process that cannot be watched is gone, as far as can be told, only
 	// once nothing answers.
 	t.Run("a server whose process cannot be watched answers past the wait", func(t *testing.T) {
-		fake := newFakeLoadline(t, ours(token), func(f *fakeLoadline) { f.lingers = true })
+		fake := servertest.Start(t, servertest.Ours(token), func(f *servertest.Server) { f.Lingers = true })
 		clock := clocktest.New(t0)
 		done := make(chan string, 1)
 		go func() {
-			got, _ := stopServer(context.Background(), fake.client(token), serverctl.StopOptions{Wait: time.Minute, After: clock.AfterFunc, Watch: cannotWatch})
+			got, _ := stopServer(context.Background(), fake.Client(token), serverctl.StopOptions{Wait: time.Minute, After: clock.AfterFunc, Watch: cannotWatch})
 			done <- got
 		}()
 
@@ -339,23 +340,23 @@ func TestStop_GivesUpOnARequestAfterFiveSeconds(t *testing.T) {
 }
 
 func TestAskToken_AsksWithoutStoppingTheServer(t *testing.T) {
-	token := tokenFor(1)
+	token := servertest.Token(1)
 	for name, tt := range map[string]struct {
-		edit func(*fakeLoadline)
+		edit func(*servertest.Server)
 		want serverctl.TokenAnswer
 	}{
-		"this installation's server":        {edit: ours(token), want: serverctl.TokenTaken},
-		"another installation's server":     {edit: ours(tokenFor(2)), want: serverctl.TokenRefused},
-		"a server that fails the request":   {edit: func(f *fakeLoadline) { f.diagnostics = http.StatusInternalServerError }},
-		"a server that forbids the request": {edit: func(f *fakeLoadline) { f.diagnostics = http.StatusForbidden }},
+		"this installation's server":        {edit: servertest.Ours(token), want: serverctl.TokenTaken},
+		"another installation's server":     {edit: servertest.Ours(servertest.Token(2)), want: serverctl.TokenRefused},
+		"a server that fails the request":   {edit: func(f *servertest.Server) { f.Diagnostics = http.StatusInternalServerError }},
+		"a server that forbids the request": {edit: func(f *servertest.Server) { f.Diagnostics = http.StatusForbidden }},
 	} {
 		t.Run(name, func(t *testing.T) {
-			fake := newFakeLoadline(t, tt.edit)
+			fake := servertest.Start(t, tt.edit)
 
-			if got := serverctl.AskToken(t.Context(), fake.client(token)); got != tt.want {
+			if got := serverctl.AskToken(t.Context(), fake.Client(token)); got != tt.want {
 				t.Errorf("AskToken = %v, want %v", got, tt.want)
 			}
-			if n := fake.stopsAsked(); n != 0 || !fake.answers() {
+			if n := fake.StopsAsked(); n != 0 || !fake.Answers() {
 				t.Errorf("the server was asked to stop %d times, or no longer answers; want it left alone", n)
 			}
 		})

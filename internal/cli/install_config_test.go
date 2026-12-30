@@ -19,6 +19,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 )
 
 // refusedLabel ends the error of a refusedConfig.
@@ -72,7 +73,7 @@ func TestInstall_RefusesAConfigTheNewServerCannotLoad(t *testing.T) {
 			noStarts(t)
 			path := filepath.Join(home, "config.json")
 			writeAllFiles(t, map[string]string{
-				path:                                   refusedConfig(old.port),
+				path:                                   refusedConfig(old.Port),
 				filepath.FromSlash(installedExe(home)): "the binary of 0.1.1",
 			})
 			before := contentsBelow(t, home, dir)
@@ -86,8 +87,8 @@ func TestInstall_RefusesAConfigTheNewServerCannotLoad(t *testing.T) {
 				t.Errorf("install changed the files %q to %q",
 					slices.Sorted(maps.Keys(before)), slices.Sorted(maps.Keys(after)))
 			}
-			if n := old.stopsAsked(); n != 0 || !old.answers() {
-				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.answers())
+			if n := old.StopsAsked(); n != 0 || !old.Answers() {
+				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.Answers())
 			}
 		})
 	}
@@ -116,7 +117,7 @@ func TestInstall_RefusesAConfigThatBreaksDuringThePrompt(t *testing.T) {
 	noStarts(t)
 	path := filepath.Join(home, "config.json")
 	want := contentsBelow(t, home, dir)
-	want[path] = refusedConfig(old.port)
+	want[path] = refusedConfig(old.Port)
 	var stdout, stderr bytes.Buffer
 
 	code := cli.Run(context.Background(), []string{"install", "--config-dir", dir}, console.IO{
@@ -131,8 +132,8 @@ func TestInstall_RefusesAConfigThatBreaksDuringThePrompt(t *testing.T) {
 	if after := contentsBelow(t, home, dir); !maps.Equal(after, want) {
 		t.Errorf("install changed the files %q to %q", slices.Sorted(maps.Keys(want)), slices.Sorted(maps.Keys(after)))
 	}
-	if n := old.stopsAsked(); n != 0 || !old.answers() {
-		t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.answers())
+	if n := old.StopsAsked(); n != 0 || !old.Answers() {
+		t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.Answers())
 	}
 }
 
@@ -160,15 +161,15 @@ func TestInstall_RefusesAPortThatChangesDuringThePrompt(t *testing.T) {
 			}, cli.SealedPlatform)
 
 			says := fmt.Sprintf("loadline: %s: the port changed from %d to %d after it was read; nothing was installed, so run the command again\n",
-				path, old.port, next)
+				path, old.Port, next)
 			if code != 1 || stderr.String() != says {
 				t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", code, stderr.String(), says)
 			}
 			if after := contentsBelow(t, home, dir); !maps.Equal(after, want) {
 				t.Errorf("install changed the files %q to %q", slices.Sorted(maps.Keys(want)), slices.Sorted(maps.Keys(after)))
 			}
-			if n := old.stopsAsked(); n != 0 || !old.answers() {
-				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.answers())
+			if n := old.StopsAsked(); n != 0 || !old.Answers() {
+				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.Answers())
 			}
 		})
 	}
@@ -231,7 +232,7 @@ func TestInstall_LeavesTheServerWhenThereIsNoHomeDirectory(t *testing.T) {
 		"and the server does not say whether it is ours": {home: noHomeDir, diagnostics: http.StatusInternalServerError},
 	} {
 		t.Run(name, func(t *testing.T) {
-			home, dir, old := handOverHome(t, func(f *fakeLoadline) { f.diagnostics = tt.diagnostics })
+			home, dir, old := handOverHome(t, func(f *servertest.Server) { f.Diagnostics = tt.diagnostics })
 			cli.SetElevated(t, tt.elevated)
 			holdHistoryUntilGone(t, home, old)
 			noStarts(t)
@@ -243,12 +244,12 @@ func TestInstall_LeavesTheServerWhenThereIsNoHomeDirectory(t *testing.T) {
 			got := run(t, "install", "--config-dir", dir, "--yes")
 
 			want := fmt.Sprintf("loadline: the server on port %d was left running, since a new one could not start: find the home directory: %v; "+
-				"once that is put right, run loadline stop --port %d and then loadline open\n", old.port, missing, old.port)
+				"once that is put right, run loadline stop --port %d and then loadline open\n", old.Port, missing, old.Port)
 			if got.code != 1 || got.stderr != want {
 				t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", got.code, got.stderr, want)
 			}
-			if n := old.stopsAsked(); n != 0 || !old.answers() {
-				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.answers())
+			if n := old.StopsAsked(); n != 0 || !old.Answers() {
+				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.Answers())
 			}
 			if data, err := os.ReadFile(filepath.FromSlash(installedExe(home))); err != nil || !bytes.Equal(data, testBinary(t)) {
 				t.Errorf("the binary is not in place (%v)", err)
@@ -266,7 +267,7 @@ func TestInstall_NotesAnotherInstallationsServerWithoutAHomeDirectory(t *testing
 		"with one not there": homeDirGone,
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, dir, other := handOverHome(t, ours(tokenFor(2)))
+			_, dir, other := handOverHome(t, servertest.Ours(servertest.Token(2)))
 			noStarts(t)
 			_ = missing(t)
 
@@ -277,11 +278,11 @@ func TestInstall_NotesAnotherInstallationsServerWithoutAHomeDirectory(t *testing
 			}
 			want := fmt.Sprintf("Note: the server on port %d did not take this installation's token: it belongs to another installation, and was left running.\n"+
 				"If it is yours, end its process, or else set another port in the config; then run loadline install again, "+
-				"and a running session starts the installed server.\n", other.port)
+				"and a running session starts the installed server.\n", other.Port)
 			if strings.Count(got.stdout, "Note: ") != 1 || !strings.Contains(got.stdout, want) {
 				t.Errorf("stdout does not hold %q alone of the notes:\n%s", want, got.stdout)
 			}
-			if !other.answers() {
+			if !other.Answers() {
 				t.Error("the other installation's server is gone")
 			}
 		})
@@ -307,7 +308,7 @@ func TestInstall_PortFlagWinsOverTheConfigInTheSettingsOnly(t *testing.T) {
 	home, dir, old := handOverHome(t)
 	holdHistoryUntilGone(t, home, old)
 	cli.SetServerSpawn(t, func(string, ...string) error {
-		fakeAt(t, old.port, func(f *fakeLoadline) { f.version = "0.2.0-test" })
+		fakeAt(t, old.Port, func(f *servertest.Server) { f.Version = "0.2.0-test" })
 		return nil
 	})
 
@@ -321,7 +322,7 @@ func TestInstall_PortFlagWinsOverTheConfigInTheSettingsOnly(t *testing.T) {
 	if endpoint := gjson.Get(readSettings(t, dir), "env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT").String(); endpoint != "http://127.0.0.1:"+port+"/v1/logs" {
 		t.Errorf("the settings send telemetry to %q, want the port of --port", endpoint)
 	}
-	if n := old.stopsAsked(); n != 1 {
+	if n := old.StopsAsked(); n != 1 {
 		t.Errorf("the server on the config's port was asked to stop %d times, want once", n)
 	}
 }

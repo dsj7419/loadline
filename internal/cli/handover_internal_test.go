@@ -6,18 +6,17 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/loopback"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -25,15 +24,19 @@ import (
 
 // When no connection to the configured port comes about, install tries the
 // port itself before it stops the old server, as it does for one that
-// refuses connections.
+// refuses connections. When it finds the port taken, it asks once more who has
+// it: a hook may have started a server there meanwhile, and then the old one
+// stays.
 func TestServerToStop_TriesAPortThatNoConnectionComesAboutTo(t *testing.T) {
 	const holderPort = 18291
 	for name, tt := range map[string]struct {
-		taken bool
-		found bool
+		taken, served bool
+		found         bool
+		says          string
 	}{
-		"the port is free": {found: true},
-		"a program has it": {taken: true},
+		"the port is free":       {found: true},
+		"a program has it":       {taken: true},
+		"a server has it by now": {served: true, says: "Note: another Loadline server, or an earlier version's demo, has the configured port "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			port, letGo := heldPort(t)
@@ -50,8 +53,13 @@ func TestServerToStop_TriesAPortThatNoConnectionComesAboutTo(t *testing.T) {
 				t.Fatalf("Record: %v", err)
 			}
 			client := serverclient.Client{BaseURL: wire.BaseURL(port), HTTP: connectsNever(t), HealthTimeout: time.Millisecond}
+			if tt.served {
+				server := servertest.Start(t)
+				port, client = server.Port, server.Client(nil)
+			}
+			var said strings.Builder
 
-			target, found, err := serverToStop(t.Context(), console.NewPrinter(io.Discard), handoverOptions{port: port, lockPath: lockPath},
+			target, found, err := serverToStop(t.Context(), console.NewPrinter(&said), handoverOptions{port: port, lockPath: lockPath},
 				client, serverclient.PortAnswer{IsUnclear: true})
 
 			if found != tt.found || (err != nil) != tt.taken {
@@ -59,6 +67,9 @@ func TestServerToStop_TriesAPortThatNoConnectionComesAboutTo(t *testing.T) {
 			}
 			if want := (stopTarget{port: holderPort, holderPID: os.Getpid()}); found && target != want {
 				t.Errorf("serverToStop() = %+v, want %+v", target, want)
+			}
+			if !strings.HasPrefix(said.String(), tt.says) || (tt.says == "") != (said.Len() == 0) {
+				t.Errorf("serverToStop() said %q, want %q", said.String(), tt.says)
 			}
 		})
 	}
@@ -105,28 +116,27 @@ func TestNoServerThereError_SaysWhyThePortTakesNoServer(t *testing.T) {
 // server to start.
 func TestHandOver_WaitsTenSecondsForTheOldServerAndThirteenForTheNewOne(t *testing.T) {
 	t.Run("the old server runs on", func(t *testing.T) {
-		old := newStoppable(t)
-		h := startHandOver(t, old)
+		h, old := startHandOver(t)
 
-		h.awaitWait(t, old.asked, 10*time.Second)
+		h.awaitWait(t, h.asked, 10*time.Second)
 		h.clock.Advance(10 * time.Second)
 
 		h.assertFailed(t, false, fmt.Sprintf("the server on port %d was asked to stop, but still answers after 10s; "+
-			"once it has stopped, run loadline open", old.port))
+			"once it has stopped, run loadline open", old.Port))
 	})
 
 	t.Run("the new server does not answer", func(t *testing.T) {
-		old := newStoppable(t)
-		h := startHandOver(t, old)
+		h, old := startHandOver(t)
 
-		h.awaitWait(t, old.asked, 10*time.Second)
-		old.end()
+		h.awaitWait(t, h.asked, 10*time.Second)
+		old.StopAnswering(t.Context())
+		old.End()
 		h.clock.Advance(50 * time.Millisecond)
 		h.awaitWait(t, h.spawned, 13*time.Second)
 		h.clock.Advance(13 * time.Second)
 
 		h.assertFailed(t, true, fmt.Sprintf("the old server stopped, but the new one did not start: "+
-			"the server started on port %d did not answer within 13s; run loadline open", old.port))
+			"the server started on port %d did not answer within 13s; run loadline open", old.Port))
 	})
 }
 
@@ -137,9 +147,10 @@ const handOverHangs = 30 * time.Second
 // handOverRun is a hand-over whose waits run on clock.
 type handOverRun struct {
 	clock *clocktest.Clock
-	// spawned gets a value when it starts the new server.
-	spawned chan struct{}
-	done    chan handOverResult
+	// asked gets a value when it asks the old server to stop, and spawned when
+	// it starts the new one.
+	asked, spawned chan struct{}
+	done           chan handOverResult
 }
 
 type handOverResult struct {
@@ -147,15 +158,20 @@ type handOverResult struct {
 	err        error
 }
 
-// startHandOver hands old over to a server that never answers.
-func startHandOver(t *testing.T, old *stoppable) *handOverRun {
+// startHandOver hands old, which takes the request to stop and answers on, over
+// to a server that never answers.
+func startHandOver(t *testing.T) (h *handOverRun, old *servertest.Server) {
 	t.Helper()
-	h := &handOverRun{
-		clock:   clocktest.New(time.Date(2026, time.December, 25, 12, 0, 0, 0, time.UTC)),
-		spawned: make(chan struct{}, 1), done: make(chan handOverResult, 1),
+	h = &handOverRun{
+		clock: clocktest.New(time.Date(2026, time.December, 25, 12, 0, 0, 0, time.UTC)),
+		asked: make(chan struct{}, 1), spawned: make(chan struct{}, 1), done: make(chan handOverResult, 1),
 	}
+	token := servertest.Token(1)
+	old = servertest.Start(t, servertest.Ours(token), func(s *servertest.Server) {
+		s.Lingers, s.OnStop = true, func() { h.asked <- struct{}{} }
+	})
 	o := handoverOptions{
-		port: old.port, exe: "loadline", lockPath: filepath.Join(t.TempDir(), "server.lock"), replaced: true, after: h.clock.AfterFunc,
+		port: old.Port, token: token, exe: "loadline", lockPath: filepath.Join(t.TempDir(), "server.lock"), replaced: true, after: h.clock.AfterFunc,
 		spawn: func(string, ...string) error {
 			h.spawned <- struct{}{}
 			return nil
@@ -165,7 +181,7 @@ func startHandOver(t *testing.T, old *stoppable) *handOverRun {
 		stoppedOld, err := handOver(t.Context(), console.NewPrinter(io.Discard), o)
 		h.done <- handOverResult{stoppedOld: stoppedOld, err: err}
 	}()
-	return h
+	return h, old
 }
 
 // awaitWait waits for begun, and then until the hand-over looks at a server
@@ -193,40 +209,4 @@ func (h *handOverRun) assertFailed(t *testing.T, stoppedOld bool, want string) {
 	case <-time.After(handOverHangs):
 		t.Fatal("the hand-over did not end")
 	}
-}
-
-// stoppable stands in for a server that takes a stop request and answers on.
-type stoppable struct {
-	port int
-	// asked gets a value when it is asked to stop.
-	asked   chan struct{}
-	server  *httptest.Server
-	process *exetest.Process
-}
-
-func newStoppable(t *testing.T) *stoppable {
-	t.Helper()
-	s := &stoppable{asked: make(chan struct{}, 1), process: exetest.Start(t)}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `{"app":"loadline","version":"0.1.1"}`)
-	})
-	mux.HandleFunc("POST /api/stop", func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"stopping":true,"pid":%d}`, s.process.PID())
-		s.asked <- struct{}{}
-	})
-	s.server = httptest.NewServer(mux)
-	t.Cleanup(s.server.Close)
-	address, ok := s.server.Listener.Addr().(*net.TCPAddr)
-	if !ok {
-		t.Fatalf("listening on %v, want a TCP address", s.server.Listener.Addr())
-	}
-	s.port = address.Port
-	return s
-}
-
-// end ends the server, its process last.
-func (s *stoppable) end() {
-	s.server.Close()
-	s.process.End()
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 )
 
 // The old server ran the binary install moved aside. Once its process is
@@ -31,7 +32,7 @@ func TestInstall_RemovesTheBinaryTheOldServerRanOnceItIsLetGo(t *testing.T) {
 		release()
 	})
 	cli.SetServerSpawn(t, func(string, ...string) error {
-		fakeAt(t, fake.port)
+		fakeAt(t, fake.Port)
 		return nil
 	})
 
@@ -66,7 +67,7 @@ func TestInstall_PausesBetweenTriesAtABinaryThatStaysHeld(t *testing.T) {
 	tries := 0
 	cli.AfterAsideRemoval(t, func() { tries++ })
 	cli.SetServerSpawn(t, func(string, ...string) error {
-		fakeAt(t, fake.port)
+		fakeAt(t, fake.Port)
 		return nil
 	})
 
@@ -95,7 +96,7 @@ func TestInstall_TriesOnceToRemoveAsideBinariesWhenNoServerStopped(t *testing.T)
 		},
 		"a server that cannot be asked": func(t *testing.T) (string, string) {
 			t.Helper()
-			home, dir, _ := handOverHome(t, earlier(http.StatusMethodNotAllowed))
+			home, dir, _ := handOverHome(t, servertest.Earlier(http.StatusMethodNotAllowed))
 			return home, dir
 		},
 	} {

@@ -1,16 +1,12 @@
 package serverctl_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"os"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,7 +16,6 @@ import (
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
-	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // The run is sealed, so that a test that loses its port or its server, as a
@@ -69,176 +64,6 @@ func (s *scripted) client() serverclient.Client {
 
 func answerOK(body string) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
-}
-
-// fakeLoadline stands in for a running Loadline server of any version, on a
-// loopback port of its own. It answers health with its version, and a stop
-// request with its token as it is told.
-type fakeLoadline struct {
-	t       *testing.T
-	version string
-	token   []byte
-	// process is the process a stop answer names. Nil means one started for
-	// the fake, which it ends once it has answered.
-	process *exetest.Process
-	// refuse, when set, is the status every stop request gets, whatever its
-	// token, as from a server that has no stop route.
-	refuse int
-	// answer, when set, is the body of the 200 a stop request with the token
-	// gets, in place of the one that names process.
-	answer string
-	// lingers, when set, keeps the fake answering, and its process running,
-	// once it has answered a stop request.
-	lingers bool
-	// keepsProcess, when set, stops the fake answering as it answers a stop
-	// request, but leaves its process running.
-	keepsProcess bool
-	// successor, when set, is the version of a server that has the port the
-	// moment the fake has answered a stop request, as one a status line
-	// starts may: the fake answers health as that server from then on, while
-	// its own process ends.
-	successor string
-	// diagnostics, when set, is the status every request for the server's
-	// diagnostics gets, whatever its token.
-	diagnostics int
-
-	port     int
-	listener net.Listener
-	server   *http.Server
-	stops    atomic.Int32
-	shutdown sync.Once
-}
-
-// newFakeLoadline starts a fake on a free port, as edit sets it up.
-func newFakeLoadline(t *testing.T, edit ...func(*fakeLoadline)) *fakeLoadline {
-	t.Helper()
-	f := &fakeLoadline{t: t, version: "0.1.1"}
-	for _, e := range edit {
-		e(f)
-	}
-	if f.process == nil {
-		f.process = exetest.Start(t)
-	}
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	f.port = portOf(t, listener.Addr())
-	f.serve(listener)
-	return f
-}
-
-func (f *fakeLoadline) serve(listener net.Listener) {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		version := f.version
-		if f.successor != "" && f.stopsAsked() > 0 {
-			version = f.successor
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"app": "loadline", "version": version})
-	})
-	mux.HandleFunc("GET /api/diag", func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case f.diagnostics != 0:
-			http.Error(w, `{"error":"refused"}`, f.diagnostics)
-		case !f.takes(r):
-			http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
-		default:
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(map[string]any{"app": "loadline", "version": f.version})
-		}
-	})
-	mux.HandleFunc("POST /api/stop", f.handleStop)
-	f.listener = listener
-	f.server = &http.Server{Handler: mux, ReadHeaderTimeout: hangBound}
-	go func() { _ = f.server.Serve(listener) }()
-	f.t.Cleanup(func() { f.stopAnswering(context.Background()) })
-}
-
-// takes reports whether r carries the fake's token.
-func (f *fakeLoadline) takes(r *http.Request) bool {
-	return len(f.token) > 0 && r.Header.Get("X-Loadline-Token") == string(f.token)
-}
-
-func (f *fakeLoadline) handleStop(w http.ResponseWriter, r *http.Request) {
-	f.stops.Add(1)
-	if f.refuse != 0 {
-		http.Error(w, `{"error":"refused"}`, f.refuse)
-		return
-	}
-	if !f.takes(r) {
-		http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
-		return
-	}
-	if f.keepsProcess {
-		// Before the answer is out, so that whoever has it finds the fake
-		// silent, however busy the computer is.
-		f.server.SetKeepAlivesEnabled(false)
-		_ = f.listener.Close()
-	}
-	w.Header().Set("Content-Type", "application/json")
-	answer := f.answer
-	if answer == "" {
-		answer = fmt.Sprintf(`{"stopping":true,"pid":%d}`, f.process.PID())
-	}
-	_, _ = fmt.Fprint(w, answer)
-	switch {
-	case f.lingers:
-	case f.successor != "":
-		go f.process.End()
-	default:
-		// Once the answer is out, as a real server shuts down: its listener
-		// first, the process last.
-		go func(ctx context.Context) {
-			f.stopAnswering(ctx)
-			if !f.keepsProcess {
-				f.process.End()
-			}
-		}(context.WithoutCancel(r.Context()))
-	}
-}
-
-// stopAnswering closes the fake's listener, waiting for the requests it is
-// answering.
-func (f *fakeLoadline) stopAnswering(ctx context.Context) {
-	f.shutdown.Do(func() {
-		ctx, cancel := context.WithTimeout(ctx, hangBound)
-		defer cancel()
-		_ = f.server.Shutdown(ctx)
-	})
-}
-
-// stopsAsked returns how many stop requests reached the fake.
-func (f *fakeLoadline) stopsAsked() int { return int(f.stops.Load()) }
-
-// client gives the fake far longer to answer than it takes: these tests are not
-// about that bound.
-func (f *fakeLoadline) client(token []byte) serverclient.Client {
-	return serverclient.Client{BaseURL: wire.BaseURL(f.port), Token: token, HealthTimeout: hangBound}
-}
-
-// answers reports whether the fake answers health.
-func (f *fakeLoadline) answers() bool { return f.client(nil).Healthy(f.t.Context()) }
-
-// ours makes a fake that takes token, the installation's own.
-func ours(token []byte) func(*fakeLoadline) { return func(f *fakeLoadline) { f.token = token } }
-
-// earlier makes a fake of 0.1.0, which predates the stop route.
-func earlier(status int) func(*fakeLoadline) {
-	return func(f *fakeLoadline) { f.version, f.refuse = "0.1.0", status }
-}
-
-// tokenFor is a token of the form the server takes.
-func tokenFor(b byte) []byte { return []byte(strings.Repeat(fmt.Sprintf("%02x", b), 32)) }
-
-func portOf(t *testing.T, addr net.Addr) int {
-	t.Helper()
-	tcp, ok := addr.(*net.TCPAddr)
-	if !ok {
-		t.Fatalf("listening on %v, want a TCP address", addr)
-	}
-	return tcp.Port
 }
 
 // waitFor waits until cond holds, and fails the test if it does not within

@@ -80,11 +80,6 @@ var parts = map[string]func() (exitCode int){}
 
 var t0 = time.Date(2026, time.November, 21, 18, 0, 0, 0, time.UTC)
 
-// probeWindow replaces the client's 150 ms bound on its check that a server
-// answers, in tests that need the check to find a running server but are
-// not about that bound.
-const probeWindow = 30 * time.Second
-
 // spawner records the processes the command under test starts.
 type spawner struct {
 	mu    sync.Mutex

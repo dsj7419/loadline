@@ -9,6 +9,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 )
 
 func TestStatusAndOpen_MakeNoTokenForAnotherInstallationsServer(t *testing.T) {
@@ -30,12 +31,12 @@ func TestStatusAndOpen_MakeNoTokenForAnotherInstallationsServer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := stopHome(t)
-			fake := newFakeLoadline(t, ours(tokenFor(2)))
-			writeConfigPort(t, home, fake.port)
+			fake := servertest.Start(t, servertest.Ours(servertest.Token(2)))
+			writeConfigPort(t, home, fake.Port)
 
 			code, stderr := run(t, home)
 
-			want := fmt.Sprintf("loadline: the server on port %d did not take this installation's token: it belongs to another installation\n", fake.port)
+			want := fmt.Sprintf("loadline: the server on port %d did not take this installation's token: it belongs to another installation\n", fake.Port)
 			if code != 1 || stderr != want {
 				t.Errorf("exit code %d, stderr %q; want 1, %q", code, stderr, want)
 			}

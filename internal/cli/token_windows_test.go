@@ -15,7 +15,7 @@ import (
 // is refused.
 func TestTokenRotate_NamesASettingsFileOnceWhenItsEditIsRefused(t *testing.T) {
 	home, _, fake := rotateHome(t)
-	recordStartsThatServe(t, home, fake.port)
+	recordStartsThatServe(t, home, fake.Port)
 	top := pathtest.RealTempDir(t)
 	link, target := filepath.Join(top, "link"), filepath.Join(top, "acct.")
 	exact := `\\?\` + target
