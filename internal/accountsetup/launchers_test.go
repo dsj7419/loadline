@@ -6,13 +6,13 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fspath"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // launcherFile is what the file name in testdata/launchers holds.
@@ -548,9 +548,7 @@ func TestPlan_WritesNoLauncherBesideAConflict(t *testing.T) {
 
 // To Windows a file has its name in any letter case.
 func TestPlan_KnowsALauncherInAnotherLetterCase(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("CLAUDE-B.CMD is another file here")
-	}
+	skiptest.OnlyOn(t, "windows", "no other system gets a claude-b.cmd")
 	l := newHome(t)
 	setUp(t, l)
 	launchers := goldenLaunchers(t, l)

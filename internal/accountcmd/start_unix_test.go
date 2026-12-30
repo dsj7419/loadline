@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -34,9 +33,7 @@ var folderLinks = map[string]func(t *testing.T, f *startFixture, target string) 
 var otherNames = map[string]func(t *testing.T, folder string) string{
 	"another letter case": func(t *testing.T, folder string) string {
 		t.Helper()
-		if runtime.GOOS != "darwin" {
-			t.Skip("only on macOS do a folder's paths differ in case alone")
-		}
+		skiptest.OnlyOn(t, "darwin", "elsewhere two letter cases are two folders")
 		path := filepath.Join(filepath.Dir(folder), strings.ToUpper(filepath.Base(folder)))
 		if _, err := os.Stat(path); err != nil {
 			skiptest.OutsideCI(t, "the file system tells letter case apart: %v", err)
@@ -184,9 +181,7 @@ func TestStart_InAMovedFolder(t *testing.T) {
 // Nothing says then that the path leads elsewhere. Only Linux is sure to name
 // such a folder at all.
 func TestStart_InAFolderThatCannotBeLookedAt(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("the system may not name a folder that the user may not look at")
-	}
+	skiptest.OnlyOn(t, "linux", "another system may not name a folder that the user may not look at")
 	if os.Geteuid() == 0 {
 		skiptest.OutsideCI(t, "root can look at every file")
 	}
@@ -200,9 +195,7 @@ func TestStart_InAFolderThatCannotBeLookedAt(t *testing.T) {
 // The file system of macOS finds a folder in any letter case, and patterns
 // name it as it is.
 func TestStart_MatchesAFolderTypedInAnotherCase(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("only on macOS do a folder's paths differ in case alone")
-	}
+	skiptest.OnlyOn(t, "darwin", "elsewhere two letter cases are two folders")
 	f := newStartFixture(t)
 	typed := filepath.Join(filepath.Dir(f.work), strings.ToUpper(filepath.Base(f.work)))
 	if _, err := os.Stat(typed); err != nil {

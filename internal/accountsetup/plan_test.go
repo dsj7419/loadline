@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fspath"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 func TestPlan_NewAccount(t *testing.T) {
@@ -1098,9 +1098,7 @@ func TestOSFS_DoesNotFollowToAVolumeWithoutADriveLetter(t *testing.T) {
 
 // Windows ignores the case of a path, and its programs write it as they like.
 func TestPlan_AcceptsALinkWrittenInAnotherCase(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("paths have one case here")
-	}
+	skiptest.OnlyOn(t, "windows", "elsewhere Loadline takes two letter cases for two folders")
 	l := newHome(t)
 	setUp(t, l)
 	account := filepath.Join(l.Folder, "skills")

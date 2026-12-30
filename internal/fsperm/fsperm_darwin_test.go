@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // macOS keeps an access control list beside a folder's mode, and a denial in
@@ -18,7 +19,7 @@ import (
 // was, and doctor's answer beforehand agrees.
 func TestRegainList_LeavesAFolderAnAccessControlListKeepsTheOwnerOutOf(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root may list any folder, whatever its access control list")
+		skiptest.OutsideCI(t, "root may list any folder, whatever its access control list")
 	}
 	account, err := user.Current()
 	if err != nil {

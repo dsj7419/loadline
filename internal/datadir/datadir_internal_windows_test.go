@@ -16,6 +16,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // whileGoing runs look on one of Loadline's files that is being deleted, as a
@@ -229,7 +230,7 @@ func TestOwnerProblem_OffersTheFolderWhereItReallyIs(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.given == target {
-				t.Skipf("the volume of %s makes no 8.3 short names (fsutil 8dot3name query shows it)", top)
+				skiptest.OutsideCI(t, "the volume of %s makes no 8.3 short names (fsutil 8dot3name query shows it)", top)
 			}
 			dir := homeAt(t, filepath.Join(tt.given, tt.name))
 			token := filepath.Join(dir, "token")

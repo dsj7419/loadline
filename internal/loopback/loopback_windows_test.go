@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // soExclusiveAddrUse is Winsock's SO_EXCLUSIVEADDRUSE, the complement of
@@ -20,7 +22,7 @@ const soExclusiveAddrUse = ^windows.SO_REUSEADDR
 // CI=true).
 func TestListen_APortHeldExclusivelyIsDenied(t *testing.T) {
 	if os.Getenv("CI") != "true" {
-		t.Skip("binds a wildcard address, which can raise an interactive Windows Defender Firewall prompt on a developer machine; runs in CI")
+		skiptest.OutsideCI(t, "binds a wildcard address, which can raise an interactive Windows Defender Firewall prompt on a developer machine")
 	}
 	socket, err := windows.WSASocket(windows.AF_INET, windows.SOCK_STREAM, windows.IPPROTO_TCP, nil, 0,
 		windows.WSA_FLAG_OVERLAPPED|windows.WSA_FLAG_NO_HANDLE_INHERIT)

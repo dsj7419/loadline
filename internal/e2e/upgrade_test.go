@@ -20,6 +20,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/sessionenv"
+	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -60,9 +61,7 @@ var oneShot = &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAli
 // loses no hook. Real binaries, built for the test, run in a sandbox that
 // keeps them from the machine's own Loadline and Claude Code.
 func TestUpgrade_InstallHandsARunningServerOverToTheNewBinary(t *testing.T) {
-	if testing.Short() {
-		t.Skip("builds three binaries and runs them")
-	}
+	skiptest.NotInShortRun(t, "it builds three binaries and runs them")
 	s := newSandbox(t)
 	oldExe := filepath.Join(s.tree, "build", "old", "loadline"+exeSuffix())
 	newExe := filepath.Join(s.tree, "build", "new", "loadline"+exeSuffix())

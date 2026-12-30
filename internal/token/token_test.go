@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/token"
 )
 
@@ -84,9 +84,7 @@ func TestEnsureToken_CreatesParentDirectory(t *testing.T) {
 }
 
 func TestEnsureToken_FileModeUserOnly(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows file mode bits do not express user-only access")
-	}
+	skiptest.NotOn(t, "windows", "file mode bits do not express user-only access there")
 	path := filepath.Join(t.TempDir(), "state", "token")
 
 	ensureToken(t, path)

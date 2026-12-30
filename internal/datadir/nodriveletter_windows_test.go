@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/fspath"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 func TestSecure_RefusesADataDirectoryOnAVolumeWithoutADriveLetter(t *testing.T) {
@@ -44,15 +45,12 @@ func TestSecure_RefusesADataDirectoryOnAVolumeWithoutADriveLetter(t *testing.T) 
 // rather than letting it pass untested.
 func noDriveLetterDir(t *testing.T) string {
 	t.Helper()
-	root := os.Getenv("LOADLINE_TEST_NOLETTER_DIR")
-	if root == "" {
-		t.Skip(`LOADLINE_TEST_NOLETTER_DIR is unset; set it to a folder reached as \\?\Volume{…}\ on a volume without a drive letter to run this test`)
-	}
+	root := skiptest.OnlyWith(t, "LOADLINE_TEST_NOLETTER_DIR", `set it to a folder reached as \\?\Volume{…}\ on a volume without a drive letter`)
 	volume := filepath.VolumeName(root)
 	if !strings.HasPrefix(volume, `\\?\Volume{`) || !strings.HasSuffix(volume, "}") {
 		t.Fatalf(`LOADLINE_TEST_NOLETTER_DIR (%s) is not reached by a volume's GUID name, as \\?\Volume{…}\`, root)
 	}
-	info, err := os.Stat(root) //nolint:gosec // G703: root is the folder whoever runs the tests sets aside for them
+	info, err := os.Stat(root)
 	switch {
 	case err != nil:
 		t.Fatalf("LOADLINE_TEST_NOLETTER_DIR (%s) names no folder: %v", root, err)
@@ -67,7 +65,7 @@ func noDriveLetterDir(t *testing.T) string {
 		t.Fatalf("make a folder in LOADLINE_TEST_NOLETTER_DIR (%s): %v", root, err)
 	}
 	t.Cleanup(func() {
-		if err := os.RemoveAll(dir); err != nil { //nolint:gosec // G703: dir is the folder made above for this test alone
+		if err := os.RemoveAll(dir); err != nil {
 			t.Errorf("remove %s: %v", dir, err)
 		}
 	})

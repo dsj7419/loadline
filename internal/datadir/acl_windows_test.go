@@ -19,6 +19,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/spool"
 )
 
@@ -91,7 +92,7 @@ func asMemberOfUsers(t *testing.T, f func()) {
 		return windows.SetTokenInformation(token, windows.TokenPrimaryGroup, (*byte)(unsafe.Pointer(&group)), uint32(unsafe.Sizeof(group)))
 	}
 	if err := set(users); err != nil {
-		t.Skipf("cannot make BUILTIN\\Users the primary group here: %v", err)
+		skiptest.OutsideCI(t, "cannot make BUILTIN\\Users the primary group here: %v", err)
 	}
 	defer func() {
 		if err := set(previous.PrimaryGroup); err != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // soExclusiveAddrUse is Winsock's SO_EXCLUSIVEADDRUSE, the complement of
@@ -34,7 +35,7 @@ const soExclusiveAddrUse = ^windows.SO_REUSEADDR
 func listenExclusively(t *testing.T) int {
 	t.Helper()
 	if os.Getenv("CI") != "true" {
-		t.Skip("binds a wildcard address, which raises an interactive Windows Defender Firewall prompt on a developer machine; runs in CI")
+		skiptest.OutsideCI(t, "binds a wildcard address, which raises an interactive Windows Defender Firewall prompt on a developer machine")
 	}
 	lc := net.ListenConfig{Control: func(_, _ string, c syscall.RawConn) error {
 		var setErr error

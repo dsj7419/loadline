@@ -318,7 +318,7 @@ func folderOfMode(t *testing.T, mode fs.FileMode) string {
 // not search keeps them out as much as one they may not read.
 func TestListable_TakesReadingAndSearching(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root may list any folder, whatever its mode")
+		skiptest.OutsideCI(t, "root may list any folder, whatever its mode")
 	}
 	for mode, want := range map[fs.FileMode]bool{0o700: true, 0o500: true, 0o400: false, 0o600: false, 0o300: false, 0o000: false} {
 		dir := folderOfMode(t, mode)
@@ -337,7 +337,7 @@ func TestListable_TakesReadingAndSearching(t *testing.T) {
 // anything. One its owner may list already is left as it is.
 func TestRegainList_GivesTheOwnerBackAFolderOfTheirs(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root may list any folder, whatever its mode")
+		skiptest.OutsideCI(t, "root may list any folder, whatever its mode")
 	}
 	for _, tt := range []struct {
 		mode, want fs.FileMode
@@ -375,7 +375,7 @@ func TestRegainList_GivesTheOwnerBackAFolderOfTheirs(t *testing.T) {
 // access control list that macOS keeps beside it, and RegainList cannot.
 func TestListableOnceRegained_TellsWhetherTheModeIsWhatKeepsTheOwnerOut(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root may list any folder, whatever its mode")
+		skiptest.OutsideCI(t, "root may list any folder, whatever its mode")
 	}
 	for _, mode := range []fs.FileMode{0o000, 0o400, 0o700} {
 		dir := folderOfMode(t, mode)

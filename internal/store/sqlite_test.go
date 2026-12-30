@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
@@ -1104,9 +1104,7 @@ func TestOpen_RefusesAFileThatIsNotADatabase(t *testing.T) {
 }
 
 func TestOpen_KeepsTheDatabasePrivate(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("file modes do not govern access on Windows")
-	}
+	skiptest.NotOn(t, "windows", "file modes do not govern access there")
 	dir := filepath.Join(t.TempDir(), "data")
 	path := filepath.Join(dir, "loadline.db")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -1134,9 +1132,7 @@ func TestOpen_KeepsTheDatabasePrivate(t *testing.T) {
 }
 
 func TestOpen_CreatesAPrivateDirectory(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("file modes do not govern access on Windows")
-	}
+	skiptest.NotOn(t, "windows", "file modes do not govern access there")
 	dir := filepath.Join(t.TempDir(), "data")
 	reopen(t, filepath.Join(dir, "loadline.db"))
 
@@ -1150,9 +1146,7 @@ func TestOpen_CreatesAPrivateDirectory(t *testing.T) {
 }
 
 func TestOpen_RefusesAPathTheDriverWouldMisread(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("a Windows path cannot hold a '?'")
-	}
+	skiptest.NotOn(t, "windows", "a path there cannot hold a '?'")
 	path := filepath.Join(t.TempDir(), "odd?_pragma=journal_mode(OFF)", "loadline.db")
 	if s, err := store.Open(t.Context(), path); err == nil {
 		_ = s.Close()

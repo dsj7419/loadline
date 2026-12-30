@@ -11,12 +11,8 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
-
-// foreignDirVariable names a folder that another account owns, as
-// sudo install -d -o nobody makes one, and so opts in to the test here. The
-// folder holds a config.json that names a free port.
-const foreignDirVariable = "LOADLINE_IT_FOREIGN_DIR"
 
 // Whoever owns a folder can always change its mode, so a data directory that
 // another account owns is never the user's alone. Install, the server and
@@ -31,32 +27,29 @@ func TestIntegration_InstallServeAndDoctorRefuseAForeignDataDirectory(t *testing
 	assertRefusedByAll(t, dir+" belongs to "+owner+", who can give themselves the right to delete or rename it")
 }
 
-// foreignDir returns the folder foreignDirVariable names and the account that
-// owns it, by its user name, or by its user ID when no account here has that
-// ID, or skips the test when the variable is not set.
+// foreignDir returns the folder LOADLINE_IT_FOREIGN_DIR names, which another
+// account owns, as sudo install -d -o nobody makes one, and which holds a
+// config.json that names a free port. It returns the account too, by its user
+// name, or by its user ID when no account here has that ID.
 func foreignDir(t *testing.T) (dir, owner string) {
 	t.Helper()
-	named := os.Getenv(foreignDirVariable)
-	if named == "" {
-		t.Skipf("%s is unset; set it to a folder another account owns, holding a config.json that names a free port, "+
-			"to run this test (see CONTRIBUTING.md)", foreignDirVariable)
-	}
+	named := skiptest.OnlyWith(t, "LOADLINE_IT_FOREIGN_DIR", "set it to a folder another account owns, as CONTRIBUTING.md shows")
 	if !filepath.IsAbs(named) {
-		t.Fatalf("%s (%s) is not an absolute path, which LOADLINE_HOME must be", foreignDirVariable, named)
+		t.Fatalf("LOADLINE_IT_FOREIGN_DIR (%s) is not an absolute path, which LOADLINE_HOME must be", named)
 	}
-	info, err := os.Lstat(named) //nolint:gosec // G703: named is the folder whoever runs the tests sets aside for them
+	info, err := os.Lstat(named)
 	if err != nil {
-		t.Fatalf("%s (%s) names no folder: %v", foreignDirVariable, named, err)
+		t.Fatalf("LOADLINE_IT_FOREIGN_DIR (%s) names no folder: %v", named, err)
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !info.IsDir() || !ok {
-		t.Fatalf("%s (%s) names no folder whose owner can be read", foreignDirVariable, named)
+		t.Fatalf("LOADLINE_IT_FOREIGN_DIR (%s) names no folder whose owner can be read", named)
 	}
 	switch {
 	case stat.Uid == 0:
-		t.Fatalf("%s (%s) names a folder of root, whom Loadline trusts, not of another account", foreignDirVariable, named)
+		t.Fatalf("LOADLINE_IT_FOREIGN_DIR (%s) names a folder of root, whom Loadline trusts, not of another account", named)
 	case int64(stat.Uid) == int64(os.Getuid()):
-		t.Fatalf("%s (%s) names a folder of yours, not of another account", foreignDirVariable, named)
+		t.Fatalf("LOADLINE_IT_FOREIGN_DIR (%s) names a folder of yours, not of another account", named)
 	}
 	assertOffTheDefaultPort(t, filepath.Join(named, "config.json"))
 	id := strconv.FormatUint(uint64(stat.Uid), 10)
@@ -76,15 +69,14 @@ func foreignDir(t *testing.T) (dir, owner string) {
 func assertOffTheDefaultPort(t *testing.T, path string) {
 	t.Helper()
 	// Load takes a missing config for the defaults, so it is looked for first.
-	if _, err := os.Stat(path); err != nil { //nolint:gosec // G703: path is in the folder whoever runs the tests sets aside for them
-		t.Fatalf("%s names a folder without a config (%v); write one there that names a free port, as CONTRIBUTING.md shows",
-			foreignDirVariable, err)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("LOADLINE_IT_FOREIGN_DIR names a folder without a config (%v); write one there that names a free port, as CONTRIBUTING.md shows", err)
 	}
 	cfg, err := config.Load(path, "")
 	if err != nil {
-		t.Fatalf("%s names a folder whose config cannot be read: %v", foreignDirVariable, err)
+		t.Fatalf("LOADLINE_IT_FOREIGN_DIR names a folder whose config cannot be read: %v", err)
 	}
 	if err := config.ValidatePort(cfg.Port); err != nil {
-		t.Fatalf("%s names no free port of its own (%v); name one there, as CONTRIBUTING.md shows", foreignDirVariable, err)
+		t.Fatalf("LOADLINE_IT_FOREIGN_DIR names no free port of its own (%v); name one there, as CONTRIBUTING.md shows", err)
 	}
 }

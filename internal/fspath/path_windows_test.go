@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // A settings file below a home folder linked into a dotfiles repository by a
@@ -82,7 +83,7 @@ func TestInspect_TellsWhatAPathIsEvenOneThatKeepsTheUserOut(t *testing.T) {
 	}
 	elsewhere := filepath.Join(root, "elsewhere")
 	if err := os.Link(file, elsewhere); err != nil {
-		t.Skipf("cannot make a hard link here: %v", err)
+		skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 	}
 	if got, err := fspath.Inspect(elsewhere); err != nil || got.ID != created.ID {
 		t.Errorf("Inspect of the file's second name = %+v, %v; want the file %+v", got, err, created)

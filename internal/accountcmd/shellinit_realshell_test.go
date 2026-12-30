@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,7 +60,7 @@ func inEachShell(t *testing.T, test func(s *shellFixture)) {
 		t.Run(shell.name, func(t *testing.T) {
 			exe, err := findShell(shell.name)
 			if err != nil {
-				missingShell(t, shell.name, err)
+				missingShell(t, shell, err)
 			}
 			f := newStartFixture(t)
 			f.sealShells()
@@ -77,15 +76,15 @@ func inEachShell(t *testing.T, test func(s *shellFixture)) {
 }
 
 // missingShell ends the test in a shell that is not here.
-func missingShell(t *testing.T, name string, err error) {
+func missingShell(t *testing.T, shell realShell, err error) {
 	t.Helper()
-	if slices.Contains(strings.Split(os.Getenv(requiredShellsVar), ","), name) {
-		t.Fatalf("%s requires %s: %v", requiredShellsVar, name, err)
+	if slices.Contains(strings.Split(os.Getenv(requiredShellsVar), ","), shell.name) {
+		t.Fatalf("%s requires %s: %v", requiredShellsVar, shell.name, err)
 	}
-	if name == "zsh" && runtime.GOOS != "darwin" {
-		t.Skipf("only macOS comes with zsh: %v", err)
+	if shell.name == "zsh" {
+		skiptest.OnlyOn(t, "darwin", "no other system comes with zsh")
 	}
-	skiptest.OutsideCI(t, "there is no %s: %v", name, err)
+	skiptest.OutsideCI(t, "there is no %s: %v", shell.name, err)
 }
 
 // sealShells gives the shells folders of the fixture's own for all that they

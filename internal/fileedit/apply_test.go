@@ -20,6 +20,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 var applyTime = time.Date(2026, 11, 21, 9, 30, 5, 0, time.UTC)
@@ -288,7 +289,7 @@ func TestApply_WritesAHardLinkedFileAtItsOwnName(t *testing.T) {
 	original := []byte(`{"model": "opus"}`)
 	filetest.Write(t, filepath.Join(elsewhere, "settings.json"), original)
 	if err := os.Link(filepath.Join(elsewhere, "settings.json"), path); err != nil {
-		t.Skipf("cannot create hard links here: %v", err)
+		skiptest.OutsideCI(t, "cannot create hard links here: %v", err)
 	}
 
 	if _, err := fileedit.Apply(t.Context(), path, original, []byte(`{}`), applyTime); err != nil {

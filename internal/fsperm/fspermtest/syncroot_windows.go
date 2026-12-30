@@ -5,6 +5,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // The Cloud Files API, through which a cloud service, such as OneDrive,
@@ -56,14 +58,14 @@ const (
 // folder it keeps in sync, and unregisters it when the test ends. No service
 // runs: Windows answers for the folder all the same.
 //
-// It skips the test, naming why, where Windows has no Cloud Files API or
+// It skips the test, except in CI, where Windows has no Cloud Files API or
 // refuses to register dir, as it does on a file system other than NTFS and
 // inside another sync root.
 func RegisterSyncRoot(tb testing.TB, dir, provider string) {
 	tb.Helper()
 	for _, proc := range []*windows.LazyProc{procCfRegisterSyncRoot, procCfUnregisterSyncRoot} {
 		if err := proc.Find(); err != nil {
-			tb.Skipf("register %s as a sync root: %v", dir, err)
+			skiptest.OutsideCI(tb, "register %s as a sync root: %v", dir, err)
 		}
 	}
 	root := utf16(tb, dir)
@@ -98,7 +100,7 @@ func RegisterSyncRoot(tb testing.TB, dir, provider string) {
 		}
 	})
 	if !registered {
-		tb.Skipf("register %s as a sync root: HRESULT 0x%08X", dir, hresult(hr))
+		skiptest.OutsideCI(tb, "register %s as a sync root: HRESULT 0x%08X", dir, hresult(hr))
 	}
 	tb.Logf("registered %s as a sync root of %q", dir, provider)
 }

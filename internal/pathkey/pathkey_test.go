@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 func TestKey(t *testing.T) {
@@ -46,9 +48,7 @@ func TestKey_FoldsLetterCaseOnlyOnWindows(t *testing.T) {
 }
 
 func TestKey_WindowsVolumes(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("drives and shares are part of Windows paths only")
-	}
+	skiptest.OnlyOn(t, "windows", "no other path has drives and shares")
 	for path, want := range map[string]string{
 		`C:\Users\X\.claude-b\`: `c:\users\x\.claude-b`,
 		`c:/users/x/.claude-b`:  `c:\users\x\.claude-b`,

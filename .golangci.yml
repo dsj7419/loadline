@@ -15,6 +15,7 @@ linters:
     - durationcheck
     - exhaustive
     - unconvert
+    - forbidigo
     # Security and network hygiene
     - gosec
     - bodyclose
@@ -31,6 +32,11 @@ linters:
   settings:
     exhaustive:
       default-signifies-exhaustive: true
+    forbidigo:
+      forbid:
+        # A skipped test reads as a pass, so a skip has to say its reason.
+        - pattern: \.(Skip|Skipf|SkipNow)$
+          msg: skip a test with the function of internal/skiptest for the reason
     misspell:
       locale: US
     nolintlint:
@@ -46,6 +52,9 @@ linters:
         linters:
           - gosec
         text: "^G(301|302|304|306):"
+      - path: ^internal/skiptest/skiptest\.go$
+        linters:
+          - forbidigo
 
 formatters:
   enable:

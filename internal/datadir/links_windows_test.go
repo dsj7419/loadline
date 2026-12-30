@@ -19,6 +19,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/token"
 )
 
@@ -358,7 +359,7 @@ func TestSecure_LeavesAFileOutsideTheDataDirectoryAsItIs(t *testing.T) {
 			spool := filepath.Join(home, "spool")
 			event := filepath.Join(spool, "1-0000000b.json")
 			if err := os.Link(doc, event); err != nil {
-				t.Skipf("cannot make a hard link here: %v", err)
+				skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 			}
 			if locked {
 				// Stored as it is: SetNamedSecurityInfo would pass the new
@@ -402,7 +403,7 @@ func TestSecure_LeavesAFileOutsideAsItIsWhenTheDataDirectoryIsNotPrivateYet(t *t
 	}
 	event := filepath.Join(spool, "1-0000000b.json")
 	if err := os.Link(doc, event); err != nil {
-		t.Skipf("cannot make a hard link here: %v", err)
+		skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 	}
 	// Stored as it is, so that nothing reaches the event yet: as though the
 	// spool had only inherited SYSTEM's entry.
@@ -444,7 +445,7 @@ func TestSecure_RefusesANameElsewhereHiddenBesideALeftoverTemporaryName(t *testi
 	event, leftover := filepath.Join(spool, "1-0000000b.json"), filepath.Join(spool, ".put-1234.tmp")
 	for _, name := range []string{event, leftover} {
 		if err := os.Link(doc, name); err != nil {
-			t.Skipf("cannot make a hard link here: %v", err)
+			skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 		}
 	}
 	fspermtest.SetAccessListAsIs(t, spool, "D:P(A;OICI;FA;;;SY)")
@@ -489,7 +490,7 @@ func TestSecure_RepairsWhatItHasJudgedEvenWhenItRefuses(t *testing.T) {
 	// The token's name comes after the spool's, so the binary, which the walk
 	// comes to before the spool, stands for Loadline's files here.
 	if err := os.Link(doc, filepath.Join(spool, "1-0000000b.json")); err != nil {
-		t.Skipf("cannot make a hard link here: %v", err)
+		skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 	}
 	fspermtest.SetAccessListAsIs(t, spool, "D:P(A;OICI;FA;;;SY)")
 	t.Cleanup(func() { _ = fsperm.ClearExplicit(spool) })

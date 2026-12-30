@@ -11,6 +11,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fileedit"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // put writes content to the file name in home, and returns its path.
@@ -191,7 +192,7 @@ func TestMake_RefusesAConfigFilesBackupWithAnotherName(t *testing.T) {
 				}
 			}
 			if err := os.Link(shared, filepath.Join(home, tt.planted)); err != nil {
-				t.Skipf("cannot make a hard link here: %v", err)
+				skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 			}
 			before := contents(t, home)
 

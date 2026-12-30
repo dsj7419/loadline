@@ -17,11 +17,13 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // shortAlias makes a folder with a long name in parent and returns the
 // same folder by its 8.3 short name, joined to parent as given, and by its
-// long one. It skips the test on a volume that makes no short names.
+// long one. It skips the test, except in CI, on a volume that makes no short
+// names.
 func shortAlias(t *testing.T, parent string) (alias, long string) {
 	t.Helper()
 	long = filepath.Join(parent, "a folder with a long name")
@@ -39,7 +41,7 @@ func shortAlias(t *testing.T, parent string) (alias, long string) {
 	}
 	alias = filepath.Join(parent, filepath.Base(windows.UTF16ToString(buf[:n])))
 	if alias == long {
-		t.Skipf("the volume of %s makes no 8.3 short names (fsutil 8dot3name query shows it)", parent)
+		skiptest.OutsideCI(t, "the volume of %s makes no 8.3 short names (fsutil 8dot3name query shows it)", parent)
 	}
 	return alias, long
 }

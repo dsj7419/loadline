@@ -14,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/projectmap"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // project returns one entry of the config's projects.
@@ -195,9 +196,7 @@ func TestLoad_ProjectsRefused(t *testing.T) {
 
 // Whoever writes a path as its error says has one that is taken.
 func TestLoad_AdviceOnAPathIsTaken(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("only an error about a Windows path says how to write it")
-	}
+	skiptest.OnlyOn(t, "windows", "no other path's error says how to write it")
 	advised := 0
 	for _, prefix := range []string{
 		`\\?\`, `\\.\`, `\??\`, `//?/`, `//./`, `/??/`, `\\?\UNC\`, `//./unc/`, `\\?\UNC\\`, `\\\`, `////`, `\\?\UNC\?\`, `\\.\\\?\`,

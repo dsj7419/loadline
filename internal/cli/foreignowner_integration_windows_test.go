@@ -3,20 +3,15 @@ package cli_test
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
 	"golang.org/x/sys/windows"
-)
 
-// otherAccountVariable names a second local account, and so opts in to the
-// tests here. They give a data directory to an account other than the
-// user's, which takes SeRestorePrivilege, a right only an elevated process
-// holds, and give it back at their end.
-const otherAccountVariable = "LOADLINE_IT_OTHER_ACCOUNT"
+	"github.com/dsj7419/loadline/internal/skiptest"
+)
 
 // Whoever owns a folder can always change its access list, so a data
 // directory that another account owns is never the user's alone, however
@@ -55,22 +50,14 @@ func TestIntegration_DoctorOffersToTakeBackAFolderAnOldAccountOwns(t *testing.T)
 	}
 }
 
-// optIn skips the test, saying what is missing, unless otherAccountVariable
-// is set, and returns the account it names.
+// optIn returns the second local account that LOADLINE_IT_OTHER_ACCOUNT names.
+// Making it the owner of a folder takes an elevated shell.
 func optIn(t *testing.T) string {
 	t.Helper()
-	if account := os.Getenv(otherAccountVariable); account != "" {
-		return account
-	}
-	missing := otherAccountVariable + " is unset"
-	if !windows.GetCurrentProcessToken().IsElevated() {
-		missing += ", and this shell is not elevated"
-	}
-	t.Skipf("%s; set it to a second local account, in an elevated shell, to run this test (see CONTRIBUTING.md)", missing)
-	return ""
+	return skiptest.OnlyWith(t, "LOADLINE_IT_OTHER_ACCOUNT", "set it to a second local account, in an elevated shell, as CONTRIBUTING.md shows")
 }
 
-// otherAccount returns the SID of the account otherAccountVariable names,
+// otherAccount returns the SID of the account LOADLINE_IT_OTHER_ACCOUNT names,
 // and its name as Windows gives it: DOMAIN\account, which for a local
 // account is this computer's name and the account's.
 func otherAccount(t *testing.T) (*windows.SID, string) {
@@ -78,17 +65,17 @@ func otherAccount(t *testing.T) (*windows.SID, string) {
 	named := optIn(t)
 	sid, _, use, err := windows.LookupSID("", named)
 	if err != nil {
-		t.Fatalf("%s (%s) names no account here: %v", otherAccountVariable, named, err)
+		t.Fatalf("LOADLINE_IT_OTHER_ACCOUNT (%s) names no account here: %v", named, err)
 	}
 	if use != windows.SidTypeUser {
-		t.Fatalf("%s (%s) names a principal of kind %d, not a user account", otherAccountVariable, named, use)
+		t.Fatalf("LOADLINE_IT_OTHER_ACCOUNT (%s) names a principal of kind %d, not a user account", named, use)
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if sid.Equals(user.User.Sid) {
-		t.Fatalf("%s (%s) names you, not another account", otherAccountVariable, named)
+		t.Fatalf("LOADLINE_IT_OTHER_ACCOUNT (%s) names you, not another account", named)
 	}
 	account, domain, _, err := sid.LookupAccount("")
 	if err != nil {

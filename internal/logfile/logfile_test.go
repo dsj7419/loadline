@@ -6,12 +6,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/logfile"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 func open(t *testing.T, path string, maxBytes int64, keep int) *logfile.File {
@@ -230,9 +230,7 @@ func TestFile_WriteAfterCloseFails(t *testing.T) {
 }
 
 func TestFile_IsUserOnly(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows does not keep Unix permission bits")
-	}
+	skiptest.NotOn(t, "windows", "it does not keep Unix permission bits")
 	dir := filepath.Join(t.TempDir(), "data")
 	path := filepath.Join(dir, "loadline.log")
 	f := open(t, path, 10, 2)

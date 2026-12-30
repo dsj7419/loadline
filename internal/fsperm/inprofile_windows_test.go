@@ -15,6 +15,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // profileAt makes InProfile take profile for the folder of the user's
@@ -59,7 +60,7 @@ func TestInProfile(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.short && short == profile {
-				t.Skipf("the volume of %s makes no 8.3 short names (fsutil 8dot3name query shows it)", root)
+				skiptest.OutsideCI(t, "the volume of %s makes no 8.3 short names (fsutil 8dot3name query shows it)", root)
 			}
 			profileAt(t, tt.profile)
 
@@ -84,7 +85,8 @@ var foldedNames = map[string][2]string{
 }
 
 // foldedFolders makes a folder by each name of pair, side by side in root,
-// and skips the test where the file system takes the two for one name.
+// and skips the test, except in CI, where the file system takes the two for one
+// name.
 func foldedFolders(t *testing.T, root string, pair [2]string) (first, second string) {
 	t.Helper()
 	first, second = filepath.Join(root, pair[0]), filepath.Join(root, pair[1])
@@ -92,7 +94,7 @@ func foldedFolders(t *testing.T, root string, pair [2]string) (first, second str
 		t.Fatal(err)
 	}
 	if err := os.Mkdir(second, 0o700); err != nil {
-		t.Skipf("the file system of %s takes %q and %q for one name: %v", root, pair[0], pair[1], err)
+		skiptest.OutsideCI(t, "the file system of %s takes %q and %q for one name: %v", root, pair[0], pair[1], err)
 	}
 	return first, second
 }
@@ -181,7 +183,7 @@ func TestInProfile_TakesEverySpellingWindowsTakesForTheSameFolders(t *testing.T)
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.short && short == profile {
-				t.Skipf("the volume of %s makes no 8.3 short names (fsutil 8dot3name query shows it)", root)
+				skiptest.OutsideCI(t, "the volume of %s makes no 8.3 short names (fsutil 8dot3name query shows it)", root)
 			}
 			profileAt(t, tt.profile)
 

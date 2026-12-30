@@ -4,11 +4,11 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/filetest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 func TestClassify(t *testing.T) {
@@ -101,9 +101,7 @@ func TestClassify(t *testing.T) {
 // Before claude ran for the first time there is no folder to compare, and the
 // path alone tells that it is the main account's.
 func TestClassify_TheMainFolderByAnotherLetterCase(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("paths have one case here")
-	}
+	skiptest.OnlyOn(t, "windows", "elsewhere Loadline takes two letter cases for two folders")
 	l := layoutIn(t.TempDir())
 	if got := Classify(l.Home, strings.ToUpper(l.Main), OSFS{}); got != SharingMain {
 		t.Errorf("Classify = %d; want SharingMain, %d", got, SharingMain)

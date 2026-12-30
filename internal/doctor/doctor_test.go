@@ -36,6 +36,7 @@ import (
 	"github.com/dsj7419/loadline/internal/server"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -1690,8 +1691,10 @@ func TestAncestorsToCheck(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if tt.windows != (runtime.GOOS == "windows") {
-				t.Skip("a path of another system")
+			if tt.windows {
+				skiptest.OnlyOn(t, "windows", "it is a path of Windows")
+			} else {
+				skiptest.NotOn(t, "windows", "it is a path of another system")
 			}
 			if got := doctor.AncestorsToCheck(tt.settings); !slices.Equal(got, tt.want) {
 				t.Errorf("AncestorsToCheck(%s) = %q, want %q", tt.settings, got, tt.want)

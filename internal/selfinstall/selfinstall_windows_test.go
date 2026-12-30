@@ -19,6 +19,7 @@ import (
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/selfinstall"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // runningCopy writes the test binary to path and runs it until the test
@@ -29,7 +30,7 @@ func runningCopy(t *testing.T, path string) []byte {
 
 	binary := exetest.Run(t, path)
 	if err := os.Rename(writeBinary(t, "probe"), path); err == nil {
-		t.Skip("this system lets a running executable be replaced, so there is nothing to rename aside")
+		skiptest.OutsideCI(t, "this system lets a running executable be replaced, so there is nothing to rename aside")
 	}
 	return binary
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/filetest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // What an edit of the config file (fileedit.Apply) leaves beside it, and
@@ -147,7 +148,7 @@ func TestMake_RemovesTheTokensTemporaryNameBesideIt(t *testing.T) {
 	}
 	temporary := filepath.Join(home, ".token-1234")
 	if err := os.Link(token, temporary); err != nil {
-		t.Skipf("cannot make a hard link here: %v", err)
+		skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 	}
 
 	if err := datadir.Make(home); err != nil {
@@ -196,7 +197,7 @@ func TestMake_StillRefusesAnotherNameBesideTheTokensTemporaryOne(t *testing.T) {
 					other = filepath.Join(t.TempDir(), "shared.txt")
 				}
 				if err := os.Link(token, other); err != nil {
-					t.Skipf("cannot make a hard link here: %v", err)
+					skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 				}
 			}
 			writing := filepath.Join(home, ".token-5678")
@@ -249,7 +250,7 @@ func TestMake_RefusesAHardLinkUnderATemporaryName(t *testing.T) {
 			shared, unchanged := sharedFile(t)
 			planted := filepath.Join(home, name)
 			if err := os.Link(shared, planted); err != nil {
-				t.Skipf("cannot make a hard link here: %v", err)
+				skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 			}
 			want := planted + " has another name"
 
@@ -276,7 +277,7 @@ func TestMake_LeavesATokenBeingLinkedIntoPlace(t *testing.T) {
 	token := filepath.Join(home, "token")
 	temporary := filepath.Join(home, ".token-1")
 	if err := os.Link(token, temporary); err != nil {
-		t.Skipf("cannot make a hard link here: %v", err)
+		skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 	}
 
 	// Verify changes nothing, so the temporary name is still there for Make.
