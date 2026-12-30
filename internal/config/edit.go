@@ -34,7 +34,7 @@ var (
 	ErrLabelTaken     = errors.New("names another account")
 	ErrLabelDiffers   = errors.New("is not the account's label")
 	ErrAccountInUse   = errors.New("is in use")
-	ErrDefaultAccount = errors.New("the default account's folder")
+	ErrDefaultAccount = errors.New("the main account's folder")
 )
 
 // AddAccount returns the config file that holds data with an account for the

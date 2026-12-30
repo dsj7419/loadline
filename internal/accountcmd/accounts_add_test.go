@@ -96,7 +96,7 @@ func TestAccountsAdd_SetsUpAnAccountThatSharesTheMainOne(t *testing.T) {
 	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), nothing is changed yet:\n"+
 		f.newAccountSteps()+f.configAdded()+mcpSteps+
 		twoServersLine+"This account has the MCP servers dock, harbor now.\n"+signInsLine+
-		"ready    "+folder+". Next: run 'claude-b' and sign in with this account's email.\n"+configReadLine)
+		"ready    "+folder+". Next: run claude-b and sign in with this account's email.\n"+configReadLine)
 
 	f.wantMainKept(before)
 	f.wantShared()
@@ -253,7 +253,7 @@ func TestAccountsAdd_RepairsWhatIsMissing(t *testing.T) {
 	}
 	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), nothing is changed yet:\n"+
 		"  linked   skills\n  created  "+launcher+"\n"+closeSessionsLine+
-		"ready    "+f.path(".claude-b")+". To use it, run 'claude-b'. If it has no sign-in yet, sign in there with this account's email.\n")
+		"ready    "+f.path(".claude-b")+". To use it, run claude-b. If it has no sign-in yet, sign in there with this account's email.\n")
 	f.wantTree(whole)
 }
 
@@ -337,7 +337,7 @@ func TestAccountsAdd_AdoptsTheReferenceSetup(t *testing.T) {
 	}
 	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), nothing is changed yet:\n"+
 		"  config   \"B\" changed in "+f.configFile()+"\n"+
-		"ready    "+f.path(".claude-b")+". To use it, run 'claude-b'. If it has no sign-in yet, sign in there with this account's email.\n"+configReadLine)
+		"ready    "+f.path(".claude-b")+". To use it, run claude-b. If it has no sign-in yet, sign in there with this account's email.\n"+configReadLine)
 	cfg := f.config()
 	if len(cfg.Accounts) != 2 || cfg.Accounts[1].Purpose != "Client work" || cfg.Accounts[1].DailyBudgetUSD != 5 || cfg.Accounts[1].ConfigDir != f.path(".claude-b") {
 		t.Errorf("the accounts are %+v; want B as it was, with a purpose", cfg.Accounts)
@@ -543,7 +543,7 @@ func TestAccountsAdd_NamesTheLauncherOnPATHWhateverTheWorkingFolderHolds(t *test
 
 	got := f.mustRun("add", "b", "--purpose", "x")
 
-	wantHas(t, "stdout", got.stdout, "Next: run 'claude-b' and sign in with this account's email.\n")
+	wantHas(t, "stdout", got.stdout, "Next: run claude-b and sign in with this account's email.\n")
 }
 
 func TestAccountsAdd_KeepsAHistoryOfTheAccountsOwn(t *testing.T) {

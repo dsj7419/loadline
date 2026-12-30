@@ -108,7 +108,7 @@ func TestPoll_TheDefaultAccountByAnotherPath(t *testing.T) {
 }
 
 // entryInAdvice is the entry of accounts that a refusal says to add.
-var entryInAdvice = regexp.MustCompile(`to name the default account, add (\{.*?\}) to accounts`)
+var entryInAdvice = regexp.MustCompile(`to name the main account, add (\{.*?\}) to accounts`)
 
 // A user who has added one account finds only that in the config. The default
 // one has no label there, and so nothing to name it by.
@@ -119,7 +119,7 @@ func TestStart_SaysHowToNameTheDefaultAccount(t *testing.T) {
 		override string
 		refused  string
 	}{
-		"a folder that could be in a project": {account: "-", refused: "which can be the default one"},
+		"a folder that could be in a project": {account: "-", refused: "which can be the main one"},
 		"a project":                           {account: "Main", refused: `projects[1].account "Main" names no account; the accounts with labels are "Work"`},
 		"a project without an account":        {account: "", refused: "projects[1].account must not be empty"},
 		"the variable":                        {account: "-", override: "Main", refused: `LOADLINE_ACCOUNT "Main" names no account; the accounts with labels are "Work"`},
@@ -145,7 +145,7 @@ func TestStart_SaysHowToNameTheDefaultAccount(t *testing.T) {
 			checkRefused(t, got, 125, tc.refused)
 			advice := entryInAdvice.FindStringSubmatch(got.stderr)
 			if advice == nil {
-				t.Fatalf("start said\n%s\nwant it to say how to name the default account", got.stderr)
+				t.Fatalf("start said\n%s\nwant it to say how to name the main account", got.stderr)
 			}
 			var entry map[string]string
 			if err := json.Unmarshal([]byte(advice[1]), &entry); err != nil {
@@ -164,7 +164,7 @@ func TestStart_SaysHowToNameTheDefaultAccount(t *testing.T) {
 }
 
 func TestStart_SaysThatTheDefaultAccountHasNoLabel(t *testing.T) {
-	const advice = "to name the default account, give accounts[1] a label"
+	const advice = "to name the main account, give accounts[1] a label"
 	f := newStartFixture(t)
 	f.configure(map[string]any{
 		"accounts": []map[string]string{{"configDir": "~/.claude-work", "label": "Work"}, {"configDir": "~/.claude"}},

@@ -30,6 +30,7 @@ import (
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/shellquote"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -430,7 +431,7 @@ func openToOthers(path string) []Check {
 		Status: Warn,
 		Detail: fmt.Sprintf("its mode %#o lets %s in, and it holds the ingest token; a rewrite by Claude Code can leave it so; "+
 			"run chmod go-rwx %s, then loadline token rotate with the same --config-dir flags as install, "+
-			"since whoever it let in may have read the token", mode, who, path),
+			"since whoever it let in may have read the token", mode, who, shellquote.POSIX(path)),
 	}}
 }
 

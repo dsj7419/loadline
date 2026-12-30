@@ -661,7 +661,7 @@ func TestCheckEdit(t *testing.T) {
 		"a file that Load refuses": {
 			`{"port":9000,"Accounts":[` + entries + `],"accounts":[` + added + `],` + work + `}`,
 			`the edited config would not load: projects[0].account "C" names no account; the accounts with labels are "B"; ` +
-				`to name the default account, add {"configDir": "~/.claude", "label": "Main"} to accounts`,
+				`to name the main account, add {"configDir": "~/.claude", "label": "Main"} to accounts`,
 		},
 		"no JSON": {`{"port":9000`, "the edited config would not load: unexpected EOF"},
 	} {

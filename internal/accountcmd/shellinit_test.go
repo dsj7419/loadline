@@ -35,8 +35,8 @@ func TestShellInit_UnknownShellIsAUsageError(t *testing.T) {
 		reason string
 	}{
 		{[]string{"fish"}, `"fish"`},
-		{[]string{"pwsh"}, "PowerShell is not supported yet; type loadline start"},
-		{[]string{"powershell"}, "PowerShell is not supported yet; type loadline start"},
+		{[]string{"pwsh"}, "loadline shell-init: there is no function for PowerShell, only for bash or zsh; type loadline start there instead of claude\n"},
+		{[]string{"powershell"}, "loadline shell-init: there is no function for PowerShell, only for bash or zsh; type loadline start there instead of claude\n"},
 		{nil, "name one shell"},
 		{[]string{"bash", "zsh"}, "name one shell"},
 		{[]string{"--bash"}, "flag provided but not defined: --bash\n"},

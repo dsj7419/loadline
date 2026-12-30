@@ -248,7 +248,7 @@ func planStart(cfg config.Config, home string, args []string) (startplan.Plan, e
 	default:
 		return startplan.Plan{}, fmt.Errorf(
 			"cannot find out whether %s is a link into a project: %w; set %s to an account's label for this one start, "+
-				"or add the folder to projects in config.json with the account it should use, which can be the default one%s",
+				"or add the folder to projects in config.json with the account it should use, which can be the main one%s",
 			typed, physicalErr, startplan.OverrideVar, cfg.NameDefault(home))
 	}
 }

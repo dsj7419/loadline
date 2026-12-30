@@ -294,7 +294,7 @@ func (a accountAddition) ready(isNew bool) string {
 	start := fmt.Sprintf("run loadline start with the environment variable LOADLINE_ACCOUNT set to %s", config.QuoteLabel(a.entry.Label))
 	comma := ","
 	if a.launcherStarts() {
-		start, comma = "run '"+a.layout.LauncherName()+"'", ""
+		start, comma = "run "+a.layout.LauncherName(), ""
 	}
 	if isNew {
 		return fmt.Sprintf("ready    %s. Next: %s%s and sign in with this account's email.", a.layout.Folder, start, comma)

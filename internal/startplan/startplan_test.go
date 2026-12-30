@@ -392,7 +392,7 @@ func TestMake_UnknownOverrideIsAnError(t *testing.T) {
 		{
 			"no accounts", "Work", config.Defaults(),
 			`LOADLINE_ACCOUNT "Work" names no account; the accounts with labels are none` + correct +
-				`; to name the default account, add {"configDir": "~/.claude", "label": "Main"} to accounts`,
+				`; to name the main account, add {"configDir": "~/.claude", "label": "Main"} to accounts`,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
