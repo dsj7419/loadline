@@ -4,6 +4,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -162,18 +163,25 @@ func Defaults() Config {
 // user's home directory, which an account's configDir (see AccountSetting.Dir)
 // and a project's path may start from.
 func Load(path, home string) (Config, error) {
+	cfg, _, err := load(path, home)
+	return cfg, err
+}
+
+// load is Load. Beside an error it gives the port that the file names all the
+// same, or 0 (see namedPort).
+func load(path, home string) (cfg Config, port int, err error) {
 	data, found, err := readConfig(path)
 	if err != nil {
-		return Config{}, err
+		return Config{}, 0, err
 	}
 	if !found {
-		return Defaults(), nil
+		return Defaults(), 0, nil
 	}
-	cfg, err := parse(data, home)
+	cfg, err = parse(data, home)
 	if err != nil {
-		return Config{}, invalidConfig(path, err)
+		return Config{}, namedPort(data), invalidConfig(path, err)
 	}
-	return cfg, nil
+	return cfg, 0, nil
 }
 
 // readConfig returns the contents of the config file at path, and whether
@@ -241,6 +249,20 @@ func parse(data []byte, home string) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+// namedPort returns the port in data, the contents of a config file that parse
+// refuses, or 0 when data is not one JSON object, or names no valid port or more
+// than one: which of two was meant is not certain in a file with a fault.
+func namedPort(data []byte) int {
+	var file struct {
+		Port optionalPort `json:"port"`
+	}
+	err := decodeOne(json.NewDecoder(bytes.NewReader(trimBOM(data))), &file)
+	if err != nil || file.Port.again || ValidatePort(file.Port.value) != nil {
+		return 0
+	}
+	return file.Port.value
 }
 
 // trimNames drops the spaces around the names in the config. They are no part

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
@@ -695,7 +696,7 @@ func TestRunHook_NeverWritesStdout(t *testing.T) {
 			t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 			f.paths.TokenFile = filepath.Join(home, "token")
 			srv := f.serve()
-			writeConfig(t, filepath.Join(home, "config.json"), f.cfg.Port)
+			writeConfig(t, filepath.Join(home, "config.json"), map[string]any{"port": f.cfg.Port})
 			var stdout, stderr bytes.Buffer
 
 			code := cli.Run(context.Background(), []string{"hook", "--unexpected"}, console.IO{
@@ -707,6 +708,43 @@ func TestRunHook_NeverWritesStdout(t *testing.T) {
 			}
 			if name == "an event" && len(srv.received()) != 1 {
 				t.Errorf("server received %d posts, want 1", len(srv.received()))
+			}
+		})
+	}
+}
+
+// A project that names no account keeps the config from loading, and costs the
+// hook and the status line neither the port it names nor their silence.
+func TestRunCommands_ReachThePortOfAConfigWithAFault(t *testing.T) {
+	relay.SetHookSendTimeout(t, postWindow)
+	relay.SetTapSendTimeout(t, postWindow)
+	for command, input := range map[string]string{"hook": hookInput(t, "PostToolUse", 0), "tap": statusInput(t)} {
+		t.Run(command, func(t *testing.T) {
+			f := newFixture(t)
+			home := t.TempDir()
+			t.Setenv("LOADLINE_HOME", home)
+			t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+			f.paths.TokenFile = filepath.Join(home, "token")
+			srv := f.serve()
+			path := filepath.Join(home, "config.json")
+			writeConfig(t, path, map[string]any{
+				"port": f.cfg.Port, "projects": []map[string]string{{"path": "~/work/harbor-api", "account": "Main"}},
+			})
+			if _, err := config.Load(path, home); err == nil {
+				t.Fatal("the config loads; want it refused")
+			}
+			var stdout, stderr bytes.Buffer
+
+			code := cli.Run(context.Background(), []string{command}, console.IO{
+				In: strings.NewReader(input), Out: &stdout, Err: &stderr,
+			}, sealedPlatform)
+
+			wantStdout := map[string]string{"tap": input}[command]
+			if code != 0 || stdout.String() != wantStdout || stderr.Len() != 0 {
+				t.Errorf("%s = %d with stdout %q and stderr %q, want 0 and stdout %q", command, code, stdout.String(), stderr.String(), wantStdout)
+			}
+			if posts := srv.received(); len(posts) != 1 {
+				t.Errorf("the server on the port that the config names received %d posts, want 1", len(posts))
 			}
 		})
 	}
@@ -730,9 +768,9 @@ func TestRunHook_ExitsZeroWithoutItsDirectories(t *testing.T) {
 	}
 }
 
-func writeConfig(t *testing.T, path string, port int) {
+func writeConfig(t *testing.T, path string, contents map[string]any) {
 	t.Helper()
-	data, err := json.Marshal(map[string]int{"port": port})
+	data, err := json.Marshal(contents)
 	if err != nil {
 		t.Fatalf("marshal config: %v", err)
 	}

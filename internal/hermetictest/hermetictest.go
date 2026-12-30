@@ -397,8 +397,8 @@ func PortOf(tb testing.TB, addr net.Addr) int {
 // names neither. Whatever else a test configures, a server or command that
 // reads the file then takes a port of the test's own and runs no real
 // claude. It fails tb when the file would not load, or would name the
-// default port: the hook, the tap and install read a config they cannot load
-// as the defaults, default port and all. A test that means to write a broken
+// default port, which the hook, the tap and the doctor also take when a config
+// that does not load gives them no other. A test that means to write a broken
 // config writes it itself.
 func WriteConfig(tb testing.TB, path, contents string, port int) {
 	tb.Helper()

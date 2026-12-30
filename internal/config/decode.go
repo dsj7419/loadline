@@ -24,10 +24,11 @@ type configFile struct {
 // file naming no port can leave it to the platform while a file naming port 0
 // is still refused. Like the decoder's handling of a scalar, null is a no-op
 // that keeps the last value, so of a key written more than once the last one
-// that is not null counts.
+// that is not null counts. again says that there was another before it.
 type optionalPort struct {
 	value int
 	set   bool
+	again bool
 }
 
 func (p *optionalPort) UnmarshalJSON(data []byte) error {
@@ -43,6 +44,7 @@ func (p *optionalPort) UnmarshalJSON(data []byte) error {
 		}
 		return err
 	}
+	p.again = p.set
 	p.set = true
 	return nil
 }

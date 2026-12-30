@@ -40,8 +40,7 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 		return console.Fail(stdio, err)
 	}
 	home := configHome()
-	cfg, checks := doctorConfig(platform, paths.ConfigFile, home)
-	configLoaded := len(checks) == 0
+	cfg, portGuessed, checks := doctorConfig(platform, paths, home)
 	// Without a working directory, no relative PATH entry can be resolved,
 	// and the doctor only leaves out its warning about them.
 	workDir, _ := os.Getwd()
@@ -53,7 +52,8 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 		OtherAccounts: otherAccounts(cfg, home),
 		Exe:           selfinstall.Path(paths.DataDir),
 		Port:          cfg.Port,
-		PortGuessed:   !configLoaded,
+		ConfigBroken:  len(checks) > 0,
+		PortGuessed:   portGuessed,
 		Shell:         statusLineShell,
 		Version:       Version,
 		Client:        serverclient.Client{BaseURL: wire.BaseURL(cfg.Port)},
@@ -64,9 +64,9 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 			return datadir.Check(dir, platform.TrustFrom)
 		},
 		Holder: func() (serverlock.Holder, bool) {
-			// Without the config, the port checked is a guess: a server on
-			// another may well be on the configured one.
-			if !configLoaded {
+			// A server on another port than a guessed one may well be on the
+			// configured one.
+			if portGuessed {
 				return serverlock.Holder{}, false
 			}
 			return historyAt(paths.ServerLock).Recorded()
@@ -96,19 +96,29 @@ func otherAccounts(cfg config.Config, home string) []string {
 	return folders
 }
 
-// doctorConfig loads the config file at path. A broken file must not hide
+// doctorConfig loads the config file. A broken file must not hide
 // the other findings, so it becomes a failed check and the rest are checked
-// against the defaults, which Loadline uses once the file is gone.
-func doctorConfig(platform config.Platform, path, home string) (config.Config, []doctor.Check) {
-	cfg, err := platform.Load(path, home)
-	if err != nil {
-		return platform.Defaults(), []doctor.Check{{
-			Name:   "config",
-			Status: doctor.Fail,
-			Detail: err.Error() + "; the checks below use the defaults",
-		}}
+// against what the hooks and the status line go on with. Many of those end in
+// advice to run install, so this one says once that install refuses the file.
+func doctorConfig(platform config.Platform, paths config.Paths, home string) (cfg config.Config, portGuessed bool, checks []doctor.Check) {
+	cfg, portGuessed, err := platform.LoadOrDefaults(paths.ConfigFile, home)
+	if err == nil {
+		return cfg, false, nil
 	}
-	return cfg, nil
+	instead := "the defaults"
+	if !portGuessed {
+		instead = fmt.Sprintf("its port, %d, and the defaults for the rest", cfg.Port)
+	}
+	until := "until the config is put right, no server starts, loadline install and loadline token rotate fail, " +
+		"and loadline stop needs --port; "
+	if securingLetsLoad(paths, err) {
+		until = ""
+	}
+	return cfg, portGuessed, []doctor.Check{{
+		Name:   "config",
+		Status: doctor.Fail,
+		Detail: err.Error() + "; " + until + "the checks below use " + instead,
+	}}
 }
 
 // printChecks prints each check as a line marked ✔, ! or ✖ and returns 1

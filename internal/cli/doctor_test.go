@@ -144,6 +144,12 @@ func serverLine(t *testing.T, stdout string) string {
 	return ""
 }
 
+// noServerStarts is the doctor's line for a silent port while the config does
+// not load.
+func noServerStarts(port int) string {
+	return "no Loadline server answers at " + wire.BaseURL(port) + "; no server starts until the config is put right"
+}
+
 // noServer is the doctor's line for a silent port that no other server
 // accounts for.
 func noServer(port int) string {
@@ -237,10 +243,10 @@ func TestDoctor_ReadsNoLockInADataDirectoryThatAdmitsOthers(t *testing.T) {
 	}
 }
 
-// With a config it cannot load, the doctor checks the default port, which
-// need not be the one the running server took from the config before it
-// broke. No port changed then, and install, which refuses that config, moves
-// nothing.
+// With a config that does not load and names no port, the doctor checks the
+// default port, which need not be the one the running server took from the
+// config before it broke. No port changed then, and install, which refuses that
+// config, moves nothing.
 func TestDoctor_NamesNoServerOnAnotherPortWithoutTheConfigsOwn(t *testing.T) {
 	home := stopHome(t)
 	noClaudeOnPath(t)
@@ -255,19 +261,43 @@ func TestDoctor_NamesNoServerOnAnotherPortWithoutTheConfigsOwn(t *testing.T) {
 	got := run(t, "doctor", "--config-dir", t.TempDir())
 
 	fallbackPort := cli.SealedPlatform.Port
-	if line := serverLine(t, got.stdout); got.code != 1 || line != noServer(fallbackPort) {
-		t.Errorf("doctor = %d, its line on the server:\n%s\nwant 1 and:\n%s", got.code, line, noServer(fallbackPort))
+	if line := serverLine(t, got.stdout); got.code != 1 || line != noServerStarts(fallbackPort) {
+		t.Errorf("doctor = %d, its line on the server:\n%s\nwant 1 and:\n%s", got.code, line, noServerStarts(fallbackPort))
+	}
+}
+
+// A fault elsewhere in the config hides neither its port nor the server that
+// keeps another from starting there.
+func TestDoctor_NamesTheServerInTheWayBesideAFaultInTheConfig(t *testing.T) {
+	home := stopHome(t)
+	noClaudeOnPath(t)
+	port, elsewhere := freePort(t), freePort(t)
+	if err := os.WriteFile(filepath.Join(home, "config.json"), fmt.Appendf(nil, `{"port":%d,"theme":"dark"}`, port), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := fsperm.Private(home); err != nil {
+		t.Fatal(err)
+	}
+	leaveRecord(t, filepath.Join(home, "server.lock"), serverlock.Holder{Port: elsewhere, PID: os.Getpid(), PortGiven: true})
+
+	got := run(t, "doctor", "--config-dir", t.TempDir())
+
+	want := fmt.Sprintf("no Loadline server answers at %s; no server starts until the config is put right; "+
+		"the server on port %d, started with serve --port, holds the data directory, so none starts on port %d while it runs: run loadline stop --port %d", wire.BaseURL(port), elsewhere, port, elsewhere)
+	if line := serverLine(t, got.stdout); got.code != 1 || line != want {
+		t.Errorf("doctor = %d, its line on the server:\n%s\nwant 1 and:\n%s", got.code, line, want)
 	}
 }
 
 // A project that names no account is a line of its own, which says what the
 // labels are and how the main account gets one, and the other checks still
-// run.
+// run, on the port the config names.
 func TestDoctor_ReportsAProjectNamingNoAccount(t *testing.T) {
 	home := stopHome(t)
 	noClaudeOnPath(t)
+	port := freePort(t)
 	contents := fmt.Sprintf(`{"port":%d,"accounts":[{"configDir":%q,"label":"Main"}],"projects":[{"path":%q,"account":"Nope"}]}`,
-		freePort(t), filepath.Join(home, ".claude"), filepath.Join(home, "work"))
+		port, filepath.Join(home, ".claude"), filepath.Join(home, "work"))
 	path := filepath.Join(home, "config.json")
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
@@ -280,12 +310,12 @@ func TestDoctor_ReportsAProjectNamingNoAccount(t *testing.T) {
 
 	line, others, _ := strings.Cut(got.stdout, "\n")
 	want := "✖ config: invalid config " + path + `: projects[0].account "Nope" names no account; ` +
-		`the accounts with labels are "Main"; to name the main account, add {"configDir": "~/.claude", "label": "Main 2"} to accounts; ` +
-		`the checks below use the defaults`
+		`the accounts with labels are "Main"; to name the main account, add {"configDir": "~/.claude", "label": "Main 2"} to accounts` + cli.UntilPutRight +
+		fmt.Sprintf("the checks below use its port, %d, and the defaults for the rest", port)
 	if got.code != 1 || line != want {
 		t.Errorf("doctor = %d, its first line:\n%s\nwant 1 and:\n%s", got.code, line, want)
 	}
-	for _, check := range []string{"✖ claude: not found", "✔ data directory: " + home, "✖ server: " + noServer(cli.SealedPlatform.Port)} {
+	for _, check := range []string{"✖ claude: not found", "✔ data directory: " + home, "✖ server: " + noServerStarts(port)} {
 		if !strings.Contains(others, check) {
 			t.Errorf("doctor printed:\n%s\nwant a line with %q", others, check)
 		}
@@ -349,7 +379,8 @@ func TestDoctor_NamesTheInvisibleCharacterInALabel(t *testing.T) {
 	home := stopHome(t)
 	noClaudeOnPath(t)
 	path := filepath.Join(home, "config.json")
-	if err := os.WriteFile(path, []byte(refusedConfig(freePort(t))), 0o600); err != nil {
+	port := freePort(t)
+	if err := os.WriteFile(path, []byte(refusedConfig(port)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := fsperm.Private(home); err != nil {
@@ -358,7 +389,8 @@ func TestDoctor_NamesTheInvisibleCharacterInALabel(t *testing.T) {
 
 	got := run(t, "doctor", "--config-dir", t.TempDir())
 
-	want := "✖ config: invalid config " + path + ": " + refusedLabel + "; the checks below use the defaults\n"
+	want := "✖ config: invalid config " + path + ": " + refusedLabel + cli.UntilPutRight +
+		fmt.Sprintf("the checks below use its port, %d, and the defaults for the rest\n", port)
 	if got.code != 1 || !strings.HasPrefix(got.stdout, want) {
 		t.Errorf("doctor = %d, stdout:\n%s\nwant 1 and first:\n%s", got.code, got.stdout, want)
 	}
@@ -519,8 +551,8 @@ func TestDoctor_SaysWhatEndsAServePortServerWhileThePortIsTaken(t *testing.T) {
 	}
 }
 
-// When the config does not load, the doctor checks the default port. That is
-// not the configured one: the config may name another.
+// When no port can be read from the config, the doctor checks the default one.
+// That is not the configured one: the config may name another.
 func TestDoctor_CallsAPortItGuessedTheDefault(t *testing.T) {
 	home, dir := sandbox(t, ownerSettings)
 	noClaudeOnPath(t)

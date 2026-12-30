@@ -74,9 +74,11 @@ type Deps struct {
 	Exe string
 	// Port is the port the settings should send telemetry to.
 	Port int
-	// PortGuessed says that the config could not be loaded, so that Port is
-	// the default and the config may name another.
-	PortGuessed bool
+	// ConfigBroken says that the config does not load, so that no server
+	// starts and install refuses to run, and PortGuessed that no port could be
+	// read from it either: Port is the default then, and the config may name
+	// another.
+	ConfigBroken, PortGuessed bool
 	// Shell reports the shell Claude Code runs the status line of a settings
 	// file with.
 	Shell func(settings []byte) claudeshell.Shell

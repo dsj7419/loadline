@@ -17,6 +17,10 @@ import (
 // way for the server.
 const otherPortHint = "set another port in the config, then run loadline install again"
 
+// configFirst is the advice where what else to do depends on a config that does
+// not load: install refuses it.
+const configFirst = "fix the config first, then run loadline doctor again"
+
 // serverCheck is the server check when a server that says running of itself
 // answers at url, and did with the installation's token what took says. A
 // demo there shows no session, and keeps the port from the server. A server
@@ -36,6 +40,8 @@ func serverCheck(d Deps, url string, running serverclient.Info, dataDir Check, t
 	holder := recordedHolder(d, dataDir)
 	var advice string
 	switch {
+	case d.ConfigBroken:
+		advice = configFirst
 	case took == serverctl.TokenRefused:
 		advice = "loadline install and loadline stop leave it running, as it holds a different token than this installation's: " +
 			"end its process if it is yours, " + afterRefusal(holder, d.Port)
@@ -172,8 +178,12 @@ func noServerCheck(d Deps, url string, otherProgram bool, holder *serverlock.Hol
 	why := cmp.Or(makeWay(holder, d.Port), startAdvice(d))
 	switch {
 	case otherProgram && d.PortGuessed:
-		why = fmt.Sprintf("another program has the default port %d, and the config, which cannot be read, may name another: "+
-			"fix the config first, then run loadline doctor again", d.Port)
+		why = fmt.Sprintf("another program has the default port %d, and the config, which cannot be read, may name another: "+configFirst, d.Port)
+	case d.ConfigBroken:
+		why = "no server starts until the config is put right" + endServePort(holder, d.Port)
+		if otherProgram {
+			why = fmt.Sprintf("another program has the configured port %d, and ", d.Port) + why
+		}
 	case otherProgram:
 		why = fmt.Sprintf("another program has the configured port %d, so no server can start there", d.Port)
 		handover := serverctl.Handover{Port: d.Port, Answer: serverclient.PortAnswer{IsOther: true}, Holder: holder}

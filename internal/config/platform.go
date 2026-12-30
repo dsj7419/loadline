@@ -6,7 +6,7 @@ package config
 // single source of all three, so a command or test that is given no platform
 // cannot reach the port a developer's own server listens on.
 type Platform struct {
-	// Port is the default port, used when the config file names none.
+	// Port is the default port, used when the config file gives none.
 	Port int
 	// Paths locates Loadline's files for this platform and user.
 	Paths func() (Paths, error)
@@ -29,21 +29,20 @@ func (p Platform) Load(path, home string) (Config, error) {
 	return cfg, nil
 }
 
-// LoadOrDefaults reads the config, or gives the platform's defaults when it
-// cannot: a broken config file must not cost Claude Code its hooks or its
-// status line.
-func (p Platform) LoadOrDefaults(path, home string) Config {
-	cfg, err := p.Load(path, home)
+// LoadOrDefaults reads the config as Load does. Beside an error it gives the
+// defaults with the port that the file names all the same: a broken config file
+// must not cost Claude Code its hooks or its status line, which have to reach
+// the server that runs there. portGuessed says that no port could be read from
+// such a file, so that cfg has the platform's.
+func (p Platform) LoadOrDefaults(path, home string) (cfg Config, portGuessed bool, err error) {
+	cfg, port, err := load(path, home)
 	if err != nil {
-		return p.Defaults()
+		cfg = Defaults()
+		cfg.Port = port
+		portGuessed = port == 0
 	}
-	return cfg
-}
-
-// Defaults returns the configuration a command uses when no file overrides it,
-// with the platform's default port in place of the unset one Defaults leaves.
-func (p Platform) Defaults() Config {
-	cfg := Defaults()
-	cfg.Port = p.Port
-	return cfg
+	if cfg.Port == 0 {
+		cfg.Port = p.Port
+	}
+	return cfg, portGuessed, err
 }

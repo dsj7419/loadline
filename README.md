@@ -546,8 +546,8 @@ It exits 1 when any check fails. Common fixes:
   `loadline install` again.
 - **"port 8289 is in use by another program", or "another program has the configured port 8289".**
   Stop that program, or set another `port` in the config file, and run `loadline install` again.
-  When the doctor says "the default port 8289", it could not read the config file, which may name
-  another port: fix that file first.
+  When the doctor says "the default port 8289", it could not load the config file, nor find a valid
+  port in it, and the file may mean another: fix that file first.
 - **"the Loadline server on port N … holds the data directory".** One server at a time keeps the
   history, and this one serves another port: the one `port` named before you changed it, or one
   you gave `serve --port`. Run `loadline install` again after changing `port`, or stop that server

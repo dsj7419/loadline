@@ -41,7 +41,9 @@ func RunHookCommand(ctx context.Context, args []string, stdio console.IO, platfo
 		return console.ExitOK
 	}
 	env := processEnv()
-	return RunHook(ctx, stdio.In, env, paths, platform.LoadOrDefaults(paths.ConfigFile, env.Home))
+	// A fault in the config is the doctor's to report: a hook stays silent.
+	cfg, _, _ := platform.LoadOrDefaults(paths.ConfigFile, env.Home)
+	return RunHook(ctx, stdio.In, env, paths, cfg)
 }
 
 // RunHook forwards the Claude Code hook event on in to the server and

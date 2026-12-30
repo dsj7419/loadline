@@ -181,6 +181,11 @@ All notable changes to Loadline are recorded here. The format follows
   The server now does not start until that is put right, and `loadline doctor` names the link or the
   drive. The hooks and the status line go on with the defaults, as with any config they cannot read.
   (#27)
+- A mistake in `config.json`, such as a misspelled key, no longer sends the hooks and the status line
+  to port 8289 when the file names another one: they go on with that `port`, and with the defaults
+  for the rest. They used to pass by the server that was running, and `loadline doctor` looked for it
+  on 8289 too. The doctor now also says what fails until the file is put right. A file that isn't
+  valid JSON, or that names no valid port or two of them, still gives 8289.
 - `--config-dir` reads a leading `~/` or `~\` as your home folder, as `config.json` does. Command
   Prompt passes the `~` on as it is, and the command then looked for a folder of that name.
 - When a `settings.json` that `loadline install`, `loadline accounts` or `loadline token rotate`
