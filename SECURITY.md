@@ -200,13 +200,14 @@ What it defends against:
   a junction, a symbolic link or, on Windows, a `subst` drive is on the way, the folders that hold
   where it leads are judged too. A data directory whose path cannot be followed that way is
   refused, since those folders would go unjudged. A folder above it that you may pass through but
-  cannot look at is refused for the same reason, and so is one that Windows takes for another, as it
-  does when the name ends in a blank, whether or not it is made yet. Any other folder not made yet
-  is passed over, since Loadline makes each folder it creates private. `loadline doctor` reports the
-  same, for a data directory that does not exist yet too, saying that install would refuse to make
-  it. The default location passes, and so does a `LOADLINE_HOME` directly in a drive root, such as
-  `D:\loadline`, that you created; one deeper in a folder every user can modify, such as
-  `D:\tools\loadline`, does not, so keep it in your user profile.
+  cannot look at, or whose owner or permissions you may not read, is refused for the same reason, and
+  so is one that Windows takes for another, as it does when the name ends in a blank, whether or not
+  it is made yet. Any other folder not made yet is passed over, since Loadline makes each folder it
+  creates private. `loadline doctor` reports the same, for a data directory that does not exist yet
+  too, saying that install would refuse to make it. The default location passes, and so does a
+  `LOADLINE_HOME` directly in a drive root, such as `D:\loadline`, that you created; one deeper in a
+  folder every user can modify, such as `D:\tools\loadline`, does not, so keep it in your user
+  profile.
 - **Another account's credentials.** A hook runs with its Claude Code session's environment, which
   holds that session's settings `env`: the ingest token in the OpenTelemetry headers, and any API key
   or token you keep there. The server a hook starts, the browser the server opens and the `claude`

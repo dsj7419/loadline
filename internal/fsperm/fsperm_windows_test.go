@@ -718,7 +718,44 @@ func TestMovableAncestor_RefusesAFolderTheUserCannotLookAt(t *testing.T) {
 	})
 }
 
-// An OWNER RIGHTS entry can keep a folder's owner from reading its permissions.
+// ownerWithheld keeps the user from reading who owns folder, which the test
+// created, and returns how a refusal for that ends, from after the folder's
+// name on.
+func ownerWithheld(t *testing.T, folder string) (cannotBeRead string) {
+	t.Helper()
+	fspermtest.WithholdOwner(t, folder)
+	if _, err := fsperm.ForeignOwner(folder); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		t.Fatalf("the owner of %s: %v; want the user refused, or the test proves nothing", folder, err)
+	}
+	return " cannot be read (" + windows.ERROR_ACCESS_DENIED.Error() + "), so Loadline cannot tell who may move the data directory aside: " +
+		"set LOADLINE_HOME to a folder of your own, or have that folder's owner let you read its permissions"
+}
+
+func TestMovableAncestor_RefusesAFolderWhoseOwnerTheUserMayNotRead(t *testing.T) {
+	for name, tt := range map[string]struct{ withheld, called string }{
+		"the data directory":       {`theirs\inner\loadline`, ", the data directory,"},
+		"the folder that holds it": {`theirs\inner`, ", above the data directory,"},
+		"a folder further up":      {`theirs`, ", above the data directory,"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			top := pathtest.PrivateTop(t)
+			dir := filepath.Join(top, `theirs\inner\loadline`)
+			if err := fsperm.MkdirAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			withheld := filepath.Join(top, tt.withheld)
+			cannotBeRead := ownerWithheld(t, withheld)
+
+			got, err := fsperm.MovableAncestor(dir, top)
+
+			want := "the owner of " + withheld + tt.called + cannotBeRead
+			if got != (fsperm.Movable{}) || err == nil || err.Error() != want || !errors.Is(err, fs.ErrPermission) {
+				t.Errorf("MovableAncestor = %+v, %v;\nwant the error %s", got, err, want)
+			}
+		})
+	}
+}
+
 func TestMovableAncestor_SaysWhereALinkLeadsBeforeWhatItCannotRead(t *testing.T) {
 	top := pathtest.PrivateTop(t)
 	holder := filepath.Join(top, "theirs")
@@ -726,23 +763,14 @@ func TestMovableAncestor_SaysWhereALinkLeadsBeforeWhatItCannotRead(t *testing.T)
 	if err := os.MkdirAll(target, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	fspermtest.Junction(t, link, target)
-	fspermtest.SetAccessListAsIs(t, holder, "D:P(D;;RC;;;OW)(A;;FA;;;WD)")
-	t.Cleanup(func() {
-		// os.RemoveAll cannot open a folder whose permissions it may not read.
-		_ = os.Remove(target)
-		_ = os.Remove(holder)
-	})
 	held := pathtest.RealDir(t, target)
-	_, unread := fsperm.ForeignOwner(filepath.Dir(held))
-	if unread == nil {
-		t.Fatalf("the user may read the owner of %s, so the test proves nothing", holder)
-	}
+	fspermtest.Junction(t, link, target)
+	cannotBeRead := ownerWithheld(t, holder)
 	dir := filepath.Join(link, "loadline")
 
 	got, err := fsperm.MovableAncestor(dir, top)
 
-	want := dir + " is really " + filepath.Join(held, "loadline") + ": " + unread.Error()
+	want := dir + " is really " + filepath.Join(held, "loadline") + ": the owner of " + filepath.Dir(held) + ", above the data directory," + cannotBeRead
 	if got != (fsperm.Movable{}) || err == nil || err.Error() != want || !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("MovableAncestor = %+v, %v;\nwant the error %s", got, err, want)
 	}

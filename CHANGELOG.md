@@ -278,6 +278,10 @@ All notable changes to Loadline are recorded here. The format follows
   a file of Loadline's in it, because its permissions keep you out, it names the folder or file and
   its owner, and says what to do without losing anything of yours. In some cases all it said was
   "Access is denied". SECURITY.md describes each case. (#90)
+- On Windows, when `loadline install`, the server or `loadline doctor` may not read who owns a folder
+  above the data directory, it says that it cannot tell who may move the data directory aside, and to
+  set `LOADLINE_HOME` to a folder of your own. All it said was `read the owner of <folder>: Access is
+  denied.` (#202)
 - On Windows, a data directory that Loadline cannot let you back into keeps its permissions exactly
   as they were. Some that an older program wrote came back with entries marked as inherited, or cut
   off from the folder above. (#90)

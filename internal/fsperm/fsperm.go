@@ -110,10 +110,10 @@ var resolve = fspath.Resolved
 // rename it, or give themselves the right to, and so put a folder of their
 // own in its place, or the zero Movable when none can. Folders on the way
 // that are not there yet are left out: Loadline creates them private. One
-// that is there but cannot be looked at, for any reason but that, is refused,
-// since Loadline cannot tell whether someone else could move the data
-// directory aside through it. So is one that cannotJudge refuses, whether
-// or not it is there.
+// that is there but cannot be looked at, for any reason but that, or whose
+// owner or permissions cannot be read, is refused, since Loadline cannot tell
+// whether someone else could move the data directory aside through it. So is
+// one that cannotJudge refuses, whether or not it is there.
 //
 // A folder is not safe when it belongs to anyone else, who may always
 // change its permissions, or when it lets anyone else delete or rename
@@ -188,18 +188,26 @@ func unresolved(path string, err error) error {
 // cannotTell ends the refusal of a folder that Loadline cannot judge.
 const cannotTell = ", so Loadline cannot tell who may move the data directory aside: set LOADLINE_HOME to a folder of your own"
 
-// cannotLookAt builds the refusal for folder, above the data directory, that
-// Loadline could not look at (err, which is not its simply not being there).
-// It names the cause, since a bad name or an unreachable share is not a
-// permission problem and the advice for one would mislead, and adds how to
-// grant access only when the cause is one. errors.Is still finds err.
-func cannotLookAt(folder string, err error) error {
-	sentence := folder + ", above the data directory, cannot be looked at (" + rootcause.Of(err).Error() +
-		")" + cannotTell
+// above is what a refusal says of a folder above the data directory, after its
+// name.
+const above = ", above the data directory,"
+
+// unjudged refuses a folder that Loadline could not judge for err. problem
+// names the folder and says what failed. The cause follows, since a bad name or
+// an unreachable share is no permission problem: only for one that is can the
+// folder's owner help, by letting the user read what is missing.
+func unjudged(problem, missing string, err error) error {
+	sentence := problem + " (" + rootcause.Of(err).Error() + ")" + cannotTell
 	if errors.Is(err, fs.ErrPermission) {
-		sentence += ", or have that folder's owner let you read its attributes"
+		sentence += ", or have that folder's owner let you read its " + missing
 	}
 	return &sentenceError{sentence: sentence, cause: err}
+}
+
+// cannotLookAt refuses folder, above the data directory, that Loadline could
+// not look at (err, which is not its simply not being there).
+func cannotLookAt(folder string, err error) error {
+	return unjudged(folder+above+" cannot be looked at", "attributes", err)
 }
 
 // cannotJudge refuses folder, the data directory or one above it, when a check by
@@ -233,7 +241,7 @@ func movableChain(dir, top string) (Movable, error) {
 	// makes it private, and refuses it elsewhere when the user cannot list
 	// it. Only its owner is judged, when it can be read.
 	if there, _ := fspath.Exists(dir); there {
-		if found, err := foreignOwner(dir); err != nil || found.Problem != "" {
+		if found, err := foreignOwner(dir, ", the data directory,"); err != nil || found.Problem != "" {
 			return found, err
 		}
 	}
@@ -269,7 +277,7 @@ func movableChain(dir, top string) (Movable, error) {
 			return Movable{}, cannotLookAt(parent, err)
 		}
 		if there {
-			if found, err := foreignOwner(parent); err != nil || found.Problem != "" {
+			if found, err := foreignOwner(parent, above); err != nil || found.Problem != "" {
 				return found, err
 			}
 			if found, err := byList(parent, emptiable); err != nil || found.Problem != "" {
@@ -281,11 +289,14 @@ func movableChain(dir, top string) (Movable, error) {
 
 // foreignOwner reports folder as belonging to someone other than those
 // Loadline trusts with it (ForeignOwner), or the zero Movable when it does
-// not.
-func foreignOwner(folder string) (Movable, error) {
+// not. place says after its name, in a refusal, which folder it is.
+func foreignOwner(folder, place string) (Movable, error) {
 	owner, err := ForeignOwner(folder)
-	if err != nil || owner == (Owner{}) {
-		return Movable{}, err
+	if err != nil {
+		return Movable{}, unjudged("the owner of "+folder+place+" cannot be read", "permissions", err)
+	}
+	if owner == (Owner{}) {
+		return Movable{}, nil
 	}
 	return Movable{
 		Folder:  folder,
@@ -294,12 +305,16 @@ func foreignOwner(folder string) (Movable, error) {
 	}, nil
 }
 
-// byList reports folder as one that judge, movable or emptiable, finds its
-// access list lets someone else take, or the zero Movable when it does not.
+// byList reports folder, above the data directory, as one that judge, movable
+// or emptiable, finds its access list lets someone else take, or the zero
+// Movable when it does not.
 func byList(folder string, judge func(string) (string, error)) (Movable, error) {
 	problem, err := judge(folder)
-	if err != nil || problem == "" {
-		return Movable{}, err
+	if err != nil {
+		return Movable{}, unjudged("the permissions of "+folder+above+" cannot be read", "permissions", err)
+	}
+	if problem == "" {
+		return Movable{}, nil
 	}
 	return Movable{Folder: folder, Problem: problem}, nil
 }
