@@ -281,6 +281,7 @@ func TestExposure_NamesWhoEveryKindOfAllowEntryAdmits(t *testing.T) {
 		"callback object":                    {Kind: fspermtest.CallbackObject},
 		"callback object, with both types":   {Kind: fspermtest.CallbackObject, ObjectType: true, InheritedObjectType: true},
 		"compound, through a trusted server": {Kind: fspermtest.Compound},
+		"compound, through the owner":        {Kind: fspermtest.Compound, ThroughOwner: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := filepath.Join(t.TempDir(), "loadline")
@@ -642,6 +643,24 @@ func TestMovableAncestor_AnEntryForChildrenOnlyDoesNotCount(t *testing.T) {
 
 	if err != nil || got != (fsperm.Movable{}) {
 		t.Errorf("MovableAncestor = %+v, %v; want none: the entry applies only below %s", got, err, root)
+	}
+}
+
+// Python's tempfile.mkdtemp lets in the owner of the folder it makes by OWNER
+// RIGHTS, not by name. The owner is judged by itself.
+func TestMovableAncestor_PassesAFolderMadeForItsOwner(t *testing.T) {
+	top := pathtest.PrivateTop(t)
+	made := filepath.Join(top, "made")
+	fspermtest.MkdirForItsOwner(t, made)
+	inherits := filepath.Join(made, "inner")
+	if err := os.Mkdir(inherits, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, dir := range []string{made, inherits, filepath.Join(inherits, "loadline")} {
+		if got, err := fsperm.MovableAncestor(dir, top); err != nil || got != (fsperm.Movable{}) {
+			t.Errorf("MovableAncestor(%s) = %+v, %v; want none", dir, got, err)
+		}
 	}
 }
 

@@ -385,15 +385,7 @@ func OthersCouldWrite(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// OWNER RIGHTS grants its rights to whoever owns the file, which for one of
-	// Loadline's is the user or Administrators, so a right it holds is not
-	// someone else writing. A file another account owns is refused for its owner
-	// (ForeignOwner), not here.
-	ownerRights, err := windows.CreateWellKnownSid(windows.WinCreatorOwnerRightsSid)
-	if err != nil {
-		return false, fmt.Errorf("identify OWNER RIGHTS: %w", err)
-	}
-	others, noList, err := othersAllowed(path, append(trusted, ownerRights), func(rights windows.ACCESS_MASK, flags uint8) bool {
+	others, noList, err := othersAllowed(path, trusted, func(rights windows.ACCESS_MASK, flags uint8) bool {
 		return flags&windows.INHERIT_ONLY_ACE == 0 && fileRights(rights)&^readAndList != 0
 	})
 	if err != nil {
@@ -455,8 +447,9 @@ func othersGranted(path string, mask windows.ACCESS_MASK) ([]string, error) {
 
 // othersAllowed names, once each, the trustees not in trusted that an allow
 // entry of the access list of path admits, when counts says the entry's
-// rights and flags count. noList reports that path has no access list at all,
-// which lets everyone do anything.
+// rights and flags count. It leaves out an entry that standsForOwner, and does
+// not judge the owner: ForeignOwner does. noList reports that path has no access
+// list at all, which lets everyone do anything.
 func othersAllowed(path string, trusted []*windows.SID, counts func(rights windows.ACCESS_MASK, flags uint8) bool) (others []string, noList bool, err error) {
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
@@ -479,9 +472,7 @@ func othersAllowed(path string, trusted []*windows.SID, counts func(rights windo
 			continue
 		}
 		for _, sid := range allowed(ace) {
-			// CREATOR OWNER on a folder only the user may write to lets in
-			// the user, who alone creates anything below it.
-			if sid != nil && (slices.ContainsFunc(trusted, sid.Equals) || sid.IsWellKnown(windows.WinCreatorOwnerSid)) {
+			if sid != nil && (slices.ContainsFunc(trusted, sid.Equals) || standsForOwner(sid)) {
 				continue
 			}
 			if name := accountName(sid); !slices.Contains(others, name) {
@@ -491,6 +482,14 @@ func othersAllowed(path string, trusted []*windows.SID, counts func(rights windo
 	}
 	runtime.KeepAlive(sd)
 	return others, false, nil
+}
+
+// standsForOwner reports whether sid names no account but stands for an owner:
+// OWNER RIGHTS for the owner of the file or folder that holds the entry, and
+// CREATOR OWNER, which gives nothing there, for the owner of what is created in
+// it.
+func standsForOwner(sid *windows.SID) bool {
+	return sid.IsWellKnown(windows.WinCreatorOwnerRightsSid) || sid.IsWellKnown(windows.WinCreatorOwnerSid)
 }
 
 // The kinds of allow entry besides ACCESS_ALLOWED_ACE_TYPE, each of which

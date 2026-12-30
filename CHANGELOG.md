@@ -282,6 +282,10 @@ All notable changes to Loadline are recorded here. The format follows
   above the data directory, it says that it cannot tell who may move the data directory aside, and to
   set `LOADLINE_HOME` to a folder of your own. All it said was `read the owner of <folder>: Access is
   denied.` (#202)
+- On Windows, `loadline install`, the server and `loadline doctor` no longer refuse a `LOADLINE_HOME`
+  below a folder that lets its owner in through an OWNER RIGHTS entry, as one that Python's
+  `tempfile.mkdtemp` made does, and doctor no longer reports a data directory with such an entry as
+  not private. They judge who owns each folder as before. (#204)
 - On Windows, a data directory that Loadline cannot let you back into keeps its permissions exactly
   as they were. Some that an older program wrote came back with entries marked as inherited, or cut
   off from the folder above. (#90)

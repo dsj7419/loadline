@@ -156,7 +156,8 @@ const rotateTokenAdvice = ", then loadline token rotate with the same --config-d
 
 // A reset gives a folder what the one above passes down. The root of a second
 // drive passes the right to modify to every signed-in user, who could then
-// read the token.
+// read the token. An entry for the owner stands for that of the folder it is
+// passed down to.
 func TestSecure_AdvisesRotatingTheTokenWhenAResetWouldWidenAccess(t *testing.T) {
 	for name, tt := range map[string]struct {
 		top    func(*testing.T) string
@@ -164,6 +165,12 @@ func TestSecure_AdvisesRotatingTheTokenWhenAResetWouldWidenAccess(t *testing.T) 
 	}{
 		"below a folder that lets others in": {driveRoot, rotateTokenAdvice},
 		"below a private folder":             {pathtest.PrivateTop, ""},
+		"below a folder made for its owner": {func(t *testing.T) string {
+			t.Helper()
+			made := filepath.Join(pathtest.PrivateTop(t), "made")
+			fspermtest.MkdirForItsOwner(t, made)
+			return made
+		}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			top := tt.top(t)

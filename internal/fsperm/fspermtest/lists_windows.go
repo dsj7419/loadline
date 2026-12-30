@@ -150,6 +150,30 @@ func Hide(tb testing.TB, folder string) error {
 	return err
 }
 
+// ForItsOwner is the access list Python's tempfile.mkdtemp gives the folder it
+// makes: full control for SYSTEM, Administrators and, by OWNER RIGHTS, whoever
+// owns it.
+const ForItsOwner = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)"
+
+// MkdirForItsOwner makes the folder path with the list ForItsOwner from the
+// start, as mkdtemp does.
+func MkdirForItsOwner(tb testing.TB, path string) {
+	tb.Helper()
+	sd, err := windows.SecurityDescriptorFromString(ForItsOwner)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	attributes := windows.SecurityAttributes{SecurityDescriptor: sd}
+	attributes.Length = uint32(unsafe.Sizeof(attributes))
+	if err := windows.CreateDirectory(name, &attributes); err != nil {
+		tb.Fatalf("make %s: %v", path, err)
+	}
+}
+
 // WithholdOwner keeps the user from reading who owns folder, which the test
 // created, and its permissions, until the test ends. An OWNER RIGHTS entry takes
 // that right from an owner, who has it otherwise whatever the list says.
@@ -264,8 +288,10 @@ func SetEntriesAsIs(tb testing.TB, path string, protected bool, entries ...[]byt
 // Entry is one allow entry for every signed-in user, of any kind.
 type Entry struct {
 	// Kind is the entry's type: 0 for a plain one, or one of the kinds
-	// above. A compound entry lets them in through SYSTEM.
-	Kind byte
+	// above. A compound entry lets them in through SYSTEM, or through
+	// OWNER RIGHTS when ThroughOwner says so.
+	Kind         byte
+	ThroughOwner bool
 	// Flags are the entry's inheritance flags.
 	Flags byte
 	Mask  windows.ACCESS_MASK
@@ -286,7 +312,11 @@ func SetEntry(tb testing.TB, path string, entry Entry) {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	system, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
+	through := windows.WELL_KNOWN_SID_TYPE(windows.WinLocalSystemSid)
+	if entry.ThroughOwner {
+		through = windows.WinCreatorOwnerRightsSid
+	}
+	server, err := windows.CreateWellKnownSid(through)
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -296,7 +326,7 @@ func SetEntry(tb testing.TB, path string, entry Entry) {
 	case Compound:
 		// CompoundAceType COMPOUND_ACE_IMPERSONATION, a reserved word, and
 		// the server's SID; the client's follows.
-		body = append([]byte{1, 0, 0, 0}, sidBytes(system)...)
+		body = append([]byte{1, 0, 0, 0}, sidBytes(server)...)
 	case Object, CallbackObject:
 		var flags uint32
 		var guids []byte
