@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
@@ -57,10 +58,13 @@ func TestReadPublished_WaitsOutTheRenameThatPublishedTheFile(t *testing.T) {
 	if _, err := os.ReadFile(pidFile); !fspermtest.IsSharingViolation(err) {
 		t.Fatalf("reading a held pid file gave %v, want the sharing violation this test is about", err)
 	}
-	released := time.AfterFunc(100*time.Millisecond, release)
-	t.Cleanup(func() { released.Stop() })
 
-	data := readPublished(t, pidFile, "the pid file")
+	// The timer runs out only while the read waits.
+	var data []byte
+	deadlinetest.Waited(t, func() {
+		time.AfterFunc(20*time.Millisecond, release)
+		data = readPublished(t, pidFile, "the pid file")
+	})
 
 	if want := strconv.Itoa(os.Getpid()); string(data) != want {
 		t.Errorf("read %q, want the pid written, %q", data, want)

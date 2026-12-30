@@ -10,11 +10,13 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
@@ -35,7 +37,7 @@ func runClaude(t *testing.T, path string, args []string, env ...string) (int, fa
 // its arguments on to the program at claude, as npm's claude.cmd does.
 func writeShim(t *testing.T, path, claude string) {
 	t.Helper()
-	writeBatch(t, path, `@"`+claude+`" %*`)
+	writeBatch(t, path, `@"`+filetest.FromBatch(path, claude)+`" %*`)
 }
 
 func writeBatch(t *testing.T, path, line string) {
@@ -142,7 +144,8 @@ func TestRun_ABatchFileGetsItsArguments(t *testing.T) {
 			dir := t.TempDir()
 			shim, other := filepath.Join(dir, tc.folder, "claude.cmd"), filepath.Join(dir, "other.txt")
 			writeShim(t, shim, claude)
-			writeBatch(t, filepath.Join(dir, tc.standIn), `@>"`+other+`" echo %*`)
+			standIn := filepath.Join(dir, tc.standIn)
+			writeBatch(t, standIn, `@>"`+filetest.FromBatch(standIn, other)+`" echo %*`)
 			// Each alone, where it is both first and last, and all together.
 			lists := [][]string{nil, promptArgs}
 			for _, arg := range promptArgs {
@@ -166,7 +169,7 @@ func TestRun_ABatchFileGetsItsArguments(t *testing.T) {
 // of the text.
 func TestRun_ABatchFileGetsEachArgumentByItsNumber(t *testing.T) {
 	shim := filepath.Join(t.TempDir(), "claude.cmd")
-	writeBatch(t, shim, `@"`+fakeclaude.Install(t, t.TempDir())+`" "%~1" "%~2" "%~3"`)
+	writeBatch(t, shim, `@"`+filetest.FromBatch(shim, fakeclaude.Install(t, t.TempDir()))+`" "%~1" "%~2" "%~3"`)
 	for _, args := range [][]string{
 		{"a,b;c=d", "fix the bug", "(urgent)"},
 		{`D:\work\`, `D:\my work\`, "hello"},
@@ -356,7 +359,7 @@ func TestCmdWorksIn(t *testing.T) {
 func TestRun_ABatchFileRunsWithoutTheRegistrysAutoRun(t *testing.T) {
 	dir := t.TempDir()
 	shim, line := filepath.Join(dir, "claude.cmd"), filepath.Join(dir, "line.txt")
-	writeBatch(t, shim, `@>"`+line+`" echo %cmdcmdline%`)
+	writeBatch(t, shim, `@>"`+filetest.FromBatch(shim, line)+`" echo %cmdcmdline%`)
 
 	if code, err := Run(shim, nil, os.Environ()); err != nil || code != 0 {
 		t.Fatalf("Run gave exit code %d and %v", code, err)
@@ -377,7 +380,7 @@ func TestRun_ABatchFilesLineIsNoLongerThanCmdTakes(t *testing.T) {
 	shim := filepath.Join(dir, "a longer folder than the stand-in's", "claude.cmd")
 	writeShim(t, shim, fakeclaude.Install(t, dir))
 	// The emoji counts twice, as it does in UTF-16.
-	around := len(`cmd.exe /d /v:off /s /c ""` + shim + `" "` + `""`)
+	around := len(utf16.Encode([]rune(`cmd.exe /d /v:off /s /c ""` + shim + `" "` + `""`)))
 	args := []string{strings.Repeat("a", longest-around-2) + "\U0001f600"}
 
 	code, got := runClaude(t, shim, args)
@@ -409,7 +412,8 @@ func TestRun_MissingProgramIsNotExist(t *testing.T) {
 			dir := t.TempDir()
 			ran := filepath.Join(dir, "ran.txt")
 			if tc.beside != "" {
-				writeBatch(t, filepath.Join(dir, tc.beside), `@>"`+ran+`" echo %*`)
+				beside := filepath.Join(dir, tc.beside)
+				writeBatch(t, beside, `@>"`+filetest.FromBatch(beside, ran)+`" echo %*`)
 			}
 
 			code, err := Run(filepath.Join(dir, tc.name), promptArgs, os.Environ())

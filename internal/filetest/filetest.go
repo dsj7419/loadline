@@ -1,5 +1,5 @@
-// Package filetest reads, writes and lists files for a test, and fails the
-// test where it cannot.
+// Package filetest reads, writes, lists and names files for a test, and fails
+// the test where it cannot.
 package filetest
 
 import (

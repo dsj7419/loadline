@@ -1008,10 +1008,13 @@ func TestServe_IdleExitZeroNeverExits(t *testing.T) {
 	f.writeConfig(`{"idleExitMinutes":0}`)
 	r := f.start()
 
-	for range 60 {
-		f.clock.Advance(time.Minute)
+	// From one drain of the spool to the next, for an hour: a server that is
+	// about to exit drains no more.
+	for range 360 {
+		f.waitArmed(10 * time.Second)
+		f.clock.Advance(10 * time.Second)
 	}
-	time.Sleep(50 * time.Millisecond)
+	f.waitArmed(10 * time.Second)
 
 	if r.exited() {
 		t.Fatal("exited although idle exit is off")
@@ -1679,7 +1682,9 @@ func TestServe_NeverRunsClaudeForAMissingConfigDir(t *testing.T) {
 				break
 			}
 		}
-		if got := strings.Count(log, fmt.Sprintf("subject=%s ", missing)); got != 1 {
+		// The log has a path with a blank in it in quotes.
+		plain, quoted := fmt.Sprintf("subject=%s ", missing), fmt.Sprintf("subject=%q ", missing)
+		if got := strings.Count(log, plain) + strings.Count(log, quoted); got != 1 {
 			t.Errorf("the log names %s %d times, want once:\n%s", missing, got, log)
 		}
 	}

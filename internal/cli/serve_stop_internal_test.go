@@ -79,16 +79,31 @@ func awaitStop(t *testing.T, returned <-chan error) error {
 	}
 }
 
-// watchedHistory says when it is about to be read, and notes when it is closed.
+// watchedHistory says when it is about to be read, and notes when it is
+// closed. With pruned set, a prune goes on until pruned is closed, unless its
+// context ends before.
 type watchedHistory struct {
 	historyDB
 	reading func()
+	pruned  <-chan struct{}
 	closed  *time.Time
 }
 
 func (h watchedHistory) Load(ctx context.Context, since time.Time) (tracker.Restored, store.Skipped, error) {
 	h.reading()
 	return h.historyDB.Load(ctx, since)
+}
+
+func (h watchedHistory) Prune(ctx context.Context, before time.Time) error {
+	if h.pruned == nil {
+		return h.historyDB.Prune(ctx, before)
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-h.pruned:
+		return nil
+	}
 }
 
 func (h watchedHistory) Close() error {
@@ -119,6 +134,7 @@ func TestInstance_WaitsForItsWorkersUpToTheirLimit(t *testing.T) {
 		"a probe that ends within the limit": {hang: []string{"auth"}, ends: 2 * time.Second, took: 2 * time.Second, log: stopping + stopped},
 		// No dashboard opens then, and the log does not say that one does.
 		"a browser profile that is refused within the limit": {hang: []string{"profile"}, ends: 2 * time.Second, took: 2 * time.Second, log: stopping + stopped},
+		"a prune, which the stop ends":                       {hang: []string{"prune"}, log: stopping + stopped},
 		"a poll that does not end": {
 			hang: []string{"agents"}, took: 3 * time.Second,
 			log: stopping + "level=WARN msg=\"gave up waiting for work that has not ended; a folder or drive that does not answer can hold it up\" " +
@@ -162,11 +178,15 @@ func TestInstance_WaitsForItsWorkersUpToTheirLimit(t *testing.T) {
 					before, asked = logged.Len(), time.Now()
 					stop()
 				}
-				s.history.db = watchedHistory{historyDB: s.history.db, closed: &closed, reading: func() {
+				history := watchedHistory{historyDB: s.history.db, closed: &closed, reading: func() {
 					if tt.restoring {
 						askToStop()
 					}
 				}}
+				if slices.Contains(tt.hang, "prune") {
+					history.pruned = held
+				}
+				s.history.db = history
 				s.opener.browser = func() (browser.Browser, error) {
 					if slices.Contains(tt.hang, "profile") {
 						<-held

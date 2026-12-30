@@ -181,17 +181,25 @@ func TestMovableAncestor_JudgesTheFoldersThatReallyHoldTheDirectory(t *testing.T
 		t.Fatal(err)
 	}
 
-	got, err := fsperm.MovableAncestor(filepath.Join(link, "loadline"), top)
+	dir := filepath.Join(link, "loadline")
+
+	got, err := fsperm.MovableAncestor(dir, top)
 
 	if want := " lets group and others rename the folders in it"; err != nil || !strings.Contains(got.Problem, " is really ") || !strings.Contains(got.Problem, want) {
-		t.Errorf("MovableAncestor = %+v, %v; want it to name the folder that really holds the directory, which%s", got, err, want)
+		t.Fatalf("MovableAncestor = %+v, %v; want it to name the folder that really holds the directory, which%s", got, err, want)
 	}
 
-	// No folder is trusted by a relative name, here that of the target.
-	t.Chdir(shared)
-	if got, err := fsperm.MovableAncestor(filepath.Join(link, "loadline"), "real"); err != nil || got.Problem == "" {
-		t.Errorf("MovableAncestor with a relative top = %+v, %v; want a folder above it refused", got, err)
-	}
+	t.Run("no folder is trusted by a relative name, here that of the target", func(t *testing.T) {
+		// Without a top, the folders above the temporary one are judged too.
+		if above, err := fsperm.MovableAncestor(dir, ""); err != nil || above != got {
+			skiptest.OutsideCI(t, "a folder above %s is refused first (%+v, %v), so the test proves nothing", top, above, err)
+		}
+		t.Chdir(shared)
+
+		if relative, err := fsperm.MovableAncestor(dir, "real"); err != nil || relative != got {
+			t.Errorf("MovableAncestor = %+v, %v;\nwant %+v", relative, err, got)
+		}
+	})
 }
 
 // A folder above the data directory that the user cannot reach, because a

@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dsj7419/loadline/internal/filetest"
 )
 
 // findShell returns the path of the shell of that name. The bash on PATH can be
@@ -35,7 +37,7 @@ func TestShellInit_BakesTheRealExecutableNotTheShim(t *testing.T) {
 		t.Fatal(err)
 	}
 	shim := filepath.Join(f.folder("shims"), "loadline.cmd")
-	f.write(shim, "@echo off\r\n\""+exe+"\" %*\r\n")
+	f.write(shim, "@echo off\r\n\""+filetest.FromBatch(shim, exe)+"\" %*\r\n")
 
 	cmd := exec.CommandContext(t.Context(), shim, "shell-init", "bash") //nolint:gosec // G204: a file of the test's own
 	withoutWindow(cmd)
