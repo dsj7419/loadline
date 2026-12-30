@@ -190,7 +190,8 @@ What it defends against:
   folder, when anyone but you, SYSTEM and Administrators could move one aside:
   - on Windows, a folder above it that grants them FILE_DELETE_CHILD, WRITE_DAC (change
     permissions) or WRITE_OWNER (take ownership), or one below the volume root that grants them
-    DELETE, by an allow entry of any kind;
+    DELETE, by an allow entry of any kind. One for OWNER RIGHTS or CREATOR OWNER names nobody besides
+    an owner, who is judged as said below;
   - on macOS and Linux, a folder above it that group or others can write to without the sticky bit;
   - everywhere, a folder above it, or the data directory itself, that belongs to anyone else: on
     Windows anyone but you, SYSTEM, Administrators or TrustedInstaller, on macOS and Linux anyone

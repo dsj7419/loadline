@@ -328,26 +328,30 @@ func TestDoctor_ReportsADataDirOthersCanMoveAside(t *testing.T) {
 	}
 }
 
-// homeBelow points LOADLINE_HOME at a data directory in a folder, tools, of a
-// private one, and returns both. Its config keeps every command off the real
-// port and the real claude.
-func homeBelow(t *testing.T) (tools, home string) {
+// inPrivateRoot returns the path of a folder yet to be made in a private one,
+// which the check of the data directory trusts, with every folder above it.
+func inPrivateRoot(t *testing.T) string {
 	t.Helper()
 	root := pathtest.PrivateTop(t)
 	t.Cleanup(cli.TrustFoldersFrom(root))
-	tools = filepath.Join(root, "tools")
-	home = filepath.Join(tools, "loadline")
+	return filepath.Join(root, "tools")
+}
+
+// homeAt points LOADLINE_HOME at home, made if it is missing. Its config keeps
+// every command off the real port and the real claude.
+func homeAt(t *testing.T, home string) {
+	t.Helper()
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	writeConfigPort(t, home, freePort(t))
 	t.Setenv("LOADLINE_HOME", home)
-	return tools, home
 }
 
 // Whoever owns a folder above the data directory may move it aside.
 func TestInstallServeAndDoctor_RefuseADataDirBelowAFolderWhoseOwnerTheUserMayNotRead(t *testing.T) {
-	tools, _ := homeBelow(t)
+	tools := inPrivateRoot(t)
+	homeAt(t, filepath.Join(tools, "loadline"))
 	fspermtest.WithholdOwner(t, tools)
 
 	refusal := "the owner of " + tools + ", above the data directory, cannot be read (" + windows.ERROR_ACCESS_DENIED.Error() + "), " +
@@ -355,6 +359,54 @@ func TestInstallServeAndDoctor_RefuseADataDirBelowAFolderWhoseOwnerTheUserMayNot
 		"or have that folder's owner let you read its permissions"
 	if got, want := assertRefusedByAll(t, refusal), "✖ data directory: "+refusal+"\n"; got != want {
 		t.Errorf("all of them refuse it with\n%s\nwant\n%s", got, want)
+	}
+}
+
+// Python's tempfile.mkdtemp lets in the owner of the folder it makes by OWNER
+// RIGHTS, which names nobody besides the owner.
+func TestDoctorInstallAndServe_TakeADataDirInAFolderMadeForItsOwner(t *testing.T) {
+	for name, below := range map[string]string{"the folder itself": "", "a folder in it": "loadline"} {
+		t.Run(name, func(t *testing.T) {
+			made := inPrivateRoot(t)
+			fspermtest.MkdirForItsOwner(t, made)
+			home := filepath.Join(made, below)
+			homeAt(t, home)
+			ok := "✔ data directory: " + home + "\n"
+
+			if got := dataDirectoryLine(run(t, "doctor", "--config-dir", t.TempDir()).stdout); got != ok {
+				t.Errorf("doctor says %q, want %q", got, ok)
+			}
+			if got := run(t, "install", "--config-dir", t.TempDir(), "--yes"); got.code != 0 {
+				t.Errorf("install = %d, stderr %q; want 0", got.code, got.stderr)
+			}
+			if got := dataDirectoryLine(run(t, "doctor", "--config-dir", t.TempDir()).stdout); got != ok {
+				t.Errorf("doctor says %q once installed, want %q", got, ok)
+			}
+			paths, err := config.DefaultPaths()
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := newServeFixture(t)
+			f.paths = paths
+			f.start().stop(t)
+			assertOnlyTheUser(t, home)
+		})
+	}
+}
+
+// Doctor names who else the data directory lets in, and not its owner.
+func TestDoctor_NamesWhoIsBesideTheOwnerOfTheDataDir(t *testing.T) {
+	home := inPrivateRoot(t)
+	homeAt(t, home)
+	fspermtest.SetAccessList(t, home, fspermtest.ForItsOwner+"(A;OICI;FR;;;AU)")
+
+	got := dataDirectoryLine(run(t, "doctor", "--config-dir", t.TempDir()).stdout)
+
+	want := "✖ data directory: " + home + " is not private: its access list also admits " + fspermtest.AuthenticatedUsers(t) +
+		"; run loadline install, then loadline token rotate with the same --config-dir flags as install, " +
+		"since whoever it let in may have read the token\n"
+	if got != want {
+		t.Errorf("doctor says\n%s\nwant\n%s", got, want)
 	}
 }
 

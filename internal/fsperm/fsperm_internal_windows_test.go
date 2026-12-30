@@ -96,6 +96,114 @@ func TestMovableAncestor_RefusesAFolderThatBelongsToSomeoneElse(t *testing.T) {
 	}
 }
 
+// Some entries of an access list name no account but stand for one that Windows
+// works out. OWNER RIGHTS and CREATOR OWNER stand for an owner, whom ForeignOwner
+// judges, so no check of the list counts them. The others can stand for someone
+// nobody has judged. TrustedInstaller stands for itself, and OthersCouldWrite
+// alone trusts it.
+func TestAccessList_CountsWhateverStandsForAnyoneButAnOwner(t *testing.T) {
+	user := fspermtest.UserSID(t)
+	for name, tt := range map[string]struct {
+		sid              string
+		owner, installer bool
+	}{
+		"OWNER RIGHTS":         {sid: "S-1-3-4", owner: true},
+		"CREATOR OWNER":        {sid: "S-1-3-0", owner: true},
+		"CREATOR GROUP":        {sid: "S-1-3-1"},
+		"CREATOR OWNER SERVER": {sid: "S-1-3-2"},
+		"CREATOR GROUP SERVER": {sid: "S-1-3-3"},
+		"SELF":                 {sid: "S-1-5-10"},
+		"TrustedInstaller":     {sid: trustedInstallerSID, installer: true},
+	} {
+		for _, flags := range []string{"OICI", "OICIIO"} {
+			t.Run(name+" "+flags, func(t *testing.T) {
+				top := t.TempDir()
+				if err := Private(top); err != nil {
+					t.Fatal(err)
+				}
+				tools := filepath.Join(top, "tools")
+				if err := os.Mkdir(tools, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				fspermtest.SetAccessListAsIs(t, tools, "D:P(A;OICI;FA;;;"+user+")(A;"+flags+";FA;;;"+tt.sid+")")
+				var movable, exposure string
+				if !tt.owner {
+					exposure = "its access list also admits " + accountName(sidOf(t, tt.sid))
+					if flags == "OICI" {
+						movable = tools + " lets " + accountName(sidOf(t, tt.sid)) + " delete or rename the folders in it"
+					}
+				}
+
+				if got, err := MovableAncestor(filepath.Join(tools, "loadline"), top); err != nil || got.Problem != movable {
+					t.Errorf("MovableAncestor = %+v, %v; want %q", got, err, movable)
+				}
+				couldWrite := movable != "" && !tt.installer
+				if got, err := OthersCouldWrite(tools); err != nil || got != couldWrite {
+					t.Errorf("OthersCouldWrite = %t, %v; want %t", got, err, couldWrite)
+				}
+				if got, err := Exposure(tools); err != nil || got != exposure {
+					t.Errorf("Exposure = %q, %v; want %q", got, err, exposure)
+				}
+			})
+		}
+	}
+}
+
+// An entry for the owner, one that denies too, hides nobody beside it.
+func TestAccessList_NamesWhoIsBesideTheOwner(t *testing.T) {
+	for name, entry := range map[string]string{
+		"OWNER RIGHTS":                          "(A;OICI;FA;;;OW)",
+		"OWNER RIGHTS, of what it holds alone":  "(A;OICIIO;FA;;;OW)",
+		"OWNER RIGHTS, denied deleting it":      "(D;;SD;;;OW)",
+		"CREATOR OWNER":                         "(A;OICI;FA;;;CO)",
+		"CREATOR OWNER, of what it holds alone": "(A;OICIIO;FA;;;CO)",
+	} {
+		t.Run(name, func(t *testing.T) {
+			top := t.TempDir()
+			if err := Private(top); err != nil {
+				t.Fatal(err)
+			}
+			tools := filepath.Join(top, "tools")
+			if err := os.Mkdir(tools, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			fspermtest.SetAccessListAsIs(t, tools, "D:P"+entry+"(A;OICI;FA;;;AU)")
+			users := fspermtest.AuthenticatedUsers(t)
+
+			got, err := MovableAncestor(filepath.Join(tools, "loadline"), top)
+			if want := tools + " lets " + users + " delete or rename the folders in it"; err != nil || got.Problem != want {
+				t.Errorf("MovableAncestor = %+v, %v; want %q", got, err, want)
+			}
+			if got, err := OthersCouldWrite(tools); err != nil || !got {
+				t.Errorf("OthersCouldWrite = %t, %v; want true", got, err)
+			}
+			if got, err := Exposure(tools); err != nil || got != "its access list also admits "+users {
+				t.Errorf("Exposure = %q, %v; want it to name %s alone", got, err, users)
+			}
+		})
+	}
+}
+
+// What an entry gives the owner is someone else's when the folder is.
+func TestMovableAncestor_RefusesSomeoneElsesFolderMadeForItsOwner(t *testing.T) {
+	users := fspermtest.WellKnown(t, windows.WinAuthenticatedUserSid)
+	top := t.TempDir()
+	if err := Private(top); err != nil {
+		t.Fatal(err)
+	}
+	made := filepath.Join(top, "made")
+	fspermtest.MkdirForItsOwner(t, made)
+	ownedBySID(t, made, users)
+
+	for name, dir := range map[string]string{"the data directory": made, "a folder above it": filepath.Join(made, "loadline")} {
+		got, err := MovableAncestor(dir, top)
+		want := made + " belongs to " + accountName(users) + ", who can give themselves the right to delete or rename it, or what it holds"
+		if err != nil || got.Problem != want {
+			t.Errorf("%s: MovableAncestor = %+v, %v; want %q", name, got, err, want)
+		}
+	}
+}
+
 // sidOf parses text, a SID in its S-1-… form.
 func sidOf(t *testing.T, text string) *windows.SID {
 	t.Helper()

@@ -41,6 +41,44 @@ func whileGoing(t *testing.T, look func(path string)) {
 	}
 }
 
+// An entry for the owner of a folder or file lets nobody else in. Whose it is
+// comes first, so someone else's is refused for its owner all the same.
+func TestCheck_JudgesTheOwnerBeforeWhatAnEntryGivesThem(t *testing.T) {
+	stranger := fsperm.Owner{Name: "a stranger"}
+	for name, tt := range map[string]struct {
+		arrange func(t *testing.T, dir, token string) (want string)
+	}{
+		"the user's": {func(*testing.T, string, string) string { return "" }},
+		"someone else's data directory": {func(t *testing.T, dir, _ string) string {
+			t.Helper()
+			found := ownedFolder(dir, stranger)
+			movableAs(t, found)
+			return folderReport(found)
+		}},
+		"someone else's token": {func(t *testing.T, _, token string) string {
+			t.Helper()
+			ownedBy(t, token, stranger)
+			return ownFileReport(token, stranger)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			top := t.TempDir()
+			dir := filepath.Join(top, "loadline")
+			fspermtest.MkdirForItsOwner(t, dir)
+			token := filepath.Join(dir, "token")
+			writeAt(t, token)
+			want := tt.arrange(t, dir, token)
+
+			if got, err := Check(dir, top); err != nil || got != want {
+				t.Errorf("Check = %q, %v; want %q", got, err, want)
+			}
+			if err := secured(dir, top); (err == nil) != (want == "") || err != nil && err.Error() != want {
+				t.Errorf("Secure = %v; want %q", err, want)
+			}
+		})
+	}
+}
+
 func TestClearOwnEntries_WaitsOutADeletionAndLeavesOutWhatHasGone(t *testing.T) {
 	whileGoing(t, func(path string) {
 		if err := clearOwnEntries(path); err != nil {
