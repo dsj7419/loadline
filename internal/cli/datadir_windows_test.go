@@ -658,7 +658,7 @@ func TestInstall_RefusesAConfigItCouldOnlyReadAfterTheRepair(t *testing.T) {
 			holdHistoryUntilGone(t, home, old)
 			noStarts(t)
 			path := filepath.Join(home, "config.json")
-			writeAll(t, map[string]string{path: refusedConfig(old.port)})
+			writeAll(t, map[string]string{path: refusedConfig(old.Port)})
 			before := contentsBelow(t, home, dir)
 			keepFromTheUser(t, path)
 
@@ -670,8 +670,8 @@ func TestInstall_RefusesAConfigItCouldOnlyReadAfterTheRepair(t *testing.T) {
 			if after := contentsBelow(t, home, dir); !maps.Equal(after, before) {
 				t.Errorf("install changed the files %q to %q", slices.Sorted(maps.Keys(before)), slices.Sorted(maps.Keys(after)))
 			}
-			if n := old.stopsAsked(); n != 0 || !old.answers() {
-				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.answers())
+			if n := old.StopsAsked(); n != 0 || !old.Answers() {
+				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.Answers())
 			}
 		})
 	}

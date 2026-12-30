@@ -18,6 +18,7 @@ import (
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/selfinstall"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -406,10 +407,10 @@ func TestDoctor_SaysWhatInstallDoesWithAServerOfAnotherVersion(t *testing.T) {
 		"if stop says that it belongs to another installation, set another port in the config, then run loadline install again"
 	const refuses = "loadline install and loadline stop leave it running, as it holds a different token than this installation's: " +
 		"end its process if it is yours, "
-	another := ours(tokenFor(2))
+	another := servertest.Ours(servertest.Token(2))
 	for _, tc := range []struct {
 		name string
-		edit []func(*fakeLoadline)
+		edit []func(*servertest.Server)
 		// recorded says the server holds the history, recorded on its port.
 		recorded bool
 		// newBinary says the installed binary is not the one that runs.
@@ -420,31 +421,31 @@ func TestDoctor_SaysWhatInstallDoesWithAServerOfAnotherVersion(t *testing.T) {
 		installSays string
 	}{
 		{
-			name: "a server that holds the history", edit: []func(*fakeLoadline){named("0.0.1")}, recorded: true,
+			name: "a server that holds the history", edit: []func(*servertest.Server){named("0.0.1")}, recorded: true,
 			shown: "0.0.1", says: handsOver, asked: 1, installSays: "in place of 0.0.1 from an earlier install",
 		},
 		{
-			name: "a demo of an earlier version", edit: []func(*fakeLoadline){named("0.1.1")},
+			name: "a demo of an earlier version", edit: []func(*servertest.Server){named("0.1.1")},
 			shown: "0.1.1", says: leaves, installSays: "and was left running",
 		},
 		{
-			name: "a version Loadline could not have", edit: []func(*fakeLoadline){named("0.1.1\x1b[2K")}, recorded: true,
+			name: "a version Loadline could not have", edit: []func(*servertest.Server){named("0.1.1\x1b[2K")}, recorded: true,
 			shown: "another version", says: leaves, installSays: "and was left running",
 		},
 		{
-			name: "a demo of an earlier version, with a new binary", edit: []func(*fakeLoadline){named("0.1.1")}, newBinary: true,
+			name: "a demo of an earlier version, with a new binary", edit: []func(*servertest.Server){named("0.1.1")}, newBinary: true,
 			shown: "0.1.1", says: handsOverOrSays, asked: 1, installSays: "Restarted the Loadline server on 0.2.0-test",
 		},
 		{
-			name: "0.1.0's server, with a new binary", edit: []func(*fakeLoadline){earlier(http.StatusMethodNotAllowed)}, newBinary: true,
+			name: "0.1.0's server, with a new binary", edit: []func(*servertest.Server){servertest.Earlier(http.StatusMethodNotAllowed)}, newBinary: true,
 			shown: "0.1.0", says: handsOverOrSays, asked: 1, installSays: "which cannot be asked to stop",
 		},
 		{
-			name: "another installation's server, with a new binary", edit: []func(*fakeLoadline){named("0.1.1"), another}, newBinary: true,
+			name: "another installation's server, with a new binary", edit: []func(*servertest.Server){named("0.1.1"), another}, newBinary: true,
 			shown: "0.1.1", says: refuses + "or set another port in the config, then run loadline install again", asked: 1, installSays: "did not take this installation's token",
 		},
 		{
-			name: "a server that holds the history and another token", edit: []func(*fakeLoadline){named("0.1.1"), another}, recorded: true,
+			name: "a server that holds the history and another token", edit: []func(*servertest.Server){named("0.1.1"), another}, recorded: true,
 			shown: "0.1.1", says: refuses + "then run loadline install again", asked: 1, installSays: "did not take this installation's token",
 		},
 	} {
@@ -459,20 +460,20 @@ func TestDoctor_SaysWhatInstallDoesWithAServerOfAnotherVersion(t *testing.T) {
 				}
 			}
 			cli.SetServerSpawn(t, func(string, ...string) error {
-				fakeAt(t, fake.port, named("0.2.0-test"))
+				fakeAt(t, fake.Port, named("0.2.0-test"))
 				return nil
 			})
 
 			checked := run(t, "doctor", "--config-dir", dir)
 			installed := run(t, "install", "--config-dir", dir, "--yes")
 
-			want := fmt.Sprintf("! server: running at %s, on %s, not this loadline's 0.2.0-test: %s\n", wire.BaseURL(fake.port), tc.shown, tc.says)
+			want := fmt.Sprintf("! server: running at %s, on %s, not this loadline's 0.2.0-test: %s\n", wire.BaseURL(fake.Port), tc.shown, tc.says)
 			if !strings.Contains(checked.stdout, want) {
 				t.Errorf("doctor's stdout lacks %q:\n%s", want, checked.stdout)
 			}
-			if installed.code != 0 || !strings.Contains(installed.stdout, tc.installSays) || fake.stopsAsked() != tc.asked {
+			if installed.code != 0 || !strings.Contains(installed.stdout, tc.installSays) || fake.StopsAsked() != tc.asked {
 				t.Errorf("install = %d, asked the server to stop %d times, stdout:\n%s\nwant 0, %d and %q",
-					installed.code, fake.stopsAsked(), installed.stdout, tc.asked, tc.installSays)
+					installed.code, fake.StopsAsked(), installed.stdout, tc.asked, tc.installSays)
 			}
 		})
 	}
@@ -492,7 +493,7 @@ func TestDoctor_NamesAnotherProgramOnTheNewPortAsInstallDoes(t *testing.T) {
 	taken := fmt.Sprintf("another program has the configured port %d, so no server can start there, and the ", port)
 	const makeWay = "stop that program or set another port in the config, then run loadline install again\n"
 	want := fmt.Sprintf("✖ server: no Loadline server answers at %s; %sserver on port %d, from before the port changed, holds the data directory: %s",
-		wire.BaseURL(port), taken, old.port, makeWay)
+		wire.BaseURL(port), taken, old.Port, makeWay)
 	if checked.code != 1 || !strings.Contains(checked.stdout, want) {
 		t.Errorf("doctor = %d, stdout lacks %q:\n%s", checked.code, want, checked.stdout)
 	}
@@ -512,7 +513,7 @@ func TestDoctor_SaysWhatEndsAServePortServerWhileThePortIsTaken(t *testing.T) {
 		},
 		"by another installation's server": func(t *testing.T, port int) {
 			t.Helper()
-			fakeAt(t, port, named("0.1.1"), ours(tokenFor(2)))
+			fakeAt(t, port, named("0.1.1"), servertest.Ours(servertest.Token(2)))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -522,7 +523,7 @@ func TestDoctor_SaysWhatEndsAServePortServerWhileThePortIsTaken(t *testing.T) {
 			if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
 				t.Fatalf("the first install: %s", got.stderr)
 			}
-			chosen := newFakeLoadline(t, ours(installToken(t, home)), named("0.2.0-test"))
+			chosen := servertest.Start(t, servertest.Ours(installToken(t, home)), named("0.2.0-test"))
 			holdHistoryGivenPort(t, home, chosen)
 			port := freePort(t)
 			writeConfigPort(t, home, port)
@@ -534,14 +535,14 @@ func TestDoctor_SaysWhatEndsAServePortServerWhileThePortIsTaken(t *testing.T) {
 			for _, want := range []string{
 				"set another port in the config, then run loadline install again; ",
 				fmt.Sprintf("the server on port %d, started with serve --port, holds the data directory, so none starts on port %d while it runs: run loadline stop --port %d",
-					chosen.port, port, chosen.port),
+					chosen.Port, port, chosen.Port),
 			} {
 				if !strings.Contains(line, want) {
 					t.Errorf("the doctor's line on the server:\n%s\nlacks %q", line, want)
 				}
 			}
 			writeConfigPort(t, home, freePort(t))
-			if got := run(t, "stop", "--port", strconv.Itoa(chosen.port)); got.code != 0 {
+			if got := run(t, "stop", "--port", strconv.Itoa(chosen.Port)); got.code != 0 {
 				t.Errorf("stop = %d, stderr %q", got.code, got.stderr)
 			}
 			if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 || got.stderr != "" || strings.Contains(got.stdout, "Note:") {

@@ -26,26 +26,20 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/greettest"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
 )
 
 // fakeAt starts a fake on port, which must be free, as edit sets it up.
-func fakeAt(t *testing.T, port int, edit ...func(*fakeLoadline)) *fakeLoadline {
+func fakeAt(t *testing.T, port int, edit ...func(*servertest.Server)) *servertest.Server {
 	t.Helper()
-	f := &fakeLoadline{t: t, version: "0.1.1", port: port}
-	for _, e := range edit {
-		e(f)
-	}
-	if f.process == nil {
-		f.process = exetest.Start(t)
-	}
+	f := servertest.New(t, edit...)
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
 		t.Fatalf("listen on port %d: %v", port, err)
 	}
-	f.serve(listener)
+	f.Serve(listener)
 	return f
 }
 
@@ -85,12 +79,12 @@ func noStarts(t *testing.T) *serverStarts {
 // of a fake running server, made as edit says, and that takes the
 // installation's token unless edit says otherwise. Install runs as from a
 // normal shell, whatever shell runs the test.
-func handOverHome(t *testing.T, edit ...func(*fakeLoadline)) (home, dir string, fake *fakeLoadline) {
+func handOverHome(t *testing.T, edit ...func(*servertest.Server)) (home, dir string, fake *servertest.Server) {
 	t.Helper()
 	cli.SetElevated(t, false)
 	home, dir = sandbox(t, ownerSettings)
-	fake = newFakeLoadline(t, append([]func(*fakeLoadline){ours(installToken(t, home))}, edit...)...)
-	writeConfigPort(t, home, fake.port)
+	fake = servertest.Start(t, append([]func(*servertest.Server){servertest.Ours(installToken(t, home))}, edit...)...)
+	writeConfigPort(t, home, fake.Port)
 	return home, dir, fake
 }
 
@@ -99,15 +93,15 @@ func handOverHome(t *testing.T, edit ...func(*fakeLoadline)) (home, dir string, 
 // waits until its process is gone, and starts the binary it put in place.
 func TestInstall_HandsARunningServerOverToTheNewBinary(t *testing.T) {
 	setVersion(t, "0.1.1-test")
-	home, dir, fake := handOverHome(t, late)
+	home, dir, fake := handOverHome(t, servertest.Late)
 	starts := &serverStarts{}
-	var newServer *fakeLoadline
+	var newServer *servertest.Server
 	cli.SetServerSpawn(t, func(exe string, args ...string) error {
 		starts.record(exe, args...)
-		if !exited(t, fake.process.PID()) {
+		if !exited(t, fake.Process.PID()) {
 			t.Error("install started the new server while the old one's process still ran")
 		}
-		newServer = fakeAt(t, fake.port, func(f *fakeLoadline) { f.version = "0.1.1-test" })
+		newServer = fakeAt(t, fake.Port, func(f *servertest.Server) { f.Version = "0.1.1-test" })
 		return nil
 	})
 
@@ -123,10 +117,10 @@ func TestInstall_HandsARunningServerOverToTheNewBinary(t *testing.T) {
 	if want := []string{filepath.FromSlash(installedExe(home)) + " serve --no-open"}; !slices.Equal(starts.started(), want) {
 		t.Errorf("install started %q, want %q", starts.started(), want)
 	}
-	if n := fake.stopsAsked(); n != 1 {
+	if n := fake.StopsAsked(); n != 1 {
 		t.Errorf("the old server was asked to stop %d times, want once", n)
 	}
-	if newServer == nil || !newServer.answers() {
+	if newServer == nil || !newServer.Answers() {
 		t.Error("no server answers once install has returned")
 	}
 	if !gjson.Get(readSettings(t, dir), "hooks.SessionStart").Exists() {
@@ -149,7 +143,7 @@ func TestInstall_WaitsForTheNewServerThroughItsWaitForTheLock(t *testing.T) {
 // it lives, and it runs the claude of a config the user can write. Install
 // stops the old one, and leaves the start to a normal shell.
 func TestInstall_DoesNotStartAServerWhenElevated(t *testing.T) {
-	_, dir, fake := handOverHome(t, late)
+	_, dir, fake := handOverHome(t, servertest.Late)
 	cli.SetElevated(t, true)
 	starts := noStarts(t)
 
@@ -161,7 +155,7 @@ func TestInstall_DoesNotStartAServerWhenElevated(t *testing.T) {
 	if want := "Stopped the old server; run loadline open from a normal shell to start the new one.\n"; !strings.Contains(got.stdout, want) {
 		t.Errorf("stdout lacks %q:\n%s", want, got.stdout)
 	}
-	if fake.answers() || !exited(t, fake.process.PID()) {
+	if fake.Answers() || !exited(t, fake.Process.PID()) {
 		t.Error("the old server still runs, want it stopped")
 	}
 	if len(starts.started()) != 0 {
@@ -172,7 +166,7 @@ func TestInstall_DoesNotStartAServerWhenElevated(t *testing.T) {
 // A server from 0.1.0 has no stop route. Install says how to end it once,
 // and ends nothing itself.
 func TestInstall_PrintsHowToStopAServerThatCannotBeAsked(t *testing.T) {
-	_, dir, fake := handOverHome(t, earlier(http.StatusMethodNotAllowed))
+	_, dir, fake := handOverHome(t, servertest.Earlier(http.StatusMethodNotAllowed))
 	noStarts(t)
 
 	got := run(t, "install", "--config-dir", dir, "--yes")
@@ -180,17 +174,17 @@ func TestInstall_PrintsHowToStopAServerThatCannotBeAsked(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Fatalf("install = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
 	}
-	instruction := cli.OldServerInstruction(runtime.GOOS, fake.port)
+	instruction := cli.OldServerInstruction(runtime.GOOS, fake.Port)
 	if !strings.Contains(got.stdout, instruction) {
 		t.Errorf("stdout lacks the instruction %q:\n%s", instruction, got.stdout)
 	}
-	if !fake.answers() || exited(t, fake.process.PID()) {
+	if !fake.Answers() || exited(t, fake.Process.PID()) {
 		t.Error("the old server was ended, want it left running")
 	}
 }
 
 func TestInstall_LeavesAServerOfAnotherInstallationAlone(t *testing.T) {
-	_, dir, fake := handOverHome(t, ours(tokenFor(2)))
+	_, dir, fake := handOverHome(t, servertest.Ours(servertest.Token(2)))
 	noStarts(t)
 
 	got := run(t, "install", "--config-dir", dir, "--yes")
@@ -200,11 +194,11 @@ func TestInstall_LeavesAServerOfAnotherInstallationAlone(t *testing.T) {
 	}
 	want := fmt.Sprintf("Note: the server on port %d did not take this installation's token: it belongs to another installation, and was left running.\n"+
 		"If it is yours, end its process, or else set another port in the config; then run loadline install again, "+
-		"and a running session starts the installed server.\n", fake.port)
+		"and a running session starts the installed server.\n", fake.Port)
 	if !strings.Contains(got.stdout, want) {
 		t.Errorf("stdout lacks %q:\n%s", want, got.stdout)
 	}
-	if !fake.answers() || exited(t, fake.process.PID()) {
+	if !fake.Answers() || exited(t, fake.Process.PID()) {
 		t.Error("the other installation's server was stopped, want it left running")
 	}
 }
@@ -214,11 +208,11 @@ func TestInstall_LeavesAServerOfAnotherInstallationAlone(t *testing.T) {
 // old one to let go of the history.
 func TestInstall_HandsOverAServerWhoseProcessCannotBeWatched(t *testing.T) {
 	cli.CannotWatchProcesses(t)
-	_, dir, fake := handOverHome(t, func(f *fakeLoadline) { f.keepsProcess = true })
+	_, dir, fake := handOverHome(t, func(f *servertest.Server) { f.KeepsProcess = true })
 	starts := &serverStarts{}
 	cli.SetServerSpawn(t, func(exe string, args ...string) error {
 		starts.record(exe, args...)
-		fakeAt(t, fake.port, named(cli.Version))
+		fakeAt(t, fake.Port, named(cli.Version))
 		return nil
 	})
 
@@ -275,11 +269,11 @@ func TestInstall_HandsOverWhenTheNextServerAnswersAtOnce(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setVersion(t, "0.1.1-test")
-			_, dir, fake := handOverHome(t, func(f *fakeLoadline) { f.successor = tc.successor })
+			_, dir, fake := handOverHome(t, func(f *servertest.Server) { f.Successor = tc.successor })
 			noStarts(t)
 			says := tc.says
 			if strings.Contains(says, "%d") {
-				says = fmt.Sprintf(says, fake.port)
+				says = fmt.Sprintf(says, fake.Port)
 			}
 
 			got := run(t, "install", "--config-dir", dir, "--yes")
@@ -287,7 +281,7 @@ func TestInstall_HandsOverWhenTheNextServerAnswersAtOnce(t *testing.T) {
 			if got.code != 0 || got.stderr != "" || !strings.HasSuffix(got.stdout, says+restartNotice+"\n") {
 				t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, says)
 			}
-			if n := fake.stopsAsked(); n != 1 {
+			if n := fake.StopsAsked(); n != 1 {
 				t.Errorf("%d stop requests reached the port, want the one: the next server was asked to stop too", n)
 			}
 		})
@@ -310,26 +304,26 @@ func TestInstall_SaysItStoppedADemoAndStartedTheServer(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setVersion(t, "0.1.1-test")
-			_, dir, fake := handOverHome(t, func(f *fakeLoadline) { f.demo, f.successor = true, tc.successor })
+			_, dir, fake := handOverHome(t, func(f *servertest.Server) { f.Demo, f.Successor = true, tc.successor })
 			if tc.successor != "" {
 				noStarts(t)
 			} else {
 				cli.SetServerSpawn(t, func(string, ...string) error {
-					fakeAt(t, fake.port, func(f *fakeLoadline) { f.version = "0.1.1-test" })
+					fakeAt(t, fake.Port, func(f *servertest.Server) { f.Version = "0.1.1-test" })
 					return nil
 				})
 			}
 
 			got := run(t, "install", "--config-dir", dir, "--yes")
 
-			want := fmt.Sprintf("Stopped the demo on port %d and started the Loadline server on 0.1.1-test; run loadline open to see its dashboard.\n", fake.port)
+			want := fmt.Sprintf("Stopped the demo on port %d and started the Loadline server on 0.1.1-test; run loadline open to see its dashboard.\n", fake.Port)
 			if got.code != 0 || got.stderr != "" || !strings.HasSuffix(got.stdout, want+restartNotice+"\n") {
 				t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 			}
 			if strings.Contains(got.stdout, "Restarted") {
 				t.Errorf("stdout says a server restarted:\n%s", got.stdout)
 			}
-			if n := fake.stopsAsked(); n != 1 {
+			if n := fake.StopsAsked(); n != 1 {
 				t.Errorf("the demo was asked to stop %d times, want once", n)
 			}
 		})
@@ -344,9 +338,9 @@ func TestInstall_DoesNotHandOverWhenTheBinaryIsUnchanged(t *testing.T) {
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
 		t.Fatalf("install: %s", got.stderr)
 	}
-	fake := newFakeLoadline(t, ours(installToken(t, home)))
+	fake := servertest.Start(t, servertest.Ours(installToken(t, home)))
 	holdHistoryUntilGone(t, home, fake)
-	writeConfigPort(t, home, fake.port)
+	writeConfigPort(t, home, fake.Port)
 	writeSettings(t, dir, ownerSettings)
 	noStarts(t)
 
@@ -355,7 +349,7 @@ func TestInstall_DoesNotHandOverWhenTheBinaryIsUnchanged(t *testing.T) {
 	if got.code != 0 || got.stderr != "" || !gjson.Get(readSettings(t, dir), "hooks.SessionStart").Exists() {
 		t.Fatalf("install = %d, stderr %q; want 0, nothing, and the settings wired again", got.code, got.stderr)
 	}
-	if n := fake.stopsAsked(); n != 0 {
+	if n := fake.StopsAsked(); n != 0 {
 		t.Errorf("the server was asked to stop %d times, want never", n)
 	}
 	if strings.Contains(got.stdout, "Restarted") {
@@ -367,7 +361,7 @@ func TestInstall_DoesNotHandOverWhenTheBinaryIsUnchanged(t *testing.T) {
 // nothing left to write, with a fake server of another version on its
 // configured port, made as edit says. The fake takes the installation's
 // token unless edit says otherwise.
-func installedHome(t *testing.T, edit ...func(*fakeLoadline)) (home, dir string, fake *fakeLoadline) {
+func installedHome(t *testing.T, edit ...func(*servertest.Server)) (home, dir string, fake *servertest.Server) {
 	t.Helper()
 	setVersion(t, "0.2.0-test")
 	cli.SetElevated(t, false)
@@ -379,12 +373,12 @@ func installedHome(t *testing.T, edit ...func(*fakeLoadline)) (home, dir string,
 	if err != nil {
 		t.Fatal(err)
 	}
-	return home, dir, fakeAt(t, cfg.Port, append([]func(*fakeLoadline){ours(installToken(t, home))}, edit...)...)
+	return home, dir, fakeAt(t, cfg.Port, append([]func(*servertest.Server){servertest.Ours(installToken(t, home))}, edit...)...)
 }
 
 // named makes a fake that names version as its own.
-func named(version string) func(*fakeLoadline) {
-	return func(f *fakeLoadline) { f.version = version }
+func named(version string) func(*servertest.Server) {
+	return func(f *servertest.Server) { f.Version = version }
 }
 
 // A server that an earlier upgrade could not stop, or that another copy of
@@ -395,14 +389,14 @@ func TestInstall_HandsOverAServerFromAnEarlierInstall(t *testing.T) {
 		name string
 		// rewrite gives install something to write.
 		rewrite bool
-		hold    func(*testing.T, string, *fakeLoadline)
+		hold    func(*testing.T, string, *servertest.Server)
 	}{
 		{name: "nothing to write", hold: holdHistoryUntilGone},
 		{name: "something to write, but not the binary", rewrite: true, hold: holdHistoryUntilGone},
 		{name: "one given the configured port with serve --port", hold: holdHistoryGivenPort},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			home, dir, old := installedHome(t, named("0.0.1"), late)
+			home, dir, old := installedHome(t, named("0.0.1"), servertest.Late)
 			tc.hold(t, home, old)
 			before := "Already installed.\n"
 			after := ""
@@ -413,10 +407,10 @@ func TestInstall_HandsOverAServerFromAnEarlierInstall(t *testing.T) {
 			starts := &serverStarts{}
 			cli.SetServerSpawn(t, func(exe string, args ...string) error {
 				starts.record(exe, args...)
-				if !exited(t, old.process.PID()) {
+				if !exited(t, old.Process.PID()) {
 					t.Error("install started the new server while the old one's process still ran")
 				}
-				fakeAt(t, old.port, named("0.2.0-test"))
+				fakeAt(t, old.Port, named("0.2.0-test"))
 				return nil
 			})
 
@@ -426,7 +420,7 @@ func TestInstall_HandsOverAServerFromAnEarlierInstall(t *testing.T) {
 			if got.code != 0 || got.stderr != "" || !strings.HasSuffix(got.stdout, want) {
 				t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 			}
-			if n := old.stopsAsked(); n != 1 {
+			if n := old.StopsAsked(); n != 1 {
 				t.Errorf("the old server was asked to stop %d times, want once", n)
 			}
 			if want := []string{filepath.FromSlash(installedExe(home)) + " serve --no-open"}; !slices.Equal(starts.started(), want) {
@@ -451,15 +445,15 @@ func TestInstall_HandsTheServerOverWhenRunAgainAfterTheSettingsChanged(t *testin
 		Out: &stdout,
 		Err: &stderr,
 	}, cli.SealedPlatform)
-	if code != 1 || !strings.Contains(stderr.String(), "run the command again") || old.stopsAsked() != 0 || len(starts.started()) != 0 {
+	if code != 1 || !strings.Contains(stderr.String(), "run the command again") || old.StopsAsked() != 0 || len(starts.started()) != 0 {
 		t.Fatalf("the first install = %d, stderr %q, and asked the old server to stop %d times; want 1, to be run again, and never",
-			code, stderr.String(), old.stopsAsked())
+			code, stderr.String(), old.StopsAsked())
 	}
 	if data, err := os.ReadFile(filepath.FromSlash(installedExe(home))); err != nil || !bytes.Equal(data, testBinary(t)) {
 		t.Fatalf("the first install did not put the binary in place (%v)", err)
 	}
 	cli.SetServerSpawn(t, func(string, ...string) error {
-		fakeAt(t, old.port, named("0.2.0-test"))
+		fakeAt(t, old.Port, named("0.2.0-test"))
 		return nil
 	})
 
@@ -469,13 +463,13 @@ func TestInstall_HandsTheServerOverWhenRunAgainAfterTheSettingsChanged(t *testin
 	if got.code != 0 || got.stderr != "" || !strings.Contains(got.stdout, want) {
 		t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 	}
-	if n := old.stopsAsked(); n != 1 {
+	if n := old.StopsAsked(); n != 1 {
 		t.Errorf("the old server was asked to stop %d times, want once", n)
 	}
 }
 
 func TestInstall_ElevatedHandsOverAServerFromAnEarlierInstallWithoutStartingOne(t *testing.T) {
-	home, dir, old := installedHome(t, named("0.0.1"), late)
+	home, dir, old := installedHome(t, named("0.0.1"), servertest.Late)
 	holdHistoryUntilGone(t, home, old)
 	cli.SetElevated(t, true)
 	noStarts(t)
@@ -486,7 +480,7 @@ func TestInstall_ElevatedHandsOverAServerFromAnEarlierInstallWithoutStartingOne(
 	if got.code != 0 || got.stderr != "" || got.stdout != want {
 		t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 	}
-	if old.answers() || !exited(t, old.process.PID()) {
+	if old.Answers() || !exited(t, old.Process.PID()) {
 		t.Error("the old server still runs, want it stopped")
 	}
 }
@@ -494,7 +488,7 @@ func TestInstall_ElevatedHandsOverAServerFromAnEarlierInstallWithoutStartingOne(
 // assertLeftRunning runs install, which is to exit 0 with says as the last
 // it prints before any restart notice, and to start nothing. Each of fakes
 // is to run on, and to get no request to stop.
-func assertLeftRunning(t *testing.T, dir, says string, fakes ...*fakeLoadline) {
+func assertLeftRunning(t *testing.T, dir, says string, fakes ...*servertest.Server) {
 	t.Helper()
 	noStarts(t)
 
@@ -504,9 +498,9 @@ func assertLeftRunning(t *testing.T, dir, says string, fakes ...*fakeLoadline) {
 		t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, says)
 	}
 	for _, f := range fakes {
-		if n := f.stopsAsked(); n != 0 || !f.answers() || exited(t, f.process.PID()) {
+		if n := f.StopsAsked(); n != 0 || !f.Answers() || exited(t, f.Process.PID()) {
 			t.Errorf("the server on port %d (version %q, demo %v) was asked to stop %d times, or no longer runs; want it left running",
-				f.port, f.version, f.demo, n)
+				f.Port, f.Version, f.Demo, n)
 		}
 	}
 }
@@ -532,7 +526,7 @@ func TestInstall_LeavesAServerWithAnOddVersionAlone(t *testing.T) {
 			home, dir, odd := installedHome(t, named(version))
 			holdHistoryUntilGone(t, home, odd)
 
-			assertLeftRunning(t, dir, "Already installed.\n"+unsureNote(odd.port, "another version"), odd)
+			assertLeftRunning(t, dir, "Already installed.\n"+unsureNote(odd.Port, "another version"), odd)
 		})
 	}
 }
@@ -545,22 +539,22 @@ func TestInstall_LeavesAnEarlierVersionsDemoAlone(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		version string
-		edit    func(*fakeLoadline)
+		edit    func(*servertest.Server)
 		// history is what else there is of the history's lock.
-		history func(t *testing.T, home string, demo *fakeLoadline)
+		history func(t *testing.T, home string, demo *servertest.Server)
 	}{
-		{name: "0.1.1's", version: "0.1.1", edit: func(*fakeLoadline) {}},
-		{name: "0.1.0's, which cannot be asked to stop", version: "0.1.0", edit: earlier(http.StatusMethodNotAllowed)},
+		{name: "0.1.1's", version: "0.1.1", edit: func(*servertest.Server) {}},
+		{name: "0.1.0's, which cannot be asked to stop", version: "0.1.0", edit: servertest.Earlier(http.StatusMethodNotAllowed)},
 		{
-			name: "where a server that crashed left its record", version: "0.1.1", edit: func(*fakeLoadline) {},
-			history: func(t *testing.T, home string, demo *fakeLoadline) {
+			name: "where a server that crashed left its record", version: "0.1.1", edit: func(*servertest.Server) {},
+			history: func(t *testing.T, home string, demo *servertest.Server) {
 				t.Helper()
-				leaveRecord(t, filepath.Join(home, "server.lock"), serverlock.Holder{Port: demo.port, PID: os.Getpid()})
+				leaveRecord(t, filepath.Join(home, "server.lock"), serverlock.Holder{Port: demo.Port, PID: os.Getpid()})
 			},
 		},
 		{
-			name: "while a server that recorded nothing holds the history", version: "0.1.1", edit: func(*fakeLoadline) {},
-			history: func(t *testing.T, home string, _ *fakeLoadline) {
+			name: "while a server that recorded nothing holds the history", version: "0.1.1", edit: func(*servertest.Server) {},
+			history: func(t *testing.T, home string, _ *servertest.Server) {
 				t.Helper()
 				holdHistory(t, filepath.Join(home, "server.lock"), serverlock.Holder{})
 			},
@@ -572,7 +566,7 @@ func TestInstall_LeavesAnEarlierVersionsDemoAlone(t *testing.T) {
 				tc.history(t, home, demo)
 			}
 
-			assertLeftRunning(t, dir, "Already installed.\n"+unsureNote(demo.port, tc.version), demo)
+			assertLeftRunning(t, dir, "Already installed.\n"+unsureNote(demo.Port, tc.version), demo)
 		})
 	}
 }
@@ -580,7 +574,7 @@ func TestInstall_LeavesAnEarlierVersionsDemoAlone(t *testing.T) {
 // A demo that says it is one is the user's own doing, whatever its version.
 // Install stops it only to start the server on a binary it has replaced.
 func TestInstall_LeavesADemoAloneWhenTheBinaryIsUnchanged(t *testing.T) {
-	asDemo := func(f *fakeLoadline) { f.demo = true }
+	asDemo := func(f *servertest.Server) { f.Demo = true }
 
 	t.Run("no server runs", func(t *testing.T) {
 		_, dir, demo := installedHome(t, named("0.1.9"), asDemo)
@@ -600,7 +594,7 @@ func TestInstall_LeavesADemoAloneWhenTheBinaryIsUnchanged(t *testing.T) {
 // The token file may have been replaced since the server started. Such a
 // server is left as one of another installation is.
 func TestInstall_LeavesAServerFromAnEarlierInstallThatRefusesTheTokenAlone(t *testing.T) {
-	home, dir, old := installedHome(t, named("0.0.1"), ours(tokenFor(2)))
+	home, dir, old := installedHome(t, named("0.0.1"), servertest.Ours(servertest.Token(2)))
 	holdHistoryUntilGone(t, home, old)
 	noStarts(t)
 
@@ -608,11 +602,11 @@ func TestInstall_LeavesAServerFromAnEarlierInstallThatRefusesTheTokenAlone(t *te
 
 	want := fmt.Sprintf("Already installed.\nNote: the server on port %d did not take this installation's token: it belongs to another installation, and was left running.\n"+
 		"It holds the data directory, so no other server starts while it runs. If it is yours, end its process, %d, then run loadline install again; "+
-		"a running session then starts the installed server.\n", old.port, old.process.PID())
+		"a running session then starts the installed server.\n", old.Port, old.Process.PID())
 	if got.code != 0 || got.stderr != "" || got.stdout != want {
 		t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 	}
-	if !old.answers() || exited(t, old.process.PID()) {
+	if !old.Answers() || exited(t, old.Process.PID()) {
 		t.Error("the server was stopped, want it left running")
 	}
 }
@@ -620,23 +614,23 @@ func TestInstall_LeavesAServerFromAnEarlierInstallThatRefusesTheTokenAlone(t *te
 // holdHistoryUntilGone holds the history's lock of the installation in home
 // for fake, recorded as fake's on its configured port, as a running server
 // holds it, and lets go of it once fake has stopped.
-func holdHistoryUntilGone(t *testing.T, home string, fake *fakeLoadline) {
+func holdHistoryUntilGone(t *testing.T, home string, fake *servertest.Server) {
 	t.Helper()
-	holdHistoryFor(t, home, fake, serverlock.Holder{Port: fake.port, PID: fake.process.PID()})
+	holdHistoryFor(t, home, fake, serverlock.Holder{Port: fake.Port, PID: fake.Process.PID()})
 }
 
 // holdHistoryGivenPort is holdHistoryUntilGone for a server that was given
 // its port, as serve --port gives it.
-func holdHistoryGivenPort(t *testing.T, home string, fake *fakeLoadline) {
+func holdHistoryGivenPort(t *testing.T, home string, fake *servertest.Server) {
 	t.Helper()
-	holdHistoryFor(t, home, fake, serverlock.Holder{Port: fake.port, PID: fake.process.PID(), PortGiven: true})
+	holdHistoryFor(t, home, fake, serverlock.Holder{Port: fake.Port, PID: fake.Process.PID(), PortGiven: true})
 }
 
 // holdHistoryFor holds the history's lock of the installation in home,
 // recorded as holder, until fake ends.
-func holdHistoryFor(t *testing.T, home string, fake *fakeLoadline, holder serverlock.Holder) {
+func holdHistoryFor(t *testing.T, home string, fake *servertest.Server, holder serverlock.Holder) {
 	t.Helper()
-	fake.letGo = holdLock(t, home, holder)
+	fake.LetGo = holdLock(t, home, holder)
 }
 
 // The README has the user set another port in the config and run install
@@ -649,7 +643,7 @@ func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) 
 	// portChanged installs, starts a server on a port of its own, as the
 	// old configured port, that holds the history, made as edit says, and
 	// then names another port in the config, which it returns.
-	portChanged := func(t *testing.T, edit ...func(*fakeLoadline)) (home, dir string, old *fakeLoadline, port int) {
+	portChanged := func(t *testing.T, edit ...func(*servertest.Server)) (home, dir string, old *servertest.Server, port int) {
 		t.Helper()
 		setVersion(t, "0.1.1-test")
 		cli.SetElevated(t, false)
@@ -657,7 +651,7 @@ func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) 
 		if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
 			t.Fatalf("the first install: %s", got.stderr)
 		}
-		old = newFakeLoadline(t, append([]func(*fakeLoadline){ours(installToken(t, home))}, edit...)...)
+		old = servertest.Start(t, append([]func(*servertest.Server){servertest.Ours(installToken(t, home))}, edit...)...)
 		holdHistoryUntilGone(t, home, old)
 		port = freePort(t)
 		writeConfigPort(t, home, port)
@@ -665,24 +659,24 @@ func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) 
 	}
 
 	t.Run("from a normal shell", func(t *testing.T) {
-		home, dir, old, port := portChanged(t, late)
+		home, dir, old, port := portChanged(t, servertest.Late)
 		starts := &serverStarts{}
 		cli.SetServerSpawn(t, func(exe string, args ...string) error {
 			starts.record(exe, args...)
-			if !exited(t, old.process.PID()) {
+			if !exited(t, old.Process.PID()) {
 				t.Error("install started the new server while the old one's process still ran")
 			}
-			fakeAt(t, port, func(f *fakeLoadline) { f.version = "0.1.1-test" })
+			fakeAt(t, port, func(f *servertest.Server) { f.Version = "0.1.1-test" })
 			return nil
 		})
 
 		got := run(t, "install", "--config-dir", dir, "--yes")
 
-		want := fmt.Sprintf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", old.port, port)
+		want := fmt.Sprintf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", old.Port, port)
 		if got.code != 0 || got.stderr != "" || !strings.HasSuffix(got.stdout, want+restartNotice+"\n") {
 			t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 		}
-		if n := old.stopsAsked(); n != 1 {
+		if n := old.StopsAsked(); n != 1 {
 			t.Errorf("the old port's server was asked to stop %d times, want once", n)
 		}
 		if want := []string{filepath.FromSlash(installedExe(home)) + " serve --no-open"}; !slices.Equal(starts.started(), want) {
@@ -691,7 +685,7 @@ func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) 
 	})
 
 	t.Run("elevated", func(t *testing.T) {
-		_, dir, old, _ := portChanged(t, late)
+		_, dir, old, _ := portChanged(t, servertest.Late)
 		cli.SetElevated(t, true)
 		noStarts(t)
 
@@ -700,7 +694,7 @@ func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) 
 		if want := "Stopped the old server; run loadline open from a normal shell to start the new one.\n"; got.code != 0 || !strings.Contains(got.stdout, want) {
 			t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 		}
-		if old.answers() || !exited(t, old.process.PID()) {
+		if old.Answers() || !exited(t, old.Process.PID()) {
 			t.Error("the old port's server still runs, want it stopped")
 		}
 	})
@@ -708,14 +702,14 @@ func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) 
 	// The token is the installation's: a server that refuses it was started
 	// with another, and is left as a server of another installation is.
 	t.Run("a server that refuses the token", func(t *testing.T) {
-		_, dir, old, _ := portChanged(t, ours(tokenFor(2)))
+		_, dir, old, _ := portChanged(t, servertest.Ours(servertest.Token(2)))
 		noStarts(t)
 
 		got := run(t, "install", "--config-dir", dir, "--yes")
 
 		want := fmt.Sprintf("Note: the server on port %d did not take this installation's token: it belongs to another installation, and was left running.\n"+
 			"It holds the data directory, so no other server starts while it runs. If it is yours, end its process, %d, then run loadline install again; "+
-			"a running session then starts the installed server.\n", old.port, old.process.PID())
+			"a running session then starts the installed server.\n", old.Port, old.Process.PID())
 		if got.code != 0 || got.stderr != "" || !strings.Contains(got.stdout, want) {
 			t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 		}
@@ -724,7 +718,7 @@ func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) 
 		if strings.Contains(got.stdout, "set another port") {
 			t.Errorf("install says to set another port, which changes nothing here:\n%s", got.stdout)
 		}
-		if !old.answers() || exited(t, old.process.PID()) {
+		if !old.Answers() || exited(t, old.Process.PID()) {
 			t.Error("the old port's server was stopped, want it left running")
 		}
 	})
@@ -756,22 +750,22 @@ func TestInstall_MovesTheServerAfterAPortChangeWhateverTheSettingsHold(t *testin
 			if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
 				t.Fatalf("the first install: %s", got.stderr)
 			}
-			old := newFakeLoadline(t, ours(installToken(t, home)))
+			old := servertest.Start(t, servertest.Ours(installToken(t, home)))
 			holdHistoryUntilGone(t, home, old)
 			port := freePort(t)
 			writeConfigPort(t, home, port)
 			cli.SetServerSpawn(t, func(string, ...string) error {
-				fakeAt(t, port, func(f *fakeLoadline) { f.version = "0.1.1-test" })
+				fakeAt(t, port, func(f *servertest.Server) { f.Version = "0.1.1-test" })
 				return nil
 			})
 
 			got := run(t, "install", "--config-dir", dir, "--yes")
 
-			want := fmt.Sprintf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", old.port, port)
+			want := fmt.Sprintf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", old.Port, port)
 			if got.code != 0 || !strings.Contains(got.stdout, want) {
 				t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 			}
-			if n := old.stopsAsked(); n != 1 {
+			if n := old.StopsAsked(); n != 1 {
 				t.Errorf("the old port's server was asked to stop %d times, want once", n)
 			}
 		})
@@ -787,14 +781,14 @@ func TestInstall_LeavesTheOldPortsServerWhileTheNewPortIsTaken(t *testing.T) {
 		name string
 		// replaced has install replace the binary too.
 		replaced bool
-		onNew    func(*fakeLoadline)
+		onNew    func(*servertest.Server)
 		// has is how install names what has the new port.
 		has string
 	}{
-		{name: "by a demo", onNew: func(f *fakeLoadline) { f.version, f.demo = "0.2.0-test", true }, has: demo},
-		{name: "by a demo, with a new binary", replaced: true, onNew: func(f *fakeLoadline) { f.version, f.demo = "0.2.0-test", true }, has: demo},
+		{name: "by a demo", onNew: func(f *servertest.Server) { f.Version, f.Demo = "0.2.0-test", true }, has: demo},
+		{name: "by a demo, with a new binary", replaced: true, onNew: func(f *servertest.Server) { f.Version, f.Demo = "0.2.0-test", true }, has: demo},
 		{name: "by an earlier version's demo", onNew: named("0.1.1"), has: other},
-		{name: "by another installation's server", onNew: func(f *fakeLoadline) { f.version, f.token = "0.2.0-test", tokenFor(2) }, has: other},
+		{name: "by another installation's server", onNew: func(f *servertest.Server) { f.Version, f.Token = "0.2.0-test", servertest.Token(2) }, has: other},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setVersion(t, "0.2.0-test")
@@ -805,15 +799,15 @@ func TestInstall_LeavesTheOldPortsServerWhileTheNewPortIsTaken(t *testing.T) {
 					t.Fatalf("the first install: %s", got.stderr)
 				}
 			}
-			old := newFakeLoadline(t, ours(installToken(t, home)))
+			old := servertest.Start(t, servertest.Ours(installToken(t, home)))
 			holdHistoryUntilGone(t, home, old)
-			onNew := newFakeLoadline(t, ours(installToken(t, home)), tc.onNew)
-			writeConfigPort(t, home, onNew.port)
+			onNew := servertest.Start(t, servertest.Ours(installToken(t, home)), tc.onNew)
+			writeConfigPort(t, home, onNew.Port)
 
 			assertLeftRunning(t, dir, fmt.Sprintf("Note: %s has the configured port %d, so no server can start there, and the Loadline server on port %d was left running. "+
 				"To move it, run loadline stop --port %d, or, if stop says that it belongs to another installation, set another port in the config, "+
 				"then run loadline install again.\n",
-				tc.has, onNew.port, old.port, onNew.port), old, onNew)
+				tc.has, onNew.Port, old.Port, onNew.Port), old, onNew)
 		})
 	}
 }
@@ -821,7 +815,7 @@ func TestInstall_LeavesTheOldPortsServerWhileTheNewPortIsTaken(t *testing.T) {
 // portChangeHome is an installation in a sandbox, on 0.2.0-test with
 // settings, whose config now names the free port it returns, while a fake
 // server on the port before it holds the history.
-func portChangeHome(t *testing.T, settings string) (home, dir string, old *fakeLoadline, port int) {
+func portChangeHome(t *testing.T, settings string) (home, dir string, old *servertest.Server, port int) {
 	t.Helper()
 	setVersion(t, "0.2.0-test")
 	cli.SetElevated(t, false)
@@ -829,7 +823,7 @@ func portChangeHome(t *testing.T, settings string) (home, dir string, old *fakeL
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
 		t.Fatalf("the first install: %s", got.stderr)
 	}
-	old = newFakeLoadline(t, ours(installToken(t, home)))
+	old = servertest.Start(t, servertest.Ours(installToken(t, home)))
 	holdHistoryUntilGone(t, home, old)
 	port = freePort(t)
 	writeConfigPort(t, home, port)
@@ -854,11 +848,11 @@ func TestInstall_LeavesTheOldPortsServerWhileAnotherProgramHasTheNewPort(t *test
 			got := run(t, "install", "--config-dir", dir, "--yes")
 
 			want := fmt.Sprintf("loadline: another program has the configured port %d, so no server can start there, and the Loadline server on port %d was left running; "+
-				"to move it, stop that program or set another port in the config, then run loadline install again\n", port, old.port)
+				"to move it, stop that program or set another port in the config, then run loadline install again\n", port, old.Port)
 			if got.code != 1 || !strings.HasSuffix(got.stderr, want) || !strings.HasSuffix(got.stdout, tc.ends) {
 				t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 1, stderr to end %q and stdout %q", got.code, got.stderr, got.stdout, want, tc.ends)
 			}
-			if n := old.stopsAsked(); n != 0 || !old.answers() || exited(t, old.process.PID()) {
+			if n := old.StopsAsked(); n != 0 || !old.Answers() || exited(t, old.Process.PID()) {
 				t.Errorf("the old port's server was asked to stop %d times, or no longer runs; want it left running", n)
 			}
 		})
@@ -869,7 +863,7 @@ func TestInstall_LeavesTheOldPortsServerWhileAnotherProgramHasTheNewPort(t *test
 // starts. It answers as a server does, but no session shows up in it, and no
 // server can start beside it: install says what it did, and no more.
 func TestInstall_SaysThatADemoHasThePortOfTheServerItStopped(t *testing.T) {
-	aDemo := func(f *fakeLoadline) { f.version, f.demo = "0.2.0-test", true }
+	aDemo := func(f *servertest.Server) { f.Version, f.Demo = "0.2.0-test", true }
 	for _, tc := range []struct {
 		name  string
 		setup func(t *testing.T) (dir string, port int)
@@ -877,16 +871,16 @@ func TestInstall_SaysThatADemoHasThePortOfTheServerItStopped(t *testing.T) {
 		{name: "taken as the old port's server stops", setup: func(t *testing.T) (string, int) {
 			t.Helper()
 			_, dir, old, port := portChangeHome(t, ownerSettings)
-			old.onStop = func() { fakeAt(t, port, aDemo) }
+			old.OnStop = func() { fakeAt(t, port, aDemo) }
 			noStarts(t)
 			return dir, port
 		}},
 		{name: "taken as an earlier install's server stops", setup: func(t *testing.T) (string, int) {
 			t.Helper()
-			home, dir, old := installedHome(t, named("0.0.1"), func(f *fakeLoadline) { f.successor, f.successorDemo = "0.2.0-test", true })
+			home, dir, old := installedHome(t, named("0.0.1"), func(f *servertest.Server) { f.Successor, f.SuccessorDemo = "0.2.0-test", true })
 			holdHistoryUntilGone(t, home, old)
 			noStarts(t)
-			return dir, old.port
+			return dir, old.Port
 		}},
 		{name: "taken as the new server starts", setup: func(t *testing.T) (string, int) {
 			t.Helper()
@@ -942,16 +936,16 @@ func TestInstall_MovesTheServerForWhoeverFollowsItsAdvice(t *testing.T) {
 	const orAnotherPort = "or, if stop says that it belongs to another installation, set another port in the config, then run loadline install again."
 	for _, tc := range []struct {
 		name string
-		edit func(*fakeLoadline)
+		edit func(*servertest.Server)
 		// refused says that stop leaves what has the port running.
 		refused bool
 	}{
 		{name: "a demo of 0.1.1", edit: named("0.1.1")},
-		{name: "another installation's server", edit: ours(tokenFor(2)), refused: true},
+		{name: "another installation's server", edit: servertest.Ours(servertest.Token(2)), refused: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home, dir, old, port := portChangeHome(t, ownerSettings)
-			fakeAt(t, port, ours(installToken(t, home)), tc.edit)
+			fakeAt(t, port, servertest.Ours(installToken(t, home)), tc.edit)
 			cli.SetServerSpawn(t, func(string, ...string) error {
 				fakeAt(t, port, named("0.2.0-test"))
 				return nil
@@ -971,7 +965,7 @@ func TestInstall_MovesTheServerForWhoeverFollowsItsAdvice(t *testing.T) {
 			if !strings.Contains(first.stdout, orAnotherPort) {
 				t.Errorf("install did not say %q:\n%s", orAnotherPort, first.stdout)
 			}
-			want := fmt.Sprintf("Moved the Loadline server from port %d to port %d;", old.port, port)
+			want := fmt.Sprintf("Moved the Loadline server from port %d to port %d;", old.Port, port)
 			if again.code != 0 || !strings.Contains(again.stdout, want) {
 				t.Errorf("install again = %d, stderr %q, stdout:\n%s\nwant 0 and %q", again.code, again.stderr, again.stdout, want)
 			}
@@ -985,7 +979,7 @@ func TestInstall_MovesTheServerForWhoeverFollowsItsAdvice(t *testing.T) {
 func TestInstall_LeadsWhoeverFollowsItsNoteOutOfIt(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		edit func(*fakeLoadline)
+		edit func(*servertest.Server)
 		code int
 		// says is what stop says of the server.
 		says string
@@ -993,8 +987,8 @@ func TestInstall_LeadsWhoeverFollowsItsNoteOutOfIt(t *testing.T) {
 		movesAway bool
 	}{
 		{name: "a demo of 0.1.1", edit: named("0.1.1"), says: "Stopped the Loadline server on port "},
-		{name: "0.1.0's server", edit: earlier(http.StatusMethodNotAllowed), code: 1, says: "End it once"},
-		{name: "another installation's server", edit: ours(tokenFor(2)), code: 1, says: "it belongs to another installation", movesAway: true},
+		{name: "0.1.0's server", edit: servertest.Earlier(http.StatusMethodNotAllowed), code: 1, says: "End it once"},
+		{name: "another installation's server", edit: servertest.Ours(servertest.Token(2)), code: 1, says: "it belongs to another installation", movesAway: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home, dir, fake := installedHome(t, named("0.1.1"), tc.edit)
@@ -1003,7 +997,7 @@ func TestInstall_LeadsWhoeverFollowsItsNoteOutOfIt(t *testing.T) {
 			first := run(t, "install", "--config-dir", dir, "--yes")
 			stopped := run(t, "stop")
 
-			if want := unsureNote(fake.port, fake.version); !strings.HasSuffix(first.stdout, want) {
+			if want := unsureNote(fake.Port, fake.Version); !strings.HasSuffix(first.stdout, want) {
 				t.Errorf("install did not say %q:\n%s", want, first.stdout)
 			}
 			if stopped.code != tc.code || !strings.Contains(stopped.stdout+stopped.stderr, tc.says) {
@@ -1014,7 +1008,7 @@ func TestInstall_LeadsWhoeverFollowsItsNoteOutOfIt(t *testing.T) {
 			}
 			writeConfigPort(t, home, freePort(t))
 			again := run(t, "install", "--config-dir", dir, "--yes")
-			if again.code != 0 || again.stderr != "" || strings.Contains(again.stdout, "Note:") || !fake.answers() {
+			if again.code != 0 || again.stderr != "" || strings.Contains(again.stdout, "Note:") || !fake.Answers() {
 				t.Errorf("install again = %d, stderr %q, stdout:\n%s\nwant 0, no note, and the other installation's server left running", again.code, again.stderr, again.stdout)
 			}
 		})
@@ -1029,17 +1023,17 @@ func TestInstall_LeadsOutOfAServerWhoseTokenFileWasReplaced(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		// setup returns the server and what the doctor says of it.
-		setup func(t *testing.T) (home, dir string, old *fakeLoadline, says string)
+		setup func(t *testing.T) (home, dir string, old *servertest.Server, says string)
 	}{
-		{name: "on the configured port", setup: func(t *testing.T) (string, string, *fakeLoadline, string) {
+		{name: "on the configured port", setup: func(t *testing.T) (string, string, *servertest.Server, string) {
 			t.Helper()
-			home, dir, old := installedHome(t, named("0.1.1"), ours(tokenFor(2)))
+			home, dir, old := installedHome(t, named("0.1.1"), servertest.Ours(servertest.Token(2)))
 			holdHistoryUntilGone(t, home, old)
 			return home, dir, old, "end its process if it is yours, then run loadline install again\n"
 		}},
-		{name: "on the configured port, with a new binary", setup: func(t *testing.T) (string, string, *fakeLoadline, string) {
+		{name: "on the configured port, with a new binary", setup: func(t *testing.T) (string, string, *servertest.Server, string) {
 			t.Helper()
-			home, dir, old := installedHome(t, named("0.1.1"), ours(tokenFor(2)))
+			home, dir, old := installedHome(t, named("0.1.1"), servertest.Ours(servertest.Token(2)))
 			holdHistoryUntilGone(t, home, old)
 			if err := os.WriteFile(filepath.FromSlash(installedExe(home)), []byte("an earlier loadline"), 0o600); err != nil {
 				t.Fatal(err)
@@ -1047,7 +1041,7 @@ func TestInstall_LeadsOutOfAServerWhoseTokenFileWasReplaced(t *testing.T) {
 			return home, dir, old, "end its process if it is yours, then run loadline install again\n"
 		}},
 		// Install has the user delete a token file that holds no token.
-		{name: "on the configured port, with no token file and a new binary", setup: func(t *testing.T) (string, string, *fakeLoadline, string) {
+		{name: "on the configured port, with no token file and a new binary", setup: func(t *testing.T) (string, string, *servertest.Server, string) {
 			t.Helper()
 			home, dir, old := installedHome(t, named("0.1.1"))
 			holdHistoryUntilGone(t, home, old)
@@ -1059,10 +1053,10 @@ func TestInstall_LeadsOutOfAServerWhoseTokenFileWasReplaced(t *testing.T) {
 			}
 			return home, dir, old, "run loadline install, which hands the server over or says what to do instead\n"
 		}},
-		{name: "on the port before a change", setup: func(t *testing.T) (string, string, *fakeLoadline, string) {
+		{name: "on the port before a change", setup: func(t *testing.T) (string, string, *servertest.Server, string) {
 			t.Helper()
 			home, dir, old, port := portChangeHome(t, ownerSettings)
-			old.token = tokenFor(2)
+			old.Token = servertest.Token(2)
 			return home, dir, old, fmt.Sprintf("run loadline install, which moves it to port %d or says what to do instead\n", port)
 		}},
 	} {
@@ -1076,16 +1070,16 @@ func TestInstall_LeadsOutOfAServerWhoseTokenFileWasReplaced(t *testing.T) {
 			if line := serverLine(t, checked.stdout); !strings.HasSuffix(line+"\n", says) {
 				t.Errorf("the doctor's line on the server:\n%s\nwant it to end %q", line, says)
 			}
-			way := fmt.Sprintf("If it is yours, end its process, %d, then run loadline install again;", old.process.PID())
+			way := fmt.Sprintf("If it is yours, end its process, %d, then run loadline install again;", old.Process.PID())
 			if first.code != 0 || !strings.Contains(first.stdout, way) || strings.Contains(first.stdout+checked.stdout, "set another port") {
 				t.Errorf("install = %d, stdout:\n%s\nwant 0, %q and no word of another port", first.code, first.stdout, way)
 			}
-			if !old.answers() || exited(t, old.process.PID()) {
+			if !old.Answers() || exited(t, old.Process.PID()) {
 				t.Fatal("the server was stopped, want it left running")
 			}
 
-			old.stopAnswering(t.Context())
-			old.end()
+			old.StopAnswering(t.Context())
+			old.End()
 			lock, err := serverlock.Acquire(t.Context(), filepath.Join(home, "server.lock"), hangBound, nil)
 			if err != nil {
 				t.Fatalf("the history is still held: %v", err)
@@ -1126,12 +1120,12 @@ func TestInstall_LeavesTheOldServerWhenAProgramOnTheNewPortHangsUpOrGreets(t *te
 			got := runIn(ctx, "install", "--config-dir", dir, "--yes")
 
 			want := fmt.Sprintf("loadline: another program has the configured port %d, so no server can start there, and the Loadline server on port %d was left running; "+
-				"to move it, stop that program or set another port in the config, then run loadline install again\n", port, old.port)
+				"to move it, stop that program or set another port in the config, then run loadline install again\n", port, old.Port)
 			if got.code != 1 || got.stderr != want {
 				t.Errorf("install = %d, stderr %q\nwant 1 and %q", got.code, got.stderr, want)
 			}
-			if n := old.stopsAsked(); n != 0 || !old.answers() {
-				t.Errorf("the old server was asked to stop %d times and answers: %v; want it left running", n, old.answers())
+			if n := old.StopsAsked(); n != 0 || !old.Answers() {
+				t.Errorf("the old server was asked to stop %d times and answers: %v; want it left running", n, old.Answers())
 			}
 		})
 	}
@@ -1188,26 +1182,26 @@ func TestInstall_MovesTheServerToAPortAProgramConnectsFromWhereTheSystemAllows(t
 
 	got := run(t, "install", "--config-dir", dir, "--yes")
 
-	want := fmt.Sprintf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", old.port, port)
+	want := fmt.Sprintf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", old.Port, port)
 	if got.code != 0 || got.stderr != "" || !strings.Contains(got.stdout, want) {
 		t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 	}
-	if n := old.stopsAsked(); n != 1 {
+	if n := old.StopsAsked(); n != 1 {
 		t.Errorf("the old server was asked to stop %d times, want once", n)
 	}
 }
 
 // assertLeftForThePort fails the test unless install, which ended as got, left
 // old running because port, the configured one, takes no server.
-func assertLeftForThePort(t *testing.T, got result, old *fakeLoadline, port int) {
+func assertLeftForThePort(t *testing.T, got result, old *servertest.Server, port int) {
 	t.Helper()
 	want := fmt.Sprintf("loadline: another program has the configured port %d, so no server can start there, and the Loadline server on port %d was left running; "+
-		"to move it, set another port in the config, then run loadline install again\n", port, old.port)
+		"to move it, set another port in the config, then run loadline install again\n", port, old.Port)
 	if got.code != 1 || got.stderr != want {
 		t.Errorf("install = %d, stderr %q\nwant 1 and %q", got.code, got.stderr, want)
 	}
-	if n := old.stopsAsked(); n != 0 || !old.answers() {
-		t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.answers())
+	if n := old.StopsAsked(); n != 0 || !old.Answers() {
+		t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.Answers())
 	}
 }
 
@@ -1242,7 +1236,7 @@ func TestInstall_MovesTheServerWhenAnotherStartsWaitingOnTheNewPort(t *testing.T
 
 	got := runIn(ctx, "install", "--config-dir", dir, "--yes")
 
-	want := fmt.Sprintf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", old.port, port)
+	want := fmt.Sprintf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", old.Port, port)
 	if got.code != 0 || got.stderr != "" || !strings.Contains(got.stdout, want) {
 		t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 	}
@@ -1262,11 +1256,11 @@ func TestInstall_InterruptedWhileItAsksCallsNoServerSilent(t *testing.T) {
 
 	got := runIn(ctx, "install", "--config-dir", dir, "--yes")
 
-	if want := interruptedBeforeHandOver(old.port); got.code != 1 || got.stderr != want {
+	if want := interruptedBeforeHandOver(old.Port); got.code != 1 || got.stderr != want {
 		t.Errorf("install = %d, stderr %q\nwant 1 and %q", got.code, got.stderr, want)
 	}
-	if n := old.stopsAsked(); n != 0 || !old.answers() {
-		t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.answers())
+	if n := old.StopsAsked(); n != 0 || !old.Answers() {
+		t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.Answers())
 	}
 }
 
@@ -1426,11 +1420,11 @@ func TestInstall_MovesTheServerWhileTheNewPortIsTakenButSilent(t *testing.T) {
 
 	got := run(t, "install", "--config-dir", dir, "--yes")
 
-	want := fmt.Sprintf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", old.port, port)
+	want := fmt.Sprintf("Moved the Loadline server from port %d to port %d; run loadline open to see its dashboard.\n", old.Port, port)
 	if got.code != 0 || got.stderr != "" || !strings.Contains(got.stdout, want) {
 		t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 	}
-	if n := old.stopsAsked(); n != 1 {
+	if n := old.StopsAsked(); n != 1 {
 		t.Errorf("the old port's server was asked to stop %d times, want once", n)
 	}
 }
@@ -1440,7 +1434,7 @@ func TestInstall_MovesTheServerWhileTheNewPortIsTakenButSilent(t *testing.T) {
 func TestInstall_SaysWhatToDoWhenTheHandOverFails(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		edit  func(*fakeLoadline)
+		edit  func(*servertest.Server)
 		spawn func(string, ...string) error
 		// stopWait, when set, shortens install's wait for the old server, which
 		// then runs out. Without it, install waits until that server's process
@@ -1450,24 +1444,24 @@ func TestInstall_SaysWhatToDoWhenTheHandOverFails(t *testing.T) {
 	}{
 		{
 			name:     "the old server runs on",
-			edit:     func(f *fakeLoadline) { f.keepsProcess = true },
+			edit:     func(f *servertest.Server) { f.KeepsProcess = true },
 			stopWait: 100 * time.Millisecond,
 			says:     "still runs after 100ms; once it has stopped, run loadline open\n",
 		},
 		{
 			name: "the old server fails the request",
-			edit: func(f *fakeLoadline) { f.refuse = http.StatusInternalServerError },
+			edit: func(f *servertest.Server) { f.Refuse = http.StatusInternalServerError },
 			says: "500 Internal Server Error; run loadline open\n",
 		},
 		{
 			name:  "the new server does not start",
-			edit:  func(*fakeLoadline) {},
+			edit:  func(*servertest.Server) {},
 			spawn: func(string, ...string) error { return errors.New("no such file") },
 			says:  "the old server stopped, but the new one did not start: start the server: no such file; run loadline open\n",
 		},
 		{
 			name:  "the new server does not answer",
-			edit:  func(*fakeLoadline) {},
+			edit:  func(*servertest.Server) {},
 			spawn: func(string, ...string) error { return nil },
 			says:  "the old server stopped, but the new one did not start: the server started on port %d did not answer within 100ms; run loadline open\n",
 		},
@@ -1480,7 +1474,7 @@ func TestInstall_SaysWhatToDoWhenTheHandOverFails(t *testing.T) {
 			home, dir, fake := handOverHome(t, tc.edit)
 			says := tc.says
 			if strings.Contains(says, "%d") {
-				says = fmt.Sprintf(says, fake.port)
+				says = fmt.Sprintf(says, fake.Port)
 			}
 			if tc.spawn != nil {
 				cli.SetServerSpawn(t, tc.spawn)
@@ -1589,7 +1583,7 @@ func TestInstall_SaysWhatMakesWayWhenAnotherProgramHasThePort(t *testing.T) {
 			if got.code != 1 || got.stderr != want {
 				t.Errorf("install = %d, stderr %q\nwant 1 and %q", got.code, got.stderr, want)
 			}
-			if n := old.stopsAsked(); n != 1 {
+			if n := old.StopsAsked(); n != 1 {
 				t.Errorf("the old server was asked to stop %d times, want once", n)
 			}
 			// The next server takes the lock, so install must have let go of it.
@@ -1640,7 +1634,7 @@ func TestInstall_LeavesAServerStartedWithServePortWhereItIs(t *testing.T) {
 			if tc.rewrite {
 				writeSettings(t, dir, ownerSettings)
 			}
-			chosen := newFakeLoadline(t, ours(installToken(t, home)))
+			chosen := servertest.Start(t, servertest.Ours(installToken(t, home)))
 			holdHistoryGivenPort(t, home, chosen)
 			noStarts(t)
 
@@ -1648,11 +1642,11 @@ func TestInstall_LeavesAServerStartedWithServePortWhereItIs(t *testing.T) {
 
 			note := fmt.Sprintf("Note: the Loadline server on port %d was started with serve --port, and was left running; "+
 				"while it runs, no server starts on the configured port %d. Stop it with loadline stop --port %d to let one start there.\n",
-				chosen.port, cfg.Port, chosen.port)
+				chosen.Port, cfg.Port, chosen.Port)
 			if got.code != 0 || got.stderr != "" || strings.Count(got.stdout, note) != 1 {
 				t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and, once, %q", got.code, got.stderr, got.stdout, note)
 			}
-			if n := chosen.stopsAsked(); n != 0 || !chosen.answers() || exited(t, chosen.process.PID()) {
+			if n := chosen.StopsAsked(); n != 0 || !chosen.Answers() || exited(t, chosen.Process.PID()) {
 				t.Errorf("the server started with serve --port was asked to stop %d times, or no longer runs; want it left running", n)
 			}
 		})
@@ -1664,13 +1658,13 @@ func TestInstall_LeavesAServerStartedWithServePortWhereItIs(t *testing.T) {
 // a demo there running, and does not wait for a server it cannot start.
 func TestInstall_LeavesADemoAloneWhileAServePortServerHoldsTheHistory(t *testing.T) {
 	cli.SetHandoverStartWait(t, 100*time.Millisecond)
-	home, dir, demo := handOverHome(t, func(f *fakeLoadline) { f.demo = true })
-	chosen := newFakeLoadline(t, ours(installToken(t, home)))
+	home, dir, demo := handOverHome(t, func(f *servertest.Server) { f.Demo = true })
+	chosen := servertest.Start(t, servertest.Ours(installToken(t, home)))
 	holdHistoryGivenPort(t, home, chosen)
 
 	assertLeftRunning(t, dir, fmt.Sprintf("Note: the Loadline server on port %d was started with serve --port, and was left running; "+
 		"while it runs, no server starts on the configured port %d. Stop it with loadline stop --port %d to let one start there.\n",
-		chosen.port, demo.port, chosen.port), demo, chosen)
+		chosen.Port, demo.Port, chosen.Port), demo, chosen)
 }
 
 // holdLock holds the history's lock in home, recorded as holder, until letGo

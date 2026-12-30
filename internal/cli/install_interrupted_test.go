@@ -16,6 +16,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 )
 
 // interruptedAnswer answers yes to the prompt, once Ctrl+C has ended the
@@ -74,8 +75,8 @@ func TestInstall_InterruptedAtThePromptChangesNothing(t *testing.T) {
 	if after := contentsBelow(t, home, dir); !maps.Equal(after, before) {
 		t.Errorf("install changed the files from\n%q\nto\n%q", before, after)
 	}
-	if n := old.stopsAsked(); n != 0 || !old.answers() {
-		t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.answers())
+	if n := old.StopsAsked(); n != 0 || !old.Answers() {
+		t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.Answers())
 	}
 }
 
@@ -95,12 +96,12 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhatToRun(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx, interrupt := context.WithCancel(t.Context())
 			defer interrupt()
-			home, dir, old := handOverHome(t, func(f *fakeLoadline) {
+			home, dir, old := handOverHome(t, func(f *servertest.Server) {
 				if tt.asked {
-					f.silently = interrupt
+					f.Silently = interrupt
 				}
 			})
-			port := old.port
+			port := old.Port
 			if tt.given {
 				holdHistoryGivenPort(t, home, old)
 			} else {
@@ -128,7 +129,7 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhatToRun(t *testing.T) {
 			if want := interruptedBeforeHandOver(port); code != 1 || stderr.String() != want {
 				t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", code, stderr.String(), want)
 			}
-			if n := old.stopsAsked(); n != 0 {
+			if n := old.StopsAsked(); n != 0 {
 				t.Errorf("the old server was asked to stop %d times, want it left running", n)
 			}
 			if data, err := os.ReadFile(filepath.FromSlash(installedExe(home))); err != nil || !bytes.Equal(data, testBinary(t)) {
@@ -164,11 +165,11 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhenAndWhereToOpen(t *testing.T
 			cli.SetElevated(t, tt.elevated)
 			holdHistoryUntilGone(t, home, old)
 			noStarts(t)
-			want := fmt.Sprintf("%s; if one runs on port %d, run loadline stop --port %d and then %s\n", inPlace, old.port, old.port, tt.open)
+			want := fmt.Sprintf("%s; if one runs on port %d, run loadline stop --port %d and then %s\n", inPlace, old.Port, old.Port, tt.open)
 			if tt.home != nil {
 				want = fmt.Sprintf("%s, and a new one could not start: find the home directory: %v; "+
 					"once that is put right, if one runs on port %d, run loadline stop --port %d and then %s\n",
-					inPlace, tt.home(t), old.port, old.port, tt.open)
+					inPlace, tt.home(t), old.Port, old.Port, tt.open)
 			}
 			stdout := &interruptedAt{line: "Updated ", interrupt: interrupt}
 			var stderr bytes.Buffer
@@ -178,8 +179,8 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhenAndWhereToOpen(t *testing.T
 			if code != 1 || stderr.String() != want {
 				t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", code, stderr.String(), want)
 			}
-			if n := old.stopsAsked(); n != 0 || !old.answers() {
-				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.answers())
+			if n := old.StopsAsked(); n != 0 || !old.Answers() {
+				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.Answers())
 			}
 		})
 	}
@@ -211,7 +212,7 @@ func TestInstall_InterruptedBeforeTheSettingsSaysWhenAndWhereToOpen(t *testing.T
 			}
 			want := fmt.Sprintf("loadline: interrupted; the binary is in place; not changed: %s; %srun the command again; "+
 				"if that says nothing of a server and one runs on port %d, run loadline stop --port %d and then %s\n",
-				filepath.Join(dir, "settings.json"), first, old.port, old.port, tt.open)
+				filepath.Join(dir, "settings.json"), first, old.Port, old.Port, tt.open)
 			stdout := &interruptedAt{line: "Installed ", interrupt: interrupt}
 			var stderr bytes.Buffer
 
@@ -220,8 +221,8 @@ func TestInstall_InterruptedBeforeTheSettingsSaysWhenAndWhereToOpen(t *testing.T
 			if code != 1 || stderr.String() != want {
 				t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", code, stderr.String(), want)
 			}
-			if n := old.stopsAsked(); n != 0 || !old.answers() {
-				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.answers())
+			if n := old.StopsAsked(); n != 0 || !old.Answers() {
+				t.Errorf("the old server was asked to stop %d times and answers: %t; want it left running", n, old.Answers())
 			}
 		})
 	}
@@ -277,14 +278,14 @@ func TestInstall_RunAgainAfterAnInterruptFinishesTheUpgrade(t *testing.T) {
 			}, cli.SealedPlatform)
 			want := fmt.Sprintf("loadline: interrupted; the binary is in place; not changed: %s; run the command again; "+
 				"if that says nothing of a server and one runs on port %d, run loadline stop --port %d and then loadline open\n",
-				filepath.Join(dir, "settings.json"), old.port, old.port)
-			if code != 1 || stderr.String() != want || old.stopsAsked() != 0 || len(starts.started()) != 0 {
+				filepath.Join(dir, "settings.json"), old.Port, old.Port)
+			if code != 1 || stderr.String() != want || old.StopsAsked() != 0 || len(starts.started()) != 0 {
 				t.Fatalf("the first install = %d, stderr:\n%s\nand asked the old server to stop %d times; want 1, never, and:\n%s",
-					code, stderr.String(), old.stopsAsked(), want)
+					code, stderr.String(), old.StopsAsked(), want)
 			}
-			var next *fakeLoadline
+			var next *servertest.Server
 			cli.SetServerSpawn(t, func(string, ...string) error {
-				next = fakeAt(t, old.port, named(tt.version))
+				next = fakeAt(t, old.Port, named(tt.version))
 				return nil
 			})
 
@@ -294,16 +295,16 @@ func TestInstall_RunAgainAfterAnInterruptFinishesTheUpgrade(t *testing.T) {
 				t.Errorf("install, run again = %d, stderr %q; want 0, nothing, and the settings written", got.code, got.stderr)
 			}
 			if !tt.handedOver {
-				if strings.Contains(got.stdout, "server") || old.stopsAsked() != 0 {
-					t.Errorf("install, run again, asked the old server to stop %d times and says:\n%s\nwant nothing of a server", old.stopsAsked(), got.stdout)
+				if strings.Contains(got.stdout, "server") || old.StopsAsked() != 0 {
+					t.Errorf("install, run again, asked the old server to stop %d times and says:\n%s\nwant nothing of a server", old.StopsAsked(), got.stdout)
 				}
 				return
 			}
 			want = "Restarted the Loadline server on 0.2.0-test, in place of 0.1.1 from an earlier install; reload an open dashboard.\n"
-			if !strings.Contains(got.stdout, want) || old.stopsAsked() != 1 {
-				t.Errorf("install, run again, asked the old server to stop %d times and says:\n%s\nwant once and %q", old.stopsAsked(), got.stdout, want)
+			if !strings.Contains(got.stdout, want) || old.StopsAsked() != 1 {
+				t.Errorf("install, run again, asked the old server to stop %d times and says:\n%s\nwant once and %q", old.StopsAsked(), got.stdout, want)
 			}
-			if next == nil || !next.answers() {
+			if next == nil || !next.Answers() {
 				t.Error("no new server answers")
 			}
 		})

@@ -11,6 +11,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 )
 
 // openHeld opens path the way the server holds the history: without the right
@@ -38,7 +39,7 @@ func openHeld(t *testing.T, path string) func() {
 // aside, which keeps all it holds, and runs loadline install, which makes a
 // new, private directory. Nothing of the old one is lost.
 func TestInstall_ReplacesALockedDataDirectoryTheUserStopsAndRenamesAside(t *testing.T) {
-	home, dir, fake := handOverHome(t, late)
+	home, dir, fake := handOverHome(t, servertest.Late)
 	user := map[string]string{
 		filepath.Join(home, "loadline.db"):  "the user's history",
 		filepath.Join(home, "loadline.log"): "a log of the user's",
@@ -52,7 +53,7 @@ func TestInstall_ReplacesALockedDataDirectoryTheUserStopsAndRenamesAside(t *test
 
 	// The running server holds the history, so the directory cannot be renamed
 	// until it stops. The fake lets go of it as it stops.
-	fake.letGo = openHeld(t, filepath.Join(home, "loadline.db"))
+	fake.LetGo = openHeld(t, filepath.Join(home, "loadline.db"))
 
 	aside := home + "-aside"
 	if err := os.Rename(home, aside); err == nil {
