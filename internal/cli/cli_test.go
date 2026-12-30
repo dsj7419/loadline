@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -207,40 +209,116 @@ func TestRun_DispatchesServeAndStatus(t *testing.T) {
 	}
 }
 
-// status and version take no arguments, so anything after them is a usage
-// error that shows the command's usage, never something they quietly ignore.
-func TestRun_StatusAndVersionRejectArguments(t *testing.T) {
-	loadlineHome(t)
-	for _, tc := range []struct {
-		args []string
-		says string
-	}{
-		{[]string{"status", "extra"}, `loadline status: unexpected argument "extra"`},
-		{[]string{"status", "--bogus"}, "flag provided but not defined: -bogus"},
-		{[]string{"version", "extra"}, `loadline version: unexpected argument "extra"`},
-		{[]string{"version", "--short"}, "flag provided but not defined: -short"},
-	} {
-		got := run(t, tc.args...)
+const (
+	editFlagsUsage = "  --config-dir dir\n    \tedit dir/settings.json; repeat for several Claude Code config dirs (default ~/.claude)\n" +
+		"  --dry-run\n    \tshow the changes and write nothing\n"
+	yesUsage = "  --yes\n    \tapply the changes without asking\n"
+)
 
-		if got.code != 2 || got.stdout != "" || !strings.Contains(got.stderr, tc.says) ||
-			!strings.Contains(got.stderr, "Usage: loadline "+tc.args[0]+"\n") {
-			t.Errorf("%q = %d, stdout %q, stderr %q; want 2, %q and the usage", tc.args, got.code, got.stdout, got.stderr, tc.says)
+// commandUsages are what the commands say of how they are used. start is not
+// among them: all its arguments are claude's.
+var commandUsages = []struct {
+	command []string
+	usage   string
+}{
+	{[]string{"serve"}, "Usage: loadline serve [flags]\n\n" +
+		"  --demo\n    \tserve a made-up machine instead of this one\n" +
+		"  --no-open\n    \tdo not open the dashboard as the server starts\n" +
+		"  --port port\n    \tlisten on port (default from the Loadline config)\n"},
+	{[]string{"status"}, "Usage: loadline status\n"},
+	{[]string{"open"}, "Usage: loadline open\n"},
+	{[]string{"stop"}, "Usage: loadline stop [flags]\n\n" +
+		"  --port port\n    \tstop the server on port (default from the Loadline config)\n"},
+	{[]string{"install"}, "Usage: loadline install [flags]\n\n" + editFlagsUsage +
+		"  --port port\n    \tsend telemetry to the dashboard on port (default from the Loadline config)\n" + yesUsage},
+	{[]string{"uninstall"}, "Usage: loadline uninstall [flags]\n\n" + editFlagsUsage + yesUsage},
+	{[]string{"token"}, "Usage: loadline token <command>\n\n" +
+		"Commands:\n  rotate  Change the ingest token and end every dashboard sign-in\n\n" +
+		"Run loadline token rotate -h for its flags.\n"},
+	{[]string{"token", "rotate"}, "Usage: loadline token rotate [flags]\n\n" +
+		"  --config-dir dir\n    \trotate the token in dir/settings.json; repeat for several Claude Code config dirs (default ~/.claude)\n"},
+	{[]string{"doctor"}, "Usage: loadline doctor [flags]\n\n" +
+		"  --config-dir dir\n    \tcheck dir/settings.json; repeat for several Claude Code config dirs (default ~/.claude)\n"},
+	{[]string{"accounts"}, "Usage: loadline accounts <command>\n\n" +
+		"Commands:\n" +
+		"  add NAME     Set up ~/.claude-NAME as an account that shares ~/.claude, or finish or repair it\n" +
+		"  list         List the accounts, what each is for and whether it shares ~/.claude\n" +
+		"  remove NAME  Take ~/.claude-NAME apart from ~/.claude again; no file of yours is deleted\n\n" +
+		"Run loadline accounts add -h for the flags of add, and the same with remove.\n"},
+	{[]string{"accounts", "add"}, "Usage: loadline accounts add NAME [flags]\n\n" +
+		"  --dry-run\n    \tshow the changes and write nothing\n" +
+		"  --label name\n    \tthe name that config.json and the dashboard give the account (default NAME with a capital)\n" +
+		"  --no-mcp\n    \tcopy no MCP servers\n" +
+		"  --purpose text\n    \twhat the account is for, a text of up to 40 characters; a new account needs one\n" +
+		yesUsage},
+	{[]string{"accounts", "list"}, "Usage: loadline accounts list\n"},
+	{[]string{"accounts", "remove"}, "Usage: loadline accounts remove NAME [flags]\n\n" +
+		"  --dry-run\n    \tshow the changes and write nothing\n" + yesUsage},
+	{[]string{"shell-init"}, "Usage: loadline shell-init bash|zsh\n"},
+	{[]string{"version"}, "Usage: loadline version\n"},
+}
+
+func TestRun_HelpIsAnAnswer(t *testing.T) {
+	loadlineHome(t)
+	hook := "Usage: loadline hook\n\n" +
+		"Forwards the Claude Code hook event on stdin to the Loadline server, and\n" +
+		"prints nothing. Claude Code runs it: loadline install wires it in.\n"
+	usages := append(slices.Clone(commandUsages), struct {
+		command []string
+		usage   string
+	}{[]string{"hook"}, hook})
+	for _, tc := range usages {
+		for _, flag := range []string{"-h", "--help"} {
+			got := run(t, append(slices.Clone(tc.command), flag)...)
+
+			if want := (result{stdout: tc.usage}); got != want {
+				t.Errorf("%q %s = %d, stderr %q, stdout\n%s\nwant 0 and\n%s", tc.command, flag, got.code, got.stderr, got.stdout, want.stdout)
+			}
+		}
+	}
+	for _, group := range []string{"token", "accounts"} {
+		if got, want := run(t, group, "help"), run(t, group, "-h"); got != want {
+			t.Errorf("%s help = %+v, want the same as for -h, %+v", group, got, want)
 		}
 	}
 }
 
-// Like every command that parses its flags, status and version show their
-// usage for -h and exit 0. status then asks no server anything.
-func TestRun_StatusAndVersionHelp(t *testing.T) {
+// hook and tap are not here: a wrong argument must not disturb the session.
+func TestRun_AWrongArgumentIsAUsageError(t *testing.T) {
 	loadlineHome(t)
-	for _, command := range []string{"status", "version"} {
-		for _, flag := range []string{"-h", "--help"} {
-			got := run(t, command, flag)
-
-			if want := "Usage: loadline " + command + "\n"; got.code != 0 || got.stdout != "" || got.stderr != want {
-				t.Errorf("%s %s = %d, stdout %q, stderr %q; want 0 and %q", command, flag, got.code, got.stdout, got.stderr, want)
-			}
+	for _, tc := range commandUsages {
+		says := "flag provided but not defined: --bogus\n"
+		if slices.Contains([]string{"token", "accounts"}, strings.Join(tc.command, " ")) {
+			says = "loadline " + tc.command[0] + ": unknown command \"--bogus\"\n\n"
 		}
+		got := run(t, append(slices.Clone(tc.command), "--bogus")...)
+
+		if want := (result{code: 2, stderr: says + tc.usage}); got != want {
+			t.Errorf("%q --bogus = %d, stdout %q, stderr\n%s\nwant 2 and\n%s", tc.command, got.code, got.stdout, got.stderr, want.stderr)
+		}
+	}
+	for _, command := range []string{"status", "version", "open"} {
+		want := result{code: 2, stderr: "loadline " + command + ": unexpected argument \"extra\"\nUsage: loadline " + command + "\n"}
+		if got := run(t, command, "extra"); got != want {
+			t.Errorf("%s extra = %+v, want %+v", command, got, want)
+		}
+	}
+}
+
+func TestRun_HelpListsTheCommandsInAColumnOfTheirOwn(t *testing.T) {
+	_, list, _ := strings.Cut(run(t, "help").stdout, "Commands:\n")
+	inColumn := regexp.MustCompile(`^  (\S+ {2,})\S`)
+	widths := map[int]bool{}
+	for line := range strings.Lines(list) {
+		command := inColumn.FindStringSubmatch(line)
+		if command == nil {
+			t.Errorf("%q has no two blanks after the command", line)
+			continue
+		}
+		widths[len(command[1])] = true
+	}
+	if len(widths) != 1 {
+		t.Errorf("the descriptions do not begin in one column:\n%s", list)
 	}
 }
 

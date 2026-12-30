@@ -30,15 +30,15 @@ const maxRotateStops = 3
 var rotateLockWait = 2 * time.Second
 
 //nolint:gosec // G101: usage text, not a credential
-const tokenUsage = `Usage: loadline token rotate [flags]
+const tokenUsage = `Usage: loadline token <command>
 
-Change the ingest token and end every dashboard sign-in.
+Commands:
+  rotate  Change the ingest token and end every dashboard sign-in
 
-Flags:
-  --config-dir dir  rotate the token in dir/settings.json; repeat for several Claude Code config dirs (default ~/.claude)
+Run loadline token rotate -h for its flags.
 `
 
-// runToken runs a token subcommand. Only "rotate" exists.
+// runToken runs one of the token commands. Only "rotate" exists.
 func runToken(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	if len(args) == 0 {
 		_, _ = io.WriteString(stdio.Err, tokenUsage)
@@ -47,8 +47,10 @@ func runToken(ctx context.Context, args []string, stdio console.IO, platform con
 	switch args[0] {
 	case "rotate":
 		return runTokenRotate(ctx, args[1:], stdio, platform)
+	case "help", "-h", "--help":
+		return console.PrintStdout(stdio, tokenUsage)
 	default:
-		_, _ = fmt.Fprintf(stdio.Err, "loadline token: unknown subcommand %q\n\n%s", args[0], tokenUsage)
+		_, _ = fmt.Fprintf(stdio.Err, "loadline token: unknown command %q\n\n%s", args[0], tokenUsage)
 		return console.ExitUsage
 	}
 }
@@ -61,7 +63,7 @@ func runTokenRotate(ctx context.Context, args []string, stdio console.IO, platfo
 	flags := console.NewFlagSet("token rotate", stdio)
 	var dirs configDirs
 	addConfigDirFlag(flags, &dirs, "rotate the token in")
-	if code, ok := console.ParseFlags(flags, args); !ok {
+	if code, ok := console.ParseFlags(flags, args, stdio); !ok {
 		return code
 	}
 

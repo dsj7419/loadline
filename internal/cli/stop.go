@@ -29,7 +29,7 @@ var serverHTTP *http.Client
 func runStopCommand(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	flags := console.NewFlagSet("stop", stdio)
 	port := flags.Int("port", 0, "stop the server on `port` (default from the Loadline config)")
-	if code, ok := console.ParseFlags(flags, args); !ok {
+	if code, ok := console.ParseFlags(flags, args, stdio); !ok {
 		return code
 	}
 	if code, ok := checkPortFlag(flags, *port, stdio); !ok {

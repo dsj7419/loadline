@@ -21,7 +21,7 @@ const otherConfigDirsNotice = "If you installed Loadline into other Claude Code 
 func runUninstall(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	flags := console.NewFlagSet("uninstall", stdio)
 	edit := addEditFlags(flags)
-	if code, ok := console.ParseFlags(flags, args); !ok {
+	if code, ok := console.ParseFlags(flags, args, stdio); !ok {
 		return code
 	}
 

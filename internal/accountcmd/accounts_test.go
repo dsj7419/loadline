@@ -429,7 +429,7 @@ func TestAccounts_UsageErrors(t *testing.T) {
 		{nil, "Usage: loadline accounts"},
 		{[]string{"rename"}, `unknown command "rename"`},
 		{[]string{"list", "b"}, `unexpected argument "b"`},
-		{[]string{"list", "--json"}, "flag provided but not defined: -json"},
+		{[]string{"list", "--json"}, "flag provided but not defined: --json"},
 		{[]string{"add"}, "name one account"},
 		{[]string{"add", "b", "c", "--purpose", "x"}, "name one account"},
 		{[]string{"add", "b", "--purpose", "x", "c"}, "name one account"},
@@ -438,7 +438,7 @@ func TestAccounts_UsageErrors(t *testing.T) {
 		{[]string{"add", "..", "--purpose", "x"}, `"..": an account's name is`},
 		{[]string{"add", "b/c", "--purpose", "x"}, `"b/c": an account's name is`},
 		{[]string{"add", "b\x1b[2J", "--purpose", "x"}, "an account's name is"},
-		{[]string{"add", "b", "--frobnicate"}, "flag provided but not defined: -frobnicate"},
+		{[]string{"add", "b", "--frobnicate"}, "flag provided but not defined: --frobnicate"},
 		{[]string{"add", "b", "--purpose", strings.Repeat("x", 41)}, "purpose is 41 characters, more than 40"},
 		{[]string{"add", "b", "--purpose", "a\u202eb"}, "purpose holds the invisible character U+202E"},
 		{[]string{"add", "b", "--purpose", "x", "--label", strings.Repeat("x", 33)}, "label is 33 characters, more than 32"},
@@ -461,8 +461,8 @@ func TestAccounts_Help(t *testing.T) {
 	f := newAccountsFixture(t)
 	for _, args := range [][]string{{"-h"}, {"--help"}, {"help"}, {"add", "-h"}, {"list", "-h"}, {"remove", "--help"}, {"add", "b", "-h"}} {
 		got := f.run("", args...)
-		if got.code != 0 || !strings.Contains(got.stdout+got.stderr, "Usage: loadline accounts") {
-			t.Errorf("accounts %q = %d, stdout %q, stderr %q; want 0 and the usage", args, got.code, got.stdout, got.stderr)
+		if got.code != 0 || !strings.HasPrefix(got.stdout, "Usage: loadline accounts") || got.stderr != "" {
+			t.Errorf("accounts %q = %d, stdout %q, stderr %q; want 0 and the usage on stdout", args, got.code, got.stdout, got.stderr)
 		}
 	}
 }

@@ -53,6 +53,9 @@ All notable changes to Loadline are recorded here. The format follows
   fails for an older one. That is the first version to which `loadline accounts add` can give your MCP
   servers without their keys on a command line. With an older one it stops before it changes anything;
   `--no-mcp` leaves the servers out.
+- With `-h` or `--help`, every command prints how it is used to standard output, so that it can be
+  piped, and writes its flags as you type them, such as `--dry-run`. Most wrote it to standard error,
+  with `-dry-run`, and `loadline hook -h` printed nothing. `loadline start` passes both on to `claude`.
 - When the data directory or a settings file lets other users in, `loadline doctor` and the server's
   refusal now add that, once it is made private again, you should run `loadline token rotate`, since
   whoever it let in may have read the token. (#63)

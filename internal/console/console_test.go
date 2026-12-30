@@ -30,35 +30,52 @@ func (w *failsAt) Write(p []byte) (int, error) {
 
 func TestParseFlags_SaysHowACommandEnds(t *testing.T) {
 	const usage = "Usage: loadline serve [flags]\n\n" +
-		"  -demo\n    \tshow made-up sessions\n" +
-		"  -port int\n    \tthe port to listen on\n"
+		"  --demo\n    \tshow made-up sessions\n" +
+		"  --port number\n    \tthe number of the port to listen on\n"
 	for name, tt := range map[string]struct {
 		args    []string
 		code    int
 		goesOn  bool
 		portSet bool
+		stdout  string
 		stderr  string
 	}{
-		"no argument":              {nil, console.ExitOK, true, false, ""},
-		"a flag it knows":          {[]string{"--demo"}, console.ExitOK, true, false, ""},
-		"a flag given its default": {[]string{"--port", "0"}, console.ExitOK, true, true, ""},
-		"help":                     {[]string{"-h"}, console.ExitOK, false, false, usage},
-		"an unknown flag":          {[]string{"--prot", "1"}, console.ExitUsage, false, false, "flag provided but not defined: -prot\n" + usage},
-		"an extra argument":        {[]string{"now"}, console.ExitUsage, false, false, "loadline serve: unexpected argument \"now\"\n" + usage},
+		"no argument":              {nil, console.ExitOK, true, false, "", ""},
+		"a flag it knows":          {[]string{"--demo"}, console.ExitOK, true, false, "", ""},
+		"a flag given its default": {[]string{"--port", "0"}, console.ExitOK, true, true, "", ""},
+		"-h":                       {[]string{"-h"}, console.ExitOK, false, false, usage, ""},
+		"--help after a flag":      {[]string{"--demo", "--help"}, console.ExitOK, false, false, usage, ""},
+		"an unknown flag":          {[]string{"--prot", "1"}, console.ExitUsage, false, false, "", "flag provided but not defined: --prot\n" + usage},
+		"a flag without its value": {[]string{"--port"}, console.ExitUsage, false, false, "", "flag needs an argument: --port\n" + usage},
+		"a value of a wrong kind": {
+			[]string{"--port", `a" for flag -b`},
+			console.ExitUsage, false, false, "",
+			`invalid value "a\" for flag -b" for flag --port: parse error` + "\n" + usage,
+		},
+		"a wrong value for a switch": {
+			[]string{"--demo=maybe"},
+			console.ExitUsage, false, false, "",
+			`invalid boolean value "maybe" for --demo: parse error` + "\n" + usage,
+		},
+		"an extra argument": {[]string{"now"}, console.ExitUsage, false, false, "", "loadline serve: unexpected argument \"now\"\n" + usage},
 	} {
 		t.Run(name, func(t *testing.T) {
-			var stderr bytes.Buffer
-			flags := console.NewFlagSet("serve", console.IO{Err: &stderr})
+			var stdout, stderr bytes.Buffer
+			stdio := console.IO{Out: &stdout, Err: &stderr}
+			flags := console.NewFlagSet("serve", stdio)
 			flags.Bool("demo", false, "show made-up sessions")
-			flags.Int("port", 0, "the port to listen on")
+			flags.Int("port", 0, "the `number` of the port to listen on")
 
-			code, goesOn := console.ParseFlags(flags, tt.args)
+			code, goesOn := console.ParseFlags(flags, tt.args, stdio)
 
 			if code != tt.code || goesOn != tt.goesOn {
 				t.Errorf("code %d, goes on %t; want %d, %t", code, goesOn, tt.code, tt.goesOn)
 			}
 			if got := console.IsSet(flags, "port"); got != tt.portSet {
 				t.Errorf("port is set: %t, want %t", got, tt.portSet)
+			}
+			if got := stdout.String(); got != tt.stdout {
+				t.Errorf("stdout:\n%s\nwant:\n%s", got, tt.stdout)
 			}
 			if got := stderr.String(); got != tt.stderr {
 				t.Errorf("stderr:\n%s\nwant:\n%s", got, tt.stderr)

@@ -78,11 +78,7 @@ type changeFlags struct {
 
 // newChangeFlags returns the flags of loadline accounts command.
 func newChangeFlags(command string, stdio console.IO) changeFlags {
-	flags := console.NewFlagSet("accounts "+command, stdio)
-	flags.Usage = func() {
-		_, _ = fmt.Fprintf(stdio.Err, "Usage: loadline %s NAME [flags]\n\n", flags.Name())
-		flags.PrintDefaults()
-	}
+	flags := console.NewFlagSet("accounts "+command, stdio, "NAME")
 	return changeFlags{
 		FlagSet: flags,
 		dryRun:  flags.Bool("dry-run", false, "show the changes and write nothing"),
@@ -92,15 +88,12 @@ func newChangeFlags(command string, stdio console.IO) changeFlags {
 
 // parse reads args, the flags and the name of the account in any order. When the
 // command should not go on it returns false with the exit code, as
-// console.ParseFlags does.
-func (f changeFlags) parse(args []string) (name string, code int, ok bool) {
+// console.Parse does.
+func (f changeFlags) parse(args []string, stdio console.IO) (name string, code int, ok bool) {
 	var names []string
 	for {
-		if err := f.Parse(args); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return "", console.ExitOK, false
-			}
-			return "", console.ExitUsage, false
+		if code, ok := console.Parse(f.FlagSet, args, stdio); !ok {
+			return "", code, false
 		}
 		if f.NArg() == 0 {
 			break

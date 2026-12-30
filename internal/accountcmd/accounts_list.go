@@ -28,7 +28,7 @@ var sharingWords = map[accountsetup.Sharing]string{
 // runAccountsList lists the accounts in the order of the config, the main one
 // first when the config does not list it.
 func runAccountsList(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
-	if code, ok := console.ParseFlags(console.NewFlagSet("accounts list", stdio), args); !ok {
+	if code, ok := console.ParseFlags(console.NewFlagSet("accounts list", stdio), args, stdio); !ok {
 		return code
 	}
 	m, err := loadAccountMap(ctx, platform)

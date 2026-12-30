@@ -24,8 +24,18 @@ var hookSendTimeout = 300 * time.Millisecond
 // sessionStart is the hook event that starts the server when none runs.
 const sessionStart = "SessionStart"
 
-// RunHookCommand runs the hook command for this process.
-func RunHookCommand(ctx context.Context, stdio console.IO, platform config.Platform) int {
+const hookUsage = `Usage: loadline hook
+
+Forwards the Claude Code hook event on stdin to the Loadline server, and
+prints nothing. Claude Code runs it: loadline install wires it in.
+`
+
+// RunHookCommand runs the hook command for this process. It passes over every
+// argument but -h and --help, as a wrong one must not disturb the session.
+func RunHookCommand(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
+	if len(args) > 0 && (args[0] == "-h" || args[0] == "--help") {
+		return console.PrintStdout(stdio, hookUsage)
+	}
 	paths, err := platform.Paths()
 	if err != nil {
 		return console.ExitOK

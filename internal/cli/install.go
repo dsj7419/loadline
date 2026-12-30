@@ -38,7 +38,7 @@ func runInstall(ctx context.Context, args []string, stdio console.IO, platform c
 	flags := console.NewFlagSet("install", stdio)
 	edit := addEditFlags(flags)
 	port := flags.Int("port", 0, "send telemetry to the dashboard on `port` (default from the Loadline config)")
-	if code, ok := console.ParseFlags(flags, args); !ok {
+	if code, ok := console.ParseFlags(flags, args, stdio); !ok {
 		return code
 	}
 	if code, ok := checkPortFlag(flags, *port, stdio); !ok {

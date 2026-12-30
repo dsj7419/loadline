@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 )
 
@@ -26,35 +27,58 @@ const (
 	ExitUsage   = 2
 )
 
-// NewFlagSet returns the flag set of the command name, which writes its
-// errors and its usage to stderr. A command without flags is used by its name
-// alone.
-func NewFlagSet(name string, stdio IO) *flag.FlagSet {
+// NewFlagSet returns the flag set of the command name, for Parse or ParseFlags
+// to read. operands are what the usage says that the command takes besides
+// flags.
+func NewFlagSet(name string, stdio IO, operands ...string) *flag.FlagSet {
 	flags := flag.NewFlagSet(name, flag.ContinueOnError)
 	flags.SetOutput(stdio.Err)
-	flags.Usage = func() {
-		hasFlags := false
-		flags.VisitAll(func(*flag.Flag) { hasFlags = true })
-		if !hasFlags {
-			_, _ = fmt.Fprintf(stdio.Err, "Usage: loadline %s\n", name)
-			return
-		}
-		_, _ = fmt.Fprintf(stdio.Err, "Usage: loadline %s [flags]\n\n", name)
-		flags.PrintDefaults()
-	}
+	flags.Usage = func() { _, _ = io.WriteString(flags.Output(), usage(flags, operands)) }
 	return flags
 }
 
-// ParseFlags parses args, and when the command should not go on, returns
-// false with the exit code: 0 after -h, 2 for a usage error, which is
-// followed by the usage, as the flag package does for a flag it does not
-// know.
-func ParseFlags(flags *flag.FlagSet, args []string) (int, bool) {
-	if err := flags.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return ExitOK, false
-		}
+// usage is written here because the flag package gives a flag one dash, and
+// everything else that a user reads gives it two.
+func usage(flags *flag.FlagSet, operands []string) string {
+	var list strings.Builder
+	flags.VisitAll(func(f *flag.Flag) {
+		value, help := flag.UnquoteUsage(f)
+		_, _ = fmt.Fprintf(&list, "  %s\n    \t%s\n", strings.TrimSpace("--"+f.Name+" "+value), help)
+	})
+	line := strings.Join(append([]string{"Usage: loadline", flags.Name()}, operands...), " ")
+	if list.Len() == 0 {
+		return line + "\n"
+	}
+	return line + " [flags]\n\n" + list.String()
+}
+
+// flagInError finds the flag that an error of the flag package names.
+var flagInError = regexp.MustCompile(
+	`^(flag provided but not defined: |flag needs an argument: |invalid (?:boolean )?value "(?:[^"\\]|\\.)*" for (?:flag )?)-`)
+
+// Parse parses the flags in args. When the command should not go on, it returns
+// false with the exit code: that of printing the usage to stdout when args ask
+// for it, and 2 for a wrong flag, which stderr names before the usage.
+func Parse(flags *flag.FlagSet, args []string, stdio IO) (int, bool) {
+	var said strings.Builder
+	flags.SetOutput(&said)
+	err := flags.Parse(args)
+	flags.SetOutput(stdio.Err)
+	switch {
+	case errors.Is(err, flag.ErrHelp):
+		return PrintStdout(stdio, said.String()), false
+	case err != nil:
+		_, _ = io.WriteString(stdio.Err, flagInError.ReplaceAllString(said.String(), "${1}--"))
 		return ExitUsage, false
+	}
+	return ExitOK, true
+}
+
+// ParseFlags is Parse for a command that takes flags alone: any other argument
+// is a usage error too.
+func ParseFlags(flags *flag.FlagSet, args []string, stdio IO) (int, bool) {
+	if code, ok := Parse(flags, args, stdio); !ok {
+		return code, false
 	}
 	if flags.NArg() > 0 {
 		_, _ = fmt.Fprintf(flags.Output(), "loadline %s: unexpected argument %q\n", flags.Name(), flags.Arg(0))

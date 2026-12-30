@@ -67,7 +67,7 @@ func runAccountsAdd(ctx context.Context, args []string, stdio console.IO, platfo
 	flags.purpose = flags.String("purpose", "", "what the account is for, a `text` of up to 40 characters; a new account needs one")
 	flags.label = flags.String("label", "", "the `name` that config.json and the dashboard give the account (default NAME with a capital)")
 	flags.noMCP = flags.Bool("no-mcp", false, "copy no MCP servers")
-	name, code, ok := flags.parse(args)
+	name, code, ok := flags.parse(args, stdio)
 	if !ok {
 		return code
 	}

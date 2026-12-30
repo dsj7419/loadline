@@ -143,7 +143,7 @@ func RunServe(ctx context.Context, args []string, stdio console.IO, platform con
 	port := flags.Int("port", 0, "listen on `port` (default from the Loadline config)")
 	noOpen := flags.Bool("no-open", false, "do not open the dashboard as the server starts")
 	demoMode := flags.Bool("demo", false, "serve a made-up machine instead of this one")
-	if code, ok := console.ParseFlags(flags, args); !ok {
+	if code, ok := console.ParseFlags(flags, args, stdio); !ok {
 		return code
 	}
 	if code, ok := checkPortFlag(flags, *port, stdio); !ok {

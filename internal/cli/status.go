@@ -31,7 +31,7 @@ const (
 // runStatusCommand runs the status command for this process. It takes no
 // arguments.
 func runStatusCommand(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
-	if code, ok := console.ParseFlags(console.NewFlagSet("status", stdio), args); !ok {
+	if code, ok := console.ParseFlags(console.NewFlagSet("status", stdio), args, stdio); !ok {
 		return code
 	}
 	return RunStatus(ctx, stdio, platform)

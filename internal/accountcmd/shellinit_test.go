@@ -39,7 +39,7 @@ func TestShellInit_UnknownShellIsAUsageError(t *testing.T) {
 		{[]string{"powershell"}, "PowerShell is not supported yet; type loadline start"},
 		{nil, "name one shell"},
 		{[]string{"bash", "zsh"}, "name one shell"},
-		{[]string{"--bash"}, "-bash"},
+		{[]string{"--bash"}, "flag provided but not defined: --bash\n"},
 	} {
 		got := run(t, append([]string{"shell-init"}, tc.args...)...)
 		if got.code != 2 || got.stdout != "" || !strings.Contains(got.stderr, tc.reason) || !strings.HasSuffix(got.stderr, usage) {
@@ -47,8 +47,8 @@ func TestShellInit_UnknownShellIsAUsageError(t *testing.T) {
 				tc.args, got.code, got.stdout, got.stderr, tc.reason)
 		}
 	}
-	if got := run(t, "shell-init", "-h"); got != (result{stderr: usage}) {
-		t.Errorf("shell-init -h = %+v, want 0 and the usage", got)
+	if got := run(t, "shell-init", "-h"); got != (result{stdout: usage}) {
+		t.Errorf("shell-init -h = %+v, want 0 and the usage on stdout", got)
 	}
 }
 
