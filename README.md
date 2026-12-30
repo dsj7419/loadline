@@ -331,8 +331,7 @@ The dashboard groups sessions by state:
 A session in **Needs you** says what it waits on, beside how long it has waited: the tool it asks to
 use, such as `Edit`, or a question. When Claude Code names no tool, it says the reason instead. The
 time counts from the latest prompt, a subagent's as well, so a new one starts the clock again, and
-the row flashes briefly. If Loadline's server has restarted since that prompt, the time counts from
-when the session entered the state. The detail panel repeats it as **Waiting on**.
+the row flashes briefly. The detail panel repeats it as **Waiting on**.
 
 A prompt that waits long enough raises one alert, however many other tools finish while it is open.
 When a tool finishes, Claude Code does not say whether it is the one that you were asked about. So the

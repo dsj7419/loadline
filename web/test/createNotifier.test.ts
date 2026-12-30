@@ -108,6 +108,23 @@ describe('createNotifier', () => {
     expect(notifications.shown).toEqual([runsOut.message]);
   });
 
+  // The history keeps times to the millisecond, and a server that starts sends
+  // a view without alerts before it has read them.
+  it('does not notify again of an alert that a restarted server brings back', () => {
+    const notifications = fakeNotifications('granted');
+    const notifier = createNotifier(notifications.api, memoryOptIn(true).store);
+    notifier.update([]);
+    notifier.update([alertOf({ since: '2026-11-21T18:05:00.123456789Z' })]);
+    expect(notifications.shown).toHaveLength(1);
+
+    notifier.update([]);
+    notifier.update([alertOf({ since: '2026-11-21T18:05:00.123Z' })]);
+    expect(notifications.shown).toHaveLength(1);
+
+    notifier.update([alertOf({ since: '2026-11-21T18:05:00.124Z' })]);
+    expect(notifications.shown).toHaveLength(2);
+  });
+
   it('comes back on when the user turned it on before and the browser still allows it', () => {
     const notifications = fakeNotifications('granted');
     const notifier = createNotifier(notifications.api, memoryOptIn(true).store);

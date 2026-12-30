@@ -87,9 +87,10 @@ export type Notifier = {
 const notifyingKinds: ReadonlySet<AlertKind> = new Set<AlertKind>(['needs_you', 'runs_out', 'credits_active']);
 
 /**
- * Notifies once for each needs-you, runs-out or credits-active alert that is
- * new since the previous update. An alert that persists is not new; one that
- * clears and comes back is, because it comes back with a new since. The
+ * Notifies once for each needs-you, runs-out or credits-active alert that no
+ * earlier update had. One that clears and comes back is new, because it comes
+ * back with a new since. With the same one it never cleared: a server that
+ * starts sends a view without alerts before it has read its history. The
  * first update is the baseline: alerts already showing when the page loads,
  * or when notifications are turned on, never notify.
  *
@@ -98,8 +99,9 @@ const notifyingKinds: ReadonlySet<AlertKind> = new Set<AlertKind>(['needs_you', 
  */
 export function createNotifier(api: NotificationApi, optIn: OptInStore): Notifier {
   const state = signal<NotifierState>(initialState(api.permission(), optIn.load()));
-  // Null until the first update, which only records what is showing.
-  let known: ReadonlySet<string> | null = null;
+  const known = new Set<string>();
+  // The first update only records what is showing.
+  let first = true;
 
   return {
     state,
@@ -120,18 +122,17 @@ export function createNotifier(api: NotificationApi, optIn: OptInStore): Notifie
       state.value = initialState(api.permission(), optIn.load());
     },
     update: (alerts) => {
-      const current = new Set<string>();
       for (const alert of alerts) {
         if (!notifyingKinds.has(alert.kind)) {
           continue;
         }
         const key = keyOf(alert);
-        current.add(key);
-        if (state.value === 'on' && known !== null && !known.has(key)) {
+        if (state.value === 'on' && !first && !known.has(key)) {
           api.show('Loadline', alert.message, key);
         }
+        known.add(key);
       }
-      known = current;
+      first = false;
     },
   };
 }
@@ -163,6 +164,8 @@ function stateFor(permission: NotificationPermission): NotifierState {
   }
 }
 
+// To the millisecond, which is all that a server knows of the time once it has
+// restarted.
 function keyOf(alert: AlertView): string {
-  return [alert.kind, alert.dir, alert.session, alert.since].join('\n');
+  return [alert.kind, alert.dir, alert.session, Date.parse(alert.since)].join('\n');
 }

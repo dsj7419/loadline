@@ -22,12 +22,12 @@ type SessionRowProps = {
 // How long, in milliseconds, a row stays marked after a new prompt arrives.
 const newPromptMs = 600;
 
-// Whether a new prompt has just arrived, so the row can mark itself for a
-// moment. The first render is never marked, only a later change to the time of
-// the prompt the user is asked about, and only to a real prompt: a session
-// whose prompt clears (a restart, or one that stops needing the user) stays
-// calm. A row with no prompt never marks.
-function useNewPrompt(waitSince: SessionView['waitSince']): boolean {
+// Whether a new wait has just begun, so the row can mark itself for a moment.
+// The first render is never marked, only a later change of the time to another:
+// a session that stops needing the user stays calm, and so does one whose server
+// has restarted, which keeps that time to the millisecond. In a wait that no
+// hook tells of, each finished tool may have begun the next, so it marks too.
+function useNewPrompt(waitSince: number | null): boolean {
   const [fresh, setFresh] = useState(false);
   const previous = useRef(waitSince);
   useEffect(() => {
@@ -68,7 +68,7 @@ export function SessionRow({ session, now, contextAlertPct, onOpen, action, onAc
   const share = shareOfAccount(session);
   const assignment = assignmentNote(session);
   const { model, effort } = modelText(session);
-  const newPrompt = useNewPrompt(session.waitSince);
+  const newPrompt = useNewPrompt(session.waitSince === null ? null : Date.parse(session.waitSince));
   // Only a needs_you row's time carries the tool and its target, which the
   // layout cuts to one line; its title gives the whole of it on hover. No
   // other row's time overflows, so none other gets a title that repeats it.
