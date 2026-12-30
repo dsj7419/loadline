@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"go.uber.org/goleak"
@@ -470,6 +471,38 @@ func TestProber_ForgetDuringAProbeSchedulesNothing(t *testing.T) {
 		t.Errorf("timers %v after the forgotten dir's probe returned, want none", got)
 	}
 	h.prober.Forget(dirB) // a dir never observed
+}
+
+// A probe can hang for as long as the drive of its dir does not answer.
+func TestProber_ADirObservedAgainDuringAProbeKeepsTheLaterAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness()
+		for _, email := range []string{"before@example.com", "after@example.com"} {
+			h.auth.queue(dirA, answer{status: claudecli.AuthStatus{LoggedIn: true, Email: email}})
+		}
+		release := make(chan struct{})
+		h.auth.hold[dirA] = release
+		h.run(t)
+		h.prober.Observe(dirA)
+		synctest.Wait()
+
+		h.prober.Forget(dirA)
+		h.prober.Observe(dirA)
+		synctest.Wait()
+		if got := len(h.auth.probes()); got != 1 {
+			t.Errorf("%d probes of a dir whose first has not returned, want 1", got)
+		}
+		close(release)
+		synctest.Wait()
+
+		var emails []string
+		for _, a := range h.log.accounts() {
+			emails = append(emails, a.Email)
+		}
+		if want := []string{"before@example.com", "after@example.com"}; !slices.Equal(emails, want) {
+			t.Errorf("accounts set %v, want %v", emails, want)
+		}
+	})
 }
 
 // Forgetting the dir whose probe is due next leaves Run waiting for the next

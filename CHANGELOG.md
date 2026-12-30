@@ -226,6 +226,9 @@ All notable changes to Loadline are recorded here. The format follows
 - A server that is asked to stop no longer waits until a folder on a network drive answers. While
   one did not, `loadline stop` and `loadline install` used to give up on the server, and no other
   server could start until it had ended.
+- An account whose `claude` is slow, or whose folder doesn't answer, no longer delays what the
+  dashboard shows of the other accounts. Loadline used to wait for its answer before it asked any
+  account again which sessions it has.
 - On Linux and macOS, install reports a rename that the system refuses with the binary it could not
   replace and the reason, instead of trying to move the installed binary aside. (#93)
 - On macOS and Linux, `loadline install` replaces the installed binary when it has lost its execute

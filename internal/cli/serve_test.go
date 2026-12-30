@@ -499,26 +499,30 @@ func (f *serveFixture) waitArmed(d time.Duration) {
 	waitFor(f.t, fmt.Sprintf("a %v timer", d), func() bool { return slices.Contains(f.clock.JustArmed(), d) })
 }
 
-// passDebounce waits until the poller has scheduled the poll a hook asked
-// for, and moves the clock to it and no further. The poller then schedules
-// its next round on a clock that has stopped, with all of its interval to
-// run.
-func (f *serveFixture) passDebounce() {
+// passDebounce waits until the poller has scheduled the polls a hook asked
+// for, one for each of the dirs it knows, and moves the clock to them and no
+// further. The poller then schedules the next ones on a clock that has stopped,
+// with all of their interval to run.
+func (f *serveFixture) passDebounce(dirs int) {
 	f.t.Helper()
-	f.waitArmed(poll.DefaultDebounce)
+	waitFor(f.t, fmt.Sprintf("the pause of %d dirs", dirs), func() bool {
+		pauses := slices.DeleteFunc(f.clock.JustArmed(), func(d time.Duration) bool { return d != poll.DefaultDebounce })
+		return len(pauses) == dirs
+	})
 	f.clock.Advance(poll.DefaultDebounce)
 }
 
-// nextPollIn waits until the poller has scheduled its next round, which it
-// does once the round before has ended, and returns how far off that round
-// is: the fast interval while a session is live, the slow one while none is.
+// nextPollIn waits until the poller of a single dir has scheduled its next
+// poll, which it does once the poll before has come back, and returns how far
+// off that is: the fast interval while a session is live, the slow one while
+// none is. With several dirs, the next poll can be one scheduled earlier.
 // The poller's timer is the one just armed for either: the drain's and the
 // idle check's come to have 5 s left too, and a move of the clock to one of
 // those would leave the poller's short of its whole interval for good.
 func (f *serveFixture) nextPollIn() time.Duration {
 	f.t.Helper()
 	var next time.Duration
-	waitFor(f.t, "the poller to schedule its next round", func() bool {
+	waitFor(f.t, "the poller to schedule its next poll", func() bool {
 		armed := f.clock.JustArmed()
 		for _, d := range []time.Duration{poll.DefaultFast, poll.DefaultSlow} {
 			if slices.Contains(armed, d) {
@@ -531,9 +535,14 @@ func (f *serveFixture) nextPollIn() time.Duration {
 	return next
 }
 
+// missed is whether the poller has found dir missing.
+func (f *serveFixture) missed(dir domain.ConfigDir) bool {
+	return strings.Contains(f.logText(), fmt.Sprintf("subject=%s ", dir))
+}
+
 // holdPolls makes each `claude agents` call wait until release is called or
-// the test ends, so that a round of polls begun meanwhile cannot end, nor
-// the poller schedule the next.
+// the test ends, so that a poll begun meanwhile cannot come back, nor the
+// poller schedule the next.
 func (f *serveFixture) holdPolls() (release func()) {
 	held := make(chan struct{})
 	release = sync.OnceFunc(func() { close(held) })
@@ -1115,8 +1124,8 @@ func TestServe_PollsAndProbesEveryKnownDir(t *testing.T) {
 		return slices.Equal(polled, want) && slices.Equal(probed, want)
 	})
 
-	// A dir first named by a status line is probed at once and polled from
-	// the next round on.
+	// A dir first named by a status line is probed at once, and polled once the
+	// next poll of any dir begins.
 	f.waitArmed(30 * time.Second)
 	f.statusLine(f.dir(".claude-work"), "s9")
 	waitFor(t, "the new dir probed", func() bool {
@@ -1138,14 +1147,16 @@ func TestServe_KnowsTheSameAccountsWhicheverSessionStartedIt(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", string(f.dir(".claude-b")))
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-canary")
-	f.start()
+	r := f.start()
 
 	want := []domain.ConfigDir{f.defaultDir()}
 	waitFor(t, "the default dir polled and probed", func() bool {
 		return slices.Equal(f.claude.dirsCalled(agentsCommand), want) && slices.Equal(f.claude.dirsCalled(authCommand), want)
 	})
-	// The next round is armed once the first has polled every dir it knows.
+	// Every dir known from the start is polled at once, and the server waits for
+	// those polls before it has stopped.
 	f.waitArmed(30 * time.Second)
+	r.stop(t)
 	if got := f.claude.callsFor(f.dir(".claude-b"), agentsCommand) + f.claude.callsFor(f.dir(".claude-b"), authCommand); got != 0 {
 		t.Errorf("claude ran %d times for the inherited CLAUDE_CONFIG_DIR, want none until an event names it", got)
 	}
@@ -1642,7 +1653,8 @@ func TestServe_NeverRunsClaudeForAMissingConfigDir(t *testing.T) {
 	f.waitArmed(30 * time.Second)
 	f.hook(gone, "s-gone", "SessionEnd")
 	// The hook asks for a poll of its own, before the two on schedule.
-	f.passDebounce()
+	f.passDebounce(2)
+	waitFor(t, "the poller to miss the dir the hook named", func() bool { return f.missed(gone) })
 	f.waitArmed(30 * time.Second)
 	for range 2 {
 		before := f.claude.callsFor(existing, agentsCommand)
@@ -1687,26 +1699,27 @@ func TestServe_ADeletedDirIsDroppedUntilAnEventNamesIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	polls, probes := f.claude.callsFor(b, agentsCommand), f.claude.callsFor(b, authCommand)
-	nextRound := func() {
+	// A poll or a probe that comes back once the clock has moved is due that much
+	// later, so one step of the clock need not reach the next.
+	stepUntil := func(step time.Duration, what string, happened func() bool) {
 		t.Helper()
-		before := f.claude.callsFor(f.defaultDir(), agentsCommand)
-		f.clock.Advance(30 * time.Second)
-		waitFor(t, "the next round of polls", func() bool { return f.claude.callsFor(f.defaultDir(), agentsCommand) > before })
-		f.waitArmed(30 * time.Second)
+		waitFor(t, what, func() bool {
+			f.clock.Advance(step)
+			return happened()
+		})
 	}
-	nextRound()
+	stepUntil(30*time.Second, "the poller to miss the deleted dir", func() bool { return f.missed(b) })
 	f.mkdirs(b)
-	nextRound()
+	defaultPolls := f.claude.callsFor(f.defaultDir(), agentsCommand)
+	stepUntil(30*time.Second, "the next poll of the default dir", func() bool {
+		return f.claude.callsFor(f.defaultDir(), agentsCommand) > defaultPolls
+	})
 	// Past the six hours after which both accounts were due to be probed
-	// again: only the one still known is. The round of polls the jump
-	// starts is held until the clock has stopped, so that the poller
-	// schedules the next from there.
+	// again: only the one still known is.
 	defaultProbes := f.claude.callsFor(f.defaultDir(), authCommand)
-	release := f.holdPolls()
-	f.clock.Advance(accounts.DefaultEvery)
-	waitFor(t, "the default dir probed again", func() bool { return f.claude.callsFor(f.defaultDir(), authCommand) > defaultProbes })
-	release()
-	f.waitArmed(30 * time.Second)
+	stepUntil(accounts.DefaultEvery, "the default dir probed again", func() bool {
+		return f.claude.callsFor(f.defaultDir(), authCommand) > defaultProbes
+	})
 	time.Sleep(50 * time.Millisecond)
 	if got := f.claude.callsFor(b, agentsCommand); got != polls {
 		t.Errorf("the dropped dir was polled %d more times, want none until an event names it", got-polls)
@@ -1717,8 +1730,7 @@ func TestServe_ADeletedDirIsDroppedUntilAnEventNamesIt(t *testing.T) {
 
 	f.statusLine(b, "s1")
 	waitFor(t, "the named dir probed at once", func() bool { return f.claude.callsFor(b, authCommand) > probes })
-	f.clock.Advance(30 * time.Second)
-	waitFor(t, "the named dir polled again", func() bool { return f.claude.callsFor(b, agentsCommand) > polls })
+	stepUntil(30*time.Second, "the named dir polled again", func() bool { return f.claude.callsFor(b, agentsCommand) > polls })
 }
 
 // A dir deleted while a session in it is live lists nothing, as claude
@@ -1726,6 +1738,10 @@ func TestServe_ADeletedDirIsDroppedUntilAnEventNamesIt(t *testing.T) {
 // been missing and silent for the grace, and then the dir is dropped.
 func TestServe_ADeletedDirWithALiveSessionListsNothing(t *testing.T) {
 	f := newServeFixture(t)
+	// With the default dir missing, every poll on the clock is one of b.
+	if err := os.Remove(string(f.defaultDir())); err != nil {
+		t.Fatal(err)
+	}
 	b := f.dir(".claude-b")
 	f.mkdirs(b)
 	f.writeConfig(`{"accounts":[{"configDir":"~/.claude-b"}]}`)
@@ -1736,7 +1752,7 @@ func TestServe_ADeletedDirWithALiveSessionListsNothing(t *testing.T) {
 		s, ok := sessionByID(f.snapshot(), "s1")
 		return ok && s.State == domain.StateWorking
 	})
-	// The first round of polls is over, so its poll of b ran while b was
+	// A live session is what the first poll of b found, so it ran while b was
 	// there.
 	f.waitArmed(poll.DefaultFast)
 
@@ -1744,14 +1760,14 @@ func TestServe_ADeletedDirWithALiveSessionListsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	polls := f.claude.callsFor(b, agentsCommand)
-	// The poll the hook asked for, then a minute and a half of rounds: the
-	// clock moves to each once the poller has scheduled it.
+	// The poll the hook asked for, then a minute and a half of them: the clock
+	// moves to each once the poller has scheduled it.
 	end := f.clock.Now().Add(90 * time.Second)
-	f.passDebounce()
+	f.passDebounce(1)
 	for f.clock.Now().Before(end) {
 		f.clock.Advance(f.nextPollIn())
 	}
-	f.nextPollIn() // the last round has ended
+	f.nextPollIn() // the last poll has come back
 
 	if s, _ := sessionByID(f.snapshot(), "s1"); s.State != domain.StateEnded || !s.Lost {
 		t.Errorf("s1 is %v (lost %t) with its dir gone and no status line for over a minute, want ended and lost", s.State, s.Lost)
