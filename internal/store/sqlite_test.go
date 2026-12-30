@@ -122,7 +122,7 @@ func fullAccount(dir domain.ConfigDir) domain.Account {
 // prompt. The tracker works out the last activity and the exit from the others
 // when it restores the session; what the session waits on stays unknown until
 // it asks again.
-var notKept = []string{"Session.Name", "Session.LastActivityAt", "Session.Exited", "Session.WaitTool", "Session.WaitTarget", "Session.WaitSince"}
+var notKept = []string{"Session.Name", "Session.LastActivityAt", "Session.Exited", "Session.Wait"}
 
 // fullSession is a session with every exported field set but those notKept
 // names, and running and stopped subagent IDs.

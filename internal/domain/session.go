@@ -1,20 +1,10 @@
 package domain
 
-import (
-	"slices"
-	"time"
-)
+import "time"
 
 // HeartbeatGrace is how long a session may go without a status line, while
 // missing from the poll, before it counts as ended.
 const HeartbeatGrace = 30 * time.Second
-
-// The wait reasons hooks give match the poll's waitingFor text, so a session
-// reads the same whichever signal arrives first.
-const (
-	reasonPermission = "permission prompt"
-	reasonInput      = "input needed"
-)
 
 // endReasonLost is the EndReason of a session that vanished.
 const endReasonLost = "lost"
@@ -117,7 +107,9 @@ func applyHook(s Session, h Hook) Session {
 	// Subagent hooks run in the session's own process, so they record it too.
 	s = noteHook(s, h)
 	if h.AgentID != "" {
-		s = s.noteSubagentPrompt(h)
+		if h.asks() {
+			s.Wait = s.besideSubagent(h.At)
+		}
 		// A subagent's events say nothing about the session's own state. Its
 		// prompts still show as the session needing you: the poll sees the
 		// process waiting.
@@ -135,8 +127,8 @@ func applyHook(s Session, h Hook) Session {
 // one knows better where the session stands, but a hook newer than the prompt
 // known can still tell that this prompt was answered, or be the next one.
 func applyOvertaken(s Session, h Hook) Session {
-	if h.AgentID != "" {
-		s = s.noteSubagentPrompt(h)
+	if h.AgentID != "" && h.asks() {
+		s.Wait = s.besideSubagent(h.At)
 	}
 	if s.WaitSince.IsZero() || !h.At.After(s.WaitSince) {
 		return s
@@ -151,8 +143,7 @@ func applyOvertaken(s Session, h Hook) Session {
 	if !ok {
 		return s
 	}
-	then := rule(s, h)
-	s.WaitTool, s.WaitTarget, s.WaitSince = then.WaitTool, then.WaitTarget, then.WaitSince
+	s.Wait = rule(s, h).Wait
 	return s
 }
 
@@ -202,33 +193,8 @@ func onPermissionRequest(s Session, h Hook) Session { return askUser(s, reasonPe
 // the user about. Unlike StateAt, WaitSince moves with every new prompt.
 func askUser(s Session, reason string, h Hook) Session {
 	s = moveTo(s, StateNeedsYou, reason, h.At)
-	if h.At.Before(s.unclearUntil) {
-		return s.forgetWait()
-	}
-	s.WaitTool, s.WaitTarget, s.WaitSince = h.ToolName, h.ToolTarget, h.At
+	s.Wait = s.naming(h)
 	return s
-}
-
-// noteSubagentPrompt notes that h, a subagent's hook, asks the user, if it
-// does. Nothing tells which of several open prompts the user has answered, so
-// one of the session's own that is no newer may be gone while the session goes
-// on waiting.
-func (s Session) noteSubagentPrompt(h Hook) Session {
-	if h.Name != "PermissionRequest" && (h.Name != "PreToolUse" || !slices.Contains(AskingTools(), h.ToolName)) {
-		return s
-	}
-	s.unclearUntil = latest(s.unclearUntil, h.At)
-	if !h.At.Before(s.WaitSince) {
-		return s.forgetWait()
-	}
-	return s
-}
-
-// canWaitFor reports whether the prompt that s waits on can be what a wait
-// for reason is about. Claude Code may call a question a permission too.
-func (s Session) canWaitFor(reason string) bool {
-	return reason == "" || reason == reasonPermission ||
-		reason == reasonInput && slices.Contains(AskingTools(), s.WaitTool)
 }
 
 func onNotification(s Session, h Hook) Session {
@@ -245,7 +211,7 @@ func onNotification(s Session, h Hook) Session {
 }
 
 func onPreToolUse(s Session, h Hook) Session {
-	if !slices.Contains(AskingTools(), h.ToolName) {
+	if !h.asks() {
 		return s
 	}
 	return askUser(s, reasonInput, h)
@@ -333,7 +299,7 @@ func (s Session) promptGone(p Poll) bool {
 	}
 	state, reason, ok := reportedState(s.State, p)
 	// A blocked session whose status isn't waiting has no prompt open.
-	return ok && (state != StateNeedsYou || p.Status != "waiting" || !s.canWaitFor(reason))
+	return ok && (state != StateNeedsYou || p.Status != "waiting" || !s.canBeFor(reason))
 }
 
 // noteExit records whether the poll found the session's process gone. An
@@ -519,7 +485,7 @@ func applyStatus(s Session, st Status) Session {
 func moveTo(s Session, state State, reason string, at time.Time) Session {
 	s.WaitReason = reason
 	if state == s.State {
-		if !s.canWaitFor(reason) {
+		if !s.canBeFor(reason) {
 			return s.forgetWait()
 		}
 		return s
@@ -563,15 +529,14 @@ func (s Session) observed(at time.Time) Session {
 
 // forgetWait returns s with nothing known of what it waits on.
 func (s Session) forgetWait() Session {
-	s.WaitTool, s.WaitTarget, s.WaitSince = "", "", time.Time{}
+	s.Wait = s.unnamed()
 	return s
 }
 
 // WithoutWait returns s without what it waits on, nor what was noted to tell
 // that: the part of it that no history keeps.
 func (s Session) WithoutWait() Session {
-	s = s.forgetWait()
-	s.unclearUntil, s.startedUnnamed = time.Time{}, false
+	s.Wait, s.startedUnnamed = Wait{}, false
 	return s
 }
 

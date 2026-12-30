@@ -173,29 +173,7 @@ type Session struct {
 	State, prev State
 	// WaitReason says what a session in StateNeedsYou is waiting for.
 	WaitReason string
-	// WaitTool is the tool of the session's newest prompt, a permission
-	// request or a question, and WaitSince when it came. Both are set only in
-	// StateNeedsYou, and only while nothing speaks against that prompt being
-	// the one the user is asked, so both are often unset there too. WaitTool
-	// alone is empty when the prompt named no tool, or one too long to send.
-	// The history keeps neither.
-	//
-	// WaitTarget is the short target of that prompt — what it is for, a file's
-	// name, a program's name or a web host — set and cleared with WaitTool, and
-	// empty when the prompt has none (a question, say). The history never keeps
-	// it, nor does any store, spool, log, timeline or alert: it lives only here
-	// and in the view, for as long as the prompt waits.
-	//
-	// WaitTool is Claude Code's text or an MCP server's; WaitTarget the hook
-	// works out from the tool's input. Both can hold anything: they are data,
-	// not to be printed as they are.
-	WaitTool   string
-	WaitTarget string
-	WaitSince  time.Time
-	// unclearUntil is the time before which a prompt names nothing, as another
-	// may be the one the user is asked: a subagent asked then, or a session
-	// that a store kept was last seen then.
-	unclearUntil time.Time
+	Wait
 	// startedUnnamed says that a process has begun or resumed the session that
 	// no hook or poll has named yet, so PID is still that of the one before.
 	startedUnnamed bool
