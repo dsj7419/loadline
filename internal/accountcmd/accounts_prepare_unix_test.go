@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // expose lets every user of the computer write to dir.
@@ -22,7 +24,7 @@ func expose(t *testing.T, dir string) {
 // a bin or a program that keeps them out itself.
 func TestAccountsAdd_SendsNobodyToInstallForAModeItLeaves(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("no mode keeps root out")
+		skiptest.OutsideCI(t, "no mode keeps root out")
 	}
 	for name, tt := range map[string]struct {
 		bin  bool
@@ -61,7 +63,7 @@ func TestAccountsAdd_SendsNobodyToInstallForAModeItLeaves(t *testing.T) {
 // user out, so the dry run does not promise it.
 func TestAccounts_ADryRunPromisesNothingForAConfigThatStaysClosed(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("no mode keeps root out")
+		skiptest.OutsideCI(t, "no mode keeps root out")
 	}
 	f := newAccountsFixture(t)
 	if err := os.Chmod(f.configFile(), 0); err != nil {

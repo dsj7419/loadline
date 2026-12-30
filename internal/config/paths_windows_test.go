@@ -57,6 +57,21 @@ func TestDefaultPaths_WindowsNeedsAppDataVariables(t *testing.T) {
 	}
 }
 
+func TestResolveConfigDir_WindowsSpellingsOfOneDirShareAKey(t *testing.T) {
+	const want = domain.ConfigDir(`c:\users\x\.claude-b`)
+
+	for _, env := range []string{
+		`C:\Users\X\.claude-b\`,
+		`c:/users/x/.claude-b`,
+		`C:/Users/X/.claude-b/`,
+		`c:\USERS\x\..\X\.Claude-B`,
+	} {
+		if got := config.ResolveConfigDir(env, `C:\Users\X`); got != want {
+			t.Errorf("ResolveConfigDir(%q) = %q, want %q", env, got, want)
+		}
+	}
+}
+
 // Before a separator, filepath.Abs drops a single dot, but neither a blank nor
 // two dots. File calls keep even that dot in a path that begins with \\?\.
 func TestDefaultPaths_WindowsLocationsAreSpelledAsTheyAreChecked(t *testing.T) {

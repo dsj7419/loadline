@@ -17,6 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/token"
 )
 
@@ -292,28 +293,8 @@ func TestResolveConfigDir_TrailingSeparatorAndDotSegmentsAreRemoved(t *testing.T
 	}
 }
 
-func TestResolveConfigDir_WindowsSpellingsOfOneDirShareAKey(t *testing.T) {
-	if runtime.GOOS != "windows" {
-		t.Skip("case-insensitive keys apply to Windows paths only")
-	}
-	const want = domain.ConfigDir(`c:\users\x\.claude-b`)
-
-	for _, env := range []string{
-		`C:\Users\X\.claude-b\`,
-		`c:/users/x/.claude-b`,
-		`C:/Users/X/.claude-b/`,
-		`c:\USERS\x\..\X\.Claude-B`,
-	} {
-		if got := config.ResolveConfigDir(env, `C:\Users\X`); got != want {
-			t.Errorf("ResolveConfigDir(%q) = %q, want %q", env, got, want)
-		}
-	}
-}
-
 func TestResolveConfigDir_CaseIsPreservedOutsideWindows(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows paths are case-folded")
-	}
+	skiptest.NotOn(t, "windows", "there two letter cases are one folder")
 	root := t.TempDir()
 
 	upper := config.ResolveConfigDir(filepath.Join(root, "Claude-B"), root)
@@ -385,9 +366,7 @@ func TestResolveConfigDir_KeysNeverChange(t *testing.T) {
 }
 
 func TestResolveConfigDir_CleansARelativePathWhenTheWorkingDirectoryIsGone(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows keeps a program's working directory from being removed")
-	}
+	skiptest.OnlyOn(t, "linux", "Windows keeps a program's working directory from being removed, and macOS still names a removed one")
 	gone := filepath.Join(t.TempDir(), "gone")
 	if err := os.Mkdir(gone, 0o700); err != nil {
 		t.Fatal(err)
@@ -397,7 +376,7 @@ func TestResolveConfigDir_CleansARelativePathWhenTheWorkingDirectoryIsGone(t *te
 		t.Fatal(err)
 	}
 	if cwd, err := os.Getwd(); err == nil {
-		t.Skipf("the system still names the removed working directory, %s", cwd)
+		t.Fatalf("the system still names the removed working directory, %s", cwd)
 	}
 
 	got := config.ResolveConfigDir("./Accounts//x/../B/", "/srv/acme")

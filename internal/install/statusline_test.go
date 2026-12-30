@@ -18,6 +18,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/claudeshell"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // The forms install gives a user's status-line command under bash.
@@ -205,7 +206,7 @@ func asciiLiteral(t *testing.T, s string) string {
 func TestBashForm_KeepsTheOriginalsMeaning(t *testing.T) {
 	shellPaths := availableShells()
 	if len(shellPaths) == 0 {
-		t.Skip("no POSIX shell here; TestBashForm_WrapsAllButPlainCommands checks the commands")
+		skiptest.OutsideCI(t, "no POSIX shell here; TestBashForm_WrapsAllButPlainCommands checks the commands")
 	}
 	shellPaths = shellPaths[:scaled(len(shellPaths), 1)]
 	t.Logf("shells: %q", shellPaths)

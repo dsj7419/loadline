@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 func TestSecure_RefusesAFolderOthersCanWriteWithoutTheStickyBit(t *testing.T) {
@@ -202,7 +203,7 @@ func TestSecure_RefusesAFileOfLoadlinesWithAnotherName(t *testing.T) {
 // makes it private.
 func TestSecure_TakesBackADataDirectoryWithNoOwnerPermissions(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("root may list any folder, whatever its mode")
+		skiptest.OutsideCI(t, "root may list any folder, whatever its mode")
 	}
 	home := filepath.Join(t.TempDir(), "loadline")
 	if err := os.Mkdir(home, 0o700); err != nil {
@@ -245,7 +246,7 @@ func TestSecure_TakesBackADataDirectoryWithNoOwnerPermissions(t *testing.T) {
 // user out.
 func TestSecureLetsRead_SaysWhatSecureDoes(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("no mode keeps root out")
+		skiptest.OutsideCI(t, "no mode keeps root out")
 	}
 	for name, tt := range map[string]struct {
 		dir, file fs.FileMode

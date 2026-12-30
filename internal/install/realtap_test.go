@@ -11,6 +11,7 @@ import (
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/porttest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // nonReaders are status-line commands that never read their input, so the
@@ -35,7 +36,7 @@ var nonReaders = []string{
 func TestBashForm_RealTapBeforeOriginalsThatNeverRead(t *testing.T) {
 	shells := availableShells()
 	if len(shells) == 0 {
-		t.Skip("no POSIX shell here")
+		skiptest.OutsideCI(t, "no POSIX shell here")
 	}
 	shells = shells[:scaled(len(shells), 1)]
 	t.Logf("shells: %q", shells)

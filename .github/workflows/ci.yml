@@ -63,17 +63,19 @@ jobs:
       - name: Make a ReFS volume, and a volume without a drive letter
         # ReFS, which a Dev Drive uses, does not keep a file's 64-bit index
         # unique, so file identity is tested on it too: TestInspect_OnReFS
-        # finds the volume through LOADLINE_TEST_REFS_DIR, and fails unless
-        # that names a folder there, which this step makes. The disk is
-        # expandable, so it takes only what is written to it, though ReFS
-        # needs a few gigabytes to format.
+        # finds the volume through LOADLINE_TEST_REFS_DIR, which this step
+        # sets. Without the variable the test is skipped, and it fails when
+        # the variable names no folder on ReFS. The disk is expandable, so it
+        # takes only what is written to it, though ReFS needs a few gigabytes
+        # to format.
         #
         # The second disk, a small NTFS one, gets no drive letter, as some
         # RAM disks, container mounts and network redirectors get none; one
         # that Windows gives it on its own is taken away again.
         # TestSecure_RefusesADataDirectoryOnAVolumeWithoutADriveLetter finds
         # it through LOADLINE_TEST_NOLETTER_DIR, a folder there reached by the
-        # volume's GUID name, and fails unless that names a folder on a volume
+        # volume's GUID name. Without the variable that test is skipped too,
+        # and it fails when the variable names anything but a folder on a volume
         # without a drive letter, which this step makes.
         if: runner.os == 'Windows'
         shell: pwsh
@@ -150,16 +152,6 @@ jobs:
           CGO_ENABLED: "1"
           LOADLINE_TEST_MOUNT: "1"
         run: go test -race -count=1 -v -p 1 -run 'TestSecure_RefusesADataDirectoryOnAVolumeWithoutADriveLetter$|TestRemoveLink_RefusesAFolderAVolumeIsMountedIn$' ./internal/datadir/ ./internal/fslink/
-      - name: Test the refusal of a data directory a cloud service syncs
-        # These tests register a sync root of their own, as a cloud service
-        # registers the folder it keeps in sync, and skip, naming the HRESULT,
-        # where Windows refuses to. The log lists each test as run or skipped,
-        # so it says whether the refusal was seen against a sync root Windows
-        # answers for, or only through a stand-in.
-        if: runner.os == 'Windows'
-        env:
-          CGO_ENABLED: "1"
-        run: go test -race -count=1 -v -run 'TestSyncRoot_|InsideASyncRoot$|IntoASyncRoot$' ./internal/fspath/ ./internal/datadir/
       - name: Make a second local account
         # The TestIntegration_ tests give a data directory to this account.
         # It has no password, so the log holds nothing secret. The runner is

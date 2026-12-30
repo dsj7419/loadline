@@ -20,6 +20,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/spool"
 )
 
@@ -117,9 +118,7 @@ func TestSpool_NamesFilesByTheEventTime(t *testing.T) {
 }
 
 func TestSpool_FilesAreUserOnly(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows does not keep Unix permission bits")
-	}
+	skiptest.NotOn(t, "windows", "it does not keep Unix permission bits")
 	s := newSpool(t, 0)
 	put(t, s, envelopeAt(1, t0))
 

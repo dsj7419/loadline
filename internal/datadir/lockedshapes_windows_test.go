@@ -22,6 +22,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // passOnly lets its trustee pass through a folder and look at the folder
@@ -843,7 +844,7 @@ func TestSecure_GoesOnOnceAnAdministratorRanTheCommandsOfItsRefusal(t *testing.T
 		t.Run(name, func(t *testing.T) {
 			f := build(t)
 			if f.admin && !elevated {
-				t.Skip("this shell is not elevated, and only an administrator may reset these permissions")
+				skiptest.OutsideCI(t, "this shell is not elevated, and only an administrator may reset these permissions")
 			}
 			refusal := secured(f.dir, f.top)
 			if refusal == nil {

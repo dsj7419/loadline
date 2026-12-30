@@ -5,6 +5,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
@@ -106,9 +107,7 @@ func TestTracker_AMonthViewAllocatesWithinItsBudget(t *testing.T) {
 // "linear costs" step makes.
 func assertViewAllocatesWithin(t *testing.T, benchmark func(*testing.B), budget int64) {
 	t.Helper()
-	if raceEnabled {
-		t.Skip("the allocation budgets are checked without the race detector")
-	}
+	skiptest.NotUnderRace(t, "it slows a view several times over")
 	result := testing.Benchmark(benchmark)
 	if result.N == 0 {
 		t.Fatal("the benchmark took no views")

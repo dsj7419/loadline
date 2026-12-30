@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // refusedClaude is a claude that is there, and that Loadline refuses to run.
@@ -61,8 +61,8 @@ var refusedClaudes = []refusedClaude{
 // skipElsewhere skips the test where nothing refuses the claude.
 func (r refusedClaude) skipElsewhere(t *testing.T) {
 	t.Helper()
-	if r.windowsOnly && runtime.GOOS != "windows" {
-		t.Skip("only Windows runs batch files, through cmd.exe")
+	if r.windowsOnly {
+		skiptest.OnlyOn(t, "windows", "no other system runs batch files")
 	}
 }
 

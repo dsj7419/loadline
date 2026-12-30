@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/token"
 )
 
@@ -53,7 +54,7 @@ func TestInstall_TakesGroupAndOthersOffTheDataDir(t *testing.T) {
 // not let the user read a config whose own mode keeps them out.
 func TestInstall_LeavesTheDataDirWithAConfigItsModeKeepsFromTheUser(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("no mode keeps root out")
+		skiptest.OutsideCI(t, "no mode keeps root out")
 	}
 	for name, flag := range map[string]string{"install": "--yes", "install --dry-run": "--dry-run"} {
 		t.Run(name, func(t *testing.T) {
@@ -80,7 +81,7 @@ func TestInstall_LeavesTheDataDirWithAConfigItsModeKeepsFromTheUser(t *testing.T
 // that install puts right.
 func TestInstall_RepairsADataDirThatKeepsTheConfigFromTheUser(t *testing.T) {
 	if os.Geteuid() == 0 {
-		t.Skip("no mode keeps root out")
+		skiptest.OutsideCI(t, "no mode keeps root out")
 	}
 	home := sharedHome(t)
 	path := filepath.Join(home, "config.json")

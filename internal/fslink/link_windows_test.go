@@ -16,6 +16,7 @@ import (
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 var hardLinkRefusals = []hardLinkRefusal{
@@ -282,7 +283,7 @@ func TestLinkDir_DirectorySymlinkWhereElevated(t *testing.T) {
 func TestTarget_ReadsAJunctionPowerShellMade(t *testing.T) {
 	pwsh, err := exec.LookPath("pwsh.exe")
 	if err != nil {
-		t.Skipf("PowerShell 7 is not here to make a junction: %v", err)
+		skiptest.OutsideCI(t, "PowerShell 7 is not here to make a junction: %v", err)
 	}
 	// PowerShell writes a short 8.3 name on the way, as the temporary folder's
 	// path may hold, in its long form.
@@ -545,9 +546,7 @@ func TestFollowedName(t *testing.T) {
 // that volume has a name that other tests say it has not, and so it runs only
 // in the CI step that sets LOADLINE_TEST_MOUNT and runs nothing beside it.
 func TestRemoveLink_RefusesAFolderAVolumeIsMountedIn(t *testing.T) {
-	if os.Getenv("CI") != "true" || os.Getenv("LOADLINE_TEST_MOUNT") == "" {
-		t.Skip("mounts a volume in a folder, so it runs only in the CI step that sets LOADLINE_TEST_MOUNT")
-	}
+	skiptest.OnlyWith(t, "LOADLINE_TEST_MOUNT", "it mounts a volume in a folder, which no other test may run beside")
 	onVolume := os.Getenv("LOADLINE_TEST_NOLETTER_DIR")
 	volume := filepath.VolumeName(onVolume) + `\`
 	if !strings.HasPrefix(volume, `\\?\Volume{`) {

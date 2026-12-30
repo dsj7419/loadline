@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // inspectAs makes the walk take each path in seen for the entry it maps to,
@@ -107,7 +108,7 @@ func TestJudgeNames_RefusesTheConfigFilesTemporaryNameAsASecondOne(t *testing.T)
 				path, second := filepath.Join(dir, name), filepath.Join(dir, ".config.json.loadline-1234.tmp")
 				writeAt(t, path)
 				if err := os.Link(path, second); err != nil {
-					t.Skipf("cannot make a hard link here: %v", err)
+					skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 				}
 
 				if _, err := judgeNames(path, tidy); !errors.Is(err, errMoreNames) {
@@ -175,7 +176,7 @@ func TestMake_JudgesATemporaryNameAgainWhenItsNamesChangeMeanwhile(t *testing.T)
 	twin := func(from, to string) {
 		t.Helper()
 		if err := os.Link(from, to); err != nil {
-			t.Skipf("cannot make a hard link here: %v", err)
+			skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 		}
 		removed = false
 	}
@@ -220,7 +221,7 @@ func tokenBeingPutInPlace(t *testing.T) (dir, temporary string, stalled *bool) {
 		t.Fatal(err)
 	}
 	if err := os.Link(temporary, filepath.Join(dir, "token")); err != nil {
-		t.Skipf("cannot make a hard link here: %v", err)
+		skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 	}
 	stalled = new(bool)
 	previous := betweenLookAndCount
@@ -308,7 +309,7 @@ func TestJudge_LooksAgainAtTheTokenAfterAShortCountWhateverTheTime(t *testing.T)
 			t.Fatal(err)
 		}
 		if err := os.Link(temporary, token); err != nil {
-			t.Skipf("cannot make a hard link here: %v", err)
+			skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 		}
 		stalled := false
 		lookAs(t, token, func() (fspath.Entry, error) {
@@ -351,7 +352,7 @@ func TestJudgeTemporary_RefusesANameElsewhereHoweverLongEachAttemptTakes(t *test
 		}
 		elsewhere := filepath.Join(filepath.Dir(dir), "elsewhere")
 		if err := os.Link(temporary, elsewhere); err != nil {
-			t.Skipf("cannot make a hard link here: %v", err)
+			skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 		}
 		attempts := 0
 		previous := betweenLookAndCount

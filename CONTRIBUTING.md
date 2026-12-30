@@ -63,6 +63,9 @@ build.
   A test that runs the server or a command also writes a config naming its own port
   (`hermetictest.WriteConfig`), so that code which loses the port it was given still never falls
   back on the default one, where your own Loadline may be running.
+- A test is skipped with the function of `internal/skiptest` for the reason, never with `t.Skip`, which
+  the linter refuses. Where the computer lacks something, such as symlinks or another shell, that is
+  `skiptest.OutsideCI`, which fails the test in CI, where a skip would pass unseen.
 - Two Windows tests bind a wildcard address, which can raise a firewall prompt on a developer machine,
   so they run only when `CI=true`, as it is on GitHub Actions.
 

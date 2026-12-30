@@ -17,6 +17,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/outputtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // secret is in everything that must not come out.
@@ -272,9 +273,7 @@ func TestAddMCPServer_TellsHowAProcessFailed(t *testing.T) {
 // An Exec without a Timeout gives up after ten seconds, and AddMCPServer cannot
 // change that.
 func TestAddMCPServer_LetsAProcessTakeMoreThanTenSeconds(t *testing.T) {
-	if testing.Short() {
-		t.Skip("waits eleven seconds for a process")
-	}
+	skiptest.NotInShortRun(t, "it waits eleven seconds for a process")
 	e := helperExec(t, "late")
 	e.Timeout = MCPAddTimeout
 

@@ -14,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // passOnly lets its trustee pass through a folder and look at the folder
@@ -67,7 +68,7 @@ func TestInspectAsOwner_TellsWhatAPathIsThatNoListLetsTheUserLookAt(t *testing.T
 			t.Helper()
 			plainEntry(t, path, false)
 			if err := os.Link(path, path+"-2"); err != nil {
-				t.Skipf("cannot make a hard link here: %v", err)
+				skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 			}
 		},
 		"a junction": func(t *testing.T, path string) {

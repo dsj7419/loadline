@@ -17,6 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // installThenRotate is how the message for a file in the data directory that
@@ -311,7 +312,7 @@ func beganUnderTwoNames(t *testing.T, path string) {
 	writeFile(t, path)
 	folder, name := filepath.Split(path)
 	if err := os.Link(path, filepath.Join(folder, strings.Replace(name, "-", "-2", 1))); err != nil {
-		t.Skipf("cannot make a hard link here: %v", err)
+		skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 	}
 }
 
@@ -439,7 +440,7 @@ func TestSecure_RepairsATemporaryFileLeftFromBeforeARefusedRun(t *testing.T) {
 	}
 	planted := filepath.Join(top, "loadline-copy.exe")
 	if err := os.Link(binary, planted); err != nil {
-		t.Skipf("cannot make a hard link here: %v", err)
+		skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 	}
 	// Stored as it is, so that what bin holds keeps what it inherited.
 	fspermtest.SetAccessListAsIs(t, bin, "D:P(A;OICI;FA;;;SY)")

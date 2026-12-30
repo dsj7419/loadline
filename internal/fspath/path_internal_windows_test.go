@@ -9,6 +9,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // The path of a volume's root ends in a separator, and that of a share is as
@@ -159,7 +160,7 @@ func indexOf(t *testing.T, path string) FileID {
 func TestInspect_ReadsTheFullIDOnNTFS(t *testing.T) {
 	dir := t.TempDir()
 	if fileSystem := fileSystemOf(t, dir); fileSystem != "NTFS" {
-		t.Skipf("%s is on %s, not NTFS", dir, fileSystem)
+		skiptest.OutsideCI(t, "%s is on %s, not NTFS", dir, fileSystem)
 	}
 	file := filepath.Join(dir, "token")
 	writeFiles(t, file)
@@ -240,11 +241,8 @@ func TestInspect_OnReFS(t *testing.T) {
 // the test rather than letting it pass untested.
 func reFSDir(t *testing.T) string {
 	t.Helper()
-	root := os.Getenv("LOADLINE_TEST_REFS_DIR")
-	if root == "" {
-		t.Skip("LOADLINE_TEST_REFS_DIR is unset; set it to a folder on a ReFS volume, such as a Dev Drive, to run this test")
-	}
-	info, err := os.Stat(root) //nolint:gosec // G703: root is the folder whoever runs the tests sets aside for them
+	root := skiptest.OnlyWith(t, "LOADLINE_TEST_REFS_DIR", "set it to a folder on a ReFS volume, such as a Dev Drive")
+	info, err := os.Stat(root)
 	switch {
 	case err != nil:
 		t.Fatalf("LOADLINE_TEST_REFS_DIR (%s) names no folder: %v", root, err)
@@ -259,7 +257,7 @@ func reFSDir(t *testing.T) string {
 		t.Fatalf("make a folder in LOADLINE_TEST_REFS_DIR (%s): %v", root, err)
 	}
 	t.Cleanup(func() {
-		if err := os.RemoveAll(dir); err != nil { //nolint:gosec // G703: dir is the folder made above for this test alone
+		if err := os.RemoveAll(dir); err != nil {
 			t.Errorf("remove %s: %v", dir, err)
 		}
 	})
@@ -409,7 +407,7 @@ func TestResolved(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.short && short == long {
-				t.Skipf("the volume of %s makes no 8.3 short names (fsutil 8dot3name query shows it)", root)
+				skiptest.OutsideCI(t, "the volume of %s makes no 8.3 short names (fsutil 8dot3name query shows it)", root)
 			}
 
 			got, err := Resolved(tt.path)

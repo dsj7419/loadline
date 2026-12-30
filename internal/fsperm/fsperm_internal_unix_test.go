@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // ownedByUID makes path, for the rest of the test, read as owned by uid: an
@@ -111,7 +113,7 @@ func TestOwnerName_NamesRootToo(t *testing.T) {
 func lockedOutFolder(t *testing.T) string {
 	t.Helper()
 	if os.Geteuid() == 0 {
-		t.Skip("root may list any folder, whatever its mode")
+		skiptest.OutsideCI(t, "root may list any folder, whatever its mode")
 	}
 	dir := filepath.Join(t.TempDir(), "loadline")
 	if err := os.Mkdir(dir, 0o700); err != nil {

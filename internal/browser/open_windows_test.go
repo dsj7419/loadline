@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/launch/launchtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // A browser given by path may be a batch file that starts the real browser
@@ -329,11 +330,11 @@ func TestOpen_ABatchFileHoweverItIsNamedGetsNoProfile(t *testing.T) {
 			short := make([]uint16, windows.MAX_PATH)
 			n, err := windows.GetShortPathName(long, &short[0], windows.MAX_PATH)
 			if err != nil || n == 0 {
-				t.Skipf("no short name for %s: %v", path, err)
+				skiptest.OutsideCI(t, "no short name for %s: %v", path, err)
 			}
 			name := windows.UTF16ToString(short[:n])
 			if strings.EqualFold(name, path) {
-				t.Skip("this volume keeps no short names")
+				skiptest.OutsideCI(t, "this volume keeps no short names")
 			}
 			return name
 		}},
@@ -341,7 +342,7 @@ func TestOpen_ABatchFileHoweverItIsNamedGetsNoProfile(t *testing.T) {
 			t.Helper()
 			link := filepath.Join(filepath.Dir(path), "linked.exe")
 			if err := os.Link(path, link); err != nil {
-				t.Skipf("link: %v", err)
+				skiptest.OutsideCI(t, "link: %v", err)
 			}
 			return link
 		}},

@@ -9,6 +9,7 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // notPrivateProfile ends what every step refuses a browser profile with when
@@ -110,7 +111,7 @@ func TestOwns_OnlyTheTopLevelBrowserFolder(t *testing.T) {
 			}
 			inside := filepath.Join(folder, "Local State")
 			if err := os.Link(shared, inside); err != nil {
-				t.Skipf("cannot make a hard link here: %v", err)
+				skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 			}
 
 			err := datadir.Make(home)

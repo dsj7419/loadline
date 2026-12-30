@@ -17,6 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // sharedRoot returns a new directory inside one that lets every signed-in
@@ -685,7 +686,7 @@ func TestMovableAncestor_FoldersLoadlineCreatesPass(t *testing.T) {
 func TestMovableAncestor_TheDefaultDataDirectoryPasses(t *testing.T) {
 	local := os.Getenv("LOCALAPPDATA")
 	if local == "" {
-		t.Skip("%LOCALAPPDATA% is not set")
+		skiptest.OutsideCI(t, "%%LOCALAPPDATA%% is not set")
 	}
 
 	got, err := fsperm.MovableAncestor(filepath.Join(local, "loadline"), "")
