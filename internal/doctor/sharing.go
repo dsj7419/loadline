@@ -7,7 +7,7 @@ import (
 	"github.com/dsj7419/loadline/internal/accountsetup"
 )
 
-// checkSharing warns of what goes wrong between accounts that share the default
+// checkSharing warns of what goes wrong between accounts that share the main
 // one's files, and says nothing where nothing does. People also share them by
 // links of their own, and change the settings later.
 func checkSharing(d Deps) []Check {

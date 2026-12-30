@@ -31,10 +31,10 @@ const (
 // name a label and the account that has it, and those that wrap the last one
 // the folder.
 var (
-	ErrLabelTaken     = errors.New("names another account")
-	ErrLabelDiffers   = errors.New("is not the account's label")
-	ErrAccountInUse   = errors.New("is in use")
-	ErrDefaultAccount = errors.New("the main account's folder")
+	ErrLabelTaken   = errors.New("names another account")
+	ErrLabelDiffers = errors.New("is not the account's label")
+	ErrAccountInUse = errors.New("is in use")
+	ErrMainAccount  = errors.New("the main account's folder")
 )
 
 // AddAccount returns the config file that holds data with an account for the
@@ -48,8 +48,8 @@ var (
 // have a label, and one that another account has is ErrLabelTaken. Nothing else
 // in a counts.
 //
-// The default account is meant only by its own folder, ~/.claude. Another one
-// that is the same by SameConfigDir is ErrDefaultAccount.
+// The main account is meant only by its own folder, ~/.claude. Another one
+// that is the same by SameConfigDir is ErrMainAccount.
 //
 // What Load reads from the rest of the file stays, and so does every byte of
 // it, except that a null for accounts gives way to a list, and that an empty
@@ -68,7 +68,7 @@ func AddAccount(data []byte, a AccountSetting, home string) ([]byte, AccountChan
 	}
 	dir, usual := a.Dir(home), ResolveConfigDir("", home)
 	if dir != usual && SameConfigDir(dir, usual) {
-		return nil, AccountUnchanged, sameAsDefault(a.ConfigDir)
+		return nil, AccountUnchanged, sameAsMain(a.ConfigDir)
 	}
 	if data == nil {
 		data = []byte("{}\n")
@@ -107,8 +107,8 @@ func AddAccount(data []byte, a AccountSetting, home string) ([]byte, AccountChan
 // it, and the list with its last entry. An account that projects names is
 // ErrAccountInUse. home is as Load takes it.
 //
-// It never takes out the default account. A folder that is the default
-// account's by SameConfigDir is ErrDefaultAccount, listed or not.
+// It never takes out the main account. A folder that is the main
+// account's by SameConfigDir is ErrMainAccount, listed or not.
 //
 // What Load reads from the rest of the file stays, and so does every byte of
 // it, except that an object left empty loses the space inside. So removing the
@@ -118,9 +118,9 @@ func AddAccount(data []byte, a AccountSetting, home string) ([]byte, AccountChan
 func RemoveAccount(data []byte, dir domain.ConfigDir, home string) ([]byte, bool, error) {
 	switch usual := ResolveConfigDir("", home); {
 	case dir == usual:
-		return nil, false, fmt.Errorf("%q is %w", dir, ErrDefaultAccount)
+		return nil, false, fmt.Errorf("%q is %w", dir, ErrMainAccount)
 	case SameConfigDir(dir, usual):
-		return nil, false, sameAsDefault(string(dir))
+		return nil, false, sameAsMain(string(dir))
 	}
 	if data == nil {
 		return nil, false, nil
@@ -143,9 +143,9 @@ func RemoveAccount(data []byte, dir domain.ConfigDir, home string) ([]byte, bool
 	return out, err == nil, err
 }
 
-// sameAsDefault is the error for folder, which is ~/.claude by another path.
-func sameAsDefault(folder string) error {
-	return fmt.Errorf("%q is the same folder as ~/.claude, %w", folder, ErrDefaultAccount)
+// sameAsMain is the error for folder, which is ~/.claude by another path.
+func sameAsMain(folder string) error {
+	return fmt.Errorf("%q is the same folder as ~/.claude, %w", folder, ErrMainAccount)
 }
 
 // checkUTF8 refuses text that JSON can't hold. Encoding would put replacement

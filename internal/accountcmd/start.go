@@ -242,14 +242,14 @@ func planStart(cfg config.Config, home string, args []string) (startplan.Plan, e
 	case typedErr != nil:
 		return startplan.Plan{}, fmt.Errorf(
 			"cannot find out which folder this is: %w; go to a folder that is there, or set %s to an account's label for this one start%s",
-			physicalErr, startplan.OverrideVar, cfg.NameDefault(home))
+			physicalErr, startplan.OverrideVar, cfg.NameMain(home))
 	case len(cfg.Projects) == 0:
 		return plan, nil
 	default:
 		return startplan.Plan{}, fmt.Errorf(
 			"cannot find out whether %s is a link into a project: %w; set %s to an account's label for this one start, "+
 				"or add the folder to projects in config.json with the account it should use, which can be the main one%s",
-			typed, physicalErr, startplan.OverrideVar, cfg.NameDefault(home))
+			typed, physicalErr, startplan.OverrideVar, cfg.NameMain(home))
 	}
 }
 
@@ -261,7 +261,7 @@ func isFolder(path string) (bool, error) {
 	return err == nil && info.IsDir(), err
 }
 
-// sharedSettings returns the path of the default account's settings file, which
+// sharedSettings returns the path of the main account's settings file, which
 // every account uses, or nothing when there is no such file. One that may well
 // be there, behind a link that leads nowhere, is an error (config.CheckAbsent).
 // One that is there and cannot be read is for claude to complain of.

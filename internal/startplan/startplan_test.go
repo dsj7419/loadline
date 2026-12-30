@@ -182,7 +182,7 @@ func TestMake_MappedAccountGetsItsFolderAndTheSharedSettings(t *testing.T) {
 
 // Claude Code uses the default config dir when nothing names another, so its
 // account needs neither the variable nor the settings file, which is its own.
-func TestMake_DefaultAccountClearsTheConfigDir(t *testing.T) {
+func TestMake_MainAccountClearsTheConfigDir(t *testing.T) {
 	spellings := []string{"~/.claude", filepath.Join(home, ".claude"), pathtest.Rooted("/home/example/x/../.claude/")}
 	if runtime.GOOS == "windows" {
 		spellings = append(spellings, `d:\HOME\example\.Claude`)
@@ -234,7 +234,7 @@ func TestMake_DefaultAccountClearsTheConfigDir(t *testing.T) {
 		in.Config.Accounts[0].Label, in.Config.Accounts[1].Label = "Work", "Main"
 
 		if plan := mustMake(t, in); len(plan.Env) != 0 || !slices.Equal(plan.Args, in.Args) {
-			t.Errorf("the plan for the default account is %q with %q, want no config dir and no settings", plan.Args, plan.Env)
+			t.Errorf("the plan for the main account is %q with %q, want no config dir and no settings", plan.Args, plan.Env)
 		}
 
 		in.WorkDirs = []string{mainProject}
@@ -244,7 +244,7 @@ func TestMake_DefaultAccountClearsTheConfigDir(t *testing.T) {
 	})
 }
 
-func TestMake_DefaultAccountNeedsNoFolder(t *testing.T) {
+func TestMake_MainAccountNeedsNoFolder(t *testing.T) {
 	in := startIn(mainProject)
 	in.Exists = func(string) (bool, error) { return false, nil }
 
@@ -280,7 +280,7 @@ func TestMake_OverrideWinsOverTheMap(t *testing.T) {
 			By:      startplan.ByOverride,
 		})
 	})
-	t.Run("the default account", func(t *testing.T) {
+	t.Run("the main account", func(t *testing.T) {
 		in := startIn(workProject)
 		in.Environ = []string{"LOADLINE_ACCOUNT=Main", "CLAUDE_CONFIG_DIR=" + workFolder, "PATH=/usr/bin"}
 
@@ -497,7 +497,7 @@ func TestMake_BrokenMapIsAnError(t *testing.T) {
 	checkChoice(t, mustMake(t, in), "Team", startplan.ByOverride)
 }
 
-// The default account has its settings anyway, and so has a claude that no
+// The main account has its settings anyway, and so has a claude that no
 // account was chosen for. A fault there is no reason to refuse them.
 func TestMake_AsksForTheSharedSettingsOnlyToAddThem(t *testing.T) {
 	broken := errors.New("made-up fault of the settings")
@@ -601,7 +601,7 @@ func TestMake_LeavesOutNamesThatOnlyLookLikeOurs(t *testing.T) {
 		{"before ours", noProject, []string{configDir + "=/srv/other", "Claude_Config_Dir=/srv/first", "PATH=x"}, true, []string{"Claude_Config_Dir=/srv/first", "PATH=x"}},
 		{"after ours", noProject, []string{"CLAUDE_CONFIG_DIR=/srv/first", "PATH=x", configDir + "=/srv/other"}, true, []string{"CLAUDE_CONFIG_DIR=/srv/first", "PATH=x"}},
 		{"without ours", noProject, []string{configDir + "=/srv/other", override + "=Team", "PATH=x"}, true, []string{"PATH=x"}},
-		{"the default account", mainProject, []string{configDir + "=/srv/other", override + "=Team"}, true, nil},
+		{"the main account", mainProject, []string{configDir + "=/srv/other", override + "=Team"}, true, nil},
 		{"another account", workProject, []string{configDir + "=/srv/other", override + "=Team"}, true, []string{"CLAUDE_CONFIG_DIR=" + workFolder}},
 		{"letter case counts", noProject, []string{configDir + "=/srv/other", override + "=Team"}, false, []string{configDir + "=/srv/other", override + "=Team"}},
 	} {
@@ -678,7 +678,7 @@ func TestMake_PassesArgumentsUntouched(t *testing.T) {
 		before        []string // what comes before the user's arguments
 	}{
 		{"no account", noProject, nil},
-		{"the default account", mainProject, nil},
+		{"the main account", mainProject, nil},
 		{"another account", workProject, []string{"--settings", sharedSettings}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

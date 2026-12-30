@@ -466,7 +466,7 @@ func (f *serveFixture) statusLine(dir domain.ConfigDir, session string) {
 	f.send(wire.StatusPath, f.envelope(protocol.KindStatus, dir, f.clock.Now(), payload))
 }
 
-// statusLineIn sends a status line of the default account's session s1 in
+// statusLineIn sends a status line of the main account's session s1 in
 // folder.
 func (f *serveFixture) statusLineIn(folder string) {
 	f.t.Helper()

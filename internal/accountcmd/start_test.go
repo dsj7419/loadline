@@ -16,7 +16,7 @@ func TestStart_MappedFolderRunsTheAssignedAccount(t *testing.T) {
 
 	checkRan(t, f.start(f.work, "fix the build"), f.on(".claude-work", f.work, "fix the build"), "loadline: account Work (Client work)\n")
 	checkRan(t, f.start(f.team), f.on(".claude-team", f.team), "loadline: account Team\n")
-	// The default account runs as claude does by itself.
+	// The main account runs as claude does by itself.
 	checkRan(t, f.start(f.main), plain(f.main), "loadline: account Main\n")
 
 	below := f.folder("srv", "acme", "harbor-api", "cmd", "server")

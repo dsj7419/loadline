@@ -12,9 +12,9 @@ import (
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 )
 
-// defaultSpellings are paths of the default account's folder other than the one
+// mainSpellings are paths of the main account's folder other than the one
 // that Claude Code uses. Each prepares the computer and returns the path.
-func defaultSpellings() map[string]func(t *testing.T, f *startFixture) string {
+func mainSpellings() map[string]func(t *testing.T, f *startFixture) string {
 	usual := func(f *startFixture) string { return filepath.Join(f.home, ".claude") }
 	spellings := map[string]func(t *testing.T, f *startFixture) string{}
 	for kind, link := range folderLinks {
@@ -45,8 +45,8 @@ func defaultSpellings() map[string]func(t *testing.T, f *startFixture) string {
 
 // With CLAUDE_CONFIG_DIR set, even to the folder it uses anyway, Claude Code
 // keeps its state in another file, and doesn't know the user's MCP servers.
-func TestStart_TheDefaultAccountByAnotherPath(t *testing.T) {
-	for name, spell := range defaultSpellings() {
+func TestStart_TheMainAccountByAnotherPath(t *testing.T) {
+	for name, spell := range mainSpellings() {
 		t.Run(name, func(t *testing.T) {
 			f := newStartFixture(t)
 			path := spell(t, f)
@@ -76,8 +76,8 @@ func TestStart_TheDefaultAccountByAnotherPath(t *testing.T) {
 
 // The server knows an account by the path in its config, or by the one that a
 // session's CLAUDE_CONFIG_DIR gave.
-func TestPoll_TheDefaultAccountByAnotherPath(t *testing.T) {
-	for name, spell := range defaultSpellings() {
+func TestPoll_TheMainAccountByAnotherPath(t *testing.T) {
+	for name, spell := range mainSpellings() {
 		t.Run(name, func(t *testing.T) {
 			f := newStartFixture(t)
 			path := spell(t, f)
@@ -110,9 +110,9 @@ func TestPoll_TheDefaultAccountByAnotherPath(t *testing.T) {
 // entryInAdvice is the entry of accounts that a refusal says to add.
 var entryInAdvice = regexp.MustCompile(`to name the main account, add (\{.*?\}) to accounts`)
 
-// A user who has added one account finds only that in the config. The default
+// A user who has added one account finds only that in the config. The main
 // one has no label there, and so nothing to name it by.
-func TestStart_SaysHowToNameTheDefaultAccount(t *testing.T) {
+func TestStart_SaysHowToNameTheMainAccount(t *testing.T) {
 	for name, tc := range map[string]struct {
 		others   []map[string]string // the other accounts
 		account  string              // that of the project f.none
@@ -163,7 +163,7 @@ func TestStart_SaysHowToNameTheDefaultAccount(t *testing.T) {
 	}
 }
 
-func TestStart_SaysThatTheDefaultAccountHasNoLabel(t *testing.T) {
+func TestStart_SaysThatTheMainAccountHasNoLabel(t *testing.T) {
 	const advice = "to name the main account, give accounts[1] a label"
 	f := newStartFixture(t)
 	f.configure(map[string]any{
