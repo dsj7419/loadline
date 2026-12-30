@@ -354,7 +354,7 @@ func TestConfig_NameDefault(t *testing.T) {
 		return cfg
 	}
 	add := func(label string) string {
-		return `; to name the default account, add {"configDir": "~/.claude", "label": "` + label + `"} to accounts`
+		return `; to name the main account, add {"configDir": "~/.claude", "label": "` + label + `"} to accounts`
 	}
 	for _, tt := range []struct {
 		name string
@@ -375,7 +375,7 @@ func TestConfig_NameDefault(t *testing.T) {
 		{
 			"it is listed without a label",
 			accounts(config.AccountSetting{ConfigDir: "~/.claude-work", Label: "Work"}, config.AccountSetting{ConfigDir: "~/.claude/", Label: "\u200d"}),
-			"; to name the default account, give accounts[1] a label",
+			"; to name the main account, give accounts[1] a label",
 		},
 		{"it has one", accounts(config.AccountSetting{ConfigDir: "~/.claude", Label: "Home"}), ""},
 	} {

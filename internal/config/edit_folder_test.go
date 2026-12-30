@@ -230,16 +230,16 @@ func TestEditAccounts_RefuseAFolderThatLeadsToTheDefaultAccount(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, label := range []string{"B", "Main"} {
 				assertAddRefusedAt(t, home, contents, config.AccountSetting{ConfigDir: "~/.claude-b", Label: label, Purpose: "Clients"},
-					config.ErrDefaultAccount, `"~/.claude-b" is the same folder as ~/.claude, the default account's folder`)
+					config.ErrDefaultAccount, `"~/.claude-b" is the same folder as ~/.claude, the main account's folder`)
 			}
 			assertRemoveRefusedAt(t, home, contents, key,
-				config.ErrDefaultAccount, fmt.Sprintf(`%q is the same folder as ~/.claude, the default account's folder`, key))
+				config.ErrDefaultAccount, fmt.Sprintf(`%q is the same folder as ~/.claude, the main account's folder`, key))
 		})
 	}
 }
 
 func TestRemoveAccount_NeverTakesOutTheDefaultAccount(t *testing.T) {
-	want := fmt.Sprintf(`%q is the default account's folder`, dirOf("~/.claude"))
+	want := fmt.Sprintf(`%q is the main account's folder`, dirOf("~/.claude"))
 	for _, contents := range []string{
 		`{"accounts":[` + mainAccount + `]}`,
 		`{"accounts":[{"configDir":` + q(t, abs(".claude")) + `}],"projects":[]}`,
@@ -267,11 +267,11 @@ func TestEditAccounts_TheDefaultAccountsFolderIsALink(t *testing.T) {
 	}
 	assertEdit(t, before, string(out), change, strings.Replace(before, `"Main"`, `"Main","purpose":"Own projects"`, 1), config.AccountUpdated)
 
-	const same = `%q is the same folder as ~/.claude, the default account's folder`
+	const same = `%q is the same folder as ~/.claude, the main account's folder`
 	assertAddRefusedAt(t, home, before, config.AccountSetting{ConfigDir: elsewhere, Label: "Main"}, config.ErrDefaultAccount, fmt.Sprintf(same, elsewhere))
 	assertRemoveRefusedAt(t, home, before, dirOf(elsewhere), config.ErrDefaultAccount, fmt.Sprintf(same, dirOf(elsewhere)))
 	key := config.ResolveConfigDir("", home)
-	assertRemoveRefusedAt(t, home, before, key, config.ErrDefaultAccount, fmt.Sprintf(`%q is the default account's folder`, key))
+	assertRemoveRefusedAt(t, home, before, key, config.ErrDefaultAccount, fmt.Sprintf(`%q is the main account's folder`, key))
 }
 
 // The default account can be listed and changed by its own folder, whether that

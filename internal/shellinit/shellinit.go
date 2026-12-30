@@ -30,7 +30,7 @@ func Parse(name string) (Shell, error) {
 	case Bash, Zsh:
 		return shell, nil
 	case "pwsh", "powershell":
-		return "", errors.New("PowerShell is not supported yet; type loadline start there instead of claude")
+		return "", errors.New("there is no function for PowerShell, only for bash or zsh; type loadline start there instead of claude")
 	default:
 		return "", fmt.Errorf("there is no function for %q, only for bash or zsh", name)
 	}

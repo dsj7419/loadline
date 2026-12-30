@@ -77,14 +77,14 @@ func (c Config) NameDefault(home string) string {
 	case listed >= 0 && labelKey(c.Accounts[listed].Label) != "":
 		return ""
 	case listed >= 0:
-		return fmt.Sprintf("; to name the default account, give accounts[%d] a label", listed)
+		return fmt.Sprintf("; to name the main account, give accounts[%d] a label", listed)
 	}
 	const name = "Main"
 	label := name
 	for n := 2; c.hasLabel(label); n++ {
 		label = fmt.Sprintf("%s %d", name, n)
 	}
-	return fmt.Sprintf(`; to name the default account, add {"configDir": "~/.claude", "label": %q} to accounts`, label)
+	return fmt.Sprintf(`; to name the main account, add {"configDir": "~/.claude", "label": %q} to accounts`, label)
 }
 
 func (c Config) hasLabel(label string) bool {

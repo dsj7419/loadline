@@ -391,8 +391,8 @@ into each one:
 loadline install --config-dir ~/.claude --config-dir ~/.claude-work
 ```
 
-A launcher that starts the second account with `--settings ~/.claude/settings.json` already gives
-it the first account's wiring, and needs no install of its own.
+A launcher that starts another account with `--settings ~/.claude/settings.json` already gives it the
+main account's wiring, and needs no install of its own.
 
 `loadline accounts add` sets up a second account that shares the main one's skills, agents,
 commands, rules, plugins, `CLAUDE.md`, settings, prompt history, transcripts and file history, and

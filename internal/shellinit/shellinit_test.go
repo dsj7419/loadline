@@ -93,8 +93,8 @@ func TestParse(t *testing.T) {
 		"fish":       {`"fish"`, "only for bash or zsh"},
 		"":           {`""`, "only for bash or zsh"},
 		"Bash":       {`"Bash"`, "only for bash or zsh"},
-		"pwsh":       {"PowerShell is not supported yet", "loadline start"},
-		"powershell": {"PowerShell is not supported yet", "loadline start"},
+		"pwsh":       {"there is no function for PowerShell, only for bash or zsh; type loadline start there instead of claude"},
+		"powershell": {"there is no function for PowerShell, only for bash or zsh; type loadline start there instead of claude"},
 	} {
 		got, err := shellinit.Parse(name)
 		if got != "" || err == nil {

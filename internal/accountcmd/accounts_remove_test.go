@@ -415,7 +415,7 @@ func TestAccountsRemove_NeverTheMainAccount(t *testing.T) {
 	f.configure(`{}`)
 	before := f.tree()
 	got := f.run("y\n", "remove", "b", "--yes")
-	if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "is the same folder as ~/.claude, the default account's folder. Nothing was changed\n") {
+	if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "is the same folder as ~/.claude, the main account's folder. Nothing was changed\n") {
 		t.Errorf("remove = %d, stdout %q, stderr %q; want 1, and why", got.code, got.stdout, got.stderr)
 	}
 	f.wantTree(before)

@@ -50,7 +50,7 @@ var tapSendTimeout = 100 * time.Millisecond
 const tapUsage = `Usage: loadline tap [--print | --run <command> | --run-b64 <command>]
 
 Copies the status-line JSON on stdin to stdout unchanged, then forwards the
-fields the dashboard uses to the loadline server.
+fields the dashboard uses to the Loadline server.
 
 Options:
   --print              Print "<model> · ctx <n>% · 7d <n>%" instead of the
