@@ -54,7 +54,7 @@ type Input struct {
 	Exists func(path string) (bool, error)
 	// SharedSettings returns the path of the settings file that every account
 	// uses, or nothing when there is no such file, or why it cannot be found.
-	// Make asks for it only when it chose an account other than the default
+	// Make asks for it only when it chose an account other than the main
 	// one, which has the file anyway.
 	SharedSettings func() (string, error)
 	// FoldEnv says that the names of environment variables ignore letter
@@ -96,7 +96,7 @@ type Plan struct {
 // without Loadline.
 //
 // An account that was chosen but cannot be used is an error, and never a Plan
-// for another. Only the default account may lack its folder, which Claude Code
+// for another. Only the main account may lack its folder, which Claude Code
 // then makes: the one whose folder is <Home>/.claude, by whatever path its
 // entry has it. A fault in the projects of Config is an error as well, unless
 // OverrideVar decides, and so is that of SharedSettings, which Make returns as
@@ -171,7 +171,7 @@ func choose(in Input) (domain.ConfigDir, Reason, error) {
 		case err != nil:
 			return "", ByNothing, fmt.Errorf(
 				"%s %w; set it to the label of an account in config.json (accounts[].label), or unset it to let the folder decide%s",
-				OverrideVar, err, in.Config.NameDefault(in.Home))
+				OverrideVar, err, in.Config.NameMain(in.Home))
 		}
 		return account.Dir(in.Home), ByOverride, nil
 	}

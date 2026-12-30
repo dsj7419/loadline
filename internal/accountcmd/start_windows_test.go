@@ -274,9 +274,9 @@ func TestStart_AClaudeWithoutAnExtension(t *testing.T) {
 		"; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH", path)
 }
 
-// linkedDefaultFolder puts the default account's folder somewhere else, and in
+// linkedMainFolder puts the main account's folder somewhere else, and in
 // its place a link to it.
-func linkedDefaultFolder(t *testing.T, f *startFixture) (link, target string) {
+func linkedMainFolder(t *testing.T, f *startFixture) (link, target string) {
 	t.Helper()
 	link, target = filepath.Join(f.home, ".claude"), filepath.Join(f.none, "claude-settings")
 	if err := os.Rename(link, target); err != nil {
@@ -289,7 +289,7 @@ func linkedDefaultFolder(t *testing.T, f *startFixture) (link, target string) {
 // settingsLinks are the ways to have the shared settings behind a link. Each
 // returns the link and what it leads to.
 var settingsLinks = map[string]func(t *testing.T, f *startFixture) (link, target string){
-	"the default account's folder": linkedDefaultFolder,
+	"the main account's folder": linkedMainFolder,
 }
 
 // cmd.exe would run a claude.cmd in the Windows folder instead.

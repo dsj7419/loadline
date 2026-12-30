@@ -64,13 +64,13 @@ func (c Config) AccountByLabel(label string) (AccountSetting, error) {
 	return AccountSetting{}, fmt.Errorf("%s %w; the accounts with labels are %s", QuoteLabel(label), ErrNoSuchAccount, strings.Join(labels, ", "))
 }
 
-// NameDefault says how to give the default account a label, in words for the end
+// NameMain says how to give the main account a label, in words for the end
 // of an error that asks for an account's label: a user can have listed only the
-// accounts they added. When the default one has a label, it returns nothing.
+// accounts they added. When the main one has a label, it returns nothing.
 //
 // It compares keys and does not look at the disk, as every hook that finds a
 // fault in the projects asks it.
-func (c Config) NameDefault(home string) string {
+func (c Config) NameMain(home string) string {
 	usual := ResolveConfigDir("", home)
 	listed := slices.IndexFunc(c.Accounts, func(a AccountSetting) bool { return a.Dir(home) == usual })
 	switch {
@@ -146,12 +146,12 @@ func (c Config) projectMap(home string) (*projectmap.Map, error) {
 			return nil, fmt.Errorf("projects[%d].path %w", i, err)
 		}
 		if strings.TrimSpace(project.Account) == "" {
-			return nil, fmt.Errorf("projects[%d].account must not be empty%s", i, c.NameDefault(home))
+			return nil, fmt.Errorf("projects[%d].account must not be empty%s", i, c.NameMain(home))
 		}
 		account, err := c.AccountByLabel(project.Account)
 		if err != nil {
 			if errors.Is(err, ErrNoSuchAccount) {
-				err = fmt.Errorf("%w%s", err, c.NameDefault(home))
+				err = fmt.Errorf("%w%s", err, c.NameMain(home))
 			}
 			return nil, fmt.Errorf("projects[%d].account %w", i, err)
 		}

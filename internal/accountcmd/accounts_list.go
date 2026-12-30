@@ -17,7 +17,7 @@ import (
 const emptyCell = "-"
 
 var sharingWords = map[accountsetup.Sharing]string{
-	accountsetup.SharingDefault:    "main",
+	accountsetup.SharingMain:       "main",
 	accountsetup.SharingShared:     "shared",
 	accountsetup.SharingIncomplete: "incomplete",
 	accountsetup.SharingOwnFiles:   "own files",

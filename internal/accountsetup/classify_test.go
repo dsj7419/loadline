@@ -28,17 +28,17 @@ func TestClassify(t *testing.T) {
 		make func(t *testing.T, l Layout) string
 		want Sharing
 	}{
-		{"the main account's folder", func(_ *testing.T, l Layout) string { return l.Main }, SharingDefault},
+		{"the main account's folder", func(_ *testing.T, l Layout) string { return l.Main }, SharingMain},
 		{"the main account's folder, not there yet", func(t *testing.T, l Layout) string {
 			t.Helper()
 			moveTo(t, l.Main, filepath.Join(l.Home, "kept"))
 			return l.Main
-		}, SharingDefault},
+		}, SharingMain},
 		{"a link to the main account's folder", func(t *testing.T, l Layout) string {
 			t.Helper()
 			linkAt(t, l.Folder, l.Main)
 			return l.Folder
-		}, SharingDefault},
+		}, SharingMain},
 		{"an account that is set up", func(t *testing.T, l Layout) string {
 			t.Helper()
 			setUp(t, l)
@@ -105,8 +105,8 @@ func TestClassify_TheMainFolderByAnotherLetterCase(t *testing.T) {
 		t.Skip("paths have one case here")
 	}
 	l := layoutIn(t.TempDir())
-	if got := Classify(l.Home, strings.ToUpper(l.Main), OSFS{}); got != SharingDefault {
-		t.Errorf("Classify = %d; want SharingDefault, %d", got, SharingDefault)
+	if got := Classify(l.Home, strings.ToUpper(l.Main), OSFS{}); got != SharingMain {
+		t.Errorf("Classify = %d; want SharingMain, %d", got, SharingMain)
 	}
 }
 

@@ -149,7 +149,7 @@ func (f addFlags) entry(m accountMap, layout accountsetup.Layout, report account
 		return none, f.misused(errNoPurpose), false
 	}
 	// Whether the config can hold them has nothing to do with what it holds.
-	if _, _, err := config.AddAccount(nil, entry, m.home); err != nil && !errors.Is(err, config.ErrDefaultAccount) {
+	if _, _, err := config.AddAccount(nil, entry, m.home); err != nil && !errors.Is(err, config.ErrMainAccount) {
 		return none, f.misused(err), false
 	}
 	return entry, console.ExitOK, true

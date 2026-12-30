@@ -12,8 +12,8 @@ import (
 type Sharing uint8
 
 const (
-	// SharingDefault is the main account's folder itself.
-	SharingDefault Sharing = iota
+	// SharingMain is the main account's folder itself.
+	SharingMain Sharing = iota
 	// SharingShared is a folder that shares everything Plan sets up.
 	SharingShared
 	// SharingIncomplete is one that shares some of it.
@@ -31,7 +31,7 @@ const (
 func Classify(home, folder string, fsys FS) Sharing {
 	main := filepath.Join(home, mainDir)
 	if pathkey.Key(folder) == pathkey.Key(main) || leadToOne(fsys, folder, main) {
-		return SharingDefault
+		return SharingMain
 	}
 	entry, err := fsys.Follow(folder)
 	switch {

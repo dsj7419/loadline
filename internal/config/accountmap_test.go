@@ -347,7 +347,7 @@ func TestAccountByLabel(t *testing.T) {
 	}
 }
 
-func TestConfig_NameDefault(t *testing.T) {
+func TestConfig_NameMain(t *testing.T) {
 	accounts := func(accounts ...config.AccountSetting) config.Config {
 		cfg := config.Defaults()
 		cfg.Accounts = accounts
@@ -379,8 +379,8 @@ func TestConfig_NameDefault(t *testing.T) {
 		},
 		{"it has one", accounts(config.AccountSetting{ConfigDir: "~/.claude", Label: "Home"}), ""},
 	} {
-		if got := tt.cfg.NameDefault(home); got != tt.want {
-			t.Errorf("%s: NameDefault = %q, want %q", tt.name, got, tt.want)
+		if got := tt.cfg.NameMain(home); got != tt.want {
+			t.Errorf("%s: NameMain = %q, want %q", tt.name, got, tt.want)
 		}
 	}
 }

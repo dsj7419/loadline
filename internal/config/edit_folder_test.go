@@ -190,12 +190,12 @@ func TestConfig_AccountAt(t *testing.T) {
 			t.Errorf("AccountAt = %+v, %t, %v; want none", account, found, err)
 		}
 	})
-	t.Run("the default account by a link", func(t *testing.T) {
+	t.Run("the main account by a link", func(t *testing.T) {
 		home, link := linkedFolder(t, ".claude")
 
 		account, found, err := loadAt(t, home, contents).AccountAt(config.AccountSetting{ConfigDir: link}.Dir(home), home)
 		if err != nil || !found || account.Label != "Main" {
-			t.Errorf("AccountAt = %+v, %t, %v; want the default account", account, found, err)
+			t.Errorf("AccountAt = %+v, %t, %v; want the main account", account, found, err)
 		}
 	})
 }
@@ -210,12 +210,12 @@ func loadAt(t *testing.T, home, contents string) config.Config {
 	return cfg
 }
 
-// mainAccount is an entry of the default account that somebody took care of.
+// mainAccount is an entry of the main account that somebody took care of.
 const mainAccount = `{"configDir":"~/.claude","label":"Main","purpose":"Own projects","plan":"Ultra","dailyBudgetUSD":5}`
 
-// Whoever adds or removes the account b, whose folder is a link to the default
-// account's, doesn't mean the default account.
-func TestEditAccounts_RefuseAFolderThatLeadsToTheDefaultAccount(t *testing.T) {
+// Whoever adds or removes the account b, whose folder is a link to the main
+// account's, doesn't mean the main account.
+func TestEditAccounts_RefuseAFolderThatLeadsToTheMainAccount(t *testing.T) {
 	home := t.TempDir()
 	fspermtest.LinkFolder(t, filepath.Join(home, ".claude-b"), makeFolder(t, home, ".claude"))
 	key := config.AccountSetting{ConfigDir: "~/.claude-b"}.Dir(home)
@@ -230,15 +230,15 @@ func TestEditAccounts_RefuseAFolderThatLeadsToTheDefaultAccount(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			for _, label := range []string{"B", "Main"} {
 				assertAddRefusedAt(t, home, contents, config.AccountSetting{ConfigDir: "~/.claude-b", Label: label, Purpose: "Clients"},
-					config.ErrDefaultAccount, `"~/.claude-b" is the same folder as ~/.claude, the main account's folder`)
+					config.ErrMainAccount, `"~/.claude-b" is the same folder as ~/.claude, the main account's folder`)
 			}
 			assertRemoveRefusedAt(t, home, contents, key,
-				config.ErrDefaultAccount, fmt.Sprintf(`%q is the same folder as ~/.claude, the main account's folder`, key))
+				config.ErrMainAccount, fmt.Sprintf(`%q is the same folder as ~/.claude, the main account's folder`, key))
 		})
 	}
 }
 
-func TestRemoveAccount_NeverTakesOutTheDefaultAccount(t *testing.T) {
+func TestRemoveAccount_NeverTakesOutTheMainAccount(t *testing.T) {
 	want := fmt.Sprintf(`%q is the main account's folder`, dirOf("~/.claude"))
 	for _, contents := range []string{
 		`{"accounts":[` + mainAccount + `]}`,
@@ -246,16 +246,16 @@ func TestRemoveAccount_NeverTakesOutTheDefaultAccount(t *testing.T) {
 		`{"accounts":[` + mainAccount + `],"projects":[{"path":"~/work","account":"Main"}]}`,
 		`{"port":9000}`,
 	} {
-		assertRemoveRefused(t, contents, dirOf("~/.claude"), config.ErrDefaultAccount, want)
+		assertRemoveRefused(t, contents, dirOf("~/.claude"), config.ErrMainAccount, want)
 	}
 	if _, removed, err := config.RemoveAccount(nil, dirOf("~/.claude"), home); err == nil || err.Error() != want || removed {
 		t.Errorf("RemoveAccount from no file = %t, %v; want %s", removed, err, want)
 	}
 }
 
-// A user can keep ~/.claude itself elsewhere. Its entry is the default
+// A user can keep ~/.claude itself elsewhere. Its entry is the main
 // account's by either path.
-func TestEditAccounts_TheDefaultAccountsFolderIsALink(t *testing.T) {
+func TestEditAccounts_TheMainAccountsFolderIsALink(t *testing.T) {
 	home := t.TempDir()
 	elsewhere := makeFolder(t, t.TempDir(), "dotfiles", "claude")
 	fspermtest.LinkFolder(t, filepath.Join(home, ".claude"), elsewhere)
@@ -268,15 +268,15 @@ func TestEditAccounts_TheDefaultAccountsFolderIsALink(t *testing.T) {
 	assertEdit(t, before, string(out), change, strings.Replace(before, `"Main"`, `"Main","purpose":"Own projects"`, 1), config.AccountUpdated)
 
 	const same = `%q is the same folder as ~/.claude, the main account's folder`
-	assertAddRefusedAt(t, home, before, config.AccountSetting{ConfigDir: elsewhere, Label: "Main"}, config.ErrDefaultAccount, fmt.Sprintf(same, elsewhere))
-	assertRemoveRefusedAt(t, home, before, dirOf(elsewhere), config.ErrDefaultAccount, fmt.Sprintf(same, dirOf(elsewhere)))
+	assertAddRefusedAt(t, home, before, config.AccountSetting{ConfigDir: elsewhere, Label: "Main"}, config.ErrMainAccount, fmt.Sprintf(same, elsewhere))
+	assertRemoveRefusedAt(t, home, before, dirOf(elsewhere), config.ErrMainAccount, fmt.Sprintf(same, dirOf(elsewhere)))
 	key := config.ResolveConfigDir("", home)
-	assertRemoveRefusedAt(t, home, before, key, config.ErrDefaultAccount, fmt.Sprintf(`%q is the main account's folder`, key))
+	assertRemoveRefusedAt(t, home, before, key, config.ErrMainAccount, fmt.Sprintf(`%q is the main account's folder`, key))
 }
 
-// The default account can be listed and changed by its own folder, whether that
+// The main account can be listed and changed by its own folder, whether that
 // is there yet or not.
-func TestAddAccount_TakesTheDefaultAccountsOwnFolder(t *testing.T) {
+func TestAddAccount_TakesTheMainAccountsOwnFolder(t *testing.T) {
 	home := t.TempDir()
 	for _, there := range []bool{false, true} {
 		if there {

@@ -261,7 +261,7 @@ func TestDoctor_NamesNoServerOnAnotherPortWithoutTheConfigsOwn(t *testing.T) {
 }
 
 // A project that names no account is a line of its own, which says what the
-// labels are and how the default account gets one, and the other checks still
+// labels are and how the main account gets one, and the other checks still
 // run.
 func TestDoctor_ReportsAProjectNamingNoAccount(t *testing.T) {
 	home := stopHome(t)
