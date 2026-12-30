@@ -373,24 +373,27 @@ func TestProber_ASlowProbeHoldsUpNoOtherDir(t *testing.T) {
 }
 
 func TestProber_AProbeStillRunningIsNotStartedAgain(t *testing.T) {
-	h := newHarness()
-	release := make(chan struct{})
-	h.auth.hold[dirA] = release
-	h.run(t)
-	h.prober.Observe(dirA)
-	h.auth.waitProbes(t, 1)
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness()
+		release := make(chan struct{})
+		h.auth.hold[dirA] = release
+		h.run(t)
+		h.prober.Observe(dirA)
+		synctest.Wait()
 
-	h.clock.Advance(3 * every)
-	h.prober.Observe(dirA)
-	if got := len(h.auth.probes()); got != 1 {
-		t.Fatalf("%d probes of a dir whose probe has not returned, want 1", got)
-	}
+		h.clock.Advance(3 * every)
+		h.prober.Observe(dirA)
+		synctest.Wait()
+		if got := len(h.auth.probes()); got != 1 {
+			t.Errorf("%d probes of a dir whose probe has not returned, want 1", got)
+		}
 
-	close(release)
-	h.clock.WaitForTimers(t, 1)
-	if got := h.clock.Pending(); !slices.Equal(got, []time.Duration{every}) {
-		t.Errorf("next probe in %v, want six hours after the probe returned", got)
-	}
+		close(release)
+		synctest.Wait()
+		if got := h.clock.Pending(); !slices.Equal(got, []time.Duration{every}) {
+			t.Errorf("next probe in %v, want six hours after the probe returned", got)
+		}
+	})
 }
 
 func TestProber_StopsWithItsContextWhileProbing(t *testing.T) {

@@ -1097,7 +1097,7 @@ func TestServe_DrainsTheSpoolEvery10sAndSetsAsideWhatCanNeverApply(t *testing.T)
 
 	f.spool(f.envelope(protocol.KindHook, f.defaultDir(), t0, `{"session_id":"s2","hook_event_name":"SessionStart"}`))
 	f.spool(f.envelope(protocol.KindHook, f.defaultDir(), t0, `{"hook_event_name":"Stop"}`))
-	polls := len(f.claude.history())
+	polls := f.claude.callsFor(f.defaultDir(), agentsCommand)
 	f.clock.Advance(10 * time.Second)
 
 	waitFor(t, "the drained session", func() bool {
@@ -1112,7 +1112,7 @@ func TestServe_DrainsTheSpoolEvery10sAndSetsAsideWhatCanNeverApply(t *testing.T)
 	// The drain asks for a poll to confirm what it applied.
 	f.waitArmed(500 * time.Millisecond)
 	f.clock.Advance(500 * time.Millisecond)
-	waitFor(t, "the poll the drain asked for", func() bool { return len(f.claude.history()) > polls })
+	waitFor(t, "the poll the drain asked for", func() bool { return f.claude.callsFor(f.defaultDir(), agentsCommand) > polls })
 	waitFor(t, "the drain to be logged", func() bool { return strings.Contains(f.logText(), "events=1") })
 }
 
@@ -1479,13 +1479,15 @@ func TestServe_LogsStartupShutdownAndFailuresOncePerMinute(t *testing.T) {
 	f.claude.fail = fmt.Errorf("locate claude: executable file not found")
 	r := f.start()
 	waitFor(t, "a failed poll", func() bool { return len(f.claude.dirsCalled(agentsCommand)) > 0 })
+	// A probe that comes back once the server stops is not logged.
+	waitFor(t, "a failed probe", func() bool { return strings.Contains(f.logText(), "probe failed") })
 	f.waitArmed(30 * time.Second)
 
 	// Slow polls every 30 s fail the same way; one line a minute says so.
 	for range 3 {
-		calls := len(f.claude.history())
+		polls := f.claude.callsFor(f.defaultDir(), agentsCommand)
 		f.clock.Advance(30 * time.Second)
-		waitFor(t, "the next poll", func() bool { return len(f.claude.history()) > calls })
+		waitFor(t, "the next poll", func() bool { return f.claude.callsFor(f.defaultDir(), agentsCommand) > polls })
 		f.waitArmed(30 * time.Second)
 	}
 	r.stop(t)
@@ -1653,6 +1655,11 @@ func TestServe_NeverRunsClaudeForAMissingConfigDir(t *testing.T) {
 
 	waitFor(t, "the existing account polled and probed", func() bool {
 		return f.claude.callsFor(existing, agentsCommand) > 0 && f.claude.callsFor(existing, authCommand) > 0
+	})
+	// A poll that comes back just as the hook is taken in has the dir it names
+	// polled at once, without the pause.
+	waitFor(t, "the poller to miss the dirs known from the start", func() bool {
+		return f.missed(f.defaultDir()) && f.missed(typo) && f.missed(file)
 	})
 	// No probe of a missing dir is tried again: the next is the existing
 	// account's, six hours on.
