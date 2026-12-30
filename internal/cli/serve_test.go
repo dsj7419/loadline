@@ -1693,6 +1693,20 @@ func TestServe_NeverRunsClaudeForAMissingConfigDir(t *testing.T) {
 // A dir deleted while none of its sessions is live is no longer polled or
 // probed, even once it is back, until an event names it again.
 func TestServe_ADeletedDirIsDroppedUntilAnEventNamesIt(t *testing.T) {
+	wantDroppedUntilNamed(t, func(string) {})
+}
+
+// There is nothing to lose in such a dir either, and one on a drive that never
+// comes back would be asked for ever.
+func TestServe_ADirThatCannotBeLookedAtIsDroppedUntilAnEventNamesIt(t *testing.T) {
+	wantDroppedUntilNamed(t, func(dir string) { fspermtest.LinkAway(t, dir) })
+}
+
+// wantDroppedUntilNamed deletes the dir of an account without a live session,
+// has putInPlace put something else there, and fails the test unless the dir is
+// dropped, and stays so once it is back, until an event names it.
+func wantDroppedUntilNamed(t *testing.T, putInPlace func(dir string)) {
+	t.Helper()
 	f := newServeFixture(t)
 	b := f.dir(".claude-b")
 	f.mkdirs(b)
@@ -1707,6 +1721,7 @@ func TestServe_ADeletedDirIsDroppedUntilAnEventNamesIt(t *testing.T) {
 	if err := os.RemoveAll(string(b)); err != nil {
 		t.Fatal(err)
 	}
+	putInPlace(string(b))
 	polls, probes := f.claude.callsFor(b, agentsCommand), f.claude.callsFor(b, authCommand)
 	// A poll or a probe that comes back once the clock has moved is due that much
 	// later, so one step of the clock need not reach the next.
@@ -1718,6 +1733,9 @@ func TestServe_ADeletedDirIsDroppedUntilAnEventNamesIt(t *testing.T) {
 		})
 	}
 	stepUntil(30*time.Second, "the poller to miss the deleted dir", func() bool { return f.missed(b) })
+	if err := os.RemoveAll(string(b)); err != nil {
+		t.Fatal(err)
+	}
 	f.mkdirs(b)
 	defaultPolls := f.claude.callsFor(f.defaultDir(), agentsCommand)
 	stepUntil(30*time.Second, "the next poll of the default dir", func() bool {
@@ -1735,6 +1753,11 @@ func TestServe_ADeletedDirIsDroppedUntilAnEventNamesIt(t *testing.T) {
 	}
 	if got := f.claude.callsFor(b, authCommand); got != probes {
 		t.Errorf("the dropped dir was probed %d more times, want none until an event names it", got-probes)
+	}
+	// While its dir is put back there is none, and a second look then would drop
+	// it for that.
+	if log := f.logText(); strings.Count(log, fmt.Sprintf("subject=%s ", b)) != 1 {
+		t.Errorf("the log does not name the dir once, for the one look that dropped it:\n%s", log)
 	}
 
 	f.statusLine(b, "s1")
@@ -1784,6 +1807,9 @@ func TestServe_ADeletedDirWithALiveSessionListsNothing(t *testing.T) {
 	if got := f.claude.callsFor(b, agentsCommand); got != polls {
 		t.Errorf("claude ran %d more times for the deleted dir, want none", got-polls)
 	}
+	if log := f.logText(); !strings.Contains(log, fmt.Sprintf(`msg="config dir not found; claude is not run for it" subject=%s `, b)) {
+		t.Errorf("the log does not say that the deleted dir was not found:\n%s", log)
+	}
 }
 
 // The same goes for a session without a process, which keeps no server up. One
@@ -1817,6 +1843,93 @@ func TestServe_ADeletedDirWithABlockedSessionListsNothing(t *testing.T) {
 	if s, _ := sessionByID(f.snapshot(), "s1"); s.State != domain.StateEnded || !s.Lost {
 		t.Errorf("s1 is %v (lost %t) with its dir gone and no status line for over a minute, want ended and lost", s.State, s.Lost)
 	}
+}
+
+// While a dir cannot be looked at, as on a drive that is away, nobody knows its
+// sessions gone. One that waits for a permission waits on, and its alert stays.
+func TestServe_ADirThatCannotBeLookedAtKeepsItsSessions(t *testing.T) {
+	for name, tt := range map[string]struct {
+		waiting, working string
+		every            time.Duration
+	}{
+		"a session in a process": {
+			every:   poll.DefaultFast,
+			waiting: `[{"sessionId":"s1","kind":"interactive","pid":4242,"status":"waiting","waitingFor":"permission prompt","cwd":"/x","startedAt":1795299000000}]`,
+			working: `[{"sessionId":"s1","kind":"interactive","pid":4242,"status":"busy","cwd":"/x","startedAt":1795299000000}]`,
+		},
+		"a session without one": {
+			every:   poll.DefaultSlow,
+			waiting: `[{"sessionId":"s1","kind":"background","state":"blocked","cwd":"/x"}]`,
+			working: `[{"sessionId":"s1","kind":"background","pid":4242,"status":"busy","cwd":"/x"}]`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) { wantKeptWhileAway(t, tt.waiting, tt.working, tt.every) })
+	}
+}
+
+// wantKeptWhileAway has claude list s1 as waiting, takes its dir out of reach
+// for 90 seconds, and fails the test unless s1 waits on until a poll of the dir,
+// back in its place, lists it as working. The dir is polled every so often.
+func wantKeptWhileAway(t *testing.T, waiting, working string, every time.Duration) {
+	t.Helper()
+	f := newServeFixture(t)
+	// With the default dir missing, every poll on the clock is one of b, and
+	// every warning is about it.
+	if err := os.Remove(string(f.defaultDir())); err != nil {
+		t.Fatal(err)
+	}
+	b := f.dir(".claude-b")
+	f.mkdirs(b)
+	f.writeConfig(`{"accounts":[{"configDir":"~/.claude-b"}],"idleExitMinutes":0}`)
+	f.claude.setAgents(b, waiting)
+	f.start()
+	waitFor(t, "s1 waiting", func() bool {
+		s, ok := sessionByID(f.snapshot(), "s1")
+		return ok && s.State == domain.StateNeedsYou
+	})
+	f.waitArmed(every)
+
+	aside := string(b) + "-aside"
+	if err := os.Rename(string(b), aside); err != nil {
+		t.Fatal(err)
+	}
+	fspermtest.LinkAway(t, string(b))
+	polls := f.claude.callsFor(b, agentsCommand)
+	for end := f.clock.Now().Add(90 * time.Second); f.clock.Now().Before(end); {
+		f.clock.Advance(f.nextPollIn())
+	}
+	f.nextPollIn() // the last poll has come back
+
+	view := f.snapshot()
+	if s, _ := sessionByID(view, "s1"); s.State != domain.StateNeedsYou || s.Lost {
+		t.Errorf("s1 is %v (lost %t) after 90 s in which nobody could look, want it waiting still", s.State, s.Lost)
+	}
+	if !slices.ContainsFunc(view.Alerts, func(a tracker.AlertView) bool { return a.Kind == domain.AlertNeedsYou && a.Session == "s1" }) {
+		t.Errorf("the alerts are %+v, want the one of s1 among them", view.Alerts)
+	}
+	if got := f.claude.callsFor(b, agentsCommand); got != polls {
+		t.Errorf("claude ran %d more times for a dir that cannot be looked at, want none", got-polls)
+	}
+	log := f.logText()
+	if got := strings.Count(log, fmt.Sprintf(`msg="config dir cannot be looked at; claude is not run for it" subject=%s `, b)); got != 2 {
+		t.Errorf("the log says %d times that the dir cannot be looked at, want 2, a minute apart:\n%s", got, log)
+	}
+	if strings.Contains(log, fmt.Sprintf(`msg="config dir not found; claude is not run for it" subject=%s `, b)) {
+		t.Errorf("the log calls the dir not found, which nobody knows:\n%s", log)
+	}
+
+	if err := os.Remove(string(b)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(aside, string(b)); err != nil {
+		t.Fatal(err)
+	}
+	f.claude.setAgents(b, working)
+	f.clock.Advance(f.nextPollIn())
+	waitFor(t, "the next poll to find s1 at work", func() bool {
+		s, _ := sessionByID(f.snapshot(), "s1")
+		return s.State == domain.StateWorking
+	})
 }
 
 // The tracker moves its times back when the system clock is set back, and

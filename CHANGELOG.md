@@ -239,6 +239,9 @@ All notable changes to Loadline are recorded here. The format follows
 - An account whose `claude` is slow, or whose folder doesn't answer, no longer delays what the
   dashboard shows of the other accounts. Loadline used to wait for its answer before it asked any
   account again which sessions it has.
+- A session of an account whose folder can't be reached for a moment, such as on a network drive, is
+  no longer shown as lost, and keeps its alert when it waits for you. On Linux and macOS, the folder
+  of a drive that isn't mounted can't be told from a deleted one.
 - On Linux and macOS, install reports a rename that the system refuses with the binary it could not
   replace and the reason, instead of trying to move the installed binary aside. (#93)
 - On macOS and Linux, `loadline install` replaces the installed binary when it has lost its execute

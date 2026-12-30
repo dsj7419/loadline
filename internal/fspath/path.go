@@ -99,15 +99,20 @@ func indexFileID(volume, index uint64) FileID {
 	return id
 }
 
+// SaysNotThere reports whether err, a failure to look at a path, says that
+// nothing is there: fs.ErrNotExist, and on Unix a file where a folder belongs
+// (notDir). Windows says so of a path on a drive or a share that is away too.
+func SaysNotThere(err error) bool { return errors.Is(err, fs.ErrNotExist) || notDir(err) }
+
 // Exists reports whether path is there, and returns any failure to look at it
-// other than its simply not being there. fs.ErrNotExist, and on Unix a file
-// where a folder belongs (notDir), mean it is not made yet.
+// other than its simply not being there (SaysNotThere), which means it is not
+// made yet.
 func Exists(path string) (bool, error) {
 	_, err := os.Stat(path)
 	switch {
 	case err == nil:
 		return true, nil
-	case errors.Is(err, fs.ErrNotExist) || notDir(err):
+	case SaysNotThere(err):
 		return false, nil
 	default:
 		return false, err

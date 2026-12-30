@@ -422,28 +422,6 @@ func junctionData(t *testing.T, name string) []byte {
 	return data
 }
 
-// junctionHolding makes link a junction that holds name.
-func junctionHolding(t *testing.T, link, name string) {
-	t.Helper()
-	emptyFolderAt(t, link)
-	path, err := windows.UTF16PtrFromString(link)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handle, err := windows.CreateFile(path, windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING,
-		windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = windows.CloseHandle(handle) }()
-	data := junctionData(t, name)
-	var returned uint32
-	//nolint:gosec // G115: the data is a few hundred bytes long
-	if err := windows.DeviceIoControl(handle, windows.FSCTL_SET_REPARSE_POINT, &data[0], uint32(len(data)), nil, 0, &returned, nil); err != nil {
-		t.Fatalf("make %s a junction that holds %s: %v", link, name, err)
-	}
-}
-
 // Windows follows a junction that names its target by the volume's device as it
 // follows any other. No path says where it leads, and a whole volume can be
 // named the same way, so Target gives no path for it and RemoveLink leaves it.
@@ -463,7 +441,7 @@ func TestJunctionThatHoldsADeviceName(t *testing.T) {
 	if _, err := windows.QueryDosDevice(drive, &device[0], windows.MAX_PATH); err != nil {
 		t.Fatal(err)
 	}
-	junctionHolding(t, link, windows.UTF16ToString(device)+final[2:])
+	fspermtest.JunctionHolding(t, link, windows.UTF16ToString(device)+final[2:])
 	if !sameFolder(t, link, target) {
 		t.Fatal("the junction does not lead to its target, so the test proves nothing")
 	}
