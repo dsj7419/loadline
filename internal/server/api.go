@@ -28,10 +28,14 @@ type feedLog struct {
 	last [feedCount]time.Time
 }
 
+// note keeps the newest time: a poll that hangs is noted after quicker ones
+// that began later.
 func (l *feedLog) note(f feed, at time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.last[f] = at
+	if at.After(l.last[f]) {
+		l.last[f] = at
+	}
 }
 
 func (l *feedLog) times() [feedCount]time.Time {
@@ -40,7 +44,7 @@ func (l *feedLog) times() [feedCount]time.Time {
 	return l.last
 }
 
-// NotePoll records that a poll of the sessions finished at at.
+// NotePoll records that a poll of the sessions which began at at succeeded.
 func (s *Server) NotePoll(at time.Time) { s.feeds.note(feedPoll, at) }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {

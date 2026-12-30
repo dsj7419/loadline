@@ -324,10 +324,10 @@ func TestE2E_HookStatusOTLPAndPollProduceView(t *testing.T) {
 	fake.list(dirB, `[{"sessionId":"`+string(s2)+`","kind":"interactive","pid":4343,"status":"busy",`+
 		`"cwd":"/work/other","startedAt":1795299700000}]`)
 
-	// 3. The feeds, stamped a second before the polls that follow them. A
-	// round polls the accounts the server knows as it starts, so the hook
-	// goes only once the server shows s2 under its account: the round the
-	// hook asks for then polls dirB as well as dirA.
+	// 3. The feeds, stamped a second before the polls that follow them. A hook
+	// has the accounts polled that the server knows by then, so it goes only
+	// once the server shows s2 under its account: dirB is then polled as well
+	// as dirA.
 	fedAt := t0
 	clock.Advance(time.Second)
 	// What the waits below last saw goes to the log if the test fails, since
@@ -353,8 +353,8 @@ func TestE2E_HookStatusOTLPAndPollProduceView(t *testing.T) {
 			`"context_window":{"used_percentage":31},"rate_limits":{"seven_day":{"used_percentage":42,"resets_at":1795400000}}}`)
 	m.postLogs(logs)
 
-	// 4. The hook asked for a poll, which finds s1 waiting and s2 busy. The
-	// round applies each account's answer as it comes, and the prober asks
+	// 4. The hook asked for polls, which find s1 waiting and s2 busy. Each
+	// account's answer is applied as it comes, and the prober asks
 	// who account A is on its own schedule, with the model call's email
 	// standing in until then, so one snapshot must show all three.
 	var v tracker.View

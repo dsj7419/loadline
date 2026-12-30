@@ -146,6 +146,8 @@ func TestDiag_ReportsFeeds(t *testing.T) {
 	h.clock.Advance(time.Second)
 	assertStatus(t, h.do(logsRequest([]byte(`{"resourceLogs":[]}`))), http.StatusOK)
 	h.srv.NotePoll(time.Date(2026, time.November, 21, 10, 0, 4, 500_000_000, time.FixedZone("test", -8*3600)))
+	// A poll that began before that one, and took longer.
+	h.srv.NotePoll(t0.Add(time.Second))
 
 	want = `{"app":"loadline","version":"1.2.3","clients":0,"feeds":{` +
 		`"hook":"2026-11-21T18:00:01Z","status":"2026-11-21T18:00:02Z",` +

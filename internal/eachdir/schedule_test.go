@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -148,6 +149,83 @@ func TestSchedule_RemovedWhileItsWorkRunsIsNotDueAgain(t *testing.T) {
 	})
 }
 
+// Were dir free again once the first run returned, a third could start beside
+// the second.
+func TestSchedule_RemovedAndAddedWhileItsWorkRunsIsDueOnceMoreAfterIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, w := newSchedule(map[domain.ConfigDir]job{dirA: {takes: 21 * time.Second, again: 10 * time.Second}})
+		run(t, s)
+		s.Add(dirA)
+
+		for range 3 {
+			time.Sleep(2 * time.Second)
+			s.Remove(dirA)
+			if !s.Add(dirA) {
+				t.Error("Add of a removed dir reported false")
+			}
+		}
+		time.Sleep(time.Minute)
+
+		w.assertBegan(t, dirA, 0, 21*time.Second, 52*time.Second)
+	})
+}
+
+func TestSchedule_DueAfter(t *testing.T) {
+	const takes, again, pause = 2 * time.Second, 10 * time.Second, time.Second
+	tests := map[string]struct {
+		calls []time.Duration
+		began []time.Duration
+	}{
+		"while dir waits": {
+			calls: []time.Duration{5 * time.Second, 5500 * time.Millisecond},
+			began: []time.Duration{0, 6 * time.Second, 18 * time.Second},
+		},
+		"while its work runs": {
+			calls: []time.Duration{500 * time.Millisecond, 1500 * time.Millisecond},
+			began: []time.Duration{0, 3 * time.Second, 15 * time.Second},
+		},
+		"while the work it asked for runs": {
+			calls: []time.Duration{time.Second, 4 * time.Second},
+			began: []time.Duration{0, 3 * time.Second, 6 * time.Second, 18 * time.Second},
+		},
+		"just before dir is due": {
+			calls: []time.Duration{11500 * time.Millisecond},
+			began: []time.Duration{0, 12 * time.Second, 14 * time.Second},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s, w := newSchedule(map[domain.ConfigDir]job{dirA: {takes: takes, again: again}})
+				run(t, s)
+				s.Add(dirA)
+				for _, at := range tt.calls {
+					time.AfterFunc(at, func() { s.DueAfter(dirA, pause) })
+				}
+
+				time.Sleep(20 * time.Second)
+
+				w.assertBegan(t, dirA, tt.began...)
+			})
+		})
+	}
+}
+
+func TestSchedule_DueAfterAddsADir(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, w := newSchedule(map[domain.ConfigDir]job{dirA: {takes: 2 * time.Second, again: 10 * time.Second}})
+		run(t, s)
+
+		s.DueAfter(dirA, time.Second)
+		if s.Add(dirA) {
+			t.Error("Add of a dir on the schedule reported true")
+		}
+		time.Sleep(20 * time.Second)
+
+		w.assertBegan(t, dirA, time.Second, 13*time.Second)
+	})
+}
+
 func TestSchedule_RunReturnsOnceItsWorkHas(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, w := newSchedule(map[domain.ConfigDir]job{dirA: {takes: 21 * time.Second, again: time.Hour}})
@@ -181,30 +259,60 @@ func TestSchedule_StartsNothingOnceItsContextHasEnded(t *testing.T) {
 // starts its work.
 func TestSchedule_StartsNothingWhenItsContextEndsAfterAWake(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s, w := newSchedule(map[domain.ConfigDir]job{dirA: {again: time.Hour}, dirB: {again: time.Hour}})
-		ctx, cancel := context.WithCancel(t.Context())
-		// Run stops its timer first when it is woken.
-		s.AfterFunc = func(time.Duration, func()) (stop func() bool) {
-			return func() bool { cancel(); return true }
+		// Run finds both at once, and which of the two it takes is up to chance.
+		for range 50 {
+			s, w := newSchedule(map[domain.ConfigDir]job{dirA: {again: time.Hour}, dirB: {again: time.Hour}})
+			ctx, cancel := context.WithCancel(t.Context())
+			// Run sets its timer last before it waits.
+			s.AfterFunc = func(time.Duration, func()) (stop func() bool) {
+				s.Add(dirB)
+				cancel()
+				return func() bool { return true }
+			}
+			s.Add(dirA)
+
+			s.Run(ctx)
+
+			w.assertBegan(t, dirA, 0)
+			w.assertBegan(t, dirB)
 		}
-		go s.Run(ctx)
+	})
+}
+
+// A timer that runs out before the clock says that its dir is due is set again.
+func TestSchedule_WaitsOnWhenTheClockWasSetBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, w := newSchedule(map[domain.ConfigDir]job{dirA: {again: 10 * time.Second}})
+		clock := clocktest.New(time.Now())
+		s.Clock, s.AfterFunc = clock.Now, clock.AfterFunc
+		run(t, s)
 		s.Add(dirA)
 		w.assertBegan(t, dirA, 0)
 
-		s.Add(dirB)
+		clock.Set(clock.Now().Add(-time.Hour))
+		clock.Advance(10 * time.Second)
+		w.assertBegan(t, dirA, 0)
+		clock.Advance(time.Hour)
 
-		w.assertBegan(t, dirB)
+		w.assertBegan(t, dirA, 0, 0)
 	})
 }
 
 func TestSchedule_KeepsOneTimerForTheDirDueNext(t *testing.T) {
+	const dirNew domain.ConfigDir = "/home/me/.claude-new"
 	synctest.Test(t, func(t *testing.T) {
 		s, _ := newSchedule(map[domain.ConfigDir]job{
-			dirA: {again: 5 * time.Second},
-			dirB: {again: 30 * time.Second},
+			dirA:   {again: 5 * time.Second},
+			dirB:   {again: 30 * time.Second},
+			dirNew: {again: 2 * time.Hour},
 		})
 		clock := clocktest.New(time.Now())
-		s.Clock, s.AfterFunc = clock.Now, clock.AfterFunc
+		var timers atomic.Int32
+		s.Clock = clock.Now
+		s.AfterFunc = func(d time.Duration, f func()) (stop func() bool) {
+			timers.Add(1)
+			return clock.AfterFunc(d, f)
+		}
 		assertPending := func(when string, want ...time.Duration) {
 			t.Helper()
 			synctest.Wait()
@@ -215,15 +323,25 @@ func TestSchedule_KeepsOneTimerForTheDirDueNext(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		s.Add(dirB)
 		s.Add(dirA)
+		s.DueAfter(dirNew, time.Hour) // on a timer of its own
 		go s.Run(ctx)
 
+		assertPending("both ran", 5*time.Second, time.Hour)
+		before := timers.Load()
 		// Each wake goes through the dirs in an order of its own.
 		for range 20 {
 			s.Remove("/home/me/.claude-never-added")
-			assertPending("both ran", 5*time.Second)
+			assertPending("woken for nothing", 5*time.Second, time.Hour)
+		}
+		if got := timers.Load(); got != before {
+			t.Errorf("woken for nothing, Run set its timer %d times more, want it kept", got-before)
 		}
 		s.Remove(dirA)
-		assertPending("the one due next removed", 30*time.Second)
+		assertPending("the one due next removed", 30*time.Second, time.Hour)
+		s.Remove(dirB)
+		assertPending("both removed", time.Hour)
+		s.Add(dirB)
+		assertPending("one added again", 30*time.Second, time.Hour)
 		cancel()
 		assertPending("Run returned")
 	})

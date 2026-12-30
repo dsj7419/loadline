@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"go.uber.org/goleak"
@@ -245,47 +246,52 @@ func TestPoller_FastWhenLiveSlowWhenIdle(t *testing.T) {
 }
 
 func TestPoller_KickDebounces(t *testing.T) {
-	h := newHarness(dirA)
-	h.sink.setLive(true)
-	h.run(t)
-	h.settle(t, 1, 1)
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(dirA)
+		h.sink.setLive(true)
+		h.run(t)
+		synctest.Wait()
 
-	// Five kicks within 100 ms.
-	for i := range 5 {
-		h.poller.Kick()
-		if i == 0 {
-			h.clock.WaitForTimers(t, 2)
+		// Five kicks within 100 ms.
+		for range 5 {
+			h.poller.Kick()
+			synctest.Wait()
+			h.clock.Advance(20 * time.Millisecond)
 		}
-		h.clock.Advance(20 * time.Millisecond)
-	}
-	h.clock.Advance(debounce - 100*time.Millisecond - time.Nanosecond)
-	h.assertCalls(t, 1)
+		h.clock.Advance(debounce - 100*time.Millisecond - time.Nanosecond)
+		synctest.Wait()
+		h.assertCalls(t, 1)
 
-	h.clock.Advance(time.Nanosecond)
-	h.settle(t, 2, 1)
-	if got := h.list.listed()[1].at; !got.Equal(t0.Add(debounce)) {
-		t.Errorf("the kicked poll ran at %v, want 500 ms after the first kick, %v", got, t0.Add(debounce))
-	}
-	// The kicks are spent, and the schedule starts again from the poll.
-	h.assertPending(t, fast)
-	h.clock.Advance(fast - time.Nanosecond)
-	h.assertCalls(t, 2)
+		h.clock.Advance(time.Nanosecond)
+		synctest.Wait()
+		h.assertCalls(t, 2)
+		if got := h.list.listed()[1].at; !got.Equal(t0.Add(debounce)) {
+			t.Errorf("the kicked poll ran at %v, want 500 ms after the first kick, %v", got, t0.Add(debounce))
+		}
+		// The kicks are spent, and the schedule starts again from the poll.
+		h.assertPending(t, fast)
+		h.clock.Advance(fast - time.Nanosecond)
+		synctest.Wait()
+		h.assertCalls(t, 2)
+	})
 }
 
 func TestPoller_ErrorDoesNotMarkAbsent(t *testing.T) {
-	h := newHarness(dirA, dirB)
-	h.list.fail[dirA] = errors.New("claude: exit status 3")
-	h.run(t)
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(dirA, dirB)
+		h.list.fail[dirA] = errors.New("claude: exit status 3")
+		h.run(t)
 
-	h.settle(t, 2, 1)
+		synctest.Wait()
 
-	got := h.sink.applications()
-	if len(got) != 1 || got[0].dir != dirB {
-		t.Fatalf("applied polls of %v, want only %s's: a failed poll must not report every session gone", got, dirB)
-	}
-	if at := h.polledAt(); len(at) != 1 || !at[0].Equal(t0) {
-		t.Errorf("OnPoll got %v, want the one poll that succeeded, at %v", at, t0)
-	}
+		got := h.sink.applications()
+		if len(got) != 1 || got[0].dir != dirB {
+			t.Fatalf("applied polls of %v, want only %s's: a failed poll must not report every session gone", got, dirB)
+		}
+		if at := h.polledAt(); len(at) != 1 || !at[0].Equal(t0) {
+			t.Errorf("OnPoll got %v, want the one poll that succeeded, at %v", at, t0)
+		}
+	})
 }
 
 // A call about a folder that does not answer can outlast the context, and a
@@ -401,21 +407,23 @@ func TestPoller_PollsDirsLearnedSinceTheLastRound(t *testing.T) {
 }
 
 func TestPoller_ZeroIntervalsMeanTheDefaults(t *testing.T) {
-	h := newHarness(dirA)
-	h.poller.Fast, h.poller.Slow, h.poller.Debounce = 0, 0, 0
-	h.sink.setLive(true)
-	h.run(t)
-	h.settle(t, 1, 1)
-	h.assertPending(t, 5*time.Second)
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(dirA)
+		h.poller.Fast, h.poller.Slow, h.poller.Debounce = 0, 0, 0
+		h.sink.setLive(true)
+		h.run(t)
+		synctest.Wait()
+		h.assertPending(t, 5*time.Second)
 
-	h.poller.Kick()
-	h.clock.WaitForTimers(t, 2)
-	h.assertPending(t, 500*time.Millisecond, 5*time.Second)
+		h.poller.Kick()
+		synctest.Wait()
+		h.assertPending(t, 500*time.Millisecond, 5*time.Second)
 
-	h.sink.setLive(false)
-	h.clock.Advance(500 * time.Millisecond)
-	h.settle(t, 2, 1)
-	h.assertPending(t, 30*time.Second)
+		h.sink.setLive(false)
+		h.clock.Advance(500 * time.Millisecond)
+		synctest.Wait()
+		h.assertPending(t, 30*time.Second)
+	})
 }
 
 func TestPoller_KickNeverBlocks(t *testing.T) {
