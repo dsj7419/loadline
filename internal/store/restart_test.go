@@ -610,7 +610,11 @@ func TestRestart_KeepsALivingSessionThatFailedOverADayAgo(t *testing.T) {
 				tr.ApplyPoll(dirA, at(sec), []domain.Poll{backgroundEntry(sec, 4242, "working", "busy")})
 			}
 		}
-		run(t, s, 5, atWork(5))
+		run(t, s, 6, func(tr *tracker.Tracker) {
+			atWork(5)(tr)
+			// A subagent that asks is no change of the session's own state.
+			tr.Apply(domain.Hook{At: at(6), Dir: dirA, Session: s1, PID: 4242, Name: "PermissionRequest", ToolName: "Bash", AgentID: "agent-1"})
+		})
 		v := run(t, s, 65, atWork(65))
 		if len(v.Sessions) != 1 || len(v.Alerts) != 1 {
 			t.Fatalf("%d sessions and alerts %+v, want one of each", len(v.Sessions), v.Alerts)
@@ -651,6 +655,49 @@ func TestRestart_APromptThatStillWaitsAlertsAsItDid(t *testing.T) {
 		tr.Apply(hook(at(70), "PostToolUse", "Bash"))
 		listed(tr, 71, "waiting", "permission prompt")
 	}))
+}
+
+// A page that is open throughout knows an alert by its date.
+func TestRestart_TheAlertKeepsTheDateOfWhatStillWaits(t *testing.T) {
+	const permission = "permission prompt"
+	hook := func(sec int, name, tool, agent string) domain.Hook {
+		return domain.Hook{At: at(sec), Dir: dirA, Session: s1, PID: 4242, Name: name, ToolName: tool, AgentID: agent}
+	}
+	list := func(tr *tracker.Tracker, sec int) {
+		tr.ApplyPoll(dirA, at(sec), []domain.Poll{{At: at(sec), Dir: dirA, Session: s1, PID: 4242, Status: "waiting", WaitingFor: permission}})
+	}
+	for name, tc := range map[string]struct {
+		before []domain.Hook
+		// spooled came in while no server ran.
+		spooled []domain.Hook
+		want    int
+	}{
+		"the next prompt, after a denial":          {before: []domain.Hook{hook(10, "PermissionRequest", "Bash", ""), hook(40, "PermissionRequest", "Edit", "")}, want: 40},
+		"a subagent's prompt, beside another's":    {before: []domain.Hook{hook(10, "PermissionRequest", "Bash", "agent-1"), hook(25, "PermissionRequest", "Bash", "agent-2")}, want: 25},
+		"a tool finished beside it in between":     {before: []domain.Hook{hook(10, "PermissionRequest", "Bash", "")}, spooled: []domain.Hook{hook(47, "PostToolUse", "Read", "")}, want: 10},
+		"the next prompt came while no server ran": {before: []domain.Hook{hook(10, "PermissionRequest", "Bash", "")}, spooled: []domain.Hook{hook(47, "PermissionRequest", "Edit", "")}, want: 47},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			run(t, s, 45, func(tr *tracker.Tracker) {
+				for _, h := range tc.before {
+					tr.Apply(h)
+					list(tr, int(h.At.Sub(at(0)).Seconds())+1)
+				}
+			})
+			run(t, s, 50, func(tr *tracker.Tracker) {
+				for _, h := range tc.spooled {
+					tr.Apply(h)
+				}
+				list(tr, 50)
+			})
+			v := run(t, s, 90, func(tr *tracker.Tracker) { list(tr, 90) })
+
+			if len(v.Alerts) != 1 || !v.Alerts[0].Since.Equal(at(tc.want)) || !time.Time(v.Sessions[0].WaitSince).Equal(at(tc.want)) {
+				t.Errorf("alerts %+v and sessions %+v, want one of each, waiting since %s", v.Alerts, v.Sessions, at(tc.want))
+			}
+		})
+	}
 }
 
 // A blocked session without a process keeps no server up. Each server that

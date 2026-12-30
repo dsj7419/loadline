@@ -180,7 +180,8 @@ describe('SessionRow', () => {
     expect(screen.getByRole('listitem').className).toContain('waiting-changed');
   });
 
-  it('does not mark a row whose prompt cleared', () => {
+  // A restarted server knows the same time to the millisecond only.
+  it.each(['2026-11-21T17:58:48.123Z', null])('does not mark a row whose prompt goes on or has cleared: %s', (waitSince) => {
     const base = { ...waiting, waitTool: 'Edit', waitSince: '2026-11-21T17:58:48Z' };
     const row = (fields: Parameters<typeof sessionOf>[0]) => (
       <ul>
@@ -194,8 +195,8 @@ describe('SessionRow', () => {
         />
       </ul>
     );
-    const { rerender } = render(row(base));
-    rerender(row({ ...base, waitSince: null }));
+    const { rerender } = render(row({ ...base, waitSince: '2026-11-21T17:58:48.123456789Z' }));
+    rerender(row({ ...base, waitSince }));
     expect(screen.getByRole('listitem').className).not.toContain('waiting-changed');
   });
 

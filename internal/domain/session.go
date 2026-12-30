@@ -614,9 +614,17 @@ func (s Session) forgetWait() Session {
 }
 
 // WithoutWait returns s without what it waits on, nor what was noted to tell
-// that: the part of it that no history keeps.
+// that: the part of it that no history keeps, but for the time of the newest
+// wait.
 func (s Session) WithoutWait() Session {
 	s.Wait, s.startedUnnamed = Wait{}, false
+	return s
+}
+
+// CountAsListed returns s as if a poll at at had said what it does: for one that a
+// history kept, and that the first poll is yet to tell of.
+func (s Session) CountAsListed(at time.Time) Session {
+	s.listedAt = at
 	return s
 }
 

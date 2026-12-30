@@ -355,7 +355,7 @@ func (t *Tracker) Restore(s Restored) {
 		t.accountEntry(session.Dir)
 		timeline := datedTimeline(s.Timelines[session.ID])
 		e := &sessionEntry{
-			session:   restoredSession(session, timeline),
+			session:   restoredSession(session, timeline).CountAsListed(now),
 			firstSeen: session.StartedAt,
 			timeline:  timeline,
 		}

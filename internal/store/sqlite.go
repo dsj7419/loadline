@@ -281,7 +281,7 @@ func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
 	}
 	if _, err := tx.ExecContext(ctx, upsertSessionSQL,
 		s.ID, s.Dir, kind, s.PID, s.ProjectDir, state, s.WaitReason, s.EndReason,
-		millis(s.StateAt), millis(s.StartedAt), millis(s.LastSeenAt), millis(s.LastStatusAt), millis(s.EndedAt),
+		millis(stateSince(s)), millis(s.StartedAt), millis(s.LastSeenAt), millis(s.LastStatusAt), millis(s.EndedAt),
 		s.Lost, s.Subagents, subagentIDs, metrics,
 	); err != nil {
 		return fmt.Errorf("store session %s: %w", s.ID, err)
@@ -293,6 +293,15 @@ func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
 		return fmt.Errorf("store a state change of session %s: %w", s.ID, err)
 	}
 	return nil
+}
+
+// stateSince is the time kept as that of the state of s. For a session that needs
+// its user it is that of the newest wait, by which a page knows the alert.
+func stateSince(s domain.Session) time.Time {
+	if s.State == domain.StateNeedsYou {
+		return s.WaitingSince()
+	}
+	return s.StateAt
 }
 
 // upsertAccount stores the account as it now stands, unless the history holds
