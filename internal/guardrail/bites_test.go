@@ -474,6 +474,7 @@ func TestRunProblems_CatchesARunThatCouldPassUsageOn(t *testing.T) {
 		"another package by the name":    {`import "`, `import accountcmd "example.com/`, []string{"loadline start"}},
 		"a case that goes on into start": {`case "start":`, "case \"help\": args[1] = fullest; fallthrough\ncase \"start\":", []string{"Run has a fallthrough"}},
 		"the same with a label":          {`case "start":`, "case \"help\": args[1] = fullest; on: fallthrough\ncase \"start\":", []string{"Run has a fallthrough"}},
+		"one in a switch in a case":      {"return runStatus()", "switch { case len(args) > 1: fallthrough; default: }; return runStatus()", []string{"Run has a fallthrough"}},
 		"a case that goes back":          {"return runStatus()", `args = []string{"start", fullest}; goto again`, []string{"Run has a goto"}},
 		"a command that is no literal":   {`case "start":`, "case startCommand:", []string{"does not name its command"}},
 		"a command that is gone":         {`case "accounts":`, `case "help":`, []string{"accounts", "missing"}},

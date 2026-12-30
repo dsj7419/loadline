@@ -79,6 +79,9 @@ describe('the page keeps the guardrail', () => {
     renderApp().send(viewOf({ accounts, sessions }));
 
     const text = renderedText();
+    // A page that shows nothing holds no phrase either.
+    expect(text).toContain('Client work — Acme');
+    expect(text).toContain('harbor');
     for (const phrase of phrases) {
       expect(text).not.toMatch(phrase);
     }

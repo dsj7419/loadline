@@ -909,6 +909,9 @@ func TestTokenRotate_SwapReadsTheTokenUnderTheLock(t *testing.T) {
 	})
 
 	got := run(t, "token", "rotate", "--config-dir", dir)
+	if n := acquires.Load(); n < 2 {
+		t.Fatalf("rotate took the lock %d times; the test needs the second take", n)
+	}
 
 	if got.code != 0 || got.stderr != "" {
 		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
@@ -1018,6 +1021,9 @@ func TestTokenRotate_ReplacesAServerOnTheOldTokenWithoutALock(t *testing.T) {
 	startsRealServe(t)
 
 	got := run(t, "token", "rotate", "--config-dir", dir)
+	if n := acquires.Load(); n < 2 {
+		t.Fatalf("rotate took the lock %d times; the test needs the second take", n)
+	}
 	t.Logf("exit %d\n--- stdout\n%s--- stderr\n%s", got.code, got.stdout, got.stderr)
 
 	if got.code != 0 || got.stderr != "" {
@@ -1057,6 +1063,9 @@ func TestTokenRotate_ReplacesAServerThatReadTheOldTokenBeforeTheLock(t *testing.
 	})
 
 	got := run(t, "token", "rotate", "--config-dir", dir)
+	if n := acquires.Load(); n < 2 {
+		t.Fatalf("rotate took the lock %d times; the test needs the second take", n)
+	}
 	t.Logf("exit %d\n--- stdout\n%s--- stderr\n%s", got.code, got.stdout, got.stderr)
 
 	if got.code != 0 || got.stderr != "" {

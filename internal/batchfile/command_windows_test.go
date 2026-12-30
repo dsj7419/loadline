@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"unicode/utf16"
 
 	"golang.org/x/sys/windows"
 
@@ -101,7 +102,7 @@ func TestCommand_RefusesWhatItCannotRun(t *testing.T) {
 	if err := os.Mkdir(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	around := len(`cmd.exe /d /v:off /s /c ""` + program + `" "`)
+	around := len(utf16.Encode([]rune(`cmd.exe /d /v:off /s /c ""` + program + `" "`)))
 	for _, tc := range []struct {
 		name    string
 		program string

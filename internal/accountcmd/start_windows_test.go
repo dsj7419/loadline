@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
@@ -138,14 +139,15 @@ func TestStart_InAFolderOnAShare(t *testing.T) {
 func (f *startFixture) npmClaude(dir string) string {
 	f.t.Helper()
 	path := filepath.Join(dir, "claude.cmd")
-	f.write(path, "@echo off\r\n\""+claudeStandIn(f.t)+"\" %*\r\n")
+	f.write(path, "@echo off\r\n\""+filetest.FromBatch(path, claudeStandIn(f.t))+"\" %*\r\n")
 	return path
 }
 
 // claudeThatStarts makes a claude in the folder dir that runs loadline start
-// with its own arguments, and returns its path. It first adds its config dir to
-// the file calls. After twelve of itself, one within the other, it gives up,
-// with exit code 99.
+// with its own arguments, and returns its path. It first adds the name of its
+// config dir to the file calls, not the path, which cmd.exe would write in the
+// console's code page. After twelve of itself, one within the other, it gives
+// up, with exit code 99.
 func (f *startFixture) claudeThatStarts(dir, calls string) string {
 	f.t.Helper()
 	exe, err := os.Executable()
@@ -156,9 +158,9 @@ func (f *startFixture) claudeThatStarts(dir, calls string) string {
 	f.write(path, "@echo off\r\n"+
 		"if \"%WITHIN%\"==\"xxxxxxxxxxxx\" exit /b 99\r\n"+
 		"set WITHIN=%WITHIN%x\r\n"+
-		"echo [%CLAUDE_CONFIG_DIR%]>>\""+calls+"\"\r\n"+
+		"for %%I in (\"%CLAUDE_CONFIG_DIR%\") do echo [%%~nxI]>>\""+filetest.FromBatch(path, calls)+"\"\r\n"+
 		"set \""+strings.Join(exetest.As(f.t, asLoadline), "\"\r\nset \"")+"\"\r\n"+
-		"\""+exe+"\" start %*\r\n")
+		"\""+filetest.FromBatch(path, exe)+"\" start %*\r\n")
 	return path
 }
 

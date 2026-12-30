@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,7 +109,7 @@ func TestPoll_AClaudeThatLeadsBackToStartReachesNoOtherAccount(t *testing.T) {
 	if want := "exit status 126: loadline: " + f.leadsBack(); err == nil || !strings.HasSuffix(err.Error(), want) {
 		t.Errorf("the poll ended with\n%v\nwant\n%s", err, want)
 	}
-	if got := strings.Fields(f.read(calls)); len(got) != 1 || got[0] != "["+team+"]" {
+	if got := strings.Fields(f.read(calls)); !slices.Equal(got, []string{"[.claude-team]"}) {
 		t.Errorf("claude ran for %q, want once for %s", got, team)
 	}
 

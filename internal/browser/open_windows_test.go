@@ -14,6 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/exetest"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/launch/launchtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
@@ -45,7 +46,8 @@ func TestOpen_ABatchFileBrowserGetsTheAppWindowAloneWhateverTheProfilePath(t *te
 			// The batch file passes its arguments on to the program that
 			// reports them, as one that starts a browser passes them on.
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, tc.file), []byte("@\""+exetest.Path(t)+"\" %*\r\n"), 0o700); err != nil {
+			batch := filepath.Join(dir, tc.file)
+			if err := os.WriteFile(batch, []byte("@\""+filetest.FromBatch(batch, exetest.Path(t))+"\" %*\r\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 
@@ -170,6 +172,9 @@ func TestCommand_RefusesABatchFileWhosePathCmdWouldActOn(t *testing.T) {
 // and says so to nobody. So Open refuses such a batch file, and any other is
 // what runs. The stand-in is what the first part of the path names.
 func TestOpen_ABatchFileIsRefusedOrIsWhatRuns(t *testing.T) {
+	// With a blank in the temporary folder's own path, an at sign or a blank in
+	// the URL is never alone.
+	blankAbove := strings.Contains(os.TempDir(), " ")
 	for _, tc := range []struct {
 		name, folder, standIn, url string
 		// pref names the batch file in the folder as the config does; empty
@@ -190,8 +195,8 @@ func TestOpen_ABatchFileIsRefusedOrIsWhatRuns(t *testing.T) {
 		{name: "a blank in the path and in the URL", folder: "a b", standIn: "a.cmd", url: batchURL + " x"},
 		{name: "a blank and brackets", folder: "Program Files (x86)", standIn: "Program.cmd", url: batchURL, mustRun: true},
 		{name: "a blank and a comma", folder: "Doe, Jane", standIn: "Doe.cmd", url: batchURL, mustRun: true},
-		{name: "an at sign alone", folder: "a@b", standIn: "a.cmd", url: batchURL, mustRun: true},
-		{name: "a blank in the URL alone", folder: "a", standIn: "a.cmd", url: batchURL + " x", mustRun: true},
+		{name: "an at sign alone", folder: "a@b", standIn: "a.cmd", url: batchURL, mustRun: !blankAbove},
+		{name: "a blank in the URL alone", folder: "a", standIn: "a.cmd", url: batchURL + " x", mustRun: !blankAbove},
 		{name: "a blank with a dot after the name", folder: "a b", standIn: "a.cmd", url: batchURL, pref: "browser.cmd.", mustRun: true},
 		{name: `a blank with \. after the name`, folder: "a b", standIn: "a.cmd", url: batchURL, pref: `browser.cmd\.`, mustRun: true},
 		{name: `a blank with a blank and \. after the name`, folder: "a b", standIn: "a.cmd", url: batchURL, pref: `browser.cmd \.`, mustRun: true},
@@ -208,7 +213,7 @@ func TestOpen_ABatchFileIsRefusedOrIsWhatRuns(t *testing.T) {
 				t.Fatal(err)
 			}
 			for path, log := range map[string]string{batch: ran, filepath.Join(dir, tc.standIn): other} {
-				if err := os.WriteFile(path, []byte("@>\""+log+"\" echo %*\r\n"), 0o700); err != nil {
+				if err := os.WriteFile(path, []byte("@>\""+filetest.FromBatch(path, log)+"\" echo %*\r\n"), 0o700); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -260,7 +265,8 @@ func TestOpen_AMissingBrowserIsAnErrorWhateverIsBesideIt(t *testing.T) {
 				if err := os.Mkdir(filepath.Dir(pref), 0o700); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(dir, folder, tc.beside), []byte("@>\""+ran+"\" echo %*\r\n"), 0o700); err != nil {
+				beside := filepath.Join(dir, folder, tc.beside)
+				if err := os.WriteFile(beside, []byte("@>\""+filetest.FromBatch(beside, ran)+"\" echo %*\r\n"), 0o700); err != nil {
 					t.Fatal(err)
 				}
 
@@ -354,7 +360,7 @@ func TestOpen_ABatchFileHoweverItIsNamedGetsNoProfile(t *testing.T) {
 				file = "browser.cmd"
 			}
 			batch, ran := filepath.Join(dir, file), filepath.Join(dir, "ran.txt")
-			if err := os.WriteFile(batch, []byte("@>\""+ran+"\" echo %*\r\n"), 0o700); err != nil {
+			if err := os.WriteFile(batch, []byte("@>\""+filetest.FromBatch(batch, ran)+"\" echo %*\r\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
@@ -364,11 +370,11 @@ func TestOpen_ABatchFileHoweverItIsNamedGetsNoProfile(t *testing.T) {
 			// D\loadline\browser, from the home directory the browser starts
 			// in: a stand-in there leaves a mark if cmd.exe runs it.
 			home, marker := filepath.Join(dir, "home"), filepath.Join(dir, "marker.txt")
-			standIn := filepath.Join(home, "D", "loadline")
-			if err := os.MkdirAll(standIn, 0o700); err != nil {
+			standIn := filepath.Join(home, "D", "loadline", "browser.cmd")
+			if err := os.MkdirAll(filepath.Dir(standIn), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(filepath.Join(standIn, "browser.cmd"), []byte("@>\""+marker+"\" echo ran\r\n"), 0o700); err != nil {
+			if err := os.WriteFile(standIn, []byte("@>\""+filetest.FromBatch(standIn, marker)+"\" echo ran\r\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("USERPROFILE", home)

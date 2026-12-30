@@ -276,7 +276,8 @@ func TestShellInit_SaysWhenAnAliasCanGoPastTheFunction(t *testing.T) {
 		return "loadline: the alias claude='" + value + "' can go past Loadline, and claude then runs without the account of its folder; delete that alias\n"
 	}
 	inEachShell(t, func(s *shellFixture) {
-		for _, value := range []string{filepath.ToSlash(claudeStandIn(s.t)) + " --x", "command claude --x", "A=1 command claude --x"} {
+		standIn := strings.ReplaceAll(filepath.ToSlash(claudeStandIn(s.t)), " ", `\ `)
+		for _, value := range []string{standIn + " --x", "command claude --x", "A=1 command claude --x"} {
 			want := plain(s.work, "--x", "y")
 			want.Starts = ""
 			lines := append(s.alias(value), strict, s.profileLine(), "claude y")

@@ -82,9 +82,9 @@ func hide(t *testing.T, path string) {
 }
 
 // claudeThatStarts makes a claude in the folder dir that runs loadline start
-// with its own arguments, and returns its path. It first adds its config dir to
-// the file calls. After twelve of itself, one within the other, it gives up,
-// with exit code 99.
+// with its own arguments, and returns its path. It first adds the name of its
+// config dir to the file calls. After twelve of itself, one within the other,
+// it gives up, with exit code 99.
 func (f *startFixture) claudeThatStarts(dir, calls string) string {
 	f.t.Helper()
 	exe, err := os.Executable()
@@ -95,7 +95,7 @@ func (f *startFixture) claudeThatStarts(dir, calls string) string {
 	f.write(path, "#!/bin/sh\n"+
 		"[ \"$WITHIN\" = xxxxxxxxxxxx ] && exit 99\n"+
 		"export WITHIN=\"${WITHIN}x\"\n"+
-		"echo \"[$CLAUDE_CONFIG_DIR]\" >>'"+calls+"'\n"+
+		"echo \"[${CLAUDE_CONFIG_DIR##*/}]\" >>'"+calls+"'\n"+
 		"export '"+strings.Join(exetest.As(f.t, asLoadline), "' '")+"'\n"+
 		"exec '"+exe+"' start \"$@\"\n")
 	return path
