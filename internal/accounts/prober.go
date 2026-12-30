@@ -10,6 +10,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/eachdir"
 	"github.com/dsj7419/loadline/internal/timer"
 )
 
@@ -43,50 +44,30 @@ type Prober struct {
 	// AfterFunc schedules the next probe. Nil means wall-clock timers.
 	AfterFunc timer.AfterFunc
 
-	mu   sync.Mutex
-	dirs map[domain.ConfigDir]*schedule
+	dirs eachdir.Schedule
 
-	wakeOnce sync.Once
-	wake     chan struct{}
-}
-
-// schedule is when one dir is next probed.
-type schedule struct {
-	// next is when the dir is due; the zero time means at once.
-	next time.Time
-	// retry is how long to wait should the next probe fail; zero means
-	// firstRetry.
-	retry   time.Duration
-	probing bool
+	mu sync.Mutex
+	// retry is how long to wait should the next probe of a dir fail, where
+	// that is not firstRetry.
+	retry map[domain.ConfigDir]time.Duration
 }
 
 // Observe notes dir as an account to probe. The first Observe of a dir has
 // it probed at once; later ones change nothing. It never blocks: the probe
 // runs on Run's behalf.
 func (p *Prober) Observe(dir domain.ConfigDir) {
+	// Holding mu until retry is reset keeps the wait that the new probe sets
+	// there, should it fail at once.
 	p.mu.Lock()
-	if p.dirs == nil {
-		p.dirs = make(map[domain.ConfigDir]*schedule)
-	}
-	_, known := p.dirs[dir]
-	if !known {
-		p.dirs[dir] = &schedule{}
-	}
-	p.mu.Unlock()
-	if !known {
-		p.signal()
+	defer p.mu.Unlock()
+	if p.dirs.Add(dir) {
+		delete(p.retry, dir)
 	}
 }
 
 // Forget stops probing dir until it is observed again, which probes it at
 // once. A probe of it already running finishes, and schedules nothing.
-func (p *Prober) Forget(dir domain.ConfigDir) {
-	p.mu.Lock()
-	delete(p.dirs, dir)
-	p.mu.Unlock()
-	// The wait for dir's next probe may be the one Run is in.
-	p.signal()
-}
+func (p *Prober) Forget(dir domain.ConfigDir) { p.dirs.Remove(dir) }
 
 // Run probes each observed dir when it is due, until ctx ends, and returns
 // once every probe it started has returned. Dirs are probed side by side, so
@@ -95,90 +76,30 @@ func (p *Prober) Forget(dir domain.ConfigDir) {
 // after five minutes, then after twice as long each time it fails again, up
 // to Every.
 func (p *Prober) Run(ctx context.Context) {
-	var probes sync.WaitGroup
-	defer probes.Wait()
-	stop := func() bool { return false }
-	defer func() { stop() }()
-
-	for ctx.Err() == nil {
-		wait, scheduled := p.startDue(ctx, &probes)
-		stop()
-		// A channel per timer, so that one that fires as it is stopped
-		// cannot wake a later wait.
-		due := make(chan struct{}, 1)
-		stop = func() bool { return false }
-		if scheduled {
-			stop = p.AfterFunc.Start(wait, timer.Notify(due))
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-p.woken():
-		case <-due:
-		}
-	}
+	p.dirs.Work, p.dirs.Clock, p.dirs.AfterFunc = p.probe, p.now, p.AfterFunc
+	p.dirs.Run(ctx)
 }
 
-// startDue starts a probe of every dir that is due and not already being
-// probed, and returns how long until the next of the others is due.
-// scheduled is false when no other is waiting.
-func (p *Prober) startDue(ctx context.Context, probes *sync.WaitGroup) (wait time.Duration, scheduled bool) {
+// probe asks who the account in dir is, sets what it finds, and returns how
+// long to wait before the next probe.
+func (p *Prober) probe(ctx context.Context, dir domain.ConfigDir) time.Duration {
+	status, err := p.Status(ctx, dir)
+	if err == nil {
+		p.Set(status.Account(dir, p.Label(dir), p.now()))
+	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	now := p.now()
-	for dir, s := range p.dirs {
-		if s.probing {
-			continue
-		}
-		if !s.next.After(now) {
-			s.probing = true
-			probes.Go(func() { p.probe(ctx, dir) })
-			continue
-		}
-		if left := s.next.Sub(now); !scheduled || left < wait {
-			wait, scheduled = left, true
-		}
-	}
-	return wait, scheduled
-}
-
-// probe asks who the account in dir is, sets what it finds, and schedules
-// the next probe, counted from when this one returned.
-func (p *Prober) probe(ctx context.Context, dir domain.ConfigDir) {
-	status, err := p.Status(ctx, dir)
-	at := p.now()
 	if err == nil {
-		p.Set(status.Account(dir, p.Label(dir), at))
+		delete(p.retry, dir)
+		return p.every()
 	}
-
-	p.mu.Lock()
-	s, known := p.dirs[dir]
-	if !known {
-		// Forgotten while it was being probed.
-		p.mu.Unlock()
-		return
+	wait := min(cmp.Or(p.retry[dir], firstRetry), p.every())
+	if p.retry == nil {
+		p.retry = make(map[domain.ConfigDir]time.Duration)
 	}
-	s.probing = false
-	if err == nil {
-		s.next, s.retry = at.Add(p.every()), 0
-	} else {
-		wait := min(cmp.Or(s.retry, firstRetry), p.every())
-		s.next, s.retry = at.Add(wait), min(2*wait, p.every())
-	}
-	p.mu.Unlock()
-	p.signal()
-}
-
-func (p *Prober) signal() {
-	select {
-	case p.woken() <- struct{}{}:
-	default:
-	}
-}
-
-func (p *Prober) woken() chan struct{} {
-	p.wakeOnce.Do(func() { p.wake = make(chan struct{}, 1) })
-	return p.wake
+	p.retry[dir] = 2 * wait
+	return wait
 }
 
 func (p *Prober) every() time.Duration {
