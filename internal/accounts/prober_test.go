@@ -288,6 +288,25 @@ func TestProber_RetriesAFailureSoonerBackingOffToThe6hSchedule(t *testing.T) {
 	}
 }
 
+// Each event of a session observes its dir, so the retries of a failing one go
+// on slowing down through that. Only a dir that was forgotten starts over.
+func TestProber_AFailingDirStartsOverOnlyOnceForgotten(t *testing.T) {
+	h := newHarness()
+	failed := answer{err: errors.New("auth status: exit status 3")}
+	h.auth.queue(dirA, failed, failed, failed)
+	h.run(t)
+	h.prober.Observe(dirA)
+	waitPending(t, h.clock, []time.Duration{5 * time.Minute})
+
+	h.prober.Observe(dirA)
+	h.clock.Advance(5 * time.Minute)
+	waitPending(t, h.clock, []time.Duration{10 * time.Minute})
+
+	h.prober.Forget(dirA)
+	h.prober.Observe(dirA)
+	waitPending(t, h.clock, []time.Duration{5 * time.Minute})
+}
+
 func TestProber_ConcurrentObservesCollapseIntoOneProbe(t *testing.T) {
 	h := newHarness()
 	h.run(t)
