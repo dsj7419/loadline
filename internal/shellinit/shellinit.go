@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/dsj7419/loadline/internal/shellquote"
 )
 
 // Shell is a shell that Script writes the function for.
@@ -49,7 +51,7 @@ func Script(s Shell, exe string) (string, error) {
 	switch s {
 	case Bash, Zsh:
 		// In Git Bash too, which takes C:/ and would not take C:\.
-		path := quotePOSIX(filepath.ToSlash(exe))
+		path := shellquote.POSIX(filepath.ToSlash(exe))
 		return strings.NewReplacer("<shell>", string(s), "<loadline>", path).Replace(posixScript), nil
 	default:
 		return "", fmt.Errorf("there is no function for %q", s)

@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/dsj7419/loadline/internal/shellquote"
 )
 
 // privateDirMode lets only the user list, enter and change a directory.
@@ -254,13 +256,11 @@ var plainName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 // who may change its mode then. Only the folder itself changes owner:
 // Loadline judges the owner of each of its files once it may list them, and
 // another account's files are not the user's to take. It gives the command
-// to paste, the path in single quotes, each single quote in it closing them,
-// escaped with a backslash, and opening them again, unless the path holds
-// what a shell, or one of another system an administrator may paste it
-// into, reads as something else (PasteUnsafe), or a backslash, which fish
-// reads as an escape even inside single quotes: it names the tool and what
-// to change then. The user is named by account, or by number when the name
-// is not a plain one.
+// to paste, unless the path holds what a shell, or one of another system an
+// administrator may paste it into, reads as something else (PasteUnsafe), or
+// a backslash, which fish reads as an escape even inside single quotes: it
+// names the tool and what to change then. The user is named by account, or by
+// number when the name is not a plain one.
 func ResetAdvice(dir string) string {
 	if PasteUnsafe(dir) || strings.Contains(dir, `\`) {
 		return "give " + dir + " to you with chown"
@@ -269,7 +269,7 @@ func ResetAdvice(dir string) string {
 	if account, err := user.LookupId(id); err == nil && plainName.MatchString(account.Username) {
 		id = account.Username
 	}
-	return "give it to you with sudo chown " + id + " '" + strings.ReplaceAll(dir, "'", `'\''`) + "'"
+	return "give it to you with sudo chown " + id + " " + shellquote.POSIX(dir)
 }
 
 // TakeOverAdvice is ResetAdvice here: who owns a folder may change its mode,
