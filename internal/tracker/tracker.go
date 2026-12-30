@@ -762,10 +762,10 @@ func isHidden(s domain.Session, now time.Time) bool {
 }
 
 // awaitingNeedsYouAlert reports whether a session waits on the user but has
-// not yet waited long enough to alert.
+// not yet waited long enough to alert of what it now waits on.
 func (t *Tracker) awaitingNeedsYouAlert(now time.Time) bool {
 	for _, e := range t.sessions {
-		if e.session.State == domain.StateNeedsYou && now.Sub(e.session.StateAt) < t.cfg.Alerts.NeedsYouAfter {
+		if e.session.State == domain.StateNeedsYou && now.Sub(e.session.WaitingSince()) < t.cfg.Alerts.NeedsYouAfter {
 			return true
 		}
 	}

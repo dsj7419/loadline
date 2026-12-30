@@ -179,10 +179,9 @@ export type SessionView = {
   readonly state: SessionState;
   readonly waitReason: string;
   /**
-   * The tool that a session in needs_you asks its user about, and when it
-   * asked. Empty and null in any other state, and in needs_you whenever it
-   * isn't certain which prompt the user is asked. waitTool can be empty while
-   * waitSince is set: the prompt named no tool, or one too long to send.
+   * The tool that a session in needs_you asks its user about. Empty in any
+   * other state, and in needs_you when the prompt named no tool, or one too
+   * long to send, or when it isn't certain which prompt the user is asked.
    */
   readonly waitTool: string;
   /**
@@ -192,6 +191,11 @@ export type SessionView = {
    * anything; it is cut to length already, and rendered as plain text.
    */
   readonly waitTarget: string;
+  /**
+   * When the newest wait of a session in needs_you began. Its alert has that
+   * time as well, once the wait has lasted long enough to alert. Null in any
+   * other state.
+   */
   readonly waitSince: Timestamp | null;
   readonly name: string;
   readonly project: string;

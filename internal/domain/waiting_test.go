@@ -114,7 +114,7 @@ func TestSession_AnOvertakenHookStillAnswersOrReplacesThePrompt(t *testing.T) {
 		"the next prompt":                      {[]domain.Event{permissionRequest(30, "Edit")}, "Edit", at(30)},
 		"the next prompt, its process unnamed": {[]domain.Event{hookFrom(0, permissionRequest(30, "Edit"))}, "Edit", at(30)},
 		"a question":                           {[]domain.Event{preToolUse(30, "AskUserQuestion")}, "AskUserQuestion", at(30)},
-		"the tool's end":                       {[]domain.Event{postToolUse(30, "Bash")}, "", time.Time{}},
+		"the end of a tool, maybe its own":     {[]domain.Event{postToolUse(30, "Bash")}, "Bash", at(20)},
 		"the user's next prompt":               {[]domain.Event{hook(30, "UserPromptSubmit")}, "", time.Time{}},
 		"the end of the turn":                  {[]domain.Event{hook(30, "Stop")}, "", time.Time{}},
 		"the end of the session":               {[]domain.Event{sessionEnd(30, "other")}, "", time.Time{}},
@@ -128,7 +128,7 @@ func TestSession_AnOvertakenHookStillAnswersOrReplacesThePrompt(t *testing.T) {
 		"another process's subagent":           {[]domain.Event{hookFrom(newPID, inSubagent(preToolUse(30, "Read")))}, "", time.Time{}},
 		"another process, before the prompt":   {[]domain.Event{hookFrom(newPID, permissionRequest(15, "Edit"))}, "Bash", at(20)},
 		"the next prompt before the answer":    {[]domain.Event{permissionRequest(30, "Edit"), postToolUse(25, "Bash")}, "Edit", at(30)},
-		"the answer before the next prompt":    {[]domain.Event{postToolUse(25, "Bash"), permissionRequest(30, "Edit")}, "", time.Time{}},
+		"a tool's end before the next prompt":  {[]domain.Event{postToolUse(25, "Bash"), permissionRequest(30, "Edit")}, "Edit", at(30)},
 		"a prompt and its answer, reversed":    {[]domain.Event{postToolUse(35, "Edit"), hook(34, "Stop"), permissionRequest(30, "Edit")}, "", time.Time{}},
 		"a notification of the same wait":      {[]domain.Event{notification(26, "permission_prompt")}, "Bash", at(20)},
 		"an answer from before the prompt":     {[]domain.Event{postToolUse(15, "Bash"), hook(18, "Stop")}, "Bash", at(20)},
@@ -264,19 +264,151 @@ func TestSession_AWaitThatNoPromptNamedWaitsOnNothingKnown(t *testing.T) {
 	for name, events := range map[string][]domain.Event{
 		"a notification": {notification(26, "permission_prompt")},
 		"a poll":         {waiting(26, "permission prompt")},
-		"a poll after the answer to a prompt": {
+		"a poll after the answer to a prompt, and none before": {
 			permissionRequest(20, "Bash"), hook(22, "PostToolUse"), waiting(26, "permission prompt"),
 		},
-		"a poll after another tool finished beside the prompt": {
+		"a poll after another tool finished, and none before": {
 			permissionRequest(20, "Bash"), postToolUse(22, "WebFetch"), waiting(26, "permission prompt"),
 		},
-		"a compaction that ends in the state it began in": {
-			permissionRequest(20, "Bash"), hook(22, "PreCompact"), hook(26, "PostCompact"),
+		"a poll after a compaction": {
+			permissionRequest(20, "Bash"), hook(22, "PreCompact"), hook(26, "PostCompact"), waiting(28, "permission prompt"),
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			assertWaitsOnNothing(t, applyAll(working(), events...), domain.StateNeedsYou)
 		})
+	}
+}
+
+// Claude Code sends no hook when the user denies a prompt, and none that says
+// which prompt a tool had. What finishes beside a prompt therefore leaves it
+// open until a poll tells, and is taken for its answer when there is no poll to
+// count on.
+func TestSession_AToolThatFinishesBesideAPrompt(t *testing.T) {
+	listed := domain.Apply(working(), poll(15, "busy"))
+	bash, still := permissionRequest(20, "Bash"), waiting(50, "permission prompt")
+	sub := func(sec int) domain.Hook { return inSubagent(permissionRequest(sec, "Read")) }
+	for name, tc := range map[string]struct {
+		events []domain.Event
+		state  domain.State
+		tool   string
+		// named and since are when the prompt named came, and when the wait
+		// began, in seconds.
+		named, since int
+	}{
+		"another tool":             {[]domain.Event{bash, postToolUse(22, "Read"), still}, domain.StateNeedsYou, "Bash", 20, 20},
+		"the same tool":            {[]domain.Event{bash, postToolUse(22, "Bash"), still}, domain.StateNeedsYou, "Bash", 20, 20},
+		"many tools":               {[]domain.Event{bash, postToolUse(22, "Bash"), postToolUse(23, "Read"), still, postToolUse(60, "Bash")}, domain.StateNeedsYou, "Bash", 20, 20},
+		"before the next poll":     {[]domain.Event{bash, postToolUse(22, "Bash")}, domain.StateNeedsYou, "Bash", 20, 20},
+		"a poll from before it":    {[]domain.Event{bash, postToolUse(24, "Read"), waiting(23, "permission prompt")}, domain.StateNeedsYou, "Bash", 20, 20},
+		"beside a question":        {[]domain.Event{preToolUse(20, "AskUserQuestion"), postToolUse(22, "Read"), waiting(50, "input needed")}, domain.StateNeedsYou, "AskUserQuestion", 20, 20},
+		"the next prompt came":     {[]domain.Event{bash, postToolUse(22, "Bash"), permissionRequest(25, "Edit"), still}, domain.StateNeedsYou, "Edit", 25, 25},
+		"30 s after the last poll": {[]domain.Event{bash, postToolUse(45, "Bash")}, domain.StateNeedsYou, "Bash", 20, 20},
+
+		// Which of them was answered is not known.
+		"two prompts of its own":    {[]domain.Event{bash, permissionRequest(25, "Edit"), postToolUse(30, "Bash"), still}, domain.StateNeedsYou, "", 0, 25},
+		"a subagent's older prompt": {[]domain.Event{sub(18), bash, postToolUse(30, "Bash"), still}, domain.StateNeedsYou, "", 0, 20},
+		"a subagent's prompt, late": {[]domain.Event{bash, sub(18), postToolUse(30, "Bash"), still}, domain.StateNeedsYou, "", 0, 20},
+		"a subagent's newer prompt": {[]domain.Event{bash, sub(25), postToolUse(30, "Bash"), still}, domain.StateNeedsYou, "", 0, 25},
+		"a subagent's question, by its other hook": {
+			[]domain.Event{bash, inSubagent(permissionRequest(25, "AskUserQuestion"))}, domain.StateNeedsYou, "", 0, 25,
+		},
+		"a question beside the prompt": {[]domain.Event{bash, preToolUse(25, "AskUserQuestion"), postToolUse(30, "Bash"), waiting(50, "input needed")}, domain.StateNeedsYou, "", 0, 25},
+		"a question beside a prompt that is answered first": {
+			[]domain.Event{bash, preToolUse(25, "AskUserQuestion"), waiting(28, "permission prompt"), waiting(50, "input needed")}, domain.StateNeedsYou, "AskUserQuestion", 25, 25,
+		},
+		"a prompt that a poll found answered": {
+			[]domain.Event{sub(18), poll(19, "busy"), bash, postToolUse(30, "Bash"), still}, domain.StateNeedsYou, "Bash", 20, 20,
+		},
+		"two that a poll found answered": {
+			[]domain.Event{sub(16), sub(17), poll(19, "busy"), bash, postToolUse(30, "Bash"), still}, domain.StateNeedsYou, "Bash", 20, 20,
+		},
+		"a subagent's, with a poll from before it": {
+			[]domain.Event{sub(18), poll(17, "busy"), bash, postToolUse(30, "Bash"), still}, domain.StateNeedsYou, "", 0, 20,
+		},
+
+		"the question's own, beside a wait that only a poll told of": {
+			[]domain.Event{waiting(20, "permission prompt"), preToolUse(25, "AskUserQuestion"), postToolUse(30, "AskUserQuestion")}, domain.StateNeedsYou, "", 0, 25,
+		},
+		"the question's own, after two prompts and the end of a turn": {
+			[]domain.Event{bash, permissionRequest(21, "Edit"), hook(22, "Stop"), preToolUse(25, "AskUserQuestion"), postToolUse(30, "AskUserQuestion")}, domain.StateWorking, "", 0, 30,
+		},
+		"the question's own, beside a prompt": {
+			[]domain.Event{bash, preToolUse(25, "AskUserQuestion"), postToolUse(30, "AskUserQuestion")}, domain.StateNeedsYou, "", 0, 25,
+		},
+
+		// The next would look the same.
+		"a wait that no hook told of": {[]domain.Event{waiting(20, "sandbox request"), postToolUse(22, "Bash")}, domain.StateNeedsYou, "", 0, 22},
+		"a wait that no hook told of, after a subagent's prompt": {
+			[]domain.Event{sub(16), poll(19, "busy"), waiting(20, "sandbox request"), postToolUse(22, "Bash")}, domain.StateNeedsYou, "", 0, 22,
+		},
+		"a block without a prompt": {[]domain.Event{bash, liveBackground(22, "blocked", "busy"), postToolUse(24, "Read")}, domain.StateNeedsYou, "", 0, 24},
+
+		"a poll found it answered":        {[]domain.Event{bash, postToolUse(24, "Bash"), poll(25, "busy")}, domain.StateWorking, "", 0, 25},
+		"a poll from before found so":     {[]domain.Event{bash, postToolUse(24, "Bash"), poll(23, "busy")}, domain.StateWorking, "", 0, 23},
+		"the question's own":              {[]domain.Event{preToolUse(20, "AskUserQuestion"), postToolUse(22, "AskUserQuestion")}, domain.StateWorking, "", 0, 22},
+		"over 30 s after the last poll":   {[]domain.Event{bash, postToolUse(46, "Bash")}, domain.StateWorking, "", 0, 46},
+		"a poll that tells nothing since": {[]domain.Event{bash, poll(40, "paused"), postToolUse(46, "Bash")}, domain.StateWorking, "", 0, 46},
+		"the question's own, after another tool": {
+			[]domain.Event{postToolUse(18, "Read"), preToolUse(20, "AskUserQuestion"), postToolUse(22, "AskUserQuestion")}, domain.StateWorking, "", 0, 22,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := applyAll(listed, tc.events...)
+
+			if tc.named == 0 {
+				assertWaitsOnNothing(t, s, tc.state)
+			} else {
+				assertWaitsOn(t, s, tc.tool, at(tc.named))
+			}
+			if got := s.WaitingSince(); !got.Equal(at(tc.since)) {
+				t.Errorf("waiting since %s, want since %s", sinceT0(got), sinceT0(at(tc.since)))
+			}
+		})
+	}
+}
+
+// When the session goes on, its own prompts are over. A subagent's need not be,
+// and the poll that finds it open brings no other wait. Without polls nothing
+// tells of its end.
+func TestSession_ASubagentsPromptKeepsItsDateWhenTheSessionGoesOn(t *testing.T) {
+	listed, sub := domain.Apply(working(), poll(15, "busy")), inSubagent(permissionRequest(20, "Bash"))
+	for name, tc := range map[string]struct {
+		events []domain.Event
+		since  int
+	}{
+		"its turn ends":                                 {[]domain.Event{sub, hook(30, "Stop"), waiting(31, "permission prompt")}, 20},
+		"its own newer prompt is answered":              {[]domain.Event{sub, permissionRequest(25, "Edit"), hook(30, "Stop"), waiting(31, "permission prompt")}, 20},
+		"an older one comes in later":                   {[]domain.Event{sub, inSubagent(permissionRequest(18, "Edit")), hook(30, "Stop"), waiting(31, "permission prompt")}, 20},
+		"a poll had found it answered":                  {[]domain.Event{sub, poll(25, "busy"), hook(30, "Stop"), waiting(31, "permission prompt")}, 31},
+		"30 s after the last poll":                      {[]domain.Event{sub, hook(45, "Stop"), waiting(46, "permission prompt")}, 20},
+		"no poll has come for 30 s":                     {[]domain.Event{sub, hook(46, "Stop"), waiting(47, "permission prompt")}, 47},
+		"it waits for what no hook tells":               {[]domain.Event{sub, hook(30, "Stop"), waiting(31, "sandbox request")}, 31},
+		"it had gone on before a poll found it waiting": {[]domain.Event{permissionRequest(20, "Bash"), permissionRequest(25, "Edit"), waiting(35, "permission prompt"), hook(30, "Stop")}, 25},
+		"its prompt comes in after the poll":            {[]domain.Event{waiting(31, "permission prompt"), sub}, 31},
+		"a notification comes 29 s after it":            {[]domain.Event{sub, hook(30, "Stop"), notification(49, "permission_prompt")}, 20},
+		"a notification comes 30 s after it":            {[]domain.Event{sub, hook(30, "Stop"), notification(50, "permission_prompt")}, 20},
+		"a notification comes 31 s after it":            {[]domain.Event{sub, hook(30, "Stop"), notification(51, "permission_prompt")}, 51},
+		"a form's notification comes":                   {[]domain.Event{sub, hook(30, "Stop"), notification(40, "elicitation_dialog")}, 40},
+		"it ends, and is resumed":                       {[]domain.Event{sub, sessionEnd(30, "other"), sessionStart(40, "resume"), waiting(41, "permission prompt")}, 41},
+		"a subagent had none":                           {[]domain.Event{permissionRequest(20, "Bash"), hook(30, "Stop"), waiting(31, "permission prompt")}, 31},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := applyAll(listed, tc.events...)
+			if s.State != domain.StateNeedsYou || !s.WaitingSince().Equal(at(tc.since)) {
+				t.Errorf("%v since %s, want needs_you since %s", s.State, sinceT0(s.WaitingSince()), sinceT0(at(tc.since)))
+			}
+		})
+	}
+}
+
+// Claude Code calls a question a permission in its other hooks.
+func TestSession_AQuestionKeepsItsReason(t *testing.T) {
+	s := applyAll(working(), preToolUse(20, "AskUserQuestion"))
+	for _, e := range []domain.Event{permissionRequest(21, "AskUserQuestion"), notification(26, "permission_prompt")} {
+		if s = domain.Apply(s, e); s.WaitReason != "input needed" || s.WaitTool != "AskUserQuestion" {
+			t.Errorf("after %#v it waits for %q on %q, want its question", e, s.WaitReason, s.WaitTool)
+		}
 	}
 }
 
@@ -488,4 +620,7 @@ func TestSession_ARestoredSessionTakesNoPromptOlderThanItsLastSighting(t *testin
 	assertWaitsOn(t, applyAll(restored, last), "Edit", at(30))
 	assertWaitsOn(t, applyAll(restored, older, last), "Edit", at(30))
 	assertWaitsOn(t, applyAll(restored, permissionRequest(40, "Edit")), "Edit", at(40))
+	// What it waited on before can be open beside the new prompt.
+	listed := applyAll(restored, waiting(35, "permission prompt"))
+	assertWaitsOnNothing(t, applyAll(listed, permissionRequest(40, "Edit"), postToolUse(45, "Bash")), domain.StateNeedsYou)
 }

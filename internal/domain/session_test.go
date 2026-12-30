@@ -245,6 +245,12 @@ func TestApply(t *testing.T) {
 			want:   wantNeedsYou(20, "permission prompt"),
 		},
 		{
+			name:   "permission_prompt notification of a subagent's prompt needs you",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{inSubagent(hook(20, "PermissionRequest")), notification(26, "permission_prompt")},
+			want:   wantNeedsYou(26, "permission prompt"),
+		},
+		{
 			name:   "elicitation_dialog notification needs input",
 			start:  sessionIn(domain.StateWorking, 10),
 			events: []domain.Event{notification(20, "elicitation_dialog")},
@@ -315,6 +321,20 @@ func TestApply(t *testing.T) {
 			start:  sessionIn(domain.StateIdle, 10),
 			events: []domain.Event{hook(20, "PreCompact"), hook(30, "PostCompact")},
 			want:   wantIn(domain.StateIdle, 30),
+		},
+		{
+			name:  "a compaction after an allowed tool, before a poll, goes back to work",
+			start: sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{
+				poll(15, "busy"), permissionRequest(20, "Bash"), postToolUse(24, "Bash"), hook(25, "PreCompact"), hook(30, "PostCompact"),
+			},
+			want: wantIn(domain.StateWorking, 30),
+		},
+		{
+			name:   "a compaction after a denial goes back to work",
+			start:  sessionIn(domain.StateWorking, 10),
+			events: []domain.Event{permissionRequest(20, "Bash"), hook(25, "PreCompact"), hook(30, "PostCompact")},
+			want:   wantIn(domain.StateWorking, 30),
 		},
 		{
 			name:   "repeated PreCompact keeps the state to restore",
@@ -1415,6 +1435,10 @@ func checkInvariants(t *testing.T, before domain.Session, te timedEvent, after d
 	if (after.State == domain.StateEnded) == after.EndedAt.IsZero() || (after.Lost && after.State != domain.StateEnded) {
 		t.Fatalf("%#v left state %v with EndedAt %s, Lost %t", te.event, after.State, sinceT0(after.EndedAt), after.Lost)
 	}
+	if h, isHook := te.event.(domain.Hook); isHook && before.State != domain.StateNeedsYou && after.State == domain.StateNeedsYou &&
+		(after.WaitReason == "" || h.AgentID != "" || !slices.Contains([]string{"PermissionRequest", "PreToolUse", "Notification"}, h.Name)) {
+		t.Fatalf("%#v moved the session from %v to needs_you, waiting for %q", te.event, before.State, after.WaitReason)
+	}
 	if after.WaitReason != "" && after.State != domain.StateNeedsYou {
 		t.Fatalf("%#v left state %v with wait reason %q", te.event, after.State, after.WaitReason)
 	}
@@ -1432,6 +1456,7 @@ func checkInvariants(t *testing.T, before domain.Session, te timedEvent, after d
 func checkWait(t *testing.T, before domain.Session, te timedEvent, after domain.Session) {
 	t.Helper()
 	h, isHook := te.event.(domain.Hook)
+	checkWaitingSince(t, before, te, after)
 	if isHook && h.AgentID == "" && h.At.After(before.WaitSince) && !after.WaitSince.IsZero() &&
 		(h.StartsProcess() || slices.Contains(fuzzAnswers, h.Name)) {
 		t.Fatalf("%#v, after the prompt at %s, left the session waiting on %q", te.event, sinceT0(before.WaitSince), after.WaitTool)
@@ -1466,6 +1491,26 @@ func checkWait(t *testing.T, before domain.Session, te timedEvent, after domain.
 	if !asks || after.WaitTool != h.ToolName || !after.WaitSince.Equal(h.At) || h.At.Before(before.WaitSince) {
 		t.Fatalf("%#v changed what the session waits on from %q since %s to %q since %s", te.event,
 			before.WaitTool, sinceT0(before.WaitSince), after.WaitTool, sinceT0(after.WaitSince))
+	}
+}
+
+// checkWaitingSince holds a session that needs its user to a wait no older than
+// any prompt it hears of, whoever asks, and has a finished tool leave it as it is
+// when each such wait has a hook of its own.
+func checkWaitingSince(t *testing.T, before domain.Session, te timedEvent, after domain.Session) {
+	t.Helper()
+	if after.State != domain.StateNeedsYou {
+		return
+	}
+	h, isHook := te.event.(domain.Hook)
+	question := h.ToolName == "AskUserQuestion"
+	asks := isHook && (h.Name == "PermissionRequest" && !question || h.Name == "PreToolUse" && question)
+	if asks && after.WaitingSince().Before(h.At) {
+		t.Fatalf("%#v left the session waiting since %s, before this prompt", te.event, sinceT0(after.WaitingSince()))
+	}
+	if after.StateAt.Equal(before.StateAt) && after.WaitingSince().Before(before.WaitingSince()) ||
+		isHook && h.Name == "PostToolUse" && before.WaitReason != "" && !after.WaitingSince().Equal(before.WaitingSince()) {
+		t.Fatalf("%#v moved the wait from since %s to since %s", te.event, sinceT0(before.WaitingSince()), sinceT0(after.WaitingSince()))
 	}
 }
 

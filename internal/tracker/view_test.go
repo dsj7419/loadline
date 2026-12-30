@@ -560,14 +560,14 @@ func TestView_NeedsYouShowsWhatItWaitsOn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	asked := at(4)
+	asked, since := at(4), at(1)
 	want := map[domain.SessionID]struct {
 		state, tool string
 		since       *time.Time
 	}{
 		s1: {"needs_you", tool, &asked},
 		s2: {"working", "", nil},
-		s3: {"needs_you", "", nil},
+		s3: {"needs_you", "", &since},
 
 		"s4": {"needs_you", "", &asked},
 	}

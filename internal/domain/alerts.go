@@ -49,10 +49,11 @@ type Alert struct {
 	Kind    AlertKind
 	Dir     ConfigDir
 	Session SessionID
-	// Since is when the condition began, as far as Evaluate can tell: when the
-	// session entered needs_you, when the account went on credits, and
+	// Since is when the condition began, as far as Evaluate can tell: when what
+	// the session waits on was asked, when the account went on credits, and
 	// otherwise the evaluation time. The tracker keeps the first Since it saw
-	// for an alert of the other kinds that persists.
+	// for an alert of the other kinds that persists, and that of a needs_you
+	// alert until a newer wait has lasted as long.
 	Since   time.Time
 	Message string
 }
@@ -86,7 +87,7 @@ type AlertInput struct {
 // account and session so that the order never depends on how the input was
 // listed. Ended and parked sessions, and those whose process has exited,
 // raise no alerts. It is pure: Since is the evaluation time for every alert
-// but needs_you, which carries the moment the session began waiting, and
+// but needs_you, which carries the moment the newest wait began, and
 // credits_active, which carries the moment the account went on credits.
 func Evaluate(in AlertInput, cfg AlertConfig, now time.Time) []Alert {
 	var alerts []Alert
@@ -209,9 +210,11 @@ func appendSessionAlerts(alerts []Alert, session Session, cfg AlertConfig, now t
 	}
 	label := sessionLabel(session)
 
-	if session.State == StateNeedsYou && now.Sub(session.StateAt) >= cfg.NeedsYouAfter {
+	// A subagent's prompt can be older than the state that a poll gave for it.
+	longEnough := now.Add(-cfg.NeedsYouAfter)
+	if session.State == StateNeedsYou && (!session.StateAt.After(longEnough) || !session.WaitingSince().After(longEnough)) {
 		alerts = append(alerts, Alert{
-			Kind: AlertNeedsYou, Dir: session.Dir, Session: session.ID, Since: session.StateAt,
+			Kind: AlertNeedsYou, Dir: session.Dir, Session: session.ID, Since: session.WaitingSince(),
 			Message: needsYouMessage(label, session.WaitReason),
 		})
 	}

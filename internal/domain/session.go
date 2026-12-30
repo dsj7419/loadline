@@ -6,6 +6,10 @@ import "time"
 // missing from the poll, before it counts as ended.
 const HeartbeatGrace = 30 * time.Second
 
+// pollGrace is how old the newest poll of a session may be for the next one to
+// be counted on. A live session is polled every few seconds.
+const pollGrace = 30 * time.Second
+
 // endReasonLost is the EndReason of a session that vanished.
 const endReasonLost = "lost"
 
@@ -28,11 +32,12 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //     way with every Hook and Status, but with a Poll only when the poll
 //     changes the state: being listed is nothing the session did.
 //   - The newest observation wins. An event older than the session's last
-//     state change, or than its newest observation (a main-session hook, a
-//     poll or an absence, whether or not that changed anything), is stale:
-//     it changes neither the state nor the account nor the process ID. A
-//     status line observes nothing about the state, so its one state change,
-//     from starting to idle, is judged against the last state change alone.
+//     state change, or than its newest observation (a poll, an absence or a
+//     main-session hook, but not a tool that finishes while the session waits;
+//     whether or not that changed anything), is stale: it changes neither the
+//     state nor the account nor the process ID. A status line observes nothing
+//     about the state, so its one state change, from starting to idle, is
+//     judged against the last state change alone.
 //   - On an ended session, an event at or before EndedAt changes nothing but
 //     LastSeenAt and LastActivityAt, and so does any later hook except the
 //     session's own SessionStart, which reopens it.
@@ -57,6 +62,8 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //     does, an event that is otherwise stale included, clears both: naming
 //     nothing is always allowed, naming the wrong tool never is. Neither has
 //     any effect on the rest of the session.
+//   - A session goes on waiting when a tool of its own finishes, until a poll
+//     tells more: see Wait.
 //   - An error lasts until a new turn: Stop, idle_prompt and an idle poll
 //     leave it in place.
 //   - Stop and idle_prompt end a turn, and a background session's work can go
@@ -101,6 +108,9 @@ func applyHook(s Session, h Hook) Session {
 		return reopenOnStart(s, h)
 	}
 	s = countSubagents(s, h)
+	if h.asks() {
+		s.Wait = s.asked(h.At, true)
+	}
 	if s.staleAt(h.At) {
 		return applyOvertaken(s, h)
 	}
@@ -113,6 +123,12 @@ func applyHook(s Session, h Hook) Session {
 		// A subagent's events say nothing about the session's own state. Its
 		// prompts still show as the session needing you: the poll sees the
 		// process waiting.
+		return s
+	}
+	if s.mayWaitBeside(h) {
+		// It tells nothing of the state, so it is no observation of it, and a
+		// poll from just before it still counts.
+		s.Wait = s.afterTool(h)
 		return s
 	}
 	s = s.observed(h.At)
@@ -139,11 +155,20 @@ func applyOvertaken(s Session, h Hook) Session {
 	if h.AgentID != "" {
 		return s
 	}
+	if s.mayWaitBeside(h) {
+		s.Wait = s.afterTool(h)
+		return s
+	}
 	rule, ok := hookRules[h.Name]
 	if !ok {
 		return s
 	}
-	s.Wait = rule(s, h).Wait
+	after := rule(s, h)
+	if after.State != StateNeedsYou {
+		// The newer observation found something open all the same.
+		return s.forgetWait()
+	}
+	s.Wait = after.Wait
 	return s
 }
 
@@ -187,7 +212,12 @@ func enter(state State, reason string) hookRule {
 	return func(s Session, h Hook) Session { return moveTo(s, state, reason, h.At) }
 }
 
-func onPermissionRequest(s Session, h Hook) Session { return askUser(s, reasonPermission, h) }
+func onPermissionRequest(s Session, h Hook) Session {
+	if h.isQuestion() {
+		return askUser(s, reasonInput, h)
+	}
+	return askUser(s, reasonPermission, h)
+}
 
 // askUser has the session wait for reason on what h, a prompt of its own, asks
 // the user about. Unlike StateAt, WaitSince moves with every new prompt.
@@ -200,9 +230,13 @@ func askUser(s Session, reason string, h Hook) Session {
 func onNotification(s Session, h Hook) Session {
 	switch h.NotificationType {
 	case NotificationPermissionPrompt:
-		return moveTo(s, StateNeedsYou, reasonPermission, h.At)
+		if s.State == StateNeedsYou && s.told {
+			// It comes a while after the prompt, for a question as well.
+			return s
+		}
+		return notified(s, reasonPermission, h.At)
 	case NotificationElicitationDialog, NotificationElicitationURLDialog, NotificationAgentNeedsInput:
-		return moveTo(s, StateNeedsYou, reasonInput, h.At)
+		return notified(s, reasonInput, h.At)
 	case NotificationIdlePrompt:
 		return endTurn(s, h.At)
 	default:
@@ -210,11 +244,30 @@ func onNotification(s Session, h Hook) Session {
 	}
 }
 
+// notified has the session wait for reason, as a notification at at says. A
+// prompt has its notification some seconds after it, so one that comes long after
+// the date kept for a subagent's prompt tells of another.
+func notified(s Session, reason string, at time.Time) Session {
+	if s.State != StateNeedsYou && at.Sub(s.askedAt) > pollGrace {
+		s.Wait = s.asked(at, false)
+	}
+	return moveTo(s, StateNeedsYou, reason, at)
+}
+
 func onPreToolUse(s Session, h Hook) Session {
-	if !h.asks() {
+	if !h.isQuestion() {
 		return s
 	}
 	return askUser(s, reasonInput, h)
+}
+
+// mayWaitBeside reports whether s may go on waiting once h, a tool of its own,
+// has finished. Only the next poll can tell, so there has to be one.
+func (s Session) mayWaitBeside(h Hook) bool {
+	if h.Name != "PostToolUse" || s.State != StateNeedsYou || h.At.Sub(s.listedAt) > pollGrace {
+		return false
+	}
+	return s.beside || !s.onQuestion() || !h.isQuestion()
 }
 
 func onPostToolUse(s Session, h Hook) Session {
@@ -250,6 +303,10 @@ func onPostCompact(s Session, h Hook) Session {
 		// A newer signal has already moved the session on.
 		return s
 	}
+	if s.prev == StateNeedsYou {
+		// It compacts between two steps, when no prompt of its own is open.
+		return moveTo(s, StateWorking, "", h.At)
+	}
 	return moveTo(s, s.prev, "", h.At)
 }
 
@@ -282,6 +339,14 @@ func applyPoll(s Session, p Poll) Session {
 	s.Dir = p.Dir
 	s = fillFromPoll(s, p)
 	if ok {
+		s.listedAt = p.At
+		switch {
+		case state != StateNeedsYou:
+			s.Wait = s.over(p.At)
+		case s.State == StateNeedsYou && p.PID > 0 && p.Status != "waiting" && s.WaitReason != reason:
+			// Blocked with no prompt open: the one there was has been answered.
+			s.Wait = s.asked(p.At, false)
+		}
 		if state != s.State {
 			s.LastActivityAt = latest(s.LastActivityAt, p.At)
 		}
@@ -477,14 +542,20 @@ func applyStatus(s Session, st Status) Session {
 // and the previous state change only when the state does, so a repeated
 // signal never resets the time in state. What the session waits on is
 // forgotten on that change as well, and on a repeated signal only when that
-// gives a reason the prompt known cannot have. Leaving StateEnded reopens the
-// session; entering it records the end and clears the subagent count, since
-// no subagent outlives its session. Entering it is also the one change of
-// state that leaves the session without a process: any other is taken to come
-// from a live one, and a poll that knows better says so after.
+// gives a reason the prompt known cannot have. StateNeedsYou, or another reason
+// in it, is a new wait, unless a hook tells of those: then that hook dates it.
+// Leaving StateEnded reopens the session; entering it records the end and clears
+// what is known of subagents, since none outlives its session. Entering it is
+// also the one change of state that leaves the session without a process: any
+// other is taken to come from a live one, and a poll that knows better says so
+// after.
 func moveTo(s Session, state State, reason string, at time.Time) Session {
+	before := s.WaitReason
 	s.WaitReason = reason
 	if state == s.State {
+		if reason != "" && reason != before && !hookTells(reason) {
+			s.Wait = s.asked(at, false)
+		}
 		if !s.canBeFor(reason) {
 			return s.forgetWait()
 		}
@@ -495,6 +566,15 @@ func moveTo(s Session, state State, reason string, at time.Time) Session {
 	}
 	if state == StateEnded {
 		s.EndedAt, s.Subagents, s.running, s.stopped = at, 0, seenSubagents{}, seenSubagents{}
+	}
+	switch {
+	case state == StateEnded, state != StateNeedsYou && at.Sub(s.listedAt) > pollGrace:
+		s.Wait = s.over(at)
+	case state != StateNeedsYou:
+		// Its own prompts are over, and only a poll tells of a subagent's.
+		s.askedAt = s.subagentAskedAt
+	case !hookTells(reason):
+		s.Wait = s.asked(at, false)
 	}
 	s.prev, s.State, s.StateAt = s.State, state, at
 	return s.forgetWait().settleExited(state == StateEnded)
@@ -540,6 +620,16 @@ func (s Session) WithoutWait() Session {
 	return s
 }
 
+// WaitingSince is when what a session in StateNeedsYou now waits on began, as
+// far as is known. StateAt is when the session began to need its user, for
+// that or for something before it, or when a poll came upon a subagent's prompt.
+func (s Session) WaitingSince() time.Time {
+	if s.askedAt.IsZero() {
+		return s.StateAt
+	}
+	return s.askedAt
+}
+
 // settleExited returns s with its process known to have gone, or to live.
 func (s Session) settleExited(exited bool) Session {
 	s.Exited, s.exitPresumed, s.listedWithoutProcess = exited, false, false
@@ -568,7 +658,7 @@ func (s Session) ExitPresumed() bool { return s.exitPresumed }
 func (s Session) Shifted(d time.Duration) Session {
 	times := []*time.Time{
 		&s.StateAt, &s.observedAt, &s.StartedAt, &s.LastSeenAt, &s.LastActivityAt, &s.LastStatusAt, &s.EndedAt,
-		&s.WaitSince, &s.unclearUntil,
+		&s.WaitSince, &s.unclearUntil, &s.askedAt, &s.subagentAskedAt, &s.listedAt,
 	}
 	for i := range maxTrackedSubagents {
 		times = append(times, &s.running.seen[i].At, &s.stopped.seen[i].At)
