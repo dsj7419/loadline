@@ -28,11 +28,11 @@ All notable changes to Loadline are recorded here. The format follows
   asks to use, a question, or the reason when Claude Code names no tool. For a permission request it
   adds a short form of what the request is for, such as `Edit …/src/main.go`: a file's name and the
   folder it is in, a command's program name, or a web address's host. The time counts from the
-  latest prompt, so an answer that leaves the session waiting starts the clock again and the row
-  flashes briefly. If Loadline's server has restarted since that prompt, the time counts from when
-  the session entered the state. The detail panel has a new **Waiting on** field, and the session's
-  alert says it too. The short form is worked out in the hook process; the rest of the tool's input
-  never leaves it, and Loadline keeps the short form in memory only, never on disk. (#74)
+  latest prompt, so a new one starts the clock again and the row flashes briefly. If Loadline's
+  server has restarted since that prompt, the time counts from when the session entered the state.
+  The detail panel has a new **Waiting on** field, and the session's alert says it too. The short
+  form is worked out in the hook process; the rest of the tool's input never leaves it, and Loadline
+  keeps the short form in memory only, never on disk. (#74)
 - Each account card shows what the account is for, in your own words. A session that runs on a
   different account than the one its project is assigned to carries a quiet note saying so, and the
   detail panel names the assigned account and the pattern that set it. A subscription card also
@@ -142,6 +142,20 @@ All notable changes to Loadline are recorded here. The format follows
   It used to be shown as parked, or as idle in a process that did nothing, and not at all when it had
   begun more than a day before. One that is between two steps of its work, such as the rounds of a
   `/loop`, is shown as working. It was shown as idle, your turn, or could stay at **Starting**.
+- One permission prompt raises one alert and keeps its waiting time, however many other tools finish
+  while it is open. Each of them used to start the time again, and the prompt could alert once more.
+  A session now leaves **Needs you** with the next poll after a tool has finished, about a second
+  later. (#184)
+- A wait that Claude Code sends no hook for, such as a command's request for the network, raises its
+  alert on time as well. It got none while other tools finished beside it less than 20 seconds apart.
+  (#184)
+- The next prompt raises an alert of its own once it has waited as long as the first had to. When you
+  denied one and the next came within seconds, or a subagent asked while another prompt was open,
+  there could be none. (#184)
+- A subagent's prompt that is still open when the session itself goes on, ends its turn or compacts
+  its context keeps its waiting time and does not alert again. (#184)
+- A session that compacted its context right after you denied a prompt no longer shows as **Needs
+  you**, without a reason, until the next poll. (#184)
 - A subagent that Claude resumes counts as running again when Loadline had missed its first start or
   got it late. Such a one was taken to have stopped for good. A stop that arrives after the subagent
   was resumed no longer takes the resumed one off the count.

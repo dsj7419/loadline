@@ -128,20 +128,22 @@ type SessionView struct {
 	Kind       domain.Kind      `json:"kind"`
 	State      domain.State     `json:"state"`
 	WaitReason string           `json:"waitReason"`
-	// WaitTool is the tool that a session in needs_you asks its user about, and
-	// WaitSince when it asked. They are empty and null in any other state, and
-	// in needs_you whenever it isn't certain which prompt the user is asked.
-	// WaitTool can be empty while WaitSince is set: the prompt named no tool,
-	// or one too long to send.
+	// WaitTool is the tool that a session in needs_you asks its user about. It
+	// is empty in any other state, and in needs_you when the prompt named no
+	// tool, or one too long to send, or when it isn't certain which prompt the
+	// user is asked.
 	WaitTool string `json:"waitTool"`
 	// WaitTarget is the short target of that prompt — what it is for — or empty
 	// when it has none. It is set and cleared with WaitTool, and like it the
 	// history never keeps it. It is text, not markup, cut with an ellipsis for
 	// width and given whole in a title.
-	WaitTarget string    `json:"waitTarget"`
-	WaitSince  Timestamp `json:"waitSince"`
-	Name       string    `json:"name"`
-	Project    string    `json:"project"`
+	WaitTarget string `json:"waitTarget"`
+	// WaitSince is when the newest wait of a session in needs_you began. Its
+	// alert has that time as well, once the wait has lasted long enough to alert.
+	// It is null in any other state.
+	WaitSince Timestamp `json:"waitSince"`
+	Name      string    `json:"name"`
+	Project   string    `json:"project"`
 	// AssignedAccount is the label of the account that the config assigns
 	// Project to, and AssignedBy the pattern that does so, as the user wrote
 	// it. Both are empty when Project belongs to none.
@@ -335,7 +337,7 @@ func (t *Tracker) buildView(now time.Time) View {
 		Sessions:    sessions,
 		Models:      usage.today.totals(),
 		ModelsWeek:  usage.week.totals(),
-		Alerts:      alertViews(t.alerts.date(domain.Evaluate(alerting, t.cfg.Alerts, now))),
+		Alerts:      alertViews(t.alerts.date(domain.Evaluate(alerting, t.cfg.Alerts, now), now.Add(-t.cfg.Alerts.NeedsYouAfter))),
 		AlertsAt:    AlertsAtView{WeeklyPct: t.cfg.Alerts.WeeklyPct, ContextPct: t.cfg.Alerts.ContextPct},
 	}
 }
@@ -444,6 +446,10 @@ func sessionView(e *sessionEntry, account string, share float64, models []ModelT
 	if s.Exited {
 		pid = 0
 	}
+	var waitSince time.Time
+	if s.State == domain.StateNeedsYou {
+		waitSince = s.WaitingSince()
+	}
 	timeline := make([]TransitionView, len(e.timeline))
 	for i, tr := range e.timeline {
 		timeline[i] = TransitionView{At: viewTime(tr.At), State: tr.State, Reason: tr.Reason}
@@ -457,7 +463,7 @@ func sessionView(e *sessionEntry, account string, share float64, models []ModelT
 		WaitReason:           s.WaitReason,
 		WaitTool:             s.WaitTool,
 		WaitTarget:           s.WaitTarget,
-		WaitSince:            Timestamp(s.WaitSince),
+		WaitSince:            Timestamp(waitSince),
 		Name:                 s.Name,
 		Project:              s.ProjectDir,
 		PID:                  pid,

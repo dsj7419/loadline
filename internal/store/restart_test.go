@@ -420,7 +420,7 @@ func TestRestart_ForgetsWhatASessionWaitsOnUntilItAsksAgain(t *testing.T) {
 		since time.Time
 	}{
 		{"when it asks", 0, ask(0, "Bash"), "Bash", at(0)},
-		{"after a restart, listed as waiting", 60, poll, "", time.Time{}},
+		{"after a restart, listed as waiting", 60, poll, "", at(0)},
 		{"after another, when it asks again", 120, ask(120, "Edit"), "Edit", at(120)},
 	} {
 		v := run(t, s, step.sec, step.play)
@@ -457,7 +457,7 @@ func TestRestart_AnOlderPromptThatComesInAgainNamesNothing(t *testing.T) {
 
 	v := run(t, s, 9, func(tr *tracker.Tracker) { tr.Apply(ask(0, "Bash")) })
 
-	if len(v.Sessions) != 1 || v.Sessions[0].State != domain.StateNeedsYou || v.Sessions[0].WaitTool != "" || !time.Time(v.Sessions[0].WaitSince).IsZero() {
+	if len(v.Sessions) != 1 || v.Sessions[0].State != domain.StateNeedsYou || v.Sessions[0].WaitTool != "" {
 		t.Errorf("sessions %+v, want s1 in needs_you, waiting on nothing known", v.Sessions)
 	}
 }
@@ -620,6 +620,37 @@ func TestRestart_KeepsALivingSessionThatFailedOverADayAgo(t *testing.T) {
 				got.State, got.StateAt, got.ContextPct, got.CostUSD)
 		}
 	})
+}
+
+// The history keeps a time to the millisecond, and a hook is stamped more finely.
+func TestRestart_APromptThatStillWaitsAlertsAsItDid(t *testing.T) {
+	s, _ := openStore(t)
+	asked := at(10).Add(123_456_789 * time.Nanosecond)
+	hook := func(at time.Time, name, tool string) domain.Hook {
+		return domain.Hook{At: at, Dir: dirA, Session: s1, PID: 4242, Name: name, ToolName: tool}
+	}
+	listed := func(tr *tracker.Tracker, sec int, status, waitingFor string) {
+		tr.ApplyPoll(dirA, at(sec), []domain.Poll{{At: at(sec), Dir: dirA, Session: s1, PID: 4242, Status: status, WaitingFor: waitingFor}})
+	}
+	assertOneAlert := func(when string, v tracker.View) {
+		t.Helper()
+		if len(v.Alerts) != 1 || !v.Alerts[0].Since.Truncate(time.Millisecond).Equal(asked.Truncate(time.Millisecond)) {
+			t.Errorf("%s: alerts %+v, want one since %s", when, v.Alerts, asked)
+		}
+	}
+
+	assertOneAlert("before the restart", run(t, s, 40, func(tr *tracker.Tracker) {
+		listed(tr, 5, "busy", "")
+		tr.Apply(hook(asked, "PermissionRequest", "Bash"))
+		listed(tr, 15, "waiting", "permission prompt")
+		tr.Apply(hook(at(20), "PostToolUse", "Read"))
+	}))
+	assertOneAlert("after it", run(t, s, 60, func(*tracker.Tracker) {}))
+	assertOneAlert("once a tool has finished beside it", run(t, s, 90, func(tr *tracker.Tracker) {
+		listed(tr, 65, "waiting", "permission prompt")
+		tr.Apply(hook(at(70), "PostToolUse", "Bash"))
+		listed(tr, 71, "waiting", "permission prompt")
+	}))
 }
 
 // A blocked session without a process keeps no server up. Each server that
