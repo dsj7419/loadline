@@ -51,7 +51,7 @@ type OpenOptions struct {
 // runOpenCommand runs the open command for this process. It takes no
 // arguments.
 func runOpenCommand(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
-	if code, ok := console.ParseFlags(console.NewFlagSet("open", stdio), args); !ok {
+	if code, ok := console.ParseFlags(console.NewFlagSet("open", stdio), args, stdio); !ok {
 		return code
 	}
 	paths, err := platform.Paths()

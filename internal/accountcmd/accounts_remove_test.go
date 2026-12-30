@@ -183,7 +183,7 @@ func TestAccountsRemove_HasNoDeleteFolderFlag(t *testing.T) {
 	f := usedAccount(t)
 	before := f.tree()
 	got := f.run("y\n", "remove", "b", "--delete-folder")
-	if got.code != 2 || got.stdout != "" || !strings.Contains(got.stderr, "flag provided but not defined: -delete-folder") {
+	if got.code != 2 || got.stdout != "" || !strings.Contains(got.stderr, "flag provided but not defined: --delete-folder") {
 		t.Errorf("remove = %d, stdout %q, stderr %q; want 2", got.code, got.stdout, got.stderr)
 	}
 	f.wantTree(before)

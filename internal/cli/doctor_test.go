@@ -547,7 +547,7 @@ func TestDoctor_RejectsArguments(t *testing.T) {
 		stderr string
 	}{
 		{args: []string{"doctor", "extra"}, stderr: `loadline doctor: unexpected argument "extra"`},
-		{args: []string{"doctor", "--yes"}, stderr: "flag provided but not defined: -yes"},
+		{args: []string{"doctor", "--yes"}, stderr: "flag provided but not defined: --yes"},
 	}
 	for _, tt := range tests {
 		got := run(t, tt.args...)

@@ -19,7 +19,7 @@ import (
 // can find, and that people see.
 func runAccountsRemove(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	flags := newChangeFlags("remove", stdio)
-	name, code, ok := flags.parse(args)
+	name, code, ok := flags.parse(args, stdio)
 	if !ok {
 		return code
 	}

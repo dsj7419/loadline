@@ -27,7 +27,7 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 	flags := console.NewFlagSet("doctor", stdio)
 	var dirs configDirs
 	addConfigDirFlag(flags, &dirs, "check")
-	if code, ok := console.ParseFlags(flags, args); !ok {
+	if code, ok := console.ParseFlags(flags, args, stdio); !ok {
 		return code
 	}
 

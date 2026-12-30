@@ -88,8 +88,9 @@ With Go 1.26 or later you can also build it yourself:
 Commands exit 0 on success, 1 on failure and 2 for a usage error, with two exceptions that keep a
 session's display intact. `hook` always exits 0. `tap` has no usage error: given options it cannot
 read, it passes its input through unchanged, says on stderr what was wrong and exits 0, so the status
-line never goes blank, and with `--run` or `--run-b64` it exits with your command's code. A command
-that takes flags lists them with `-h`.
+line never goes blank, and with `--run` or `--run-b64` it exits with your command's code. With `-h`,
+every command says how it is used and exits 0, but for `loadline start`, which passes all its
+arguments on to `claude`.
 
 ### Configuration
 

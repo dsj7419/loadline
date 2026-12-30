@@ -2,7 +2,6 @@ package accountcmd
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 
@@ -15,11 +14,9 @@ var errOneShell = errors.New("name one shell")
 // RunShellInit prints the function for the shell that args name. The user has
 // the profile run that, which Loadline never touches.
 func RunShellInit(args []string, stdio console.IO) int {
-	flags := console.NewFlagSet("shell-init bash|zsh", stdio)
-	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
-		return console.ExitOK
-	} else if err != nil {
-		return console.ExitUsage
+	flags := console.NewFlagSet("shell-init", stdio, "bash|zsh")
+	if code, ok := console.Parse(flags, args, stdio); !ok {
+		return code
 	}
 	shell, err := namedShell(flags.Args())
 	if err != nil {
