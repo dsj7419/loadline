@@ -205,7 +205,8 @@ func readConfig(path string) (data []byte, found bool, err error) {
 // that is. Going on without config.json could start Claude Code in the wrong
 // account, and without the settings that accounts share it would have none of
 // their deny rules. The errors do not match fs.ErrNotExist, as they stand for
-// no missing file.
+// no missing file. The server's checkDir goes up too, but follows the link: an
+// account's folder that was deleted behind one is gone.
 func CheckAbsent(path string) error {
 	for {
 		if _, err := os.Lstat(path); err == nil {

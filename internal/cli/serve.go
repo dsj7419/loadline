@@ -571,8 +571,8 @@ func seedDemo(t *tracker.Tracker, now time.Time) {
 	}
 }
 
-// noteDir notes the config dir an event named: a dir dropped for being
-// missing is polled again, and a new one is probed.
+// noteDir notes the config dir an event named: a dropped one is polled again,
+// and a new one is probed.
 func (s *instance) noteDir(dir domain.ConfigDir) {
 	s.dropped.named(dir)
 	s.prober.Observe(dir)
@@ -581,15 +581,23 @@ func (s *instance) noteDir(dir domain.ConfigDir) {
 func (s *instance) listSessions(client claudecli.Client) func(context.Context, domain.ConfigDir, time.Time) ([]domain.Poll, error) {
 	return func(ctx context.Context, dir domain.ConfigDir, at time.Time) ([]domain.Poll, error) {
 		if err := checkDir(dir); err != nil {
-			s.failures.note("config dir not found; claude is not run for it", string(dir), err)
-			// claude would list no session there, once it had created the
-			// dir. With none of its sessions open, the dir is neither polled
-			// nor probed again until an event names it.
+			gone, message := errors.Is(err, errNoDir), "config dir cannot be looked at; claude is not run for it"
+			if gone {
+				message = "config dir not found; claude is not run for it"
+			}
+			s.failures.note(message, string(dir), err)
+			// With none of its sessions open, the dir is neither polled nor
+			// probed again until an event names it.
 			if !s.tracker.HasOpenIn(dir) {
 				s.dropped.drop(dir)
 				s.prober.Forget(dir)
 			}
-			return nil, nil
+			if gone {
+				// claude would list no session there, once it had created the
+				// dir.
+				return nil, nil
+			}
+			return nil, err
 		}
 		polls, err := client.Agents(ctx, dir, at)
 		if err != nil && ctx.Err() == nil {
@@ -794,7 +802,7 @@ func waitIdle(ctx context.Context, live func() bool, idleAfter time.Duration, cl
 
 // pollSink is the tracker as the poller sees it: the dirs of the accounts
 // it knows, and the dirs known from the start, before any event named them,
-// less those dropped for being missing.
+// less the dropped ones.
 type pollSink struct {
 	*tracker.Tracker
 	start   []domain.ConfigDir

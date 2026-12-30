@@ -35,14 +35,33 @@ func Junction(tb testing.TB, link, target string) {
 func junction(tb testing.TB, link, target string, set func(path string, buf []byte) error) {
 	tb.Helper()
 	data, err := mountPointData(target)
-	if err == nil {
-		err = os.Mkdir(link, 0o700)
-	}
 	if err != nil {
 		tb.Fatalf("make %s a junction to %s: %v", link, target, err)
 	}
+	makeJunction(tb, link, target, data, set)
+}
+
+// JunctionHolding makes link a junction that holds name for the system to
+// follow, such as \??\D:\work, as it is: nothing need be there. It shows no name.
+// Otherwise it is as Junction.
+func JunctionHolding(tb testing.TB, link, name string) {
+	tb.Helper()
+	data, err := mountPointNames(name, "")
+	if err != nil {
+		tb.Fatalf("make %s a junction to %s: %v", link, name, err)
+	}
+	makeJunction(tb, link, name, data, setReparsePoint)
+}
+
+// makeJunction makes link a junction to target with set, where data is what the
+// junction holds after its tag.
+func makeJunction(tb testing.TB, link, target, data string, set func(path string, buf []byte) error) {
+	tb.Helper()
+	if err := os.Mkdir(link, 0o700); err != nil {
+		tb.Fatalf("make %s a junction to %s: %v", link, target, err)
+	}
 	tb.Cleanup(func() { _ = os.Remove(link) })
-	err = set(link, reparseBuffer(windows.IO_REPARSE_TAG_MOUNT_POINT, data))
+	err := set(link, reparseBuffer(windows.IO_REPARSE_TAG_MOUNT_POINT, data))
 	if errors.Is(err, windows.ERROR_INVALID_FUNCTION) {
 		skiptest.OutsideCI(tb, "the volume that holds %s can hold no junction: %v", link, err)
 	}
@@ -51,9 +70,7 @@ func junction(tb testing.TB, link, target string, set func(path string, buf []by
 	}
 }
 
-// mountPointData is what a junction to the folder target holds after its tag
-// (REPARSE_DATA_BUFFER in ntifs.h): where each of two names starts and how long
-// it is, and the names, the one the system follows and the one it shows.
+// mountPointData is what a junction to the folder target holds after its tag.
 func mountPointData(target string) (string, error) {
 	// The system follows the name letter for letter, so it has to be the whole
 	// path, with the separators Windows uses and without the prefix that only a
@@ -78,11 +95,18 @@ func mountPointData(target string) (string, error) {
 	if !info.IsDir() {
 		return "", fmt.Errorf("%s is not a folder", abs)
 	}
-	followed, err := windows.UTF16FromString(`\??\` + held)
+	return mountPointNames(`\??\`+held, held)
+}
+
+// mountPointNames is what a junction holds after its tag (REPARSE_DATA_BUFFER in
+// ntifs.h): where each of two names starts and how long it is, and the names,
+// the one the system follows and the one it shows.
+func mountPointNames(follow, show string) (string, error) {
+	followed, err := windows.UTF16FromString(follow)
 	if err != nil {
 		return "", err
 	}
-	shown, err := windows.UTF16FromString(held)
+	shown, err := windows.UTF16FromString(show)
 	if err != nil {
 		return "", err
 	}
