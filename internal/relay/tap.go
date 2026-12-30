@@ -115,7 +115,9 @@ func runTap(ctx context.Context, mode TapMode, stdio console.IO, platform config
 		paths = config.Paths{}
 	}
 	env := processEnv()
-	return RunTap(ctx, stdio.In, stdio.Out, env, paths, platform.LoadOrDefaults(paths.ConfigFile, env.Home), mode)
+	// A fault in the config is the doctor's to report: the status line goes on.
+	cfg, _, _ := platform.LoadOrDefaults(paths.ConfigFile, env.Home)
+	return RunTap(ctx, stdio.In, stdio.Out, env, paths, cfg, mode)
 }
 
 // parseTapArgs reads the tap command's arguments: none, --print, --run

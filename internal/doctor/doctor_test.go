@@ -1383,12 +1383,12 @@ func TestDoctor_NamesAnotherProgramOnTheConfiguredPort(t *testing.T) {
 	}
 }
 
-// Without a config that loads, Port is the default, and the config may name
-// another. The doctor calls it neither the configured port nor one that no
-// server can start on.
+// When no port could be read from the config, Port is the default, and the
+// config may name another. The doctor calls it neither the configured port nor
+// one that no server can start on.
 func TestDoctor_CallsAGuessedPortTheDefault(t *testing.T) {
 	w := newWorld(t)
-	w.deps.PortGuessed = true
+	w.deps.ConfigBroken, w.deps.PortGuessed = true, true
 	other := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(other.Close)
 	w.deps.Client.BaseURL = other.URL
@@ -1401,6 +1401,91 @@ func TestDoctor_CallsAGuessedPortTheDefault(t *testing.T) {
 		Detail: fmt.Sprintf("no Loadline server answers at %s; another program has the default port %d, and the config, which cannot be read, may name another: "+
 			"fix the config first, then run loadline doctor again", other.URL, w.port),
 	}})
+}
+
+// Neither the server nor install runs with a config that does not load, so the
+// doctor sends nobody to one. A server started with serve --port is still
+// loadline stop --port's to end.
+func TestDoctor_PromisesNoServerWhileTheConfigDoesNotLoad(t *testing.T) {
+	const untilThen = "no server starts until the config is put right"
+	moved := &serverlock.Holder{Port: 4242, PID: os.Getpid()}
+	chosen := &serverlock.Holder{Port: 4242, PID: os.Getpid(), PortGiven: true}
+	for name, tt := range map[string]struct {
+		otherProgram bool
+		holder       *serverlock.Holder
+		want         func(w *world) string
+	}{
+		"nothing on the port":                {want: fixed(untilThen)},
+		"a server from before a port change": {holder: moved, want: fixed(untilThen)},
+		"a serve --port server":              {holder: chosen, want: func(w *world) string { return untilThen + "; " + servePortHolds(w) }},
+		"another program":                    {otherProgram: true, want: programThen(untilThen)},
+		"another program and a moved server": {otherProgram: true, holder: moved, want: programThen(untilThen)},
+		"another program and serve --port": {otherProgram: true, holder: chosen, want: func(w *world) string {
+			return programThen(untilThen)(w) + "; " + servePortHolds(w)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.listener.Close()
+			w.deps.ConfigBroken, w.holder = true, tt.holder
+			if tt.otherProgram {
+				other := httptest.NewServer(http.NotFoundHandler())
+				t.Cleanup(other.Close)
+				w.deps.Client.BaseURL = other.URL
+			}
+
+			got := w.run()
+
+			assertChecks(t, named(got, "server"), []doctor.Check{{
+				Name:   "server",
+				Status: doctor.Fail,
+				Detail: "no Loadline server answers at " + w.deps.Client.BaseURL + "; " + tt.want(w),
+			}})
+		})
+	}
+}
+
+// programThen says that another program has the configured port, and then rest.
+func programThen(rest string) func(w *world) string {
+	return func(w *world) string {
+		return fmt.Sprintf("another program has the configured port %d, and %s", w.port, rest)
+	}
+}
+
+// Install refuses a config that does not load, whatever server runs and
+// whatever is wrong with the data directory.
+func TestDoctor_PutsTheConfigBeforeARunningServer(t *testing.T) {
+	const configFirst = "fix the config first, then run loadline doctor again"
+	for name, tt := range map[string]struct {
+		edit func(w *world)
+		demo bool
+		want string
+	}{
+		"another version": {want: "running at %s, on 0.1.1, not this loadline's 0.2.0: " + configFirst},
+		"a demo":          {demo: true, want: "a demo answers at %s, so no server can start there: " + configFirst},
+		"another token": {
+			edit: func(w *world) { w.write(w.tokenFile, strings.Repeat("cd", 32)) },
+			want: "running at %s, on 0.1.1, not this loadline's 0.2.0: " + configFirst,
+		},
+		"a data directory that lets others in": {
+			edit: func(w *world) { w.problem = w.dataDir + " is not private; run loadline install" },
+			want: "running at %s, on 0.1.1, not this loadline's 0.2.0: " + configFirst,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, serving("0.1.1"), func(d *server.Deps) { d.Demo = tt.demo })
+			w.deps.Version, w.deps.ConfigBroken = "0.2.0", true
+			if tt.edit != nil {
+				tt.edit(w)
+			}
+
+			got := w.run()
+
+			assertChecks(t, named(got, "server"), []doctor.Check{{
+				Name: "server", Status: doctor.Warn, Detail: fmt.Sprintf(tt.want, wire.BaseURL(w.port)),
+			}})
+		})
+	}
 }
 
 // The configured port's server answers, so the doctor has nothing to say of

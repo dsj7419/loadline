@@ -27,45 +27,68 @@ func writeConfig(t *testing.T, contents string) string {
 	return path
 }
 
+// UntilPutRight is what the config check says of the commands that take no
+// config that does not load.
+const UntilPutRight = "; until the config is put right, no server starts, loadline install and loadline token rotate fail, " +
+	"and loadline stop needs --port; "
+
 func TestDoctorConfig_FallsBackOnABadFile(t *testing.T) {
-	path := writeConfig(t, `{"theme": "dark"}`)
-	_, loadErr := config.Load(path, "")
-	if loadErr == nil {
-		t.Fatal("the config loads; want it refused")
+	tests := []struct {
+		name     string
+		contents string
+		port     int
+		guessed  bool
+		says     string
+	}{
+		{
+			name: "without a port", contents: `{"theme": "dark"}`,
+			port: SealedPlatform.Port, guessed: true, says: UntilPutRight + "the checks below use the defaults",
+		},
+		{
+			name: "with a port", contents: `{"theme": "dark", "port": 9123}`,
+			port: 9123, says: UntilPutRight + "the checks below use its port, 9123, and the defaults for the rest",
+		},
 	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := writeConfig(t, tt.contents)
+			_, loadErr := config.Load(path, "")
+			if loadErr == nil {
+				t.Fatal("the config loads; want it refused")
+			}
 
-	cfg, checks := doctorConfig(SealedPlatform, path, "")
+			cfg, guessed, checks := doctorConfig(SealedPlatform, config.Paths{ConfigFile: path}, "")
 
-	if want := SealedPlatform.Defaults(); !reflect.DeepEqual(cfg, want) {
-		t.Errorf("config = %+v, want the fallback %+v", cfg, want)
-	}
-	want := []doctor.Check{{
-		Name:   "config",
-		Status: doctor.Fail,
-		Detail: loadErr.Error() + "; the checks below use the defaults",
-	}}
-	if !slices.Equal(checks, want) {
-		t.Errorf("checks = %+v, want %+v", checks, want)
+			fallback := config.Defaults()
+			fallback.Port = tt.port
+			if !reflect.DeepEqual(cfg, fallback) || guessed != tt.guessed {
+				t.Errorf("config = %+v, port guessed %t; want the fallback %+v, %t", cfg, guessed, fallback, tt.guessed)
+			}
+			want := []doctor.Check{{Name: "config", Status: doctor.Fail, Detail: loadErr.Error() + tt.says}}
+			if !slices.Equal(checks, want) {
+				t.Errorf("checks = %+v, want %+v", checks, want)
+			}
+		})
 	}
 }
 
 func TestDoctorConfig_UsesAGoodFileOrTheDefaultsWithoutOne(t *testing.T) {
-	loaded := config.Defaults()
-	loaded.Port = 9123
 	tests := []struct {
 		name string
 		path string
-		want config.Config
+		port int
 	}{
-		{name: "a good file", path: writeConfig(t, `{"port": 9123}`), want: loaded},
-		{name: "no file", path: filepath.Join(t.TempDir(), "config.json"), want: SealedPlatform.Defaults()},
+		{name: "a good file", path: writeConfig(t, `{"port": 9123}`), port: 9123},
+		{name: "no file", path: filepath.Join(t.TempDir(), "config.json"), port: SealedPlatform.Port},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg, checks := doctorConfig(SealedPlatform, tt.path, "")
+			cfg, guessed, checks := doctorConfig(SealedPlatform, config.Paths{ConfigFile: tt.path}, "")
 
-			if !reflect.DeepEqual(cfg, tt.want) || len(checks) != 0 {
-				t.Errorf("doctorConfig = %+v, %+v; want %+v and no check", cfg, checks, tt.want)
+			want := config.Defaults()
+			want.Port = tt.port
+			if !reflect.DeepEqual(cfg, want) || guessed || len(checks) != 0 {
+				t.Errorf("doctorConfig = %+v, port guessed %t, %+v; want %+v, no guess and no check", cfg, guessed, checks, want)
 			}
 		})
 	}
@@ -81,7 +104,7 @@ func TestDoctorConfig_StaysOffTheDefaultPort(t *testing.T) {
 		"a refused file":             writeConfig(t, `{"accounts":[{"configDir":"~/.claude","label":"a\u200bb"}]}`),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got, _ := doctorConfig(SealedPlatform, file, t.TempDir()); got.Port != SealedPlatform.Port {
+			if got, _, _ := doctorConfig(SealedPlatform, config.Paths{ConfigFile: file}, t.TempDir()); got.Port != SealedPlatform.Port {
 				t.Errorf("the doctor uses port %d, want the sealed %d", got.Port, SealedPlatform.Port)
 			}
 		})
@@ -118,13 +141,13 @@ func TestDoctor_ABadConfigFailsAndTheOtherChecksUseTheFallback(t *testing.T) {
 
 	url := wire.BaseURL(platform.Port)
 	want := "" +
-		"✖ config: " + loadErr.Error() + "; the checks below use the defaults\n" +
+		"✖ config: " + loadErr.Error() + UntilPutRight + "the checks below use the defaults\n" +
 		"✖ claude: not found; install Claude Code, or set claudePath in the Loadline config\n" +
 		"✔ data directory: " + home + "\n" +
 		"✖ token: " + filepath.Join(home, "token") + " does not exist; run loadline install\n" +
 		"✖ settings " + filepath.Join(dir, "settings.json") + ": not wired: the file does not exist; run loadline install\n" +
 		"✖ binary: " + filepath.FromSlash(selfinstall.Path(home)) + " does not exist; run loadline install\n" +
-		"✖ server: no Loadline server answers at " + url + "; the next Claude Code session starts it, or run loadline serve\n" +
+		"✖ server: no Loadline server answers at " + url + "; no server starts until the config is put right\n" +
 		"✖ feeds: cannot be checked while the server is down\n"
 	if code != console.ExitFailure || stdout.String() != want || stderr.Len() != 0 {
 		t.Errorf("doctor = %d, stderr %q, stdout:\n%s\nwant %d and:\n%s", code, stderr.String(), stdout.String(), console.ExitFailure, want)

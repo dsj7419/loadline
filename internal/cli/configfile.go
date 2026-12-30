@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/datadir"
 )
 
 // loadServerConfig reads the config file the server and the commands share.
@@ -17,4 +18,10 @@ func loadServerConfig(platform config.Platform, paths config.Paths) (config.Conf
 func configHome() string {
 	home, _ := os.UserHomeDir()
 	return home
+}
+
+// securingLetsLoad reports whether err, from loading the config, is a refusal
+// that install and token rotate undo when they secure the data directory.
+func securingLetsLoad(paths config.Paths, err error) bool {
+	return paths.ConfigInDataDir() && datadir.SecureLetsRead(paths.ConfigFile, err)
 }

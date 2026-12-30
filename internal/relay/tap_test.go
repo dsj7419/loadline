@@ -544,7 +544,7 @@ func tapThroughCLI(t *testing.T, input string, args ...string) (code int, stdout
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	f.paths.TokenFile = filepath.Join(home, "token")
 	srv = f.serve()
-	writeConfig(t, filepath.Join(home, "config.json"), f.cfg.Port)
+	writeConfig(t, filepath.Join(home, "config.json"), map[string]any{"port": f.cfg.Port})
 	var out, errOut bytes.Buffer
 	code = cli.Run(context.Background(), append([]string{"tap"}, args...), console.IO{
 		In: strings.NewReader(input), Out: &out, Err: &errOut,

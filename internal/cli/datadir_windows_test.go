@@ -625,6 +625,27 @@ func TestInstall_LeavesTheDataDirWithAnUnreadableConfigElsewhere(t *testing.T) {
 	}
 }
 
+// Install puts right what keeps the user out of the config, so the doctor does
+// not say that it fails.
+func TestDoctor_LeavesAnUnreadableConfigInTheDataDirToInstall(t *testing.T) {
+	home := stopHome(t)
+	noClaudeOnPath(t)
+	path := filepath.Join(home, "config.json")
+	writeAll(t, map[string]string{path: fmt.Sprintf(`{"port":%d}`, freePort(t))})
+	keepFromTheUser(t, path)
+	_, denied := os.ReadFile(path)
+
+	got := run(t, "doctor", "--config-dir", t.TempDir())
+
+	want := fmt.Sprintf("✖ config: read config %s: %v; the checks below use the defaults\n", path, denied)
+	if got.code != 1 || !strings.HasPrefix(got.stdout, want) {
+		t.Errorf("doctor = %d, stdout:\n%s\nwant 1 and first:\n%s", got.code, got.stdout, want)
+	}
+	if line := serverLine(t, got.stdout); line != noServerStarts(cli.SealedPlatform.Port) {
+		t.Errorf("the doctor's line on the server:\n%s\nwant:\n%s", line, noServerStarts(cli.SealedPlatform.Port))
+	}
+}
+
 // A config that install has to repair before it can read it may be one it then
 // refuses.
 func TestInstall_RefusesAConfigItCouldOnlyReadAfterTheRepair(t *testing.T) {

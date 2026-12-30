@@ -8,28 +8,6 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 )
 
-// TestPlatform_Defaults checks that a platform's defaults are the ordinary
-// defaults with its own port.
-func TestPlatform_Defaults(t *testing.T) {
-	platform := config.Platform{Port: 8289, Paths: config.DefaultPaths}
-
-	got := platform.Defaults()
-
-	want := config.Config{
-		Port:            8289,
-		OpenOnStart:     config.OpenOncePerLogin,
-		Browser:         "auto",
-		AppWindow:       true,
-		BrowserProfile:  config.ProfileDedicated,
-		IdleExitMinutes: 30,
-		RetentionDays:   30,
-		Alerts:          config.AlertSettings{WeeklyPct: 90, ContextPct: 85, NeedsYouSeconds: 20},
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Defaults() = %+v, want %+v", got, want)
-	}
-}
-
 // TestLoad_AConfigWithNoPortLeavesItToThePlatform checks that a config file
 // without a port does not bake one in: Load leaves the port unset, for the
 // platform to supply. A command that is given no platform then reaches no port
@@ -69,8 +47,8 @@ func TestPlatform_LoadKeepsAPortTheFileNames(t *testing.T) {
 	if got, err := platform.Load(path, home); err != nil || got.Port != 9123 {
 		t.Errorf("Load = port %d, %v; want port 9123 from the file", got.Port, err)
 	}
-	if got := platform.LoadOrDefaults(path, home); got.Port != 9123 {
-		t.Errorf("LoadOrDefaults = port %d, want 9123 from the file", got.Port)
+	if got, guessed, err := platform.LoadOrDefaults(path, home); err != nil || got.Port != 9123 || guessed {
+		t.Errorf("LoadOrDefaults = port %d, guessed %t, %v; want port 9123 from the file", got.Port, guessed, err)
 	}
 }
 
@@ -92,38 +70,73 @@ func TestPlatform_LoadFillsInAPortTheFileDoesNotName(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Errorf("Load = %+v, %v; want %+v", got, err, want)
 			}
-			if got := platform.LoadOrDefaults(path, home); !reflect.DeepEqual(got, want) {
-				t.Errorf("LoadOrDefaults = %+v, want %+v", got, want)
+			if got, guessed, err := platform.LoadOrDefaults(path, home); err != nil || guessed || !reflect.DeepEqual(got, want) {
+				t.Errorf("LoadOrDefaults = %+v, guessed %t, %v; want %+v", got, guessed, err, want)
 			}
 		})
 	}
 }
 
+// A fault elsewhere in the file leaves it the port it names, where a server may
+// be running since before the fault. Of a port it names twice, neither counts.
 func TestPlatform_AConfigThatDoesNotLoad(t *testing.T) {
-	for name, path := range map[string]string{
-		"truncated":             writeConfig(t, `{"port":`),
-		"an unknown key":        writeConfig(t, `{"theme":"dark"}`),
-		"a port too low":        writeConfig(t, `{"port":80}`),
-		"not an object":         writeConfig(t, `[]`),
-		"an empty file":         writeConfig(t, ``),
-		"trailing values":       writeConfig(t, `{"port":18299} {}`),
-		"a relative dir":        writeConfig(t, `{"accounts":[{"configDir":".claude-b"}]}`),
-		"a refused label":       writeConfig(t, `{"accounts":[{"configDir":"~/.claude","label":"a\u200bb"}]}`),
-		"it cannot be read":     t.TempDir(),
-		"a port beside a fault": writeConfig(t, `{"port":18299,"retentionDays":0}`),
+	for name, tc := range map[string]struct {
+		path string
+		port int // 0 for the platform's, which is then a guess
+	}{
+		"truncated":                    {path: writeConfig(t, `{"port":`)},
+		"truncated after the port":     {path: writeConfig(t, `{"port":18299,"projects":[`)},
+		"a comma too many":             {path: writeConfig(t, `{"port":18299,}`)},
+		"an unknown key":               {path: writeConfig(t, `{"theme":"dark"}`)},
+		"a port too low":               {path: writeConfig(t, `{"port":80}`)},
+		"port 0":                       {path: writeConfig(t, `{"port":0}`)},
+		"a port too high":              {path: writeConfig(t, `{"port":65536}`)},
+		"a port in quotes":             {path: writeConfig(t, `{"port":"18299"}`)},
+		"a port with a fraction":       {path: writeConfig(t, `{"port":18299.5}`)},
+		"a null port beside a fault":   {path: writeConfig(t, `{"port":null,"retentionDays":0}`)},
+		"not an object":                {path: writeConfig(t, `[]`)},
+		"a port in a list":             {path: writeConfig(t, `[{"port":18299}]`)},
+		"a port under another key":     {path: writeConfig(t, `{"alerts":{"port":18299}}`)},
+		"an empty file":                {path: writeConfig(t, ``)},
+		"trailing values":              {path: writeConfig(t, `{"port":18299} {}`)},
+		"a relative dir":               {path: writeConfig(t, `{"accounts":[{"configDir":".claude-b"}]}`)},
+		"a refused label":              {path: writeConfig(t, `{"accounts":[{"configDir":"~/.claude","label":"a\u200bb"}]}`)},
+		"it cannot be read":            {path: t.TempDir()},
+		"two ports beside a fault":     {path: writeConfig(t, `{"port":18299,"port":18298,"retentionDays":0}`)},
+		"two ports in two cases":       {path: writeConfig(t, `{"port":18299,"Port":18299,"retentionDays":0}`)},
+		"a port beside a fault":        {path: writeConfig(t, `{"port":18299,"retentionDays":0}`), port: 18299},
+		"a port after a fault":         {path: writeConfig(t, `{"retentionDays":0,"port":18299}`), port: 18299},
+		"a port beside an unknown key": {path: writeConfig(t, `{"theme":"dark","port":18299}`), port: 18299},
+		"a port after a wrong type":    {path: writeConfig(t, `{"projects":"~/work","port":18299}`), port: 18299},
+		"a port beside a project that names no account": {
+			path: writeConfig(t, `{"port":18299,"projects":[{"path":"~/work/harbor-api","account":"Main"}]}`), port: 18299,
+		},
+		"a port beside two lists of accounts": {
+			path: writeConfig(t, `{"accounts":[],"port":18299,"accounts":[{"configDir":"work"}]}`), port: 18299,
+		},
+		"a port after a byte-order mark": {path: writeConfig(t, "\xef\xbb\xbf"+`{"port":18299,"retentionDays":0}`), port: 18299},
+		"the lowest port":                {path: writeConfig(t, `{"port":1024,"retentionDays":0}`), port: 1024},
+		"the highest port":               {path: writeConfig(t, `{"port":65535,"retentionDays":0}`), port: 65535},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, want := config.Load(path, home)
-			if want == nil {
+			_, wantErr := config.Load(tc.path, home)
+			if wantErr == nil {
 				t.Fatal("the config loads; want it refused")
 			}
 
-			got, err := platform.Load(path, home)
-			if err == nil || err.Error() != want.Error() || !reflect.DeepEqual(got, config.Config{}) {
-				t.Errorf("Load = %+v, %v; want no config and the error %v", got, err, want)
+			got, err := platform.Load(tc.path, home)
+			if err == nil || err.Error() != wantErr.Error() || !reflect.DeepEqual(got, config.Config{}) {
+				t.Errorf("Load = %+v, %v; want no config and the error %v", got, err, wantErr)
 			}
-			if got := platform.LoadOrDefaults(path, home); !reflect.DeepEqual(got, platform.Defaults()) {
-				t.Errorf("LoadOrDefaults = %+v, want the defaults %+v", got, platform.Defaults())
+
+			want, wantGuessed := config.Defaults(), tc.port == 0
+			want.Port = tc.port
+			if wantGuessed {
+				want.Port = platform.Port
+			}
+			got, guessed, err := platform.LoadOrDefaults(tc.path, home)
+			if err == nil || err.Error() != wantErr.Error() || guessed != wantGuessed || !reflect.DeepEqual(got, want) {
+				t.Errorf("LoadOrDefaults = %+v, guessed %t, %v; want %+v, guessed %t, %v", got, guessed, err, want, wantGuessed, wantErr)
 			}
 		})
 	}
