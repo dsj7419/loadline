@@ -71,7 +71,7 @@ func runTokenRotate(ctx context.Context, args []string, stdio console.IO, platfo
 	if err != nil {
 		return console.Fail(stdio, err)
 	}
-	files, err := settingsFiles(dirs)
+	files, err := settingsFilesToWrite(flags.Name(), dirs)
 	if err != nil {
 		return console.Fail(stdio, err)
 	}

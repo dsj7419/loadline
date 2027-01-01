@@ -179,11 +179,11 @@ jobs:
           printf '{"port":%s}\n' "$port" | sudo tee "$dir/config.json" > /dev/null
           sudo chown nobody "$dir/config.json"
           sudo chmod 0644 "$dir/config.json"
-      - name: Test the refusal of a data directory or a bin another account owns
+      - name: Test folders of other accounts, and commands run with sudo
         # Each test skips unless its variable is set, and fails when what that
         # names cannot be used. The log lists each test as run, so none of
         # them passed by being skipped. The runner's sudo asks for no password,
-        # so the test of a bin of root's makes one itself.
+        # so the tests that need root run it themselves.
         env:
           CGO_ENABLED: "1"
           LOADLINE_IT_OTHER_ACCOUNT: loadline-it

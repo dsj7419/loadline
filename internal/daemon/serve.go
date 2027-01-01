@@ -26,6 +26,7 @@ import (
 	"github.com/dsj7419/loadline/internal/demo"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fspath"
+	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/logfile"
 	"github.com/dsj7419/loadline/internal/loopback"
 	"github.com/dsj7419/loadline/internal/poll"
@@ -350,6 +351,11 @@ func secureServedDataDir(o Options) (relaxed, err error) {
 					"dropped", dropped)
 			})
 		}
+		return nil, err
+	}
+	// A data directory or a log of root's would keep every later server of the
+	// user's from starting.
+	if err := fsperm.RefuseSudo("serve --demo", dir); err != nil {
 		return nil, err
 	}
 	if err := datadir.Make(dir); err != nil {
