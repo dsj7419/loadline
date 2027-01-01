@@ -307,7 +307,7 @@ Set `LOADLINE_HOME` to an absolute path, for Claude Code and your terminals alik
 `loadline install`. The data directory and the config file are then both in that folder. Choose a
 folder in your user profile that is for Loadline alone: it refuses one that holds anything else, one
 below a folder that other users can change, and on Windows one that a service such as OneDrive keeps
-in sync. [SECURITY.md](../SECURITY.md) says what is checked.
+in sync. [SECURITY.md](../SECURITY.md#the-data-directory) says what is checked.
 
 ## Check a download
 
