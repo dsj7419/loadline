@@ -50,7 +50,7 @@ func TestInspect_TellsAJunctionFromAFolder(t *testing.T) {
 	file := filepath.Join(dir, "token")
 	filetest.Write(t, file, []byte("x"))
 
-	for path, want := range map[string]bool{link: true, target: false, file: false} {
+	for path, want := range map[string]bool{link: true, `\\.\` + link: true, target: false, file: false} {
 		entry, err := fspath.Inspect(path)
 		if err != nil || entry.Link != want {
 			t.Errorf("Inspect(%s).Link = %v, %v; want %v", path, entry.Link, err, want)

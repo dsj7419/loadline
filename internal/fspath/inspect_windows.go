@@ -290,7 +290,7 @@ func OpenItself(path string, access uint32) (windows.Handle, error) {
 // ntPath is the name the native API takes for abs, an absolute path.
 func ntPath(abs string) string {
 	switch {
-	case strings.HasPrefix(abs, `\\?\`):
+	case strings.HasPrefix(abs, `\\?\`), strings.HasPrefix(abs, `\\.\`):
 		return `\??\` + abs[len(`\\?\`):]
 	case strings.HasPrefix(abs, `\\`):
 		return `\??\UNC\` + abs[len(`\\`):]
