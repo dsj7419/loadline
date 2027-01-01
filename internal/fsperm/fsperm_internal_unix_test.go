@@ -4,6 +4,7 @@ package fsperm
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -26,6 +27,38 @@ func ownedByUID(t *testing.T, path string, uid uint32) {
 		return previous(p)
 	}
 	t.Cleanup(func() { ownerOf = previous })
+}
+
+// A folder of the user's needs every right of its owner. One of root's that the
+// user may not change serves them as long as they can list it.
+func TestEntryPrivate_JudgesAFolderByItsOwner(t *testing.T) {
+	if os.Geteuid() == 0 {
+		skiptest.OutsideCI(t, "no mode keeps root out")
+	}
+	for _, tt := range []struct {
+		mode        fs.FileMode
+		own, others bool
+	}{{0o700, true, true}, {0o555, false, true}, {0o500, false, true}, {0o300, false, false}, {0, false, false}} {
+		for owner, want := range map[string]bool{"the user": tt.own, "root": tt.others} {
+			t.Run(fmt.Sprintf("%#o of %s", tt.mode, owner), func(t *testing.T) {
+				folder := filepath.Join(t.TempDir(), "bin")
+				if err := os.Mkdir(folder, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(folder, tt.mode); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.Chmod(folder, 0o700) })
+				if owner == "root" {
+					ownedByUID(t, folder, 0)
+				}
+
+				if got, err := EntryPrivate(folder); err != nil || got != want {
+					t.Errorf("EntryPrivate = %t, %v; want %t", got, err, want)
+				}
+			})
+		}
+	}
 }
 
 func TestMovableAncestor_RefusesAFolderThatBelongsToAnotherAccount(t *testing.T) {

@@ -126,7 +126,9 @@ Folders that Loadline has to make on the way to it are made the same way.
   it, and those events are dropped, since a file's name doesn't show who wrote it; install, or the
   server's log, says how many.
 - **A file or folder in it with permissions of its own,** on Windows, gets those of the data
-  directory. This also gives you back a token or a program that you were kept out of.
+  directory. On macOS and Linux, a folder of yours in it whose mode takes a right from you gets mode
+  0700; the mode of a file stays. This also gives you back a token or a program that such a
+  permission kept you out of.
 - **A data directory that keeps you out** lets you in again, if you may change its permissions and
   nobody else gets in by it.
 - **The settings files that install edits** hold the token too. On macOS and Linux, install takes
@@ -147,7 +149,7 @@ Install stops then, and a server doesn't start. The message names the file or fo
 | It keeps you out, or you may not change who can open it | What the message says; [more below](#known-limitations). |
 | Something of Loadline's in it is a link, or has a second name (a hard link) | Remove it, or move it out of the folder if you need what it holds, and install again. |
 | Something of Loadline's belongs to anyone but you, SYSTEM, Administrators or TrustedInstaller; on macOS and Linux, to anyone but you or root | The same. If the owner is an account that no longer exists, [see below](#known-limitations). |
-| On Windows, you may not read or change the permissions of something of Loadline's | What the message says. It has you remove only what Loadline can make again, or a waiting event, which is lost then. If it has you rename the whole data directory, take nothing back from there unless you know that it is yours. |
+| On Windows, you may not read or change the permissions of something of Loadline's; on macOS and Linux, a folder of Loadline's belongs to root and keeps you out | What the message says. It has you remove only what Loadline can make again, or a waiting event, which is lost then. If it has you rename the whole data directory, take nothing back from there unless you know that it is yours. |
 | A folder above it could be moved by others, or can't be judged; on Windows, a cloud service keeps it in sync, or its volume has no drive letter | Set `LOADLINE_HOME` to a folder in your user profile that isn't kept in sync. See "Other users and the folders above the data directory" above, and [Known limitations](#known-limitations). |
 | On Windows, a folder has to be made anew, and a program holds it open or it has files that aren't Loadline's | Close the program, or move the files out. |
 | The browser profile, `browser`, isn't private or isn't a folder | Remove it. Loadline makes a new one, and never repairs an old one. |

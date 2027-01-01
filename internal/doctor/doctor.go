@@ -110,7 +110,7 @@ type Deps struct {
 	// ReplacesBinary reports whether `loadline install`, run from this
 	// loadline, would replace the binary at Exe. Install then hands over
 	// whatever server it finds on Port. It only reads, and fails when the two
-	// cannot be compared.
+	// cannot be compared, with true if install replaces the binary even so.
 	ReplacesBinary func() (bool, error)
 	// Getenv reads the environment Claude Code starts in, which each settings
 	// file's env overrides, and IsFile reports whether a file exists. Run
@@ -493,7 +493,7 @@ func checkBinary(d Deps) Check {
 	}
 	switch another, err := d.ReplacesBinary(); {
 	case err != nil:
-		return Check{Name: name, Status: Warn, Detail: fmt.Sprintf("cannot be compared with this loadline: %v", err)}
+		return Check{Name: name, Status: Warn, Detail: fmt.Sprintf("cannot be compared with this loadline: %v%s", err, selfinstall.CompareAdvice)}
 	case another:
 		// The installed one can be the newer of the two, so the line says what
 		// install would put there.

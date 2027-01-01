@@ -20,28 +20,20 @@ func expose(t *testing.T, dir string) {
 	}
 }
 
-// Install lets the user back into the data directory alone, so it is no help with
-// a bin or a program that keeps them out itself.
-func TestAccountsAdd_SendsNobodyToInstallForAModeItLeaves(t *testing.T) {
+func TestAccountsAdd_SendsTheUserToInstallForAProgramItCannotCompare(t *testing.T) {
 	if os.Geteuid() == 0 {
 		skiptest.OutsideCI(t, "no mode keeps root out")
 	}
-	for name, tt := range map[string]struct {
-		bin  bool
-		mode fs.FileMode
-	}{
-		"bin, nobody may use it":                 {bin: true, mode: 0},
-		"the program, its owner may only run it": {mode: 0o100},
+	for name, shut := range map[string]func(program string) (path string, mode fs.FileMode){
+		"bin, nobody may use it":                 func(program string) (string, fs.FileMode) { return filepath.Dir(program), 0 },
+		"the program, its owner may only run it": func(program string) (string, fs.FileMode) { return program, 0o100 },
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newAccountsFixture(t)
 			f.keepConfigApart()
 			program := f.installThisProgram()
-			path := program
-			if tt.bin {
-				path = filepath.Dir(program)
-			}
-			if err := os.Chmod(path, tt.mode); err != nil {
+			path, mode := shut(program)
+			if err := os.Chmod(path, mode); err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = os.Chmod(path, 0o700) })
@@ -49,10 +41,11 @@ func TestAccountsAdd_SendsNobodyToInstallForAModeItLeaves(t *testing.T) {
 			if denied == nil {
 				_, denied = os.ReadFile(program)
 			}
+			want := fmt.Sprintf("loadline: read %s: %v; run loadline install, which puts this right or says what keeps you out\n", program, denied)
 
 			got := f.run("", "add", "ops", "--purpose", "on call", "--no-mcp", "--yes")
 
-			if want := fmt.Sprintf("loadline: read %s: %v\n", program, denied); got.code != 1 || got.stderr != want {
+			if got.code != 1 || got.stderr != want {
 				t.Errorf("accounts add = %d, stderr:\n%s\nwant 1 and:\n%s", got.code, got.stderr, want)
 			}
 		})

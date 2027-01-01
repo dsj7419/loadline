@@ -98,6 +98,33 @@ func TestInstall_RepairsADataDirThatKeepsTheConfigFromTheUser(t *testing.T) {
 	assertMode0700(t, home)
 }
 
+func TestInstall_RepairsItsOwnFoldersThatKeepTheUserOut(t *testing.T) {
+	home := sharedHome(t)
+	folders := []string{filepath.Join(home, "bin"), filepath.Join(home, "spool")}
+	for _, folder := range folders {
+		if err := os.Mkdir(folder, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		fspermtest.LockOut(t, folder)
+	}
+
+	dir := t.TempDir()
+	program := filepath.Join(home, "bin", "loadline")
+	_, denied := os.Stat(program)
+
+	dry := run(t, "install", "--config-dir", dir, "--dry-run")
+
+	if want := fmt.Sprintf("loadline: read %s: %v; loadline install puts this right first, or says what keeps you out\n", program, denied); dry.code != 1 || dry.stderr != want {
+		t.Errorf("the dry run = %d, stderr:\n%s\nwant 1 and:\n%s", dry.code, dry.stderr, want)
+	}
+	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
+		t.Errorf("install = %d, stderr %q; want 0", got.code, got.stderr)
+	}
+	for _, folder := range folders {
+		assertMode0700(t, folder)
+	}
+}
+
 // sharedHome points LOADLINE_HOME at a directory that lets group and others
 // in, and returns it. The directory holds only a config, which names a free
 // port and a claude that is not there.

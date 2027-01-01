@@ -3,10 +3,15 @@
 package cli_test
 
 import (
+	"context"
+	"errors"
+	"io/fs"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -25,6 +30,62 @@ func TestIntegration_InstallServeAndDoctorRefuseAForeignDataDirectory(t *testing
 	t.Setenv("PATH", t.TempDir())
 
 	assertRefusedByAll(t, dir+" belongs to "+owner+", who can give themselves the right to delete or rename it")
+}
+
+// The chown command that the refusal gives leaves the program in bin to root, so
+// install then meets one that the user may not read.
+func TestIntegration_TheAdviceForABinOfRootsLeadsToAWorkingInstall(t *testing.T) {
+	skiptest.OnlyWith(t, "LOADLINE_IT_SUDO", "set it where sudo asks for no password, as CONTRIBUTING.md shows")
+	home := sharedHome(t)
+	dir := t.TempDir()
+	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
+		t.Fatalf("install = %d, stderr %q; want 0", got.code, got.stderr)
+	}
+	bin := filepath.Join(home, "bin")
+	program := filepath.Join(bin, "loadline")
+	sudoChown(t, "0", bin)
+	t.Cleanup(func() { sudoChown(t, strconv.Itoa(os.Getuid()), bin) })
+	if _, err := os.Stat(program); !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("looking at %s gives %v, want it refused: the test would prove nothing", program, err)
+	}
+
+	line := assertRefusedByAll(t, bin+" does not let you both read and change who may use it")
+
+	_, advice, _ := strings.Cut(line, "have an administrator give it to you with ")
+	command, rest, found := strings.Cut(advice, ", which keeps what it holds; then run loadline install")
+	if !found || !strings.HasPrefix(command, "sudo chown ") || rest != "\n" {
+		t.Fatalf("doctor says %q, want it to end in a sudo chown command and loadline install", line)
+	}
+	if out, err := exec.CommandContext(t.Context(), "/bin/sh", "-c", command).CombinedOutput(); err != nil { //nolint:gosec // G204: the command that the test checks
+		t.Fatalf("%s: %v\n%s", command, err, out)
+	}
+	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
+		t.Fatalf("install, once %s was run, = %d, stderr %q; want 0", command, got.code, got.stderr)
+	}
+
+	if file, err := os.Open(program); err != nil {
+		t.Errorf("the installed program cannot be read: %v", err)
+	} else {
+		_ = file.Close()
+	}
+	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 || got.stdout != "Already installed.\n" {
+		t.Errorf("install again = %d, stdout %q, stderr %q; want 0 and nothing left to do", got.code, got.stdout, got.stderr)
+	}
+	doctor := run(t, "doctor", "--config-dir", dir)
+	if line := dataDirectoryLine(doctor.stdout); !strings.HasPrefix(line, "✔ ") {
+		t.Errorf("doctor says %q of the data directory, want no fault", line)
+	}
+}
+
+// sudoChown makes the account with the user ID uid the owner of folder and all
+// that it holds.
+func sudoChown(t *testing.T, uid, folder string) {
+	t.Helper()
+	// The test's own context has ended by the time of a cleanup.
+	out, err := exec.CommandContext(context.WithoutCancel(t.Context()), "sudo", "-n", "chown", "-R", uid, folder).CombinedOutput() //nolint:gosec // G204: a folder that the test made
+	if err != nil {
+		t.Errorf("sudo chown -R %s %s: %v\n%s", uid, folder, err, out)
+	}
 }
 
 // foreignDir returns the folder LOADLINE_IT_FOREIGN_DIR names, which another

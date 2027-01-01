@@ -179,14 +179,16 @@ jobs:
           printf '{"port":%s}\n' "$port" | sudo tee "$dir/config.json" > /dev/null
           sudo chown nobody "$dir/config.json"
           sudo chmod 0644 "$dir/config.json"
-      - name: Test the refusal of a data directory another account owns
+      - name: Test the refusal of a data directory or a bin another account owns
         # Each test skips unless its variable is set, and fails when what that
         # names cannot be used. The log lists each test as run, so none of
-        # them passed by being skipped.
+        # them passed by being skipped. The runner's sudo asks for no password,
+        # so the test of a bin of root's makes one itself.
         env:
           CGO_ENABLED: "1"
           LOADLINE_IT_OTHER_ACCOUNT: loadline-it
           LOADLINE_IT_FOREIGN_DIR: ${{ runner.temp }}/loadline-it
+          LOADLINE_IT_SUDO: "1"
         run: go test -race -count=1 -v -run TestIntegration_ ./internal/cli/
       - name: Remove the second local account
         # Whatever came of the tests, once the step that makes it has run.

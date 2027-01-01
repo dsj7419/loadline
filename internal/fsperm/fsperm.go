@@ -38,7 +38,7 @@ func Listable(dir string) (bool, error) {
 		}
 	}
 	if err == nil {
-		err = passable(dir)
+		err = Passable(dir)
 	}
 	switch {
 	case err == nil:

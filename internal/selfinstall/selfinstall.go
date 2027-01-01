@@ -54,11 +54,11 @@ func installTarget(dataDir string) string {
 // moved aside once nothing runs it.
 func Install(src, dataDir string) (string, error) {
 	target := installTarget(dataDir)
-	same, err := sameContent(src, target)
+	pending, err := Plan(src, dataDir)
 	if err != nil {
 		return "", err
 	}
-	if same {
+	if pending == Nothing {
 		return filepath.ToSlash(target), nil
 	}
 
@@ -95,50 +95,54 @@ const (
 	Nothing Pending = iota
 	// Add means that no binary is installed.
 	Add
-	// Replace means that the installed binary is another one, or cannot be run.
+	// Replace means that the installed binary is another one, or that the
+	// user cannot run or may not read it.
 	Replace
 )
 
-// Plan reports what Install would do with src, writing nothing.
+// Plan reports what Install would do with src, writing nothing. An installed
+// binary that the user may not read is replaced: that takes rights on its folder
+// alone.
 func Plan(src, dataDir string) (Pending, error) {
-	target := installTarget(dataDir)
-	same, err := sameContent(src, target)
-	if err != nil || same {
-		return Nothing, err
+	pending, err := compare(src, dataDir)
+	if pending == Replace {
+		return Replace, nil
 	}
-	if _, err := os.Stat(target); errors.Is(err, fs.ErrNotExist) {
-		return Add, nil
-	}
-	return Replace, nil
+	return pending, err
 }
 
-// sameContent reports whether the file at target holds what src holds. A
-// missing target holds nothing; a missing src is an error.
-func sameContent(src, target string) (bool, error) {
+// compare tells what puts src in dataDir, and fails where it cannot tell whether
+// that is installed already: with Replace for a binary that the user may not
+// read, whatever securing dataDir does, and otherwise with Nothing.
+func compare(src, dataDir string) (Pending, error) {
+	target := installTarget(dataDir)
 	srcInfo, err := os.Stat(src)
 	if err != nil {
-		return false, fmt.Errorf("read %s: %w", src, err)
+		return Nothing, fmt.Errorf("read %s: %w", src, err)
 	}
 	targetInfo, err := os.Stat(target)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		return Add, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("read %s: %w", target, err)
+		return Nothing, fmt.Errorf("read %s: %w", target, err)
 	}
 	if srcInfo.Size() != targetInfo.Size() || !Executable(targetInfo.Mode()) {
-		return false, nil
+		return Replace, nil
 	}
 
 	srcSum, err := fileDigest(src)
 	if err != nil {
-		return false, err
+		return Nothing, err
 	}
 	targetSum, err := fileDigest(target)
-	if err != nil {
-		return false, err
+	switch {
+	case errors.Is(err, fs.ErrPermission) && !SecureLetsCompare(dataDir, err):
+		return Replace, err
+	case err != nil || bytes.Equal(srcSum, targetSum):
+		return Nothing, err
 	}
-	return bytes.Equal(srcSum, targetSum), nil
+	return Replace, nil
 }
 
 // Executable reports whether a file of this mode can be run by the user that

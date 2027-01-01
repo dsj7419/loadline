@@ -290,6 +290,11 @@ All notable changes to Loadline are recorded here. The format follows
 - On Linux and macOS, `loadline stop` and `loadline install` count a server that has exited as
   stopped even when its parent process never reaped it, as happens in a container whose first
   process reaps nothing. They used to wait out their full time and say that it still ran. (#93)
+- On Linux and macOS, `loadline install` and the server make the `bin` and `spool` folders private
+  again when their mode keeps you out, as after `chmod 000`, and install replaces a program there
+  that you may not read. They used to end with "permission denied". When one of the two folders
+  belongs to root, or a folder above the data directory keeps you out, the error names it and says
+  what to do. (#348)
 - A server that is asked to stop no longer waits until a folder on a network drive answers. While
   one did not, `loadline stop` and `loadline install` used to give up on the server, and no other
   server could start until it had ended.

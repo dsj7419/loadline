@@ -135,6 +135,9 @@ variable names something it cannot use. CI runs them on every platform. To run t
   sudo rm -r /tmp/loadline-it
   ```
 
+  Add `LOADLINE_IT_SUDO=1` for the test that gives a `bin` in a temporary folder to root and takes
+  it back. It runs `sudo` itself, which must not ask for a password then.
+
 ## Dependencies
 
 Keep them few. When a change adds or removes a Go module linked into the binary, or a package

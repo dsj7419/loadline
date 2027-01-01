@@ -38,7 +38,7 @@ var Starts = map[string]Found{
 		Installed: InstallUnreadable, History: PutOldHistory,
 		refusal: func(paths config.Paths, _ string) string {
 			_, err := selfinstall.AnotherInstalled(paths.DataDir)
-			return fmt.Sprintf("the installed Loadline cannot be compared with this one, and may not be able to read the history that this one writes: %v", err)
+			return fmt.Sprintf("the installed Loadline cannot be compared with this one, and may not be able to read the history that this one writes: %v; run loadline install, which puts this right or says what keeps you out", err)
 		},
 	},
 	"this version, with an earlier one's history": {Installed: InstallThis, History: PutOldHistory},

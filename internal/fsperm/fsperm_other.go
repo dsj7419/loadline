@@ -239,10 +239,10 @@ var (
 	chmod   = os.Chmod
 )
 
-// passable returns why this process may not pass through dir to what it
+// Passable returns why this process may not pass through dir to what it
 // holds, which takes the right to search it, or nil when it may: resolving
 // "." in dir takes just that right.
-func passable(dir string) error {
+func Passable(dir string) error {
 	_, err := os.Lstat(filepath.Clean(dir) + string(filepath.Separator) + ".")
 	return err
 }
@@ -308,10 +308,29 @@ func PrivateHere(dir string) error { return Private(dir) }
 // 0700 folder that holds it keeps everyone else out whatever that is.
 func ClearExplicit(string) error { return nil }
 
-// EntryPrivate reports every file and folder inside a private folder as
-// private here: each carries only its mode, and the folder's mode 0700 keeps
-// everyone else from reaching it.
-func EntryPrivate(string) (bool, error) { return true, nil }
+// EntryPrivate reports whether path, a file or folder in a private folder, is
+// private and the user's to use. The folder's mode 0700 keeps everyone else from
+// reaching it, whatever its own mode is, and a file's mode is left as it is. A
+// folder of the user's whose mode takes a right from them is not, so that it is
+// given mode 0700 (PrivateHere). Nor is one whose mode they may not change, as
+// root's, when they cannot list it.
+func EntryPrivate(path string) (bool, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return false, fmt.Errorf("read %s: %w", path, err)
+	}
+	if !info.IsDir() {
+		return true, nil
+	}
+	changeable, err := CanChangeList(path)
+	if err != nil {
+		return false, err
+	}
+	if !changeable {
+		return Listable(path)
+	}
+	return info.Mode()&privateDirMode == privateDirMode, nil
+}
 
 // EntryExposure says nothing here of a file or folder inside a private
 // folder: the folder's mode 0700 keeps everyone else from reaching it.

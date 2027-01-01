@@ -26,7 +26,7 @@ func MayStart(ctx context.Context, paths config.Paths, version string) error {
 	another, err := selfinstall.AnotherInstalled(paths.DataDir)
 	if err != nil {
 		return fmt.Errorf("the installed Loadline cannot be compared with this one, "+
-			"and may not be able to read the history that this one writes: %w", err)
+			"and may not be able to read the history that this one writes: %w%s", err, selfinstall.CompareAdvice)
 	}
 	if another {
 		return fmt.Errorf("another version of Loadline is installed, which may not be able to read the history that this one writes; "+
