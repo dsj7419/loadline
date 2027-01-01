@@ -11,7 +11,6 @@ import (
 	"io"
 	"math"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strconv"
@@ -215,7 +214,7 @@ func RunTap(ctx context.Context, in io.Reader, out io.Writer, env Env, paths con
 		_ = file.Close()
 	}
 	failed := readErr != nil || (writeErr != nil && !isReaderGone(writeErr))
-	if failed && code == console.ExitOK {
+	if failed && mode.Run == "" {
 		code = console.ExitFailure
 	}
 
@@ -265,18 +264,16 @@ func percent(v float64) string {
 }
 
 // runStatusLine runs command with stdin as its input and its output on
-// stdout and stderr, and returns its exit code.
+// stdout and stderr, and returns its exit code, whatever became of its input.
+// One that did not start or that a signal ended has none, and counts as failed.
 func runStatusLine(ctx context.Context, command string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cmd := statusLineCommand(ctx, command)
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	err := cmd.Run()
-	if err == nil {
-		return console.ExitOK
-	}
-	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok && exitErr.ExitCode() > 0 {
-		return exitErr.ExitCode()
+	if code := cmd.ProcessState.ExitCode(); code >= 0 {
+		return code
 	}
 	if stderr != nil {
 		_, _ = fmt.Fprintf(stderr, "loadline tap: run the status line: %v\n", err)
