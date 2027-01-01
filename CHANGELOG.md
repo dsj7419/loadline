@@ -276,6 +276,8 @@ All notable changes to Loadline are recorded here. The format follows
   that draws its status line. It said that any running session does so within 30 seconds. The
   messages of install and `loadline doctor` name the next session too, or the commands to run. Install
   used to promise it of a running session.
+- When an install is killed while it copies the program, the unfinished copy no longer stays in the
+  `bin` folder for good: a later install or server removes it once it is an hour old. (#338)
 - On Linux and macOS, `loadline stop` and `loadline install` count a server that has exited as
   stopped even when its parent process never reaped it, as happens in a container whose first
   process reaps nothing. They used to wait out their full time and say that it still ran. (#93)

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filehold"
@@ -85,6 +86,21 @@ func Temporary(name string) bool {
 		}
 	}
 	return fileedit.IsTemporary(configFile, name)
+}
+
+// leftBehindAge is how old a file still being written must be to count as left
+// behind. Loadline writes each in moments, its own program in seconds.
+const leftBehindAge = time.Hour
+
+// LeftBehind reports whether entry is a file that a Loadline process was still
+// writing (Temporary) when it was killed. Its age tells: a young one may belong
+// to a process that is at work right now.
+func LeftBehind(entry fs.DirEntry) bool {
+	if !entry.Type().IsRegular() || !Temporary(entry.Name()) {
+		return false
+	}
+	info, err := entry.Info()
+	return err == nil && time.Since(info.ModTime()) > leftBehindAge
 }
 
 // systemNames are the files Windows Explorer and the macOS Finder leave in a
