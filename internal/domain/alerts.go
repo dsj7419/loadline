@@ -49,11 +49,12 @@ type Alert struct {
 	Kind    AlertKind
 	Dir     ConfigDir
 	Session SessionID
-	// Since is when the condition began, as far as Evaluate can tell: when what
-	// the session waits on was asked, when the account went on credits, and
-	// otherwise the evaluation time. The tracker then gives an alert that
-	// persists the date it had.
+	// Since is when the condition began, where Dated says that Evaluate can tell:
+	// when what the session waits on was asked, when the account went on credits
+	// or reached its limit. Otherwise it is the evaluation time, and the tracker
+	// gives an alert that persists the date it had.
 	Since   time.Time
+	Dated   bool
 	Message string
 }
 
@@ -71,8 +72,10 @@ type AlertConfig struct {
 type AlertInput struct {
 	Accounts []Account
 	Sessions []Session
-	// Projections holds each account's burn-rate projections.
+	// Projections holds each account's burn-rate projections, and Samples the
+	// usage samples of its windows, which date a limit reached.
 	Projections map[ConfigDir]WindowProjections
+	Samples     map[ConfigDir]WindowSamples
 	// SpendToday and Budgets are in US dollars, by account. A budget of zero
 	// or less means no budget.
 	SpendToday, Budgets map[ConfigDir]float64
@@ -111,8 +114,12 @@ func appendAccountAlerts(alerts []Alert, account Account, in AlertInput, cfg Ale
 		return Alert{Kind: kind, Dir: account.Dir, Since: now, Message: message}
 	}
 
-	if message, ok := runOutMessage(account, label, in, cfg, now); ok {
-		alerts = append(alerts, alert(AlertRunsOut, message))
+	if message, reachedAt, ok := runOut(account, label, in, cfg, now); ok {
+		runsOut := alert(AlertRunsOut, message)
+		if !reachedAt.IsZero() {
+			runsOut.Since, runsOut.Dated = reachedAt, true
+		}
+		alerts = append(alerts, runsOut)
 	}
 	alerts = appendCreditAlerts(alerts, account.Dir, label, in.Credits[account.Dir], now)
 	if budget := in.Budgets[account.Dir]; budget > 0 && in.SpendToday[account.Dir] >= budget {
@@ -130,32 +137,35 @@ func weeklyThresholdReached(weekly *Window, cfg AlertConfig) bool {
 	return weekly != nil && weekly.UsedPct >= cfg.WeeklyPct
 }
 
-// runOutMessage is what the runs_out alert says of the account, if anything.
+// runOut is what the runs_out alert says of the account, if anything, and since
+// when a limit that it says is reached has been, zero when that is unknown.
 // A limit the account has reached is said as a fact, unless another alert
 // says it already: credits_active, while the account works on its usage
 // credits, or weekly_threshold, of the weekly window. Otherwise it names the
 // limit the account is on pace to reach before it resets. A limit reached
 // comes before one ahead, and of two reached, the weekly one, which holds
 // longer.
-func runOutMessage(account Account, label string, in AlertInput, cfg AlertConfig, now time.Time) (string, bool) {
-	limits := account.Limits
+func runOut(account Account, label string, in AlertInput, cfg AlertConfig, now time.Time) (message string, reachedAt time.Time, ok bool) {
+	limits, samples := account.Limits, in.Samples[account.Dir]
 	onCredits := in.Credits[account.Dir].Active
 	for _, w := range []struct {
 		name     string
 		window   *Window
+		samples  []Sample
 		reported bool
 	}{
-		{"weekly", limits.SevenDay, onCredits || weeklyThresholdReached(limits.SevenDay, cfg)},
-		{"5-hour", limits.FiveHour, onCredits},
+		{"weekly", limits.SevenDay, samples.SevenDay, onCredits || weeklyThresholdReached(limits.SevenDay, cfg)},
+		{"5-hour", limits.FiveHour, samples.FiveHour, onCredits},
 	} {
 		if atLimit(w.window) && !w.reported {
-			return fmt.Sprintf("%s has reached its %s limit%s", label, w.name, resetClause(w.window.ResetsAt, now)), true
+			message = fmt.Sprintf("%s has reached its %s limit%s", label, w.name, resetClause(w.window.ResetsAt, now))
+			return message, atLimitSince(w.samples), true
 		}
 	}
 	if window, ok := earliestRunOut(in.Projections[account.Dir], limits); ok {
-		return fmt.Sprintf("%s is on pace to run out of its %s limit before it resets", label, window), true
+		return fmt.Sprintf("%s is on pace to run out of its %s limit before it resets", label, window), time.Time{}, true
 	}
-	return "", false
+	return "", time.Time{}, false
 }
 
 func atLimit(w *Window) bool {
@@ -184,7 +194,7 @@ func resetClause(resetsAt, now time.Time) string {
 func appendCreditAlerts(alerts []Alert, dir ConfigDir, label string, credits CreditEstimate, now time.Time) []Alert {
 	if credits.Active {
 		alerts = append(alerts, Alert{
-			Kind: AlertCreditsActive, Dir: dir, Since: credits.OnCreditsSince,
+			Kind: AlertCreditsActive, Dir: dir, Since: credits.OnCreditsSince, Dated: true,
 			Message: fmt.Sprintf("%s is using usage credits", label),
 		})
 	}
@@ -208,7 +218,7 @@ func appendSessionAlerts(alerts []Alert, session Session, cfg AlertConfig, now t
 	longEnough := now.Add(-cfg.NeedsYouAfter)
 	if session.State == StateNeedsYou && (!session.StateAt.After(longEnough) || !session.WaitingSince().After(longEnough)) {
 		alerts = append(alerts, Alert{
-			Kind: AlertNeedsYou, Dir: session.Dir, Session: session.ID, Since: session.WaitingSince(),
+			Kind: AlertNeedsYou, Dir: session.Dir, Session: session.ID, Since: session.WaitingSince(), Dated: true,
 			Message: needsYouMessage(label, session.WaitReason),
 		})
 	}

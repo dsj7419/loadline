@@ -9,22 +9,18 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 )
 
-// datedByEvaluate reports whether domain.Evaluate dates alerts of kind by
-// when their condition began, rather than by when it evaluated them.
-func datedByEvaluate(kind domain.AlertKind) bool {
-	return kind == domain.AlertNeedsYou || kind == domain.AlertCreditsActive
-}
-
+// alertKey tells alerts apart. A limit ahead is another alert than one reached,
+// which Evaluate dates.
 type alertKey struct {
 	kind    domain.AlertKind
 	dir     domain.ConfigDir
 	session domain.SessionID
+	dated   bool
 }
 
-// alertDates remembers when each alert that is firing was first seen.
-// domain.Evaluate dates those that datedByEvaluate names itself, and any other
-// by the evaluation time, which would make a standing alert look new on every
-// view.
+// alertDates remembers when each alert that is firing was first seen. One that
+// domain.Evaluate cannot date (see domain.Alert) has the evaluation time, which
+// would make a standing alert look new on every view.
 type alertDates map[alertKey]time.Time
 
 // date gives each alert the time it was first seen, forgets the alerts that
@@ -34,11 +30,11 @@ type alertDates map[alertKey]time.Time
 func (d alertDates) date(alerts []domain.Alert, waitedSince time.Time) []domain.Alert {
 	seen := make(map[alertKey]time.Time, len(alerts))
 	for i, a := range alerts {
-		key := alertKey{a.Kind, a.Dir, a.Session}
+		key := alertKey{a.Kind, a.Dir, a.Session, a.Dated}
 		// While a session's newest wait is too short to alert, its alert is
 		// still about the one before.
 		tooShort := a.Kind == domain.AlertNeedsYou && a.Since.After(waitedSince)
-		if since, ok := d[key]; ok && (tooShort || !datedByEvaluate(a.Kind)) {
+		if since, ok := d[key]; ok && (tooShort || !a.Dated) {
 			alerts[i].Since = since
 		}
 		seen[key] = alerts[i].Since

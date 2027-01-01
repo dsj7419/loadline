@@ -290,6 +290,7 @@ func (t *Tracker) buildView(now time.Time) View {
 	alerting := domain.AlertInput{
 		Accounts:    make([]domain.Account, 0, len(dirs)),
 		Projections: make(map[domain.ConfigDir]domain.WindowProjections, len(dirs)),
+		Samples:     make(map[domain.ConfigDir]domain.WindowSamples, len(dirs)),
 		SpendToday:  make(map[domain.ConfigDir]float64, len(dirs)),
 		Budgets:     make(map[domain.ConfigDir]float64, len(dirs)),
 		Credits:     make(map[domain.ConfigDir]domain.CreditEstimate, len(dirs)),
@@ -313,7 +314,7 @@ func (t *Tracker) buildView(now time.Time) View {
 		}
 		accounts = append(accounts, view)
 		alerting.Accounts = append(alerting.Accounts, account)
-		alerting.Projections[dir] = projections
+		alerting.Projections[dir], alerting.Samples[dir] = projections, entry.samples
 		alerting.SpendToday[dir] = spend.spendTodayUSD
 		alerting.Budgets[dir] = t.cfg.Accounts[dir].BudgetUSD
 	}

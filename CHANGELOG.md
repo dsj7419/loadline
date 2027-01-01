@@ -182,6 +182,9 @@ All notable changes to Loadline are recorded here. The format follows
   you**, without a reason, until the next poll. (#184)
 - An open dashboard no longer notifies you a second time of a permission request, a question or a form
   that already waited for you when Loadline's server restarted. (#184)
+- Nor does it notify you a second time, when the server restarts, that an account has reached its
+  limit. When an account reaches the limit it was on pace to reach, you now get a notification of
+  that as well: there was none, as both counted as one alert. (#342)
 - A subagent that Claude resumes counts as running again when Loadline had missed its first start or
   got it late. Such a one was taken to have stopped for good. A stop that arrives after the subagent
   was resumed no longer takes the resumed one off the count.

@@ -220,6 +220,19 @@ func windowSpans(samples []Sample, now time.Time) []OnCreditsSpan {
 	return w.spans
 }
 
+// atLimitSince returns when a window came to the limit that the newest of its
+// samples shows it at, as OnCreditsSpans has it, and zero when that one doesn't.
+func atLimitSince(samples []Sample) time.Time {
+	var w spanWalk
+	for _, s := range inTimeOrder(samples) {
+		w.step(s)
+	}
+	if !w.open {
+		return time.Time{}
+	}
+	return w.from
+}
+
 // AtLimit reports whether the sample shows its window at the limit. A reading
 // taken after the window's own reset time describes a window that is gone.
 func (s Sample) AtLimit() bool {

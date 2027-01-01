@@ -344,6 +344,45 @@ func TestEvaluate_SaysTheWeeklyLimitIsReachedWhenNothingElseDoes(t *testing.T) {
 	}
 }
 
+func TestEvaluate_ALimitReachedIsDatedByItsOwnWindowsSamples(t *testing.T) {
+	resets := alertNow.Add(2 * time.Hour)
+	samples := func(reachedSec int) []domain.Sample {
+		return []domain.Sample{
+			{At: at(reachedSec - 60), UsedPct: 99, ResetsAt: resets},
+			{At: at(reachedSec), UsedPct: 100, ResetsAt: resets},
+			{At: at(reachedSec + 60), UsedPct: 100, ResetsAt: resets},
+		}
+	}
+	atFiveHours := domain.Limits{FiveHour: limitWindow(100, resets), SevenDay: limitWindow(40, resets)}
+	atBoth := domain.Limits{FiveHour: limitWindow(100, resets), SevenDay: limitWindow(100, resets)}
+	// A threshold past the limit leaves the weekly window to the runs_out alert.
+	noWeeklyAlert := domain.AlertConfig{WeeklyPct: 101, ContextPct: 85}
+	for name, tc := range map[string]struct {
+		limits  domain.Limits
+		samples domain.WindowSamples
+		cfg     domain.AlertConfig
+		want    time.Time
+		dated   bool
+	}{
+		"the 5-hour window":                       {atFiveHours, domain.WindowSamples{FiveHour: samples(300)}, defaultAlertConfig, at(300), true},
+		"the weekly one, said of the two":         {atBoth, domain.WindowSamples{FiveHour: samples(300), SevenDay: samples(700)}, noWeeklyAlert, at(700), true},
+		"the 5-hour one, the week's said already": {atBoth, domain.WindowSamples{FiveHour: samples(300), SevenDay: samples(700)}, defaultAlertConfig, at(300), true},
+		"only samples of an earlier time at it":   {atFiveHours, domain.WindowSamples{FiveHour: append(samples(300), domain.Sample{At: at(700), UsedPct: 40, ResetsAt: resets})}, defaultAlertConfig, alertNow, false},
+		"no samples of it":                        {atFiveHours, domain.WindowSamples{SevenDay: samples(700)}, defaultAlertConfig, alertNow, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := domain.Evaluate(domain.AlertInput{
+				Accounts: []domain.Account{{Dir: dirA, Limits: tc.limits}},
+				Samples:  map[domain.ConfigDir]domain.WindowSamples{dirA: tc.samples},
+			}, tc.cfg, alertNow)
+
+			if len(got) == 0 || got[0].Kind != domain.AlertRunsOut || !got[0].Since.Equal(tc.want) || got[0].Dated != tc.dated {
+				t.Errorf("Evaluate() = %+v, want a runs_out alert since %s, dated %t", got, tc.want, tc.dated)
+			}
+		})
+	}
+}
+
 func TestEvaluate_SaysWhenAReachedLimitResets(t *testing.T) {
 	tokyo := time.FixedZone("Tokyo", 9*3600)
 	for name, tc := range map[string]struct {
