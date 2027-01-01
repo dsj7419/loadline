@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/exetest"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
@@ -71,14 +72,7 @@ var settingsLinks = map[string]func(t *testing.T, f *startFixture) (link, target
 // folder above it is for the test alone.
 func hide(t *testing.T, path string) {
 	t.Helper()
-	if os.Geteuid() == 0 {
-		skiptest.OutsideCI(t, "root can look at every file")
-	}
-	above := filepath.Dir(path)
-	if err := os.Chmod(above, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(above, 0o700) })
+	fspermtest.LockOut(t, filepath.Dir(path))
 }
 
 // claudeThatStarts makes a claude in the folder dir that runs loadline start

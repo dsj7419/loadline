@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // genJSON builds random valid JSON for hook payloads: strings rich in
@@ -184,7 +185,7 @@ func (g genJSON) reader(b []byte) io.Reader {
 
 func TestReadHookInput_MatchesEncodingJSONAcrossTheCap(t *testing.T) {
 	g := newGen(1)
-	for range scaled(150, 40) {
+	for range skiptest.Scaled(150, 40) {
 		input := g.object()
 		if !json.Valid(input) {
 			t.Fatalf("generated invalid JSON %.300q", input)
@@ -202,7 +203,7 @@ func TestReadHookInput_MutatedInputMatchesEncodingJSON(t *testing.T) {
 		in  protocol.HookInput
 		err error
 	}
-	for range scaled(300, 75) {
+	for range skiptest.Scaled(300, 75) {
 		input := g.mutate(g.object())
 		reader := g.reader(input)
 		done := make(chan result, 1)
@@ -217,14 +218,4 @@ func TestReadHookInput_MutatedInputMatchesEncodingJSON(t *testing.T) {
 			t.Fatalf("ReadHookInput hung on %.300q", input)
 		}
 	}
-}
-
-// scaled returns full, or reduced when the race detector or -short would make
-// full counts too slow for CI. The generator is seeded, so a reduced run checks
-// the first cases of a full one.
-func scaled(full, reduced int) int {
-	if raceEnabled || testing.Short() {
-		return reduced
-	}
-	return full
 }

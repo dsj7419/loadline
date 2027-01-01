@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/outputtest"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
@@ -26,27 +26,9 @@ const (
 	batchSize = 100
 )
 
-// logBuffer collects what a recorder logs.
-type logBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *logBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *logBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-func newRecorder(t *testing.T, s *store.SQLite) (*store.AsyncRecorder, *logBuffer) {
+func newRecorder(t *testing.T, s *store.SQLite) (*store.AsyncRecorder, *outputtest.Buffer) {
 	t.Helper()
-	logs := &logBuffer{}
+	logs := &outputtest.Buffer{}
 	rec := store.NewAsyncRecorder(s, slog.New(slog.NewTextHandler(logs, nil)))
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

@@ -1,5 +1,4 @@
-// Package outputtest shows what the code under test prints and logs, for the
-// tests of code that handles secrets.
+// Package outputtest shows what the code under test prints and logs.
 package outputtest
 
 import (

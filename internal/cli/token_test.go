@@ -109,33 +109,18 @@ func recordStartsThatServe(t *testing.T, home string, port int) *serverStarts {
 	return starts
 }
 
-// runRealServeInBackground starts a real in-process serve, reading
-// config.DefaultPaths and the config's port, as the hooks' server runs. It
-// waits for the serve to stop at the test's end, so its data directory can be
-// removed.
-func runRealServeInBackground(t *testing.T) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = cli.RunServe(ctx, []string{"--no-open"}, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		waittest.Receive(t, "the background serve to stop", done)
-	})
-}
-
 // startsRealServe records every server rotate starts and, in its place, runs
 // a real in-process serve on the configured port and data directory. It reads
-// the new token behind the history's lock.
+// the new token behind the history's lock. The test waits for it to stop, so
+// that the data directory can be removed.
 func startsRealServe(t *testing.T) {
 	t.Helper()
 	starts := &serverStarts{}
 	cli.SetServerSpawn(t, func(exe string, args ...string) error {
 		starts.record(exe, args...)
-		runRealServeInBackground(t)
+		waittest.Run(t, func(ctx context.Context) {
+			_ = cli.RunServe(ctx, []string{"--no-open"}, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
+		})
 		return nil
 	})
 }

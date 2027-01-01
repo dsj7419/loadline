@@ -457,43 +457,28 @@ func TestMake_LeavesALeftoverRemakingFolderThatHoldsSomethingElse(t *testing.T) 
 	}
 }
 
-func TestMake_RefusesAnExposedSpoolTheUserCannotList(t *testing.T) {
-	// An exposed spool Loadline cannot list is refused, with the advice to take
-	// it out of the data directory, rather than secured in place.
-	dir := loadlineDir(t)
-	spool := filepath.Join(dir, "spool")
-	if err := fsperm.MkdirAll(spool); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(spool, "1-0000000a.json"))
-	exposedButUnlistable(t, spool)
+func TestMake_RefusesAnExposedFolderTheUserCannotList(t *testing.T) {
+	// An exposed folder Loadline would make anew but cannot list is refused, with
+	// the advice to take it out of the data directory, rather than secured in
+	// place.
+	for name, file := range map[string]string{"spool": "1-0000000a.json", "bin": "loadline.exe"} {
+		t.Run(name, func(t *testing.T) {
+			dir := loadlineDir(t)
+			folder := filepath.Join(dir, name)
+			if err := fsperm.MkdirAll(folder); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(folder, file))
+			exposedButUnlistable(t, folder)
 
-	err := datadir.Make(dir)
-	if err == nil {
-		t.Fatalf("Make(%s) succeeded, want the spool refused: it cannot be listed", dir)
-	}
-	if !strings.Contains(err.Error(), "could not remove it") || !strings.Contains(err.Error(), "move it out of "+dir) {
-		t.Errorf("refusal = %q, want the sentence for a spool Loadline cannot make anew", err)
-	}
-}
-
-func TestMake_RefusesAnExposedBinTheUserCannotList(t *testing.T) {
-	// The same holds for any folder Loadline would make anew: an exposed bin it
-	// cannot list is refused rather than secured in place.
-	dir := loadlineDir(t)
-	bin := filepath.Join(dir, "bin")
-	if err := fsperm.MkdirAll(bin); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(bin, "loadline.exe"))
-	exposedButUnlistable(t, bin)
-
-	err := datadir.Make(dir)
-	if err == nil {
-		t.Fatalf("Make(%s) succeeded, want the bin refused: it cannot be listed", dir)
-	}
-	if !strings.Contains(err.Error(), "could not remove it") || !strings.Contains(err.Error(), "move it out of "+dir) {
-		t.Errorf("refusal = %q, want the sentence for a folder Loadline cannot make anew", err)
+			err := datadir.Make(dir)
+			if err == nil {
+				t.Fatalf("Make(%s) succeeded, want the %s refused: it cannot be listed", dir, name)
+			}
+			if !strings.Contains(err.Error(), "could not remove it") || !strings.Contains(err.Error(), "move it out of "+dir) {
+				t.Errorf("refusal = %q, want the sentence for a folder Loadline cannot make anew", err)
+			}
+		})
 	}
 }
 

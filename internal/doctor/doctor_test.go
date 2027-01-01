@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -34,6 +33,7 @@ import (
 	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/skiptest"
@@ -154,12 +154,7 @@ func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 		t.Fatal(err)
 	}
 
-	w.listener = httptest.NewUnstartedServer(nil)
-	addr, ok := w.listener.Listener.Addr().(*net.TCPAddr)
-	if !ok {
-		t.Fatalf("listener address %v is not TCP", w.listener.Listener.Addr())
-	}
-	w.port = addr.Port
+	w.listener, w.port = servertest.Unstarted(t)
 	served := server.Deps{State: w.state, Token: []byte(token), Port: w.port, Clock: w.clock.Now}
 	for _, e := range edit {
 		e(&served)
@@ -177,7 +172,6 @@ func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 		handler.ServeHTTP(rw, r)
 	})
 	w.listener.Start()
-	t.Cleanup(w.listener.Close)
 
 	w.install(w.settings, `{}`, claudeshell.Bash)
 	w.deps = doctor.Deps{

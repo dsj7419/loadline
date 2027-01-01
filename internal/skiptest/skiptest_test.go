@@ -64,7 +64,7 @@ func TestOnlyWith_SkipsWithoutTheVariable(t *testing.T) {
 	}
 }
 
-func TestNotInShortRun_SkipsInOne(t *testing.T) {
+func TestNotInShortRunAndScaled_GoByTheFlag(t *testing.T) {
 	before := flag.Lookup("test.short").Value.String()
 	t.Cleanup(func() { _ = flag.Set("test.short", before) })
 	for short, want := range map[string]string{"true": "skipped: not in a short run: slow", "false": ""} {
@@ -74,6 +74,13 @@ func TestNotInShortRun_SkipsInOne(t *testing.T) {
 		e := &ending{TB: t}
 		if skiptest.NotInShortRun(e, "slow"); e.how != want {
 			t.Errorf("with -short=%s the test ended as %q, want %q", short, e.how, want)
+		}
+		count := 9
+		if short == "true" || skiptest.UnderRace {
+			count = 2
+		}
+		if got := skiptest.Scaled(9, 2); got != count {
+			t.Errorf("with -short=%s Scaled(9, 2) = %d, want %d", short, got, count)
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/vartest"
@@ -61,13 +62,6 @@ func makeDir(t *testing.T, names ...string) string {
 	return dir
 }
 
-func deleteDir(t *testing.T, dir string) {
-	t.Helper()
-	if err := os.Remove(dir); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // chainOfLinks makes n links in top, each to the one before and the first to a
 // folder that is then deleted, and returns the last.
 func chainOfLinks(t *testing.T, top string, n int) string {
@@ -79,7 +73,7 @@ func chainOfLinks(t *testing.T, top string, n int) string {
 		fspermtest.LinkFolder(t, link, last)
 		last = link
 	}
-	deleteDir(t, target)
+	filetest.Remove(t, target)
 	return last
 }
 

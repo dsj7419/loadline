@@ -192,7 +192,7 @@ func TestBashForm_KeepsTheOriginalsMeaning(t *testing.T) {
 	if len(shellPaths) == 0 {
 		skiptest.OutsideCI(t, "no POSIX shell here; TestBashForm_WrapsAllButPlainCommands checks the commands")
 	}
-	shellPaths = shellPaths[:scaled(len(shellPaths), 1)]
+	shellPaths = shellPaths[:skiptest.Scaled(len(shellPaths), 1)]
 	t.Logf("shells: %q", shellPaths)
 	tapStandIn := filepath.Join(t.TempDir(), "loadline")
 	if err := os.WriteFile(tapStandIn, []byte("#!/bin/sh\nexec cat\n"), 0o700); err != nil {
@@ -202,7 +202,7 @@ func TestBashForm_KeepsTheOriginalsMeaning(t *testing.T) {
 	o.Exe = filepath.ToSlash(tapStandIn)
 	env := standInHome(t, shellPaths)
 
-	for i := 0; i < len(bashFormCases); i += scaled(1, 3) {
+	for i := 0; i < len(bashFormCases); i += skiptest.Scaled(1, 3) {
 		tc := bashFormCases[i]
 		settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, tc.original) + `}}`)
 		out, _, _ := plan(t, settings, o)
@@ -325,13 +325,4 @@ func runInShell(t *testing.T, env []string, input io.Reader, shell string, args 
 		code = exitErr.ExitCode()
 	}
 	return shellRun{stdout: stdout.String(), stderr: stderr.String(), code: code}
-}
-
-// scaled returns full, or reduced when the race detector or -short would
-// make the full count too slow for CI.
-func scaled(full, reduced int) int {
-	if raceEnabled || testing.Short() {
-		return reduced
-	}
-	return full
 }

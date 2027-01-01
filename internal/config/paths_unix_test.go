@@ -39,45 +39,31 @@ func TestDefaultPaths_HonorsXDGDirectories(t *testing.T) {
 	}
 }
 
-func TestDefaultPaths_FallsBackToHomeWithoutXDG(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("LOADLINE_HOME", "")
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_STATE_HOME", "")
-	t.Setenv("XDG_CONFIG_HOME", "")
+func TestDefaultPaths_FallsBackToHomeWithoutAnAbsoluteXDG(t *testing.T) {
+	for name, xdg := range map[string]struct{ state, config string }{
+		"unset":    {},
+		"relative": {"relative/state", "relative/config"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("LOADLINE_HOME", "")
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_STATE_HOME", xdg.state)
+			t.Setenv("XDG_CONFIG_HOME", xdg.config)
 
-	got, err := config.DefaultPaths()
-	if err != nil {
-		t.Fatalf("DefaultPaths: %v", err)
-	}
+			got, err := config.DefaultPaths()
+			if err != nil {
+				t.Fatalf("DefaultPaths: %v", err)
+			}
 
-	want := wantUnixPaths(
-		filepath.Join(home, ".local", "state", "loadline"),
-		filepath.Join(home, ".config", "loadline"),
-	)
-	if got != want {
-		t.Errorf("DefaultPaths() = %+v, want %+v", got, want)
-	}
-}
-
-func TestDefaultPaths_IgnoresRelativeXDGDirectories(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("LOADLINE_HOME", "")
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_STATE_HOME", "relative/state")
-	t.Setenv("XDG_CONFIG_HOME", "relative/config")
-
-	got, err := config.DefaultPaths()
-	if err != nil {
-		t.Fatalf("DefaultPaths: %v", err)
-	}
-
-	want := wantUnixPaths(
-		filepath.Join(home, ".local", "state", "loadline"),
-		filepath.Join(home, ".config", "loadline"),
-	)
-	if got != want {
-		t.Errorf("DefaultPaths() = %+v, want %+v", got, want)
+			want := wantUnixPaths(
+				filepath.Join(home, ".local", "state", "loadline"),
+				filepath.Join(home, ".config", "loadline"),
+			)
+			if got != want {
+				t.Errorf("DefaultPaths() = %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 

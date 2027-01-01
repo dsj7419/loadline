@@ -24,6 +24,7 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/outputtest"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverclient"
@@ -37,25 +38,6 @@ import (
 func waitServing(t *testing.T, what string, client serverclient.Client) {
 	t.Helper()
 	waittest.For(t, what, func() bool { return client.Healthy(t.Context()) })
-}
-
-// syncBuffer is a buffer the server's goroutines may write while the test
-// reads it.
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
 }
 
 // serveHome gives RunServe a Loadline home and a user's home of the test's
@@ -83,7 +65,7 @@ func TestServe_SecondInstanceExitsQuietly(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	firstDone := make(chan int, 1)
-	var firstErr syncBuffer
+	var firstErr outputtest.Buffer
 	go func() {
 		firstDone <- cli.RunServe(ctx, []string{"--no-open"}, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &firstErr}, cli.SealedPlatform)
 	}()
@@ -149,7 +131,7 @@ func TestServe_SecondInstanceAsksTheRunningServerOnlyWhoItIs(t *testing.T) {
 	first := newHoldingLoadline(t)
 	serveHome(t, first.port)
 	done := make(chan int, 1)
-	var stdout, stderr syncBuffer
+	var stdout, stderr outputtest.Buffer
 	go func() {
 		done <- cli.RunServe(t.Context(), nil, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
 	}()

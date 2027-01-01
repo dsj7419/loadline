@@ -6,6 +6,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
@@ -44,7 +45,7 @@ func TestCheckDir_OnADrive(t *testing.T) {
 			accounts, link := makeDir(t, top, "accounts"), filepath.Join(top, "linked")
 			fspermtest.LinkFolder(t, link, accounts)
 			drive := fspermtest.Subst(t, link)
-			deleteDir(t, accounts)
+			filetest.Remove(t, accounts)
 			fspermtest.LinkAway(t, accounts)
 			return filepath.Join(drive, "b")
 		}, noAnswer},

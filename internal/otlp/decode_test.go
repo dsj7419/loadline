@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
@@ -786,7 +787,7 @@ func TestDecodeLogs_OverLimit(t *testing.T) {
 func TestDecodeLogs_ReadError(t *testing.T) {
 	errBoom := errors.New("connection reset")
 
-	_, err := otlp.DecodeLogs(io.MultiReader(strings.NewReader(`{"resourceLogs":`), errReader{errBoom}), bodyLimit)
+	_, err := otlp.DecodeLogs(io.MultiReader(strings.NewReader(`{"resourceLogs":`), iotest.ErrReader(errBoom)), bodyLimit)
 
 	if !errors.Is(err, errBoom) {
 		t.Errorf("error = %v, want it to wrap the read error", err)
@@ -805,10 +806,6 @@ func (c *countingReader) Read(p []byte) (int, error) {
 	c.read += int64(len(p))
 	return len(p), nil
 }
-
-type errReader struct{ err error }
-
-func (r errReader) Read([]byte) (int, error) { return 0, r.err }
 
 func FuzzDecodeLogs(f *testing.F) {
 	f.Add(filetest.Fixture(f, "api_request.json"))

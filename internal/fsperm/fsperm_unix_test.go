@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
@@ -207,9 +208,6 @@ func TestMovableAncestor_JudgesTheFoldersThatReallyHoldTheDirectory(t *testing.T
 // Loadline cannot tell whether another user could move the data directory
 // aside through it. Root may enter any folder, so the test proves nothing then.
 func TestMovableAncestor_RefusesAFolderTheUserCannotReach(t *testing.T) {
-	if os.Geteuid() == 0 {
-		skiptest.OutsideCI(t, "root can reach every folder, so the test proves nothing")
-	}
 	top := t.TempDir()
 	locked := filepath.Join(top, "locked")
 	inner := filepath.Join(locked, "inner")
@@ -217,10 +215,7 @@ func TestMovableAncestor_RefusesAFolderTheUserCannotReach(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(locked, 0o000); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	fspermtest.LockOut(t, locked)
 	_, reachErr := os.Stat(inner)
 	if reachErr == nil {
 		skiptest.OutsideCI(t, "this account can reach the folder all the same, so the test proves nothing")

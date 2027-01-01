@@ -3,20 +3,15 @@ package serverclient_test
 import (
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
-	"sync"
 	"testing"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
-	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -40,24 +35,9 @@ func hookEnvelope() protocol.Envelope {
 	}
 }
 
-func unstartedServer(t *testing.T) (*httptest.Server, int) {
-	t.Helper()
-	ts := httptest.NewUnstartedServer(nil)
-	t.Cleanup(ts.Close)
-	_, portText, err := net.SplitHostPort(ts.Listener.Addr().String())
-	if err != nil {
-		t.Fatalf("split listener address: %v", err)
-	}
-	port, err := strconv.Atoi(portText)
-	if err != nil {
-		t.Fatalf("parse listener port: %v", err)
-	}
-	return ts, port
-}
-
 func startServer(t *testing.T, h http.Handler) string {
 	t.Helper()
-	ts, _ := unstartedServer(t)
+	ts, _ := servertest.Unstarted(t)
 	ts.Config.Handler = h
 	ts.Start()
 	return ts.URL
@@ -86,31 +66,4 @@ func startHungServer(t *testing.T, hold time.Duration) string {
 func closedPortURL(t *testing.T) string {
 	t.Helper()
 	return wire.BaseURL(porttest.Free(t))
-}
-
-// recordingSink is the live state the real server feeds in the contract
-// tests. It records the events applied.
-type recordingSink struct {
-	mu     sync.Mutex
-	events []domain.Event
-}
-
-func (s *recordingSink) Apply(e domain.Event) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.events = append(s.events, e)
-}
-
-func (s *recordingSink) RecordAPI(domain.APIRequest) {}
-
-func (s *recordingSink) Snapshot() tracker.View { return tracker.View{} }
-
-func (s *recordingSink) Subscribe() (<-chan tracker.View, func()) {
-	return make(chan tracker.View), func() {}
-}
-
-func (s *recordingSink) applied() []domain.Event {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]domain.Event(nil), s.events...)
 }
