@@ -114,11 +114,9 @@ func TestServe_DemoRefusesADataDirThatIsALink(t *testing.T) {
 	}
 }
 
-// A session that starts beside a running server starts another one, which secures the
-// data directory and then gives way.
+// No server runs yet, since a running one may take the events before they are dropped.
 func TestServe_NotesTheEventsItDroppedFromASpoolOthersCouldWriteTo(t *testing.T) {
 	f := newServeFixture(t)
-	f.Start()
 	if err := fsperm.MkdirAll(f.Paths.SpoolDir); err != nil {
 		t.Fatal(err)
 	}
@@ -127,9 +125,7 @@ func TestServe_NotesTheEventsItDroppedFromASpoolOthersCouldWriteTo(t *testing.T)
 	}
 	fspermtest.Permissive(t, f.Paths.SpoolDir)
 
-	if err := serveOnce(t, f.Options()); err != nil {
-		t.Fatalf("second Serve: %v, want nil", err)
-	}
+	f.Start().Stop(t)
 
 	want := `msg="the spool let other users of the computer write to it, so it was made anew and waiting hook events were dropped" dropped=2`
 	if notes := droppedNotes(t, f); len(notes) != 1 || !strings.Contains(notes[0], want) {
