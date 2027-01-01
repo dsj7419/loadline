@@ -401,6 +401,9 @@ All notable changes to Loadline are recorded here. The format follows
   of saying that no server is running. (#33)
 - When a demo takes the port while install stops the old server or starts the new one, install says
   so and exits 1. It used to report the demo as the server it had moved or restarted. (#33)
+- In an elevated shell too, install looks at what has the port once the old server has stopped. When
+  a session has already started the next server, install names that one instead of telling you to run
+  `loadline open` from a normal shell. When a demo has the port, it says so and exits 1.
 - Install leaves a demo on the configured port running while a server started with `serve --port`
   holds the data directory. It used to stop the demo, wait 13 seconds for a server that could not
   start, and fail. (#33)
