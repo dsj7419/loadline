@@ -814,6 +814,47 @@ func TestRestart_ABlockedSessionWaitsOnSinceItsFirstPoll(t *testing.T) {
 	}
 }
 
+// The process of a background session can end before the server does, and its next
+// one start after it. A subagent's hooks can come in after that end, or only after
+// the server's restart.
+func TestRestart_SubagentsCarryOverToTheNextProcess(t *testing.T) {
+	subagent := func(sec int, name string) domain.Hook {
+		return domain.Hook{At: at(sec), Dir: dirA, Session: s1, PID: 4242, Name: name, AgentID: "agent-1"}
+	}
+	start, startAgain := subagent(10, "SubagentStart"), subagent(15, "SubagentStart")
+	end := domain.Hook{At: at(20), Dir: dirA, Session: s1, PID: 4242, Name: "SessionEnd", Reason: "other"}
+	resume := domain.Hook{At: at(110), Dir: dirA, Session: s1, PID: 5151, Name: "SessionStart", Source: "resume"}
+	for name, tc := range map[string]struct {
+		first, second []domain.Hook
+		want          int
+	}{
+		"runs on":                          {[]domain.Hook{start, end}, []domain.Hook{resume}, 1},
+		"stopped only between two starts":  {[]domain.Hook{start, startAgain, end, subagent(13, "SubagentStop")}, []domain.Hook{resume}, 1},
+		"stopped after both of its starts": {[]domain.Hook{start, end, subagent(19, "SubagentStop")}, []domain.Hook{startAgain, resume}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			run(t, s, 60, func(tr *tracker.Tracker) {
+				tr.ApplyPoll(dirA, at(5), []domain.Poll{backgroundEntry(5, 4242, "working", "busy")})
+				for _, h := range tc.first {
+					tr.Apply(h)
+				}
+			})
+
+			v := run(t, s, 120, func(tr *tracker.Tracker) {
+				for _, h := range tc.second {
+					tr.Apply(h)
+				}
+				tr.ApplyPoll(dirA, at(111), []domain.Poll{backgroundEntry(111, 5151, "working", "busy")})
+			})
+
+			if len(v.Sessions) != 1 || v.Sessions[0].Subagents != tc.want {
+				t.Errorf("sessions %+v, want one with %d of its subagents", v.Sessions, tc.want)
+			}
+		})
+	}
+}
+
 // While no poll succeeds, no run shows the session and each keeps it, so the
 // first poll that lists its process finds all it had.
 func TestRestart_KeepsAFailedSessionUntilAPollSucceeds(t *testing.T) {

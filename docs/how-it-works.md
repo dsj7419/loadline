@@ -157,6 +157,9 @@ come from the browser, not from Loadline. Loadline never reads or changes the fi
 | Parked | A finished background session without a live process, which can be resumed. |
 | Ended | **Ended:** has ended, or is missing from Claude Code's list with no status line for 30 seconds. **Error:** failed more than an hour ago, and its process has gone. |
 
+A background session's subagents stay in its count when another process takes the session over, as
+they go on there. One that this cut off counts too: no hook tells it from the others.
+
 ### Waiting for you
 
 A session in **Needs you** says what it waits for: the tool it wants to use, such as `Edit`, or a

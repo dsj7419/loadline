@@ -1393,6 +1393,13 @@ func FuzzApply(f *testing.F) {
 		0, 70, 2, 16, fuzzLiveProcess, 0, 0, 80, 4, 0, fuzzLiveProcess, 0, 0, 75, 2, 16, fuzzLiveProcess, 0,
 		1, 85, 1, 0, fuzzLiveProcess, 0, 1, 90, 1, 0, fuzzLiveProcess | fuzzNewProcess, 0, 0, 95, 2, 16, fuzzSubagent, 0,
 	})
+	// A background session whose subagents stop and start around its end, and its
+	// next process.
+	f.Add([]byte{
+		1, 66, 0, 0, fuzzLiveProcess | fuzzBackground, 0, 0, 70, 10, 0, fuzzSubagent, 0, 0, 72, 10, 0, fuzzSubagent, 1, 0, 74, 10, 0, fuzzSubagent, 2,
+		0, 90, 12, 4, 0, 0, 0, 85, 11, 0, fuzzSubagent, 0, 0, 95, 11, 0, fuzzSubagent, 1, 0, 96, 10, 0, fuzzSubagent, 0,
+		1, 100, 0, 0, fuzzLiveProcess | fuzzNewProcess | fuzzBackground, 0,
+	})
 	f.Add([]byte{3, 64, 0, 0, 0, 0, 2, 90, 0, 0, 0, 0, 2, 120, 0, 0, 0, 0, 1, 130, 2, 0, fuzzLiveProcess | fuzzOnB, 0})
 	f.Add([]byte{
 		0, 70, 1, 0, fuzzLiveProcess, 0, 0, 80, 7, 0, fuzzLiveProcess, 0, 1, 92, 2, 0, fuzzLiveProcess, 0,
@@ -1420,6 +1427,9 @@ func checkInvariants(t *testing.T, before domain.Session, te timedEvent, after d
 	if onlySighting(before, te) {
 		unchanged := before
 		unchanged.LastSeenAt, unchanged.LastActivityAt = after.LastSeenAt, after.LastActivityAt
+		if h, isHook := te.event.(domain.Hook); isHook && slices.Contains([]string{"SubagentStart", "SubagentStop"}, h.Name) {
+			unchanged = unchanged.WithSubagentIDs(after.SubagentIDs())
+		}
 		if !reflect.DeepEqual(after, unchanged) {
 			t.Fatalf("%#v on an ended session changed\n%+v\ninto\n%+v", te.event, before, after)
 		}
@@ -1593,8 +1603,9 @@ func checkExited(t *testing.T, before domain.Session, te timedEvent, after domai
 }
 
 // onlySighting reports whether the rules let te change nothing about an
-// ended session but when it was last seen and last active: anything from
-// before the end, and any hook other than the session's own SessionStart.
+// ended session but when it was last seen and last active, and which subagents
+// its next process may run: anything from before the end, and any hook other
+// than the session's own SessionStart.
 func onlySighting(before domain.Session, te timedEvent) bool {
 	if before.State != domain.StateEnded {
 		return false

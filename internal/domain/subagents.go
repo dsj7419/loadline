@@ -18,15 +18,16 @@ type SeenSubagent struct {
 }
 
 // SubagentIDs are the subagents a session tells apart, those seen first in
-// front: those it counts as running, and those that stopped.
+// front: those it counts as running, those that stopped, and those that ran when
+// its process ended and that its next one may run.
 type SubagentIDs struct {
-	Running, Stopped []SeenSubagent
+	Running, Stopped, Carried []SeenSubagent
 }
 
 // SubagentIDs returns the subagents the session tells apart, for a store to
 // keep with it.
 func (s Session) SubagentIDs() SubagentIDs {
-	return SubagentIDs{Running: s.running.list(), Stopped: s.stopped.list()}
+	return SubagentIDs{Running: s.running.list(), Stopped: s.stopped.list(), Carried: s.carried.list()}
 }
 
 // WithSubagentIDs returns s holding ids, as a store restores them. Empty and
@@ -34,7 +35,7 @@ func (s Session) SubagentIDs() SubagentIDs {
 // kept. Subagents rises to count every running ID, since the count includes
 // them.
 func (s Session) WithSubagentIDs(ids SubagentIDs) Session {
-	s.running, s.stopped = seenSubagentsOf(ids.Running), seenSubagentsOf(ids.Stopped)
+	s.running, s.stopped, s.carried = seenSubagentsOf(ids.Running), seenSubagentsOf(ids.Stopped), seenSubagentsOf(ids.Carried)
 	s.Subagents = max(s.Subagents, s.running.n)
 	return s
 }
@@ -153,6 +154,38 @@ func stopSubagent(s Session, id string, at time.Time) Session {
 	s.running, s.stopped = s.running.without(id), s.stopped.with(id, at)
 	if counted {
 		s.Subagents--
+	}
+	return s
+}
+
+// endProcess returns s with no subagent running, as its process has ended. Those
+// that ran may go on in the next one.
+func (s Session) endProcess() Session {
+	for _, seen := range s.running.list() {
+		s.carried = s.carried.with(seen.ID, seen.At)
+	}
+	s.Subagents, s.running = 0, seenSubagents{}
+	return s
+}
+
+// countAfterEnd applies h to the subagents that ran when the process of s ended.
+// It comes late, or from the next process before that is known.
+func (s Session) countAfterEnd(h Hook) Session {
+	s.running, s.carried = s.carried, seenSubagents{}
+	return countSubagents(s, h).endProcess()
+}
+
+// startProcess returns s with its subagents as a process that a poll lists runs
+// them. Claude Code hands those of the process before to a background session's
+// next one. A process in a terminal starts without any.
+func (s Session) startProcess() Session {
+	carried := s.carried.list()
+	s.carried = seenSubagents{}
+	if s.Kind != KindBackground {
+		return s
+	}
+	for _, seen := range carried {
+		s = startSubagent(s, seen.ID, seen.At)
 	}
 	return s
 }
