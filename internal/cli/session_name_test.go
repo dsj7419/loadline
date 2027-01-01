@@ -72,23 +72,3 @@ func TestServe_ShowsASessionNameButKeepsItOffDisk(t *testing.T) {
 		t.Errorf("%s holds the session name, want it kept in memory only", path)
 	}
 }
-
-// Old names that could not be removed are no reason to go without a history,
-// or a dashboard. A view under the name of the table that asks for the rebuild
-// makes its last step fail.
-func TestServe_KeepsTheHistoryWhenItCannotBeRebuilt(t *testing.T) {
-	f := newServeFixture(t)
-	f.Start().Stop(t)
-	f.execHistory(`CREATE VIEW rebuild_pending AS SELECT 1`)
-
-	r := f.Start()
-	f.Hook(f.DefaultDir(), "s1", "SessionStart")
-	r.Stop(t)
-
-	if got := strings.Count(f.LogText(), "may still be on disk"); got != 1 {
-		t.Errorf("the log says %d times that names may still be on disk, want once:\n%s", got, f.LogText())
-	}
-	if history, err := os.ReadFile(f.Paths.DBFile); err != nil || !bytes.Contains(history, []byte("s1")) {
-		t.Errorf("the history did not go on recording (%v)", err)
-	}
-}

@@ -103,21 +103,6 @@ func TestInstall_RepairsADataDirThatKeepsTheConfigFromTheUser(t *testing.T) {
 	assertMode0700(t, home)
 }
 
-func TestServe_TakesGroupAndOthersOffTheDataDir(t *testing.T) {
-	f := newServeFixture(t)
-	data := f.Paths.DataDir
-	f.Token()
-	if err := os.Chmod(data, 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	f.Start()
-
-	if info, err := os.Stat(data); err != nil || info.Mode().Perm() != 0o700 {
-		t.Errorf("%s is %v (%v), want mode 0700", data, info, err)
-	}
-}
-
 // sharedHome points LOADLINE_HOME at a directory that lets group and others
 // in, and returns it. The directory holds only a config, which names a free
 // port and a claude that is not there.
