@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -11,6 +13,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/jsonedit"
 )
 
@@ -179,8 +182,38 @@ func (c Config) AccountAt(dir domain.ConfigDir, home string) (AccountSetting, bo
 	case 1:
 		return c.Accounts[same[0]], true, nil
 	}
-	return AccountSetting{}, false, fmt.Errorf("several accounts lead to the folder %q: %s; "+
-		"only one entry in accounts can stand for a folder, so take out the others", dir, c.nameAccounts(same))
+	return AccountSetting{}, false, c.listedTwice(dir, same)
+}
+
+// FoldersListedTwice returns an error for each folder that several accounts
+// lead to, as AccountAt does for one. A folder that can't be looked at is not
+// the same as any other. home is as Load takes it.
+//
+// On macOS it returns none: Claude Code's sign-in is in the Keychain there,
+// under the folder's path, so two paths to a folder can be two accounts.
+func (c Config) FoldersListedTwice(home string) []error {
+	if runtime.GOOS == "darwin" {
+		return nil
+	}
+	listed := make(map[fspath.FileID][]int)
+	for i, account := range c.Accounts {
+		if folder, err := fspath.Follow(string(account.Dir(home))); err == nil {
+			listed[folder.ID] = append(listed[folder.ID], i)
+		}
+	}
+	var twice []error
+	for _, same := range slices.SortedFunc(maps.Values(listed), slices.Compare) {
+		if len(same) > 1 {
+			twice = append(twice, c.listedTwice(c.Accounts[same[0]].Dir(home), same))
+		}
+	}
+	return twice
+}
+
+// listedTwice is the error for the accounts at indexes, which all lead to dir.
+func (c Config) listedTwice(dir domain.ConfigDir, indexes []int) error {
+	return fmt.Errorf("several accounts lead to the folder %q: %s; "+
+		"only one entry in accounts can stand for a folder, so take out the others", dir, c.nameAccounts(indexes))
 }
 
 // indexOf returns the index of the account whose folder has the key dir, or -1.

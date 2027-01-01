@@ -22,6 +22,10 @@ All notable changes to Loadline are recorded here. The format follows
 - `loadline doctor` warns when an account that shares the main account's transcripts can delete them
   earlier than the main account does, and when an API key or another credential in the shared
   `settings.json` signs every account in. (#30)
+- `loadline doctor` warns when several accounts in `config.json` lead to one folder, by a link for
+  instance, and names them. The dashboard shows each as an account of its own, with the folder's
+  sessions now on one and now on the other. There is no such warning on macOS, where each path can
+  have a sign-in of its own. (#208)
 - `loadline install` ends by saying how to run Loadline when no `loadline` is on your `PATH`: which
   folder to add, and the full path to run it by until then. It leaves `PATH` as it is.
 - A session in **Needs you** shows what it is waiting on, beside how long it has waited: the tool it

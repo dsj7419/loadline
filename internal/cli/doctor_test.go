@@ -17,6 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -320,6 +321,36 @@ func TestDoctor_ReportsAProjectNamingNoAccount(t *testing.T) {
 		if !strings.Contains(others, check) {
 			t.Errorf("doctor printed:\n%s\nwant a line with %q", others, check)
 		}
+	}
+}
+
+// Such a config loads, so a server starts all the same.
+func TestDoctor_WarnsOfTwoAccountsForOneFolder(t *testing.T) {
+	home, port := silentHome(t)
+	top := t.TempDir()
+	folder, link := filepath.Join(top, "work"), filepath.Join(top, "link")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fspermtest.LinkFolder(t, link, folder)
+	contents := fmt.Sprintf(`{"port":%d,"claudePath":%q,"accounts":[{"configDir":%q,"label":"Work"},{"configDir":%q,"label":"Link"}]}`,
+		port, filepath.Join(home, "no-claude"), folder, link)
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := run(t, "doctor", "--config-dir", t.TempDir())
+
+	want := "✖ claude: not found"
+	if runtime.GOOS != "darwin" {
+		want = fmt.Sprintf("! config: several accounts lead to the folder %q: accounts[0] %q, accounts[1] %q; "+
+			"only one entry in accounts can stand for a folder, so take out the others\n", config.ResolveConfigDir(folder, ""), folder, link) + want
+	}
+	if !strings.HasPrefix(got.stdout, want) {
+		t.Errorf("doctor printed:\n%s\nwant first:\n%s", got.stdout, want)
+	}
+	if line := serverLine(t, got.stdout); line != noServer(port) {
+		t.Errorf("the line on the server is\n%s\nwant\n%s", line, noServer(port))
 	}
 }
 
