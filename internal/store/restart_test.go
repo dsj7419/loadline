@@ -325,6 +325,64 @@ func run(t *testing.T, s *store.SQLite, sec int, play func(tr *tracker.Tracker))
 	return v
 }
 
+// A page that is open throughout knows an alert by its date, so each time at a limit
+// has one of its own, and keeps it.
+func TestRestart_TheAlertOfALimitReachedKeepsItsDate(t *testing.T) {
+	// reading is what a status line says of both windows.
+	type reading struct {
+		sec            int
+		fiveHour, week float64
+	}
+	const firstReset, secondReset = 2 * 3600, 7 * 3600
+	show := func(c *clocktest.Clock, tr *tracker.Tracker, readings ...reading) (v tracker.View) {
+		for _, r := range readings {
+			resets := firstReset
+			if r.sec >= firstReset {
+				resets = secondReset
+			}
+			c.Set(at(r.sec))
+			tr.Apply(domain.Status{At: at(r.sec), Dir: dirA, Session: s1, Limits: domain.Limits{
+				FiveHour:   &domain.Window{UsedPct: r.fiveHour, ResetsAt: at(resets)},
+				SevenDay:   &domain.Window{UsedPct: r.week, ResetsAt: at(5 * days)},
+				ObservedAt: at(r.sec),
+			}})
+			v = tr.Snapshot()
+		}
+		return v
+	}
+	for name, tc := range map[string]struct {
+		before []reading
+		after  reading
+		want   int
+	}{
+		"still at it":                    {before: []reading{{0, 90, 20}, {600, 100, 20}, {1200, 100, 20}}, after: reading{1800, 100, 20}, want: 600},
+		"on pace to reach it before":     {before: []reading{{0, 10, 20}, {600, 40, 20}, {1200, 70, 20}, {1800, 100, 20}}, after: reading{2400, 100, 20}, want: 1800},
+		"reached as the server was away": {before: []reading{{0, 10, 20}, {600, 40, 20}, {1200, 70, 20}}, after: reading{1800, 100, 20}, want: 1800},
+		"reached again after its reset":  {before: []reading{{0, 90, 20}, {600, 100, 20}}, after: reading{firstReset, 100, 20}, want: firstReset},
+		"on pace to reach the next one":  {before: []reading{{5400, 90, 20}, {6000, 100, 30}, {6600, 100, 40}}, after: reading{firstReset, 0, 50}, want: firstReset},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			rec, _ := newRecorder(t, s)
+			clock := clocktest.New(at(0))
+			ranOn := newCreditsTracker(t, clock, nil, 30, rec)
+			show(clock, ranOn, tc.before...)
+			closeRecorder(t, rec)
+			restarted := newCreditsTracker(t, clock, nil, 30, nil)
+			restarted.Restore(load(t, s, at(-30*days)))
+
+			for when, v := range map[string]tracker.View{
+				"from the server that ran on": show(clock, ranOn, tc.after),
+				"after a restart":             show(clock, restarted, tc.after),
+			} {
+				if len(v.Alerts) != 1 || v.Alerts[0].Kind != domain.AlertRunsOut || !v.Alerts[0].Since.Equal(at(tc.want)) {
+					t.Errorf("%s: alerts %+v, want one %s since %s", when, v.Alerts, domain.AlertRunsOut, at(tc.want))
+				}
+			}
+		})
+	}
+}
+
 // A run that cannot read a session's row keeps nothing of what the session
 // does, so the row and its timeline never tell two stories. To the next run
 // that can read the row, it is as if the server had been off meanwhile.
