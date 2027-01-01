@@ -1290,6 +1290,23 @@ func TestTracker_RecorderCalled(t *testing.T) {
 	}
 }
 
+// The recorder writes on another goroutine, so what it is given stays as it was.
+func TestTracker_WindowsStayAsTheyWereRecorded(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	resets5h, resets7d := at(0).Add(3*time.Hour), at(0).Add(48*time.Hour)
+	h.tr.Apply(withWindows(statusLine(1, s1), window(10, resets5h), window(20, resets7d)))
+	_, accounts, samples, _ := h.rec.recorded()
+	given := []domain.Limits{accounts[len(accounts)-1].Limits, samples[0].limits}
+
+	h.tr.Apply(withWindows(statusLine(2, s1), window(30, resets5h), window(40, resets7d)))
+
+	for _, l := range given {
+		if l.FiveHour.UsedPct != 10 || l.SevenDay.UsedPct != 20 {
+			t.Errorf("windows handed out became %v%% and %v%%, want them left at 10%% and 20%%", l.FiveHour.UsedPct, l.SevenDay.UsedPct)
+		}
+	}
+}
+
 // A recorder given to a tracker at work hears what changes from then on: not
 // what the tracker knew before, nor what a store gives back.
 func TestTracker_RecordToReportsWhatChangesFromThenOn(t *testing.T) {
