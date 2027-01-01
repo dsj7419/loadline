@@ -26,6 +26,12 @@ typed, the command changes nothing and asks you to run `loadline install` first.
 Transcripts and history are shared because they belong to your projects. A project keeps them when
 you assign it to another account.
 
+**On an added account, the shared settings win over a project's.** It gets them through
+`--settings`, which Claude Code ranks above a project's own settings. On the main account, the
+project's win. So where a project asks for plan mode and your settings for another
+`permissions.defaultMode`, the main account starts in plan mode and the added one doesn't. Lists of
+permission rules merge on both.
+
 The command also does this:
 
 - **It writes launchers,** if Claude Code's native install is in `~/.local/bin`. `claude-work` then
@@ -217,9 +223,11 @@ Each config folder has its own `settings.json`. Install Loadline into each one:
 loadline install --config-dir ~/.claude --config-dir ~/.claude-other
 ```
 
-Two kinds of account don't need this, because they run with the main account's settings: one made
-with `loadline accounts add` and started by `loadline start` or its launcher, and one that a
-launcher of your own starts with `--settings ~/.claude/settings.json`.
+Don't install into two kinds of account: one made with `loadline accounts add` and started by
+`loadline start` or its launcher, and one that a launcher of your own starts with `--settings
+~/.claude/settings.json`. They run with the main account's settings, which have Loadline's hooks
+already. A second copy adds nothing, and `loadline uninstall` leaves it behind unless you name the
+folder.
 
 **Such an account can miss your instructions.** From Claude Code 2.1.347 on, an account with a
 folder of its own no longer reads `~/.claude/CLAUDE.md` and `~/.claude/rules` by itself. If the
