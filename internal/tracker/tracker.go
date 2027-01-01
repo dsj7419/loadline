@@ -751,7 +751,7 @@ func clearGap(before, next *sessionEntry) (time.Duration, bool) {
 	b, n := before.session, next.session
 	if before == next || before.replacedBy != "" || next.replaces != "" ||
 		b.State != domain.StateEnded || b.EndReason != endReasonClear ||
-		b.Dir != n.Dir || b.PID <= 0 || b.PID != n.PID {
+		b.Dir != n.Dir || b.PID != n.PID {
 		return 0, false
 	}
 	gap := next.firstSeen.Sub(b.EndedAt).Abs()
