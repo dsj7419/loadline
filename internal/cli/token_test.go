@@ -1359,6 +1359,50 @@ func TestTokenRotate_DoesNotClaimSuccessWhenSomethingSilentHasThePort(t *testing
 	}
 }
 
+// Ctrl+C ends rotate's look at the port too. A server that has not answered by
+// then may still do so, or none may run, so rotate blames none. Where it has
+// stopped one, only this sentence says that none was started again.
+func TestTokenRotate_InterruptedWhileItLooksAtThePort(t *testing.T) {
+	const stopped = "token rotate stopped the server on port %d and was interrupted before it started one again"
+	for name, tc := range map[string]struct {
+		noServer, elevated bool
+		opening, open      string
+	}{
+		"after it stopped a server":   {opening: stopped, open: "loadline open"},
+		"elevated, after it did so":   {elevated: true, opening: stopped, open: "loadline open from a normal shell"},
+		"where it found none to stop": {noServer: true, opening: "token rotate was interrupted before it was certain of port %d", open: "loadline open"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, dir, fake := rotateHome(t)
+			cli.SetElevated(t, tc.elevated)
+			noStarts(t)
+			if tc.noServer {
+				fake.StopAnswering(t.Context())
+			}
+			ctx, interrupt := context.WithCancel(t.Context())
+			defer interrupt()
+			var acquires atomic.Int32
+			cli.AfterHistoryLock(t, func(err error) {
+				if err == nil && acquires.Add(1) == 2 {
+					servertest.New(t, func(s *servertest.Server) { s.Silently = interrupt }).Serve(bindWhenFree(t, fake.Port))
+				}
+			})
+			var stdout, stderr bytes.Buffer
+
+			code := cli.Run(ctx, []string{"token", "rotate", "--config-dir", dir}, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
+
+			want := fmt.Sprintf("loadline: "+tc.opening+": if a server runs there now, a dashboard signed in with the old token may still work; "+
+				"end that process, then run %s to start the server on the new token\n", fake.Port, tc.open)
+			if code != 1 || stderr.String() != want {
+				t.Errorf("token rotate = %d, stderr %q\nwant 1 and %q", code, stderr.String(), want)
+			}
+			if first := "Changed the ingest token.\n"; !strings.HasPrefix(stdout.String(), first) {
+				t.Errorf("stdout:\n%s\nwant it to begin %q", stdout.String(), first)
+			}
+		})
+	}
+}
+
 // A start that fails does not settle the matter: rotate looks again, and when a
 // server a session keeps on the old token holds the port, it says so and exits
 // non-zero rather than claim success.
