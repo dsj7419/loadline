@@ -144,15 +144,20 @@ type Options struct {
 	beforeHistoryClose func()
 }
 
+// ErrAlreadyServing says that another Loadline server, or a demo, already has the
+// port, so this one left it alone. It is no failure: binding the port is what keeps
+// to one server per machine.
+var ErrAlreadyServing = errors.New("another Loadline server already serves the port")
+
 // Serve runs the server until ctx ends, it is asked to stop or no session has
 // been live for the configured idle time, then shuts it down gracefully. It
-// returns why the server could not start, or could no longer serve, and nil
-// when another loadline already serves the port: binding the port is what keeps
-// to one server per machine. A server that has stopped answering may still be
-// writing the history, so once it has the port, a server waits for that one to
-// close it, up to serverlock.ReleaseWithin, before it opens the history itself.
-// It makes the data directory private to the user each time it starts. It logs
-// what it returns as well, as far as it can.
+// returns why the server could not start, or could no longer serve, and
+// ErrAlreadyServing when another loadline already serves the port. A server that
+// has stopped answering may still be writing the history, so once it has the port,
+// a server waits for that one to close it, up to serverlock.ReleaseWithin, before
+// it opens the history itself. It makes the data directory private to the user
+// each time it starts. What it returns it logs as well, as far as it can, but for
+// ErrAlreadyServing.
 func Serve(ctx context.Context, o Options) error {
 	failToStart := func(err error) error {
 		logStartFailure(o.Paths.DataDir, o.Platform.TrustFrom, err)
@@ -186,7 +191,11 @@ func Serve(ctx context.Context, o Options) error {
 	}
 	listener, err := listen(ctx, port)
 	if err != nil {
-		if refusal := listenRefusal(ctx, port, o, err); refusal != nil {
+		refusal := listenRefusal(ctx, port, o, err)
+		if errors.Is(refusal, ErrAlreadyServing) {
+			return refusal
+		}
+		if refusal != nil {
 			return failToStart(refusal)
 		}
 		return nil
@@ -349,13 +358,13 @@ func secureServedDataDir(o Options) (relaxed, err error) {
 	return datadir.Verify(dir, trustFrom), nil
 }
 
-// listenRefusal explains a listen that failed, or returns nil for a port that a
-// loadline already serves, which is no failure: two sessions that start
-// together each start a server, and the one that loses the race leaves quietly.
-// So does one that finds a server that holds the port and the history's lock,
-// but answers nothing, as it starts, stops or is too busy to.
+// listenRefusal explains a listen that failed. For a port that a loadline already
+// serves it returns ErrAlreadyServing, which is no failure: two sessions that start
+// together each start a server, and the one that loses the race leaves. So does one
+// that finds a server that holds the port and the history's lock, but answers
+// nothing, as it starts, stops or is too busy to.
 //
-// And so does one that takes its port from the config, and finds nothing
+// It returns nil to one that takes its port from the config, and finds nothing
 // answering there, while the server from before that port changed holds the
 // history: the port may be another such spare's, which answers nothing while it
 // waits for the history, and none starts until install has moved that server.
@@ -379,7 +388,7 @@ func listenRefusal(ctx context.Context, port int, o Options, err error) error {
 	case o.Demo:
 		return fmt.Errorf("port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere", port)
 	case client.Healthy(ctx), history.HeldFor(port): //nolint:contextcheck // it asks for the lock without waiting
-		return nil
+		return ErrAlreadyServing
 	case o.Port == 0 && !answered() && history.HeldSincePortChange(port): //nolint:contextcheck // it asks for the lock without waiting
 		return nil
 	default:

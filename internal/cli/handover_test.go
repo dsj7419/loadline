@@ -609,14 +609,15 @@ func TestInstall_LeavesAnEarlierVersionsDemoAlone(t *testing.T) {
 }
 
 // A demo that says it is one is the user's own doing, whatever its version.
-// Install stops it only to start the server on a binary it has replaced.
+// Install stops it only to start the server on a binary it has replaced, and
+// says that no server can start until the demo ends, as the hooks start one.
 func TestInstall_LeavesADemoAloneWhenTheBinaryIsUnchanged(t *testing.T) {
 	asDemo := func(f *servertest.Server) { f.Demo = true }
 
 	t.Run("no server runs", func(t *testing.T) {
 		_, dir, demo := installedHome(t, named("0.1.9"), asDemo)
 
-		assertLeftRunning(t, dir, "Already installed.\n", demo)
+		assertLeftRunning(t, dir, "Already installed.\n"+demoNote(demo.Port), demo)
 	})
 
 	// It has let go of the port, but not yet of the history.
@@ -624,8 +625,14 @@ func TestInstall_LeavesADemoAloneWhenTheBinaryIsUnchanged(t *testing.T) {
 		home, dir, demo := installedHome(t, named("0.1.9"), asDemo)
 		holdHistoryUntilGone(t, home, demo)
 
-		assertLeftRunning(t, dir, "Already installed.\n", demo)
+		assertLeftRunning(t, dir, "Already installed.\n"+demoNote(demo.Port), demo)
 	})
+}
+
+// demoNote is what install says of a demo on port, which keeps the server that
+// the hooks start from any port of its own.
+func demoNote(port int) string {
+	return fmt.Sprintf("Note: a demo has port %d, so no server can start there until the demo ends; run loadline stop to end it.\n", port)
 }
 
 func TestInstall_LeavesAServerFromAnEarlierInstallThatRefusesTheTokenAlone(t *testing.T) {

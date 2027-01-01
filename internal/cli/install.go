@@ -165,7 +165,7 @@ func planInstall(ctx context.Context, platform config.Platform, paths config.Pat
 	opts := install.Options{Exe: selfinstall.Path(paths.DataDir), Port: cmp.Or(settingsPort, cfg.Port), Token: token}
 	files, err := settingsFiles(dirs)
 	if err != nil {
-		return nil, err
+		return nil, claudeDirAdvice(err)
 	}
 	edits, err := planEdits(ctx, files, installPlanner(opts))
 	if err != nil {

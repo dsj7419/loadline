@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 
@@ -9,6 +10,15 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/daemon"
 )
+
+// alreadyServingNotice ends a serve that found Loadline running already. Whoever
+// typed the command reads it; a session's hook starts the server this way too,
+// and reads nothing of what it says.
+const alreadyServingNotice = "Loadline is already running. Run loadline open to open the dashboard.\n"
+
+// alreadyServingGivenPort ends the same serve after --port, which may be another
+// port than the one loadline open uses, so the notice stops at naming it.
+const alreadyServingGivenPort = "Loadline is already running on port %d.\n"
 
 // RunServe runs the server for this machine until ctx ends or no session
 // has been live for the configured idle time. Its flags are --port,
@@ -37,7 +47,13 @@ func RunServe(ctx context.Context, args []string, stdio console.IO, platform con
 		Paths: paths, Version: Version, Home: home, Platform: platform,
 		Port: *port, NoOpen: *noOpen, Demo: *demoMode,
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, daemon.ErrAlreadyServing):
+		if console.IsSet(flags, "port") {
+			return console.PrintStdout(stdio, fmt.Sprintf(alreadyServingGivenPort, *port))
+		}
+		return console.PrintStdout(stdio, alreadyServingNotice)
+	case err != nil:
 		return console.Fail(stdio, err)
 	}
 	return console.ExitOK

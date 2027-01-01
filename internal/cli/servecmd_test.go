@@ -53,13 +53,14 @@ func serveHome(t *testing.T, port int) {
 }
 
 // Two sessions that start together each start a server; the one that finds
-// the port taken by a running loadline must go quietly, and at once: no
-// sleep, timer, retry or deadline on its way out. It runs in a synctest
-// bubble, whose clock moves only while all that runs in the bubble waits on
-// time, so any of those shows as time passed, however slow the machine. A
-// wait on the running server is no wait on time, and the bubble cannot show
-// it; TestServe_SecondInstanceAsksTheRunningServerOnlyWhoItIs rules that out.
-func TestServe_SecondInstanceExitsQuietly(t *testing.T) {
+// the port taken by a running loadline must go at once, saying that Loadline
+// runs already: no sleep, timer, retry or deadline on its way out. It runs in
+// a synctest bubble, whose clock moves only while all that runs in the bubble
+// waits on time, so any of those shows as time passed, however slow the
+// machine. A wait on the running server is no wait on time, and the bubble
+// cannot show it; TestServe_SecondInstanceAsksTheRunningServerOnlyWhoItIs
+// rules that out.
+func TestServe_SecondInstanceSaysThatALoadlineRunsAndGoes(t *testing.T) {
 	port := porttest.Free(t)
 	serveHome(t, port)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -99,8 +100,8 @@ func TestServe_SecondInstanceExitsQuietly(t *testing.T) {
 			t.Errorf("the second RunServe returned only once the first server was ended at the hang bound (%v), want it gone without waiting on that server",
 				waittest.HangBound)
 		}
-		if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
-			t.Errorf("second RunServe = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
+		if want := cli.AlreadyServingNotice; code != 0 || stdout.String() != want || stderr.Len() != 0 {
+			t.Errorf("second RunServe = %d, stdout %q, stderr %q; want 0 and %q", code, stdout.String(), stderr.String(), want)
 		}
 		if waited != 0 {
 			t.Errorf("second RunServe waited %v before it returned, want it to wait on nothing", waited)
@@ -138,8 +139,8 @@ func TestServe_SecondInstanceAsksTheRunningServerOnlyWhoItIs(t *testing.T) {
 
 	select {
 	case code := <-done:
-		if code != 0 || stdout.String() != "" || stderr.String() != "" {
-			t.Errorf("second RunServe = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
+		if want := cli.AlreadyServingNotice; code != 0 || stdout.String() != want || stderr.String() != "" {
+			t.Errorf("second RunServe = %d, stdout %q, stderr %q; want 0 and %q", code, stdout.String(), stderr.String(), want)
 		}
 		if opened := first.connectionsBefore(t); opened != 1 {
 			t.Errorf("the second instance opened %d connections to the running server, want one, for its health check", opened)
@@ -257,6 +258,56 @@ func (f *holdingLoadline) requestsSeen() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.requests)
+}
+
+// A demo has the port as a server does, so a serve that finds one says that
+// Loadline runs already, and where the dashboard is.
+func TestServe_SaysThatLoadlineRunsWhenADemoHasThePort(t *testing.T) {
+	port := porttest.Free(t)
+	serveHome(t, port)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	demoDone := make(chan int, 1)
+	go func() {
+		demoDone <- cli.RunServe(ctx, []string{"--demo", "--no-open"},
+			console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
+	}()
+	waitServing(t, "the demo to answer", serverclient.Client{BaseURL: wire.BaseURL(port)})
+
+	var stdout, stderr bytes.Buffer
+	code := cli.RunServe(t.Context(), []string{"--no-open"}, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
+	cancel()
+
+	if want := cli.AlreadyServingNotice; code != 0 || stdout.String() != want || stderr.Len() != 0 {
+		t.Errorf("RunServe beside a demo = %d, stdout %q, stderr %q; want 0 and %q", code, stdout.String(), stderr.String(), want)
+	}
+	waittest.Receive(t, "the demo to end", demoDone)
+}
+
+// loadline open opens the port in the config, so a --port that is not it makes
+// the notice name the port and stop there: the dashboard line would lead to the
+// other port.
+func TestServe_NamesThePortItWasGivenAlone(t *testing.T) {
+	serveHome(t, porttest.Free(t))
+	port := porttest.Free(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	demoDone := make(chan int, 1)
+	go func() {
+		demoDone <- cli.RunServe(ctx, []string{"--demo", "--no-open", "--port", fmt.Sprint(port)},
+			console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
+	}()
+	waitServing(t, "the demo on the port given", serverclient.Client{BaseURL: wire.BaseURL(port)})
+
+	var stdout, stderr bytes.Buffer
+	code := cli.RunServe(t.Context(), []string{"--no-open", "--port", fmt.Sprint(port)},
+		console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
+	cancel()
+
+	if want := fmt.Sprintf("Loadline is already running on port %d.\n", port); code != 0 || stdout.String() != want || stderr.Len() != 0 {
+		t.Errorf("RunServe on the port given = %d, stdout %q, stderr %q; want 0 and %q", code, stdout.String(), stderr.String(), want)
+	}
+	waittest.Receive(t, "the demo to end", demoDone)
 }
 
 // The server cannot know which release runs it, so RunServe says so: install

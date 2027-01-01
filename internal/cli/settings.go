@@ -77,13 +77,34 @@ func isFile(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
+// missingClaudeDirError is the error of a home that Claude Code has never run in: the
+// dir to read is the one it keeps, and running claude once is what makes it.
+type missingClaudeDirError struct{ path string }
+
+func (e *missingClaudeDirError) Error() string { return "config dir " + e.path + " does not exist" }
+
+// claudeDirAdvice adds what makes a missing ~/.claude, for install and doctor.
+// Uninstall and token rotate read the same folders, and someone who takes
+// Loadline out or changes its token needs no advice about running claude, so
+// they get the error as it is. So does a --config-dir that is not there: a typo
+// is more likely than an account.
+func claudeDirAdvice(err error) error {
+	var missing *missingClaudeDirError
+	if errors.As(err, &missing) {
+		return fmt.Errorf("%w; run claude once, and it makes one", missing)
+	}
+	return err
+}
+
 // settingsFiles returns the settings.json in each config dir, or in ~/.claude
 // when none is given, once each however the dir is spelled. A leading ~/ is
 // the home folder, as in config.json, since not every shell expands it. Each
 // dir must exist: a missing one is more likely a typo than an account.
 func settingsFiles(dirs []string) ([]string, error) {
 	home, homeErr := os.UserHomeDir()
-	if len(dirs) == 0 {
+	// named says that the user gave the dirs, which a missing one may misspell.
+	named := len(dirs) > 0
+	if !named {
 		if homeErr != nil {
 			return nil, fmt.Errorf("find the home directory: %w", homeErr)
 		}
@@ -104,6 +125,9 @@ func settingsFiles(dirs []string) ([]string, error) {
 		info, err := os.Stat(abs)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
+			if !named {
+				return nil, &missingClaudeDirError{path: abs}
+			}
 			return nil, fmt.Errorf("config dir %s does not exist", abs)
 		case err != nil:
 			return nil, fmt.Errorf("read config dir %s: %w", abs, err)

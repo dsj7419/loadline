@@ -1515,8 +1515,8 @@ func TestServe_RemovesNothingInADemoOrAfterLosingThePortRace(t *testing.T) {
 		_, aside := f.plantAside()
 
 		err := daemon.Serve(t.Context(), f.Options())
-		if err != nil {
-			t.Errorf("second Serve: %v, want nil", err)
+		if !errors.Is(err, daemon.ErrAlreadyServing) {
+			t.Errorf("second Serve: %v, want ErrAlreadyServing", err)
 		}
 		check(t, aside)
 	})
@@ -1922,16 +1922,16 @@ func TestServe_StoppedAsItTakesTheLockOpensNothing(t *testing.T) {
 
 // A spare server, as a hook starts one, that finds the port taken by a
 // server still starting or stopping, which answers nothing yet or any more,
-// leaves quietly, as it does when that server answers: that server holds the
-// history's lock.
-func TestServe_LeavesQuietlyWhileAnotherServerStartsOrStops(t *testing.T) {
+// leaves at once, as it does when that server answers: that server holds the
+// history's lock, so this one tells that Loadline serves there already.
+func TestServe_TellsThatAnotherServerHasThePortWhileItStartsOrStops(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{})
 	porttest.Listen(t, f.Port)
 
 	err := daemon.Serve(t.Context(), f.Options())
-	if err != nil {
-		t.Errorf("Serve: %v, want nil", err)
+	if !errors.Is(err, daemon.ErrAlreadyServing) {
+		t.Errorf("Serve: %v, want ErrAlreadyServing", err)
 	}
 }
 
@@ -2016,10 +2016,10 @@ func holdHistory(t *testing.T, path string, holder serverlock.Holder) {
 }
 
 // A server busy enough to miss the health check still holds the port and the
-// history. A spare logs nothing beside it, nor when the lock's file does not
-// say which port its holder serves, as a server that has yet to write it, or
-// could not, leaves it.
-func TestServe_ASpareLeavesQuietlyBesideABusyServerOnItsPort(t *testing.T) {
+// history. A spare is told so beside it, and logs nothing, also when the lock's
+// file does not say which port its holder serves, as a server that has yet to write
+// it, or could not, leaves it.
+func TestServe_TellsThatABusyServerHasThePort(t *testing.T) {
 	for name, record := range map[string]func(port int) serverlock.Holder{
 		"its record names this port": func(port int) serverlock.Holder { return serverlock.Holder{Port: port, PID: os.Getpid()} },
 		"it records nothing":         func(int) serverlock.Holder { return serverlock.Holder{} },
@@ -2031,8 +2031,8 @@ func TestServe_ASpareLeavesQuietlyBesideABusyServerOnItsPort(t *testing.T) {
 			servertest.ServeOn(t, f.Port, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() })
 
 			err := serveOnce(t, f.Options())
-			if err != nil {
-				t.Errorf("Serve: %v, want nil", err)
+			if !errors.Is(err, daemon.ErrAlreadyServing) {
+				t.Errorf("Serve: %v, want ErrAlreadyServing", err)
 			}
 			if lines := logLines(t, f); len(lines) != 0 {
 				t.Errorf("the spare server logged %q, want nothing", lines)
