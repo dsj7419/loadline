@@ -39,6 +39,26 @@ func startServer(ctx context.Context, client serverclient.Client, port int, star
 	return server, err
 }
 
+// handoverStartWait bounds the wait for a server that takes the place of one
+// that was stopped: it may first wait out the lock on the history, which the
+// server before it lets go of last. Tests shorten it.
+var handoverStartWait = serverlock.ReleaseWithin + serverStartWait
+
+// nextServer puts the next server on port, where client asks, once a command
+// has stopped the one before it, and returns what answers there. That may be
+// one that a session started the moment the port was free: a second one would
+// find the port taken. An elevated command starts none, and then it may be that
+// none answers. A server that it started would run elevated for as long as it
+// lived, and it runs the claude that a config the user can write names.
+func nextServer(ctx context.Context, client serverclient.Client, port int, elevated bool, start serverctl.StartOptions) (next serverclient.Info, answers bool, err error) {
+	if next, answers = client.ServerInfo(ctx); answers || elevated {
+		return next, answers, nil
+	}
+	start.Wait = handoverStartWait
+	next, err = startServer(ctx, client, port, start)
+	return next, err == nil, err
+}
+
 // acquireLock is serverlock.Acquire, for every command that looks at the
 // history or takes it. Tests replace it: no file system at hand refuses locks.
 var acquireLock = serverlock.Acquire

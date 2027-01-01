@@ -15,11 +15,6 @@ import (
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
-// handoverStartWait bounds the wait for the server a hand-over starts to
-// answer: it may first wait out the lock on the history, which the server
-// before it lets go of last. Tests shorten it.
-var handoverStartWait = serverlock.ReleaseWithin + serverStartWait
-
 const (
 	// asideSettleBudget bounds how long install keeps trying to remove the
 	// binaries earlier upgrades moved aside after a hand-over: the server
@@ -61,19 +56,17 @@ type handoverOptions struct {
 // server keeps the binary it started from and the port it listens on, and
 // while sessions keep it busy it never exits. So handOver asks the one
 // serverToStop names, if any, to stop. It waits until that server's process
-// is gone, and starts the new one itself: only a session's start starts one,
-// and OpenTelemetry posts sent in the gap would be lost. That server waits
-// for the lock on the history, which covers the old one's last writes.
+// is gone, and then starts the new one, but not from an elevated shell
+// (nextServer): were that left to a session's start, OpenTelemetry posts sent
+// in the gap would be lost. That server waits for the lock on the history,
+// which covers the old one's last writes.
 //
-// Install elevated, it stops the old server but starts none: a server it
-// started would run elevated for as long as it lived, and it runs the
-// claude a config the user can write names. A server that cannot be asked,
-// as one from 0.1.0 cannot, gets the line that ends it once; Loadline never
-// ends a process itself. A server that does not take the installation's
-// token is left alone, and so is any server while the new one could not
-// start (cannotStart). What fails is returned, saying what to run: the
-// settings and the binary are in place by then. A demo that took the port
-// meanwhile is such a failure, as it leaves no server running. That a ctx
+// A server that cannot be asked, as one from 0.1.0 cannot, gets the line that
+// ends it once; Loadline never ends a process itself. A server that does not
+// take the installation's token is left alone, and so is any server while the
+// new one could not start (cannotStart). What fails is returned, saying what to
+// run: the settings and the binary are in place by then. A demo that took the
+// port meanwhile is such a failure, as it leaves no server running. That a ctx
 // has ended before a server stopped is returned too: it cuts every question
 // to a server short, and one that runs then looks like none. stoppedOld
 // reports that the old server stopped answering, so that the binary it ran
@@ -108,18 +101,13 @@ func handOver(ctx context.Context, out *console.Printer, o handoverOptions) (sto
 		}
 		return false, interruptedError(o, port)
 	}
-	// A session's hook or status line may have started the next server the
-	// moment the port was free, and one started now would find it taken.
-	next, answers := client.ServerInfo(ctx)
-	if !answers && o.elevated {
+	next, answers, err := nextServer(ctx, client, o.port, o.elevated, serverctl.StartOptions{Exe: o.exe, Spawn: o.spawn, After: o.after})
+	switch {
+	case err != nil:
+		return true, fmt.Errorf("the old server stopped, but the new one did not start: %w; %s", err, startAdvice(ctx, client, o))
+	case !answers:
 		out.Printf("Stopped the old server; run loadline open from a normal shell to start the new one.\n")
 		return true, nil
-	}
-	if !answers {
-		start := serverctl.StartOptions{Exe: o.exe, Spawn: o.spawn, After: o.after, Wait: handoverStartWait}
-		if next, err = startServer(ctx, client, o.port, start); err != nil {
-			return true, fmt.Errorf("the old server stopped, but the new one did not start: %w; %s", err, startAdvice(ctx, client, o))
-		}
 	}
 	// Whatever took the port first answers, also in place of a server install
 	// has started, and a demo answers as a server does.

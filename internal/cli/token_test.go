@@ -1001,6 +1001,67 @@ func TestTokenRotate_NeutralSentenceWhenNothingChangedAndNoRestart(t *testing.T)
 	}
 }
 
+// Where the token cannot change, as another holds the history or the file is
+// damaged, the port is to have a server again in place of the one that rotate
+// stopped. Any Loadline server will do that a session has started there: the
+// token is still its own.
+func TestTokenRotate_LeavesAServerOnThePortWhenTheTokenCannotChange(t *testing.T) {
+	const elevatedNote = "This shell is elevated, so the server was not started again; run loadline open from a normal shell.\n"
+	for _, tc := range []struct {
+		name string
+		next func(stopped *servertest.Server)
+		// starts is how many servers rotate starts from a normal shell, and
+		// note what it prints from an elevated one, which starts none.
+		starts int
+		note   string
+		// damaged says that the token file is, and that nobody holds the
+		// history.
+		damaged bool
+	}{
+		{name: "a session has started a server of this version", next: func(s *servertest.Server) { s.Successor = cli.Version }},
+		{name: "a session has started a server of another version", next: func(s *servertest.Server) { s.Successor = "0.0.9" }},
+		{name: "a demo has the port", next: func(s *servertest.Server) { s.Successor, s.SuccessorDemo = cli.Version, true }},
+		{name: "nothing has the port", next: func(*servertest.Server) {}, starts: 1, note: elevatedNote},
+		{name: "nothing has the port, and the token file is damaged", next: func(*servertest.Server) {}, starts: 1, note: elevatedNote, damaged: true},
+	} {
+		for shell, elevated := range map[string]bool{"a normal shell": false, "an elevated shell": true} {
+			t.Run(tc.name+", "+shell, func(t *testing.T) {
+				cli.SetRotateLockWait(t, 20*time.Millisecond)
+				home, dir, fake := rotateHome(t)
+				tc.next(fake)
+				stderr := "loadline: a session started the server again before the token could change; run loadline token rotate again\n"
+				if tc.damaged {
+					tokenFile := filepath.Join(home, "token")
+					stderr = "loadline: token file " + tokenFile + " does not hold 64 hex characters; delete it to generate a new token\n"
+					var acquires atomic.Int32
+					cli.AfterHistoryLock(t, func(err error) {
+						if err == nil && acquires.Add(1) == 2 {
+							filetest.Write(t, tokenFile, []byte("damaged"))
+						}
+					})
+				} else {
+					holdLock(t, home, serverlock.Holder{Port: fake.Port, PID: os.Getpid()})
+				}
+				cli.SetElevated(t, elevated)
+				starts := recordStartsThatServe(t, home, fake.Port)
+				wantStarts, stdout := tc.starts, ""
+				if elevated {
+					wantStarts, stdout = 0, tc.note
+				}
+
+				got := run(t, "token", "rotate", "--config-dir", dir)
+
+				if got.code != 1 || got.stdout != stdout || got.stderr != stderr {
+					t.Errorf("token rotate = %d, stdout %q, stderr %q; want 1, %q and %q", got.code, got.stdout, got.stderr, stdout, stderr)
+				}
+				if n := len(starts.started()); n != wantStarts {
+					t.Errorf("rotate started %d servers, want %d", n, wantStarts)
+				}
+			})
+		}
+	}
+}
+
 // A stop that rotate cannot make leaves the token and the settings as they are
 // and starts no server.
 func TestTokenRotate_AStopItCannotMakeChangesNothing(t *testing.T) {

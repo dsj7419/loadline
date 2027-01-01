@@ -48,7 +48,7 @@ func (r rotation) settle(ctx context.Context, stopped bool, oldTok, newTok []byt
 			if !stopped {
 				return nil
 			}
-			r.restartStopped(ctx)
+			r.restart(ctx)
 			stopped = false
 		case portOther:
 			return leftRunningError(r.port)
@@ -112,40 +112,18 @@ func (r rotation) classifyToken(ctx context.Context, newClient, oldClient server
 	}
 }
 
-// restart puts the installed server back, or, in an elevated shell, says it was
-// not started, since a server it started would keep those rights. A failed start
-// is not fatal: loadline open can start one, so it says so.
-func (r rotation) restart(ctx context.Context, client serverclient.Client) {
-	if isElevated() {
-		r.out.Printf("This shell is elevated, so the server was not started again; run loadline open from a normal shell.\n")
-		return
-	}
-	if err := r.startInstalled(ctx, client); err != nil {
-		r.out.Printf("The server did not start again: %v; run loadline open.\n", err)
-	}
-}
-
-// restartStopped puts a server back after rotate stopped one, whether or not the
-// token has changed, so stopping leaves the port no barer than it found it. A
-// server already answers when a session started one meanwhile; otherwise
-// restart starts the installed one, or notes why it could not.
-func (r rotation) restartStopped(ctx context.Context) {
-	client := serverclient.Client{BaseURL: wire.BaseURL(r.port), HealthTimeout: serverHealthTimeout}
-	if _, answers := client.ServerInfo(ctx); answers {
-		return
-	}
-	r.restart(ctx, client)
-}
-
-// startInstalled starts the installed server on the configured port and waits
-// for it to answer. handoverStartWait, not the shorter start wait: the server
-// it starts may first wait out the lock a meanwhile-started session holds until
-// it reads the new token.
-func (r rotation) startInstalled(ctx context.Context, client serverclient.Client) error {
+// restart puts a server on the port again in place of the one that rotate
+// stopped, whether or not the token has changed. That none starts is no
+// failure of rotate's, as loadline open can start one, so it only says so.
+func (r rotation) restart(ctx context.Context) {
 	exe := filepath.FromSlash(selfinstall.Path(r.paths.DataDir))
-	start := serverctl.StartOptions{Exe: exe, Spawn: spawnServer, Wait: handoverStartWait}
-	_, err := startServer(ctx, client, r.port, start)
-	return err
+	_, answers, err := nextServer(ctx, r.client, r.port, isElevated(), serverctl.StartOptions{Exe: exe, Spawn: spawnServer})
+	switch {
+	case err != nil:
+		r.out.Printf("The server did not start again: %v; run loadline open.\n", err)
+	case !answers:
+		r.out.Printf("This shell is elevated, so the server was not started again; run loadline open from a normal shell.\n")
+	}
 }
 
 // oldTokenError says a server on the port still answers the old token and

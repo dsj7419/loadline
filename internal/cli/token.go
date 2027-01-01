@@ -134,7 +134,7 @@ type rotation struct {
 func (r rotation) finish(ctx context.Context, stopped bool) int {
 	restart := func() {
 		if stopped {
-			r.restartStopped(ctx)
+			r.restart(ctx)
 		}
 	}
 
