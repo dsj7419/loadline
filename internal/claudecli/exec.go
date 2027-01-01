@@ -21,10 +21,10 @@ const (
 	binaryName     = "claude"
 	configDirVar   = "CLAUDE_CONFIG_DIR"
 	defaultTimeout = 10 * time.Second
-	// defaultWaitDelay bounds how long Run waits for the output pipes to close
+	// waitDelay bounds how long Run waits for the output pipes to close
 	// once claude has exited or been killed. A background process that claude
 	// leaves behind can hold them open for as long as it runs.
-	defaultWaitDelay = 2 * time.Second
+	waitDelay = 2 * time.Second
 
 	// maxOutputBytes caps the stdout Run keeps: far more than the list of
 	// sessions on any machine, and little enough that a runaway child cannot
@@ -59,9 +59,6 @@ type Exec struct {
 	// Timeout bounds each call, including starting the process. Zero means
 	// defaultTimeout, ten seconds.
 	Timeout time.Duration
-
-	// waitDelay overrides defaultWaitDelay when positive.
-	waitDelay time.Duration
 }
 
 // NewExec returns an Exec for the claude binary the config names. Claude Code's
@@ -124,7 +121,7 @@ func (e Exec) RunWithInput(ctx context.Context, dir domain.ConfigDir, input []by
 	}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	cmd.WaitDelay = e.waitDelayOrDefault()
+	cmd.WaitDelay = waitDelay
 	tree := newProcessTree(cmd)
 	defer tree.close()
 
@@ -184,13 +181,6 @@ func (e Exec) timeout() time.Duration {
 		return e.Timeout
 	}
 	return defaultTimeout
-}
-
-func (e Exec) waitDelayOrDefault() time.Duration {
-	if e.waitDelay > 0 {
-		return e.waitDelay
-	}
-	return defaultWaitDelay
 }
 
 func describe(args []string) string {

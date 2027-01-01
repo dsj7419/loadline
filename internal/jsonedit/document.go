@@ -244,7 +244,7 @@ func (d *Document) container(path string) (container, error) {
 		}
 		open, raw = value.Index, value.Raw
 	}
-	if open+len(raw) > len(d.body) || string(d.body[open:open+len(raw)]) != raw {
+	if !bytes.HasPrefix(d.body[open:], []byte(raw)) {
 		return container{}, fmt.Errorf("locate %s in the file", path)
 	}
 
@@ -371,12 +371,8 @@ func (d *Document) layOut(value []byte, indent string, inline bool) ([]byte, err
 
 // lineIndent returns the spaces and tabs that start the line holding offset.
 func (d *Document) lineIndent(offset int) string {
-	start := bytes.LastIndexByte(d.body[:offset], '\n') + 1
-	end := start
-	for end < offset && (d.body[end] == ' ' || d.body[end] == '\t') {
-		end++
-	}
-	return string(d.body[start:end])
+	line := d.body[bytes.LastIndexByte(d.body[:offset], '\n')+1 : offset]
+	return string(line[:len(line)-len(bytes.TrimLeft(line, " \t"))])
 }
 
 // RemoveMember deletes the member named key from the object at path. Keys

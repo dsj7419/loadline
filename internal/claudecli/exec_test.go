@@ -626,7 +626,6 @@ func TestExec_RunDoesNotWaitForAGrandchildHoldingThePipes(t *testing.T) {
 	t.Setenv(helperReleaseEnv, release)
 	t.Setenv(helperDoneEnv, done)
 	e := helperExec(t, "grandchild")
-	e.waitDelay = 100 * time.Millisecond
 
 	start := time.Now()
 	out, err := e.Run(context.Background(), account, "agents")
@@ -664,7 +663,6 @@ func TestExec_RunCountsTheExitOfAClaudeWhosePipesStayOpen(t *testing.T) {
 			t.Setenv(helperDoneEnv, done)
 			t.Setenv(helperExitEnv, strconv.Itoa(code))
 			e := helperExec(t, "grandchild")
-			e.waitDelay = time.Second
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			go func() {

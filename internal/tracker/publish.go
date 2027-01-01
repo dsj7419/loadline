@@ -117,7 +117,7 @@ func (t *Tracker) changed() {
 func (t *Tracker) flush() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.pub.closed || !t.pub.flushing {
+	if t.pub.closed {
 		return
 	}
 	t.pub.flushing, t.pub.stopFlush = false, nil
@@ -155,19 +155,13 @@ func (t *Tracker) scheduleRecheck(now time.Time) {
 func (t *Tracker) recheck() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.pub.closed || !t.pub.rechecking {
+	if t.pub.closed {
 		return
 	}
 	t.pub.rechecking, t.pub.stopRecheck = false, nil
 	now := t.now()
-	if !sameAlerts(t.buildView(now).Alerts, t.pub.lastAlerts) {
+	if !slices.Equal(t.buildView(now).Alerts, t.pub.lastAlerts) {
 		t.changed()
 	}
 	t.scheduleRecheck(now)
-}
-
-func sameAlerts(a, b []AlertView) bool {
-	return slices.EqualFunc(a, b, func(x, y AlertView) bool {
-		return x.Kind == y.Kind && x.Dir == y.Dir && x.Session == y.Session && x.Since.Equal(y.Since) && x.Message == y.Message
-	})
 }

@@ -50,10 +50,8 @@ func checkWindowsPattern(pattern string) error {
 	if err := checkWindowsRoot(pattern); err != nil {
 		return err
 	}
-	if len(pattern) > 1 && pattern[1] == ':' {
-		pattern = pattern[2:] // the drive
-	}
-	for name := range strings.SplitSeq(pattern, "/") {
+	// The first two characters, a drive, // or ~/, belong to no name.
+	for name := range strings.SplitSeq(pattern[2:], "/") {
 		if i := strings.IndexAny(name, `<>:"|`); i >= 0 {
 			return fmt.Errorf("the name %q holds %q, which Windows does not allow", name, name[i:i+1])
 		}
