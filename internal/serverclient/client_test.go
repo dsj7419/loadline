@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptrace"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -256,6 +257,77 @@ func TestClient_SendReadsLittleOfTheAnswer(t *testing.T) {
 	if err := client.Send(ctx, wire.HookPath, hookEnvelope()); err != nil {
 		t.Errorf("Send: %v, want nil without reading the whole answer", err)
 	}
+}
+
+func TestClient_LeavesTheConnectionOfARefusalToTheNextRequest(t *testing.T) {
+	for name, ask := range map[string]func(context.Context, serverclient.Client){
+		"send":    func(ctx context.Context, c serverclient.Client) { _ = c.Send(ctx, wire.HookPath, hookEnvelope()) },
+		"get":     func(ctx context.Context, c serverclient.Client) { _, _ = c.Get(ctx, wire.DiagPath, 1<<10) },
+		"post":    func(ctx context.Context, c serverclient.Client) { _, _ = c.Post(ctx, wire.StopPath, 1<<10) },
+		"healthy": func(ctx context.Context, c serverclient.Client) { c.Healthy(ctx) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			// The refusal goes on only once the client reads on.
+			reads := make(chan struct{}, 1)
+			url := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.WriteHeader(http.StatusUnauthorized)
+				_ = http.NewResponseController(w).Flush()
+				select {
+				case <-reads:
+				case <-r.Context().Done():
+				}
+				_, _ = io.WriteString(w, "unauthorized\n")
+			}))
+			client := serverclient.Client{
+				BaseURL: url, HTTP: &http.Client{Transport: notingReads{&http.Transport{}, reads}}, HealthTimeout: 30 * time.Second,
+			}
+			var reused []bool
+			ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
+				GotConn: func(info httptrace.GotConnInfo) { reused = append(reused, info.Reused) },
+			})
+
+			ask(ctx, client)
+			ask(ctx, client)
+
+			if want := []bool{false, true}; !slices.Equal(reused, want) {
+				t.Errorf("the requests found a connection to use: %v, want %v", reused, want)
+			}
+		})
+	}
+}
+
+// notingReads is an HTTP transport that notes in reads when its caller reads an
+// answer that it has not closed.
+type notingReads struct {
+	http.RoundTripper
+	reads chan<- struct{}
+}
+
+func (n notingReads) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := n.RoundTripper.RoundTrip(req)
+	if err == nil {
+		resp.Body = &notedBody{resp.Body, n.reads}
+	}
+	return resp, err
+}
+
+type notedBody struct {
+	io.ReadCloser
+	reads chan<- struct{}
+}
+
+func (b *notedBody) Read(p []byte) (int, error) {
+	select {
+	case b.reads <- struct{}{}:
+	default:
+	}
+	return b.ReadCloser.Read(p)
+}
+
+func (b *notedBody) Close() error {
+	b.reads = nil
+	return b.ReadCloser.Close()
 }
 
 // Healthy and ServerVersion take the same answers for a Loadline server's.

@@ -139,7 +139,7 @@ func (c Client) call(ctx context.Context, method, path string, limit int64) ([]b
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", request, err)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer closeAnswer(resp)
 	if resp.StatusCode != http.StatusOK {
 		return nil, &StatusError{Method: method, Path: path, Code: resp.StatusCode}
 	}
@@ -206,7 +206,7 @@ func (c Client) serverInfo(ctx context.Context) (Info, bool) {
 	if err != nil {
 		return Info{}, false
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer closeAnswer(resp)
 	if resp.StatusCode != http.StatusOK {
 		return Info{}, false
 	}
@@ -322,8 +322,10 @@ func (c Client) httpClient() *http.Client {
 	return direct
 }
 
-// closeAnswer reads what is left of a short answer, so that its connection
-// can carry the next request, and closes it.
+// closeAnswer reads what is left of a short answer and closes it, so that its
+// connection can carry the next request. Closed unread, it may be free too late:
+// the next request then opens another, perhaps for nothing, and a server that
+// stops waits five seconds for a connection that was never used.
 func closeAnswer(resp *http.Response) {
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxAnswer))
 	_ = resp.Body.Close()
