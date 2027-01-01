@@ -622,6 +622,39 @@ func TestTokenRotate_StartsNoServerWhenOneAlreadyAnswers(t *testing.T) {
 	}
 }
 
+// A session can start a server between rotate's look at the port and the start
+// of its own. Here another program answers that look, and the session's server
+// whatever is asked next.
+func TestTokenRotate_TakesAServerThatASessionStartsRightAfterItsLook(t *testing.T) {
+	for shell, elevated := range map[string]bool{"a normal shell": false, "an elevated shell": true} {
+		t.Run(shell, func(t *testing.T) {
+			_, dir, fake := rotateHome(t)
+			cli.SetElevated(t, elevated)
+			noStarts(t)
+			var acquires, looks atomic.Int32
+			cli.AfterHistoryLock(t, func(err error) {
+				if err != nil || acquires.Add(1) != 2 {
+					return
+				}
+				servertest.ServeOn(t, fake.Port, func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == wire.HealthPath && looks.Add(1) == 1 {
+						http.NotFound(w, r)
+						return
+					}
+					_, _ = io.WriteString(w, `{"app":"loadline","version":"0.2.0-test"}`)
+				})
+			})
+
+			got := run(t, "token", "rotate", "--config-dir", dir)
+
+			const first = "Changed the ingest token. Every dashboard sign-in made with the old one has ended: run loadline open to sign in again.\n"
+			if got.code != 0 || got.stderr != "" || !strings.HasPrefix(got.stdout, first) {
+				t.Errorf("token rotate = %d, stderr %q, stdout:\n%s\nwant 0, nothing and stdout to begin %q", got.code, got.stderr, got.stdout, first)
+			}
+		})
+	}
+}
+
 // When the server it stopped cannot be started again, rotate says so and leaves
 // it to loadline open, the token already changed.
 func TestTokenRotate_SaysWhenTheServerDoesNotStartAgain(t *testing.T) {

@@ -483,6 +483,62 @@ func TestInstall_ElevatedHandsOverAServerFromAnEarlierInstallWithoutStartingOne(
 	}
 }
 
+// A session starts the next server the moment the port is free, whatever shell
+// install runs in. Then there is none left to start from a normal shell. One
+// that says nothing yet may as well be another program, so it is not named.
+func TestInstall_ElevatedNamesTheServerThatASessionHasStarted(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		next func(old *servertest.Server)
+		code int
+		// stdout is what install prints after its first line, and %d in it and
+		// in stderr is the port.
+		stdout, stderr string
+	}{
+		{
+			name:   "of this version",
+			next:   func(old *servertest.Server) { old.Successor = "0.2.0-test" },
+			stdout: "Restarted the Loadline server on 0.2.0-test, in place of 0.0.1 from an earlier install; reload an open dashboard.\n",
+		},
+		{
+			name: "of another version",
+			next: func(old *servertest.Server) { old.Successor = "0.0.9" },
+			stdout: "Stopped the old server, but the server that now answers on port %d runs 0.0.9, not 0.2.0-test; " +
+				"run loadline stop, and a running session starts the new one; then reload an open dashboard.\n",
+		},
+		{
+			name: "a demo",
+			next: func(old *servertest.Server) { old.Successor, old.SuccessorDemo = "0.2.0-test", true },
+			code: 1,
+			stderr: "loadline: the old server stopped, but a demo now has port %d, so no server can start there; " +
+				"run loadline stop, and a running session starts the server\n",
+		},
+		{
+			name: "one that says nothing yet",
+			next: func(old *servertest.Server) {
+				old.Successor = "0.2.0-test"
+				old.OnStop = func() { old.Silently = func() {} }
+			},
+			stdout: "Stopped the old server; run loadline open from a normal shell to start the new one.\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home, dir, old := installedHome(t, named("0.0.1"), tc.next)
+			holdHistoryUntilGone(t, home, old)
+			cli.SetElevated(t, true)
+			noStarts(t)
+
+			got := run(t, "install", "--config-dir", dir, "--yes")
+
+			port := strconv.Itoa(old.Port)
+			stdout, stderr := "Already installed.\n"+strings.ReplaceAll(tc.stdout, "%d", port), strings.ReplaceAll(tc.stderr, "%d", port)
+			if got.code != tc.code || got.stdout != stdout || got.stderr != stderr {
+				t.Errorf("install = %d, stdout:\n%s\nstderr %q\nwant %d, %q and %q", got.code, got.stdout, got.stderr, tc.code, stdout, stderr)
+			}
+		})
+	}
+}
+
 // assertLeftRunning runs install, which is to exit 0 with says as the last
 // it prints before any restart notice, and to start nothing. Each of fakes
 // is to run on, and to get no request to stop.

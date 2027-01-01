@@ -108,13 +108,13 @@ func handOver(ctx context.Context, out *console.Printer, o handoverOptions) (sto
 		}
 		return false, interruptedError(o, port)
 	}
-	if o.elevated {
-		out.Printf("Stopped the old server; run loadline open from a normal shell to start the new one.\n")
-		return true, nil
-	}
 	// A session's hook or status line may have started the next server the
 	// moment the port was free, and one started now would find it taken.
 	next, answers := client.ServerInfo(ctx)
+	if !answers && o.elevated {
+		out.Printf("Stopped the old server; run loadline open from a normal shell to start the new one.\n")
+		return true, nil
+	}
 	if !answers {
 		start := serverctl.StartOptions{Exe: o.exe, Spawn: o.spawn, After: o.after, Wait: handoverStartWait}
 		if next, err = startServer(ctx, client, o.port, start); err != nil {

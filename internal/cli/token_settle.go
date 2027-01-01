@@ -48,7 +48,7 @@ func (r rotation) settle(ctx context.Context, stopped bool, oldTok, newTok []byt
 			if !stopped {
 				return nil
 			}
-			r.restart(ctx, newClient)
+			r.restartStopped(ctx)
 			stopped = false
 		case portOther:
 			return leftRunningError(r.port)
@@ -108,10 +108,9 @@ func (r rotation) classifyToken(ctx context.Context, newClient, oldClient server
 	}
 }
 
-// restart puts the installed server back after settle emptied the port, or, in
-// an elevated shell, says it was not started, since a server it started would
-// keep those rights. A failed start is not fatal: the token has changed and
-// loadline open can start one, so it says so and settle looks again.
+// restart puts the installed server back, or, in an elevated shell, says it was
+// not started, since a server it started would keep those rights. A failed start
+// is not fatal: loadline open can start one, so it says so.
 func (r rotation) restart(ctx context.Context, client serverclient.Client) {
 	if isElevated() {
 		r.out.Printf("This shell is elevated, so the server was not started again; run loadline open from a normal shell.\n")
@@ -122,8 +121,8 @@ func (r rotation) restart(ctx context.Context, client serverclient.Client) {
 	}
 }
 
-// restartStopped puts the server back after rotate stopped one but could not
-// change the token, so stopping leaves the port no barer than it found it. A
+// restartStopped puts a server back after rotate stopped one, whether or not the
+// token has changed, so stopping leaves the port no barer than it found it. A
 // server already answers when a session started one meanwhile; otherwise
 // restart starts the installed one, or notes why it could not.
 func (r rotation) restartStopped(ctx context.Context) {
