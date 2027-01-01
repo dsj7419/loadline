@@ -77,11 +77,11 @@ func isFile(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
-// missingClaudeDir is the error of a home that Claude Code has never run in: the
+// missingClaudeDirError is the error of a home that Claude Code has never run in: the
 // dir to read is the one it keeps, and running claude once is what makes it.
-type missingClaudeDir struct{ path string }
+type missingClaudeDirError struct{ path string }
 
-func (e *missingClaudeDir) Error() string { return "config dir " + e.path + " does not exist" }
+func (e *missingClaudeDirError) Error() string { return "config dir " + e.path + " does not exist" }
 
 // claudeDirAdvice adds what makes a missing ~/.claude, for install and doctor.
 // Uninstall and token rotate read the same folders, and someone who takes
@@ -89,7 +89,7 @@ func (e *missingClaudeDir) Error() string { return "config dir " + e.path + " do
 // they get the error as it is. So does a --config-dir that is not there: a typo
 // is more likely than an account.
 func claudeDirAdvice(err error) error {
-	var missing *missingClaudeDir
+	var missing *missingClaudeDirError
 	if errors.As(err, &missing) {
 		return fmt.Errorf("%w; run claude once, and it makes one", missing)
 	}
@@ -126,7 +126,7 @@ func settingsFiles(dirs []string) ([]string, error) {
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			if !named {
-				return nil, &missingClaudeDir{path: abs}
+				return nil, &missingClaudeDirError{path: abs}
 			}
 			return nil, fmt.Errorf("config dir %s does not exist", abs)
 		case err != nil:
