@@ -1111,8 +1111,12 @@ func TestServe_ADeletedDirWithALiveSessionListsNothing(t *testing.T) {
 	}
 	f.nextPollIn() // the last poll has come back
 
-	if s, _ := daemontest.SessionByID(f.Snapshot(), "s1"); s.State != domain.StateEnded || !s.Lost {
+	s, _ := daemontest.SessionByID(f.Snapshot(), "s1")
+	if s.State != domain.StateEnded || !s.Lost {
 		t.Errorf("s1 is %v (lost %t) with its dir gone and no status line for over a minute, want ended and lost", s.State, s.Lost)
+	}
+	if end := s.Timeline[len(s.Timeline)-1]; end.Reason != "lost" {
+		t.Errorf("s1 ended for %q, want %q: a deleted dir is no dir that nobody could look at", end.Reason, "lost")
 	}
 	f.Clock.Advance(f.nextPollIn())
 	f.nextPollIn() // the dir is dropped
@@ -1248,6 +1252,16 @@ func TestServe_ASessionIsLostOnceItsDirHasBeenAwayForADay(t *testing.T) {
 		f.Clock.Advance(poll.DefaultSlow)
 		f.WaitArmed(poll.DefaultFast)
 		f.Clock.Advance(time.Minute)
+		wantWaiting(t, f.Snapshot())
+	})
+
+	t.Run("and is back with its next event while the dir is away", func(t *testing.T) {
+		f, b, _ := lost(t)
+		f.Hook(b, "s1", "PermissionRequest")
+		for end := f.Clock.Now().Add(time.Minute); f.Clock.Now().Before(end); {
+			f.Clock.Advance(f.nextPollIn())
+		}
+		f.nextPollIn()
 		wantWaiting(t, f.Snapshot())
 	})
 

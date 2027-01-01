@@ -176,8 +176,7 @@ type Session struct {
 	// startedUnnamed says that a process has begun or resumed the session that
 	// no hook or poll has named yet, so PID is still that of the one before.
 	startedUnnamed bool
-	// EndReason is the SessionEnd reason, or "lost" for a session that
-	// disappeared.
+	// EndReason is the SessionEnd reason, or how a Lost session was lost.
 	EndReason string
 
 	// StateAt is when State last changed.

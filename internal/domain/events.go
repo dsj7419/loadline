@@ -41,11 +41,14 @@ type Poll struct {
 	StartedAt time.Time
 }
 
-// Absent reports that the poll of Dir no longer lists the session.
+// Absent reports that the poll of Dir no longer lists the session, or, when
+// Unheard, that no list of Dir could be had for so long that the session is given
+// up. It may run on all the same.
 type Absent struct {
 	At      time.Time
 	Dir     ConfigDir
 	Session SessionID
+	Unheard bool
 }
 
 // Status is one status-line update. PID is the Claude process that ran the

@@ -59,9 +59,6 @@ const (
 	workersTimeout = 3 * time.Second
 	// drainEvery spaces the drains of the spool after the one at startup.
 	drainEvery = 10 * time.Second
-	// keepAway is how long the open sessions of a dir that cannot be looked at
-	// stay as they are without a sign of any. Its drive may never come back.
-	keepAway = day
 	// idleCheckEvery spaces the checks for a live session that decide when
 	// the server has been idle long enough to exit.
 	idleCheckEvery = 15 * time.Second
@@ -591,10 +588,12 @@ func (s *instance) listSessions(client claudecli.Client) func(context.Context, d
 				s.dropped.drop(dir)
 				s.prober.Forget(dir)
 			}
-			if gone || s.tracker.OpenUnseenFor(dir, keepAway) {
-				// claude would list no session in a dir that is gone, once it had
-				// created it.
+			if gone {
+				// claude would list no session in it, once it had created it.
 				return nil, nil
+			}
+			if s.tracker.OpenUnseenFor(dir, domain.UnheardAfter) {
+				s.tracker.GiveUp(dir, at)
 			}
 			return nil, err
 		}

@@ -294,7 +294,7 @@ func TestInstance_SessionsOnTheCardOfASlowLinkWhoseDriveIsAway(t *testing.T) {
 			f.take(f.prompt("s2"))
 			f.takeAway()
 
-			time.Sleep(keepAway - time.Minute)
+			time.Sleep(domain.UnheardAfter - time.Minute)
 			f.assertS1("within a day", f.link, domain.StateWorking)
 			time.Sleep(3 * time.Minute)
 			f.assertS1("after a day", f.link, domain.StateEnded)

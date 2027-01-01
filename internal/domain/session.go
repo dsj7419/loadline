@@ -10,7 +10,16 @@ const HeartbeatGrace = 30 * time.Second
 // be counted on. A live session is polled every few seconds.
 const pollGrace = 30 * time.Second
 
-const endReasonLost = "lost"
+// UnheardAfter is how long an account's open sessions may go without a sign of
+// any of them, while no list of them can be had, before they count as ended.
+const UnheardAfter = 24 * time.Hour
+
+// The reasons of a loss: a list lacked the session, or none was to be had for
+// UnheardAfter.
+const (
+	endReasonLost    = "lost"
+	endReasonUnheard = "no sign for 24 hours"
+)
 
 // NewSession returns a session first seen at at, in StateStarting.
 func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
@@ -39,13 +48,16 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //     judged against the last state change alone.
 //   - On an ended session, an event at or before EndedAt changes nothing but
 //     LastSeenAt and LastActivityAt, and so does any later hook except the
-//     session's own SessionStart, which reopens it. A subagent's start and stop
-//     are noted besides, whenever they are from, for the session's next
-//     process.
+//     session's own SessionStart, which reopens it, unless the session was lost
+//     for want of any list: see below. A subagent's start and stop are noted
+//     besides, whenever they are from, for the session's next process.
 //   - A poll reopens an ended session when it shows a live process other
 //     than the one the session ended in (any process, if it ended lost). A
 //     background session's own verdict applies after the end as well: it
 //     parks a finished one, and one that is blocked or working goes on.
+//   - A session lost for want of any list is back with its next hook or status
+//     line, as one first seen then. One that a list lacked isn't: Claude Code
+//     may never list it, and it would come and go with each of its hooks.
 //   - A poll entry without a live process never moves the account. From another
 //     account it is the record the session left behind there, and no more than
 //     a sighting.
@@ -109,6 +121,7 @@ var hookRules = map[string]hookRule{
 
 func applyHook(s Session, h Hook) Session {
 	s.LastSeenAt, s.LastActivityAt = latest(s.LastSeenAt, h.At), latest(s.LastActivityAt, h.At)
+	s = s.heardAgain(h.At)
 	if s.State == StateEnded {
 		return reopenOnStart(s.countAfterEnd(h), h)
 	}
@@ -178,6 +191,15 @@ func applyOvertaken(s Session, h Hook) Session {
 	}
 	s.Wait = after.Wait
 	return s
+}
+
+// heardAgain returns s, if it was lost for want of a list and then gave a sign at
+// at, as it was when it was first seen.
+func (s Session) heardAgain(at time.Time) Session {
+	if s.EndReason != endReasonUnheard || s.endedBy(at) || s.staleAt(at) {
+		return s
+	}
+	return moveTo(s, StateStarting, "", at)
 }
 
 func reopenOnStart(s Session, h Hook) Session {
@@ -519,6 +541,9 @@ func applyAbsent(s Session, a Absent) Session {
 	}
 	s = moveTo(s, StateEnded, "", a.At)
 	s.EndReason, s.Lost = endReasonLost, true
+	if a.Unheard {
+		s.EndReason = endReasonUnheard
+	}
 	return s
 }
 
@@ -527,6 +552,7 @@ func applyStatus(s Session, st Status) Session {
 	if s.endedBy(st.At) {
 		return s
 	}
+	s = s.heardAgain(st.At)
 	if !s.staleAt(st.At) {
 		s.Dir = st.Dir
 	}

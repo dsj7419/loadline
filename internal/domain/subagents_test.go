@@ -144,6 +144,7 @@ func TestApply_SubagentsCarryOverToABackgroundSessionsNextProcess(t *testing.T) 
 		"one stopped there, before the list":             {inBackground, []domain.Event{end, resume, next(22, "SubagentStop", "agent-1"), listed(23)}, 1},
 		"one stopped there, after the list":              {inBackground, []domain.Event{end, resume, listed(22), next(23, "SubagentStop", "agent-1")}, 1},
 		"one stopped before the end, and that came late": {inBackground, []domain.Event{end, subagentHook(19, "SubagentStop", "agent-1"), resume, listed(22)}, 1},
+		"given up, and back with a tool":                 {inBackground, []domain.Event{unheard(90000), hook(90010, "PostToolUse"), liveBackground(90011, "working", "busy")}, 2},
 		"one stopped between two restarts":               {inBackground, []domain.Event{end, resume, next(22, "SubagentStop", "agent-1"), hookFrom(newPID, sessionEnd(23, "other")), pollFrom(newPID+1, liveBackground(24, "working", "busy"))}, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
