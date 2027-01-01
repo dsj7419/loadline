@@ -1,6 +1,7 @@
 // Package servertest has a stand-in for a running Loadline server, for tests of
-// what finds one, asks it and stops it. It answers as the server's own handler
-// does, or as a test tells it to, and its test compares the two.
+// what finds one, asks it and stops it; package daemontest runs a real one. It
+// answers as the server's own handler does, or as a test tells it to, and its
+// test compares the two.
 //
 // A package whose tests use it calls exetest.Hold first thing in its TestMain:
 // each stand-in has a process, which its answer to a stop request names.

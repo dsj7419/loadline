@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/store"
 )
@@ -65,7 +66,7 @@ func tell(err error) int {
 // A hook starts the installed program many times a day. It is not compared with
 // itself: here that would fail, as the file cannot be read.
 func TestServe_TheInstalledProgramStartsWithoutAComparison(t *testing.T) {
-	serveHome(t, freePort(t))
+	serveHome(t, porttest.Free(t))
 	paths, err := config.DefaultPaths()
 	if err != nil {
 		t.Fatal(err)

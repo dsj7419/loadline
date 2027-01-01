@@ -23,6 +23,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/filetest"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -330,7 +331,7 @@ func TestTokenRotate_NamesTheSettingsFilesItChanged(t *testing.T) {
 // on the configured port.
 func TestTokenRotate_RefusesWhileAServerOnAnotherPortHoldsTheDataDirectory(t *testing.T) {
 	home, dir, fake := rotateHome(t)
-	elsewhere := freePort(t)
+	elsewhere := porttest.Free(t)
 	lock, err := serverlock.Acquire(context.Background(), filepath.Join(home, "server.lock"), 0, nil)
 	if err != nil {
 		t.Fatalf("Acquire: %v", err)
@@ -439,7 +440,7 @@ func TestTokenRotate_WithoutATokenSaysToInstall(t *testing.T) {
 	home := stopHome(t)
 	dir := t.TempDir()
 	writeSettings(t, dir, headerSettings())
-	writeConfigPort(t, home, freePort(t))
+	writeConfigPort(t, home, porttest.Free(t))
 
 	got := run(t, "token", "rotate", "--config-dir", dir)
 
@@ -518,7 +519,7 @@ func TestTokenRotate_AServerThatTakesTheHistoryFirstIsStoppedAgain(t *testing.T)
 	writeTokenFile(t, home)
 	dir := t.TempDir()
 	writeSettings(t, dir, headerSettings())
-	port := freePort(t)
+	port := porttest.Free(t)
 	writeConfigPort(t, home, port)
 
 	// The server on the configured port; its process outlasts its answers,
@@ -708,7 +709,7 @@ func TestTokenRotate_GivesUpWhenTheLockStaysHeld(t *testing.T) {
 	writeTokenFile(t, home)
 	dir := t.TempDir()
 	writeSettings(t, dir, headerSettings())
-	port := freePort(t)
+	port := porttest.Free(t)
 	writeConfigPort(t, home, port)
 	// Hold the history on the configured port and never let go.
 	lock, err := serverlock.Acquire(context.Background(), filepath.Join(home, "server.lock"), 0, nil)
@@ -1363,7 +1364,7 @@ func TestTokenRotate_LooksAgainWhenTheOldServerCannotBeWatched(t *testing.T) {
 	writeTokenFile(t, home)
 	dir := t.TempDir()
 	writeSettings(t, dir, headerSettings())
-	port := freePort(t)
+	port := porttest.Free(t)
 	writeConfigPort(t, home, port)
 	cli.CannotWatchProcesses(t)
 	var acquires atomic.Int32

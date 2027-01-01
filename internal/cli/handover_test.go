@@ -24,9 +24,11 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/greettest"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
 )
@@ -653,7 +655,7 @@ func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) 
 		}
 		old = servertest.Start(t, append([]func(*servertest.Server){servertest.Ours(installToken(t, home))}, edit...)...)
 		holdHistoryUntilGone(t, home, old)
-		port = freePort(t)
+		port = porttest.Free(t)
 		writeConfigPort(t, home, port)
 		return home, dir, old, port
 	}
@@ -752,7 +754,7 @@ func TestInstall_MovesTheServerAfterAPortChangeWhateverTheSettingsHold(t *testin
 			}
 			old := servertest.Start(t, servertest.Ours(installToken(t, home)))
 			holdHistoryUntilGone(t, home, old)
-			port := freePort(t)
+			port := porttest.Free(t)
 			writeConfigPort(t, home, port)
 			cli.SetServerSpawn(t, func(string, ...string) error {
 				fakeAt(t, port, func(f *servertest.Server) { f.Version = "0.1.1-test" })
@@ -825,7 +827,7 @@ func portChangeHome(t *testing.T, settings string) (home, dir string, old *serve
 	}
 	old = servertest.Start(t, servertest.Ours(installToken(t, home)))
 	holdHistoryUntilGone(t, home, old)
-	port = freePort(t)
+	port = porttest.Free(t)
 	writeConfigPort(t, home, port)
 	return home, dir, old, port
 }
@@ -957,7 +959,7 @@ func TestInstall_MovesTheServerForWhoeverFollowsItsAdvice(t *testing.T) {
 				t.Fatalf("stop = %d, stderr %q; want it refused: %v", stopped.code, stopped.stderr, tc.refused)
 			}
 			if tc.refused {
-				port = freePort(t)
+				port = porttest.Free(t)
 				writeConfigPort(t, home, port)
 			}
 			again := run(t, "install", "--config-dir", dir, "--yes")
@@ -1006,7 +1008,7 @@ func TestInstall_LeadsWhoeverFollowsItsNoteOutOfIt(t *testing.T) {
 			if !tc.movesAway {
 				return
 			}
-			writeConfigPort(t, home, freePort(t))
+			writeConfigPort(t, home, porttest.Free(t))
 			again := run(t, "install", "--config-dir", dir, "--yes")
 			if again.code != 0 || again.stderr != "" || strings.Contains(again.stdout, "Note:") || !fake.Answers() {
 				t.Errorf("install again = %d, stderr %q, stdout:\n%s\nwant 0, no note, and the other installation's server left running", again.code, again.stderr, again.stdout)
@@ -1142,7 +1144,7 @@ func TestInstall_LeavesTheOldServerWhenTheNewPortTakesNone(t *testing.T) {
 	// sync.WaitGroup would not do: net/http can add to it during the wait.
 	var connecting atomic.Int32
 	t.Cleanup(func() {
-		waitWithin(t, hangBound, "the connections to the port to end", func() bool { return connecting.Load() == 0 })
+		daemontest.WaitFor(t, "the connections to the port to end", func() bool { return connecting.Load() == 0 })
 	})
 	ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
 		ConnectStart: func(string, string) { connecting.Add(1) },
@@ -1297,7 +1299,7 @@ func TestInstall_NamesAServerThatHoldsTheHistoryButDoesNotAnswer(t *testing.T) {
 			if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
 				t.Fatalf("the first install: %s", got.stderr)
 			}
-			port, configured := freePort(t), freePort(t)
+			port, configured := porttest.Free(t), porttest.Free(t)
 			if tc.onPort {
 				configured = port
 				if err := os.WriteFile(filepath.FromSlash(installedExe(home)), []byte("an earlier loadline"), 0o600); err != nil {
@@ -1349,7 +1351,7 @@ func TestInstall_NamesNoServerThatLetGoOfTheHistoryWhileItWasAsked(t *testing.T)
 			if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
 				t.Fatalf("the first install: %s", got.stderr)
 			}
-			port := freePort(t)
+			port := porttest.Free(t)
 			letGo := holdLock(t, home, serverlock.Holder{Port: port, PID: os.Getpid()})
 			handOn := func() {
 				letGo()
@@ -1361,7 +1363,7 @@ func TestInstall_NamesNoServerThatLetGoOfTheHistoryWhileItWasAsked(t *testing.T)
 				handOn()
 				w.WriteHeader(http.StatusServiceUnavailable)
 			})
-			writeConfigPort(t, home, freePort(t))
+			writeConfigPort(t, home, porttest.Free(t))
 			noStarts(t)
 
 			got := run(t, "install", "--config-dir", dir, "--yes")
@@ -1381,7 +1383,7 @@ func TestInstall_SaysNothingOfAnotherProgramOnThePortWithoutAServerToMove(t *tes
 			setVersion(t, "0.2.0-test")
 			cli.SetElevated(t, false)
 			home, dir := sandbox(t, ownerSettings)
-			port := freePort(t)
+			port := porttest.Free(t)
 			writeConfigPort(t, home, port)
 			ends := restartNotice + "\n"
 			if installedBefore {

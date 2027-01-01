@@ -16,11 +16,13 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 // driveRoot returns a folder that lets every signed-in user modify what is
@@ -44,7 +46,7 @@ func sharedHome(t *testing.T) string {
 	home := filepath.Join(driveRoot(t), "loadline")
 	t.Setenv("LOADLINE_HOME", home)
 	writeAll(t, map[string]string{
-		filepath.Join(home, "config.json"): fmt.Sprintf(`{"port":%d,"claudePath":%q}`, freePort(t), filepath.Join(home, "no-claude")),
+		filepath.Join(home, "config.json"): fmt.Sprintf(`{"port":%d,"claudePath":%q}`, porttest.Free(t), filepath.Join(home, "no-claude")),
 	})
 	return home
 }
@@ -194,11 +196,11 @@ func TestInstall_DryRunLeavesTheDataDirAlone(t *testing.T) {
 // Every server start makes the data directory private, before it writes
 // the log and the history there.
 func TestServe_MakesTheDataDirPrivate(t *testing.T) {
-	f := newServeFixture(t)
 	data := filepath.Join(driveRoot(t), "data")
-	f.paths = config.Paths{
+	f := newServeFixture(t)
+	f.Paths = config.Paths{
 		DataDir:    data,
-		ConfigFile: f.paths.ConfigFile,
+		ConfigFile: f.Paths.ConfigFile,
 		TokenFile:  filepath.Join(data, "token"),
 		SpoolDir:   filepath.Join(data, "spool"),
 		DBFile:     filepath.Join(data, "loadline.db"),
@@ -206,11 +208,11 @@ func TestServe_MakesTheDataDirPrivate(t *testing.T) {
 	}
 	// The token is there already, so it is the server that makes the
 	// directory private, not the token's creation.
-	writeAll(t, map[string]string{f.paths.TokenFile: knownToken})
+	writeAll(t, map[string]string{f.Paths.TokenFile: knownToken})
 
-	f.start()
+	f.Start()
 
-	assertOnlyTheUser(t, data, f.paths.TokenFile, f.paths.DBFile, filepath.Join(data, "loadline.log"))
+	assertOnlyTheUser(t, data, f.Paths.TokenFile, f.Paths.DBFile, filepath.Join(data, "loadline.log"))
 }
 
 func TestDoctor_FailsWhileTheDataDirAdmitsOthers(t *testing.T) {
@@ -283,15 +285,15 @@ func TestInstall_RefusesADataDirOthersCanMoveAside(t *testing.T) {
 }
 
 func TestServe_RefusesADataDirOthersCanMoveAside(t *testing.T) {
-	f := newServeFixture(t)
 	tools := filepath.Join(driveRoot(t), "tools")
+	f := newServeFixture(t)
 	if err := os.Mkdir(tools, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	data := filepath.Join(tools, "data")
-	f.paths = config.Paths{
+	f.Paths = config.Paths{
 		DataDir:    data,
-		ConfigFile: f.paths.ConfigFile,
+		ConfigFile: f.Paths.ConfigFile,
 		TokenFile:  filepath.Join(data, "token"),
 		SpoolDir:   filepath.Join(data, "spool"),
 		DBFile:     filepath.Join(data, "loadline.db"),
@@ -301,7 +303,7 @@ func TestServe_RefusesADataDirOthersCanMoveAside(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	err := cli.Serve(ctx, f.options())
+	err := cli.Serve(ctx, f.Options())
 
 	if err == nil || !strings.Contains(err.Error(), tools+" lets ") {
 		t.Errorf("Serve: %v, want %s named as a folder others can move aside", err, tools)
@@ -316,7 +318,7 @@ func TestDoctor_ReportsADataDirOthersCanMoveAside(t *testing.T) {
 	tools := filepath.Join(driveRoot(t), "tools")
 	home := filepath.Join(tools, "loadline")
 	writeAll(t, map[string]string{
-		filepath.Join(home, "config.json"): fmt.Sprintf(`{"port":%d,"claudePath":%q}`, freePort(t), filepath.Join(home, "no-claude")),
+		filepath.Join(home, "config.json"): fmt.Sprintf(`{"port":%d,"claudePath":%q}`, porttest.Free(t), filepath.Join(home, "no-claude")),
 	})
 	t.Setenv("LOADLINE_HOME", home)
 
@@ -344,7 +346,7 @@ func homeAt(t *testing.T, home string) {
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	writeConfigPort(t, home, freePort(t))
+	writeConfigPort(t, home, porttest.Free(t))
 	t.Setenv("LOADLINE_HOME", home)
 }
 
@@ -386,9 +388,9 @@ func TestDoctorInstallAndServe_TakeADataDirInAFolderMadeForItsOwner(t *testing.T
 			if err != nil {
 				t.Fatal(err)
 			}
-			f := newServeFixture(t)
-			f.paths = paths
-			f.start().stop(t)
+			f := daemontest.New(t, cli.SealedPlatform, cli.Version)
+			f.Paths = paths
+			f.Start().Stop(t)
 			assertOnlyTheUser(t, home)
 		})
 	}
@@ -430,7 +432,7 @@ func linkedHome(t *testing.T) (home, target string) {
 	home = filepath.Join(root, "profile", "loadline")
 	fspermtest.Junction(t, home, target)
 	t.Setenv("LOADLINE_HOME", home)
-	writeConfigPort(t, home, freePort(t))
+	writeConfigPort(t, home, porttest.Free(t))
 	return home, target
 }
 
@@ -464,17 +466,17 @@ func TestServe_DemoRefusesADataDirThatIsALink(t *testing.T) {
 	// The token is there already, so it is the server's own check that
 	// finds the link, not the token's creation.
 	writeAll(t, map[string]string{filepath.Join(target, "token"): knownToken})
-	data := filepath.Join(filepath.Dir(f.paths.DataDir), "linked")
+	data := filepath.Join(filepath.Dir(f.Paths.DataDir), "linked")
 	fspermtest.Junction(t, data, target)
-	f.paths = config.Paths{
+	f.Paths = config.Paths{
 		DataDir:    data,
-		ConfigFile: f.paths.ConfigFile,
+		ConfigFile: f.Paths.ConfigFile,
 		TokenFile:  filepath.Join(data, "token"),
 		SpoolDir:   filepath.Join(data, "spool"),
 		DBFile:     filepath.Join(data, "loadline.db"),
 		ServerLock: filepath.Join(data, "server.lock"),
 	}
-	o := f.options()
+	o := f.Options()
 	o.Demo = true
 	// Bounded, so that a demo that wrongly starts gives way to the check.
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
@@ -605,7 +607,7 @@ func TestInstall_LeavesTheDataDirWithAnUnreadableConfigElsewhere(t *testing.T) {
 			data := filepath.Join(root, "local", "loadline")
 			path := filepath.Join(root, "roaming", "loadline", "config.json")
 			writeAll(t, map[string]string{
-				path:                         fmt.Sprintf(`{"port":%d}`, freePort(t)),
+				path:                         fmt.Sprintf(`{"port":%d}`, porttest.Free(t)),
 				filepath.Join(data, "token"): knownToken,
 			})
 			fspermtest.Permissive(t, data)
@@ -631,7 +633,7 @@ func TestDoctor_LeavesAnUnreadableConfigInTheDataDirToInstall(t *testing.T) {
 	home := stopHome(t)
 	noClaudeOnPath(t)
 	path := filepath.Join(home, "config.json")
-	writeAll(t, map[string]string{path: fmt.Sprintf(`{"port":%d}`, freePort(t))})
+	writeAll(t, map[string]string{path: fmt.Sprintf(`{"port":%d}`, porttest.Free(t))})
 	keepFromTheUser(t, path)
 	_, denied := os.ReadFile(path)
 
@@ -680,13 +682,13 @@ func TestInstall_RefusesAConfigItCouldOnlyReadAfterTheRepair(t *testing.T) {
 // The server too puts the data directory right before it reads the token.
 func TestServe_RepairsATokenNobodyMayRead(t *testing.T) {
 	f := newServeFixture(t)
-	f.token()
-	fspermtest.SetAccessList(t, f.paths.TokenFile, "D:(D;;FR;;;WD)")
-	t.Cleanup(func() { _ = fsperm.ClearExplicit(f.paths.TokenFile) })
+	f.Token()
+	fspermtest.SetAccessList(t, f.Paths.TokenFile, "D:(D;;FR;;;WD)")
+	t.Cleanup(func() { _ = fsperm.ClearExplicit(f.Paths.TokenFile) })
 
-	f.start().stop(t)
+	f.Start().Stop(t)
 
-	if list := fspermtest.AccessList(t, f.paths.TokenFile); list.Denies() {
-		t.Errorf("after the server started, %s is still %s", f.paths.TokenFile, list)
+	if list := fspermtest.AccessList(t, f.Paths.TokenFile); list.Denies() {
+		t.Errorf("after the server started, %s is still %s", f.Paths.TokenFile, list)
 	}
 }

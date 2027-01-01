@@ -20,6 +20,7 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/filetest"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 const (
@@ -74,7 +75,7 @@ func sandbox(t *testing.T, settings string) (home, configDir string) {
 
 	home = t.TempDir()
 	t.Setenv("LOADLINE_HOME", home)
-	writeConfigPort(t, home, freePort(t))
+	writeConfigPort(t, home, porttest.Free(t))
 	configDir = t.TempDir()
 	if settings != "" {
 		writeSettings(t, configDir, settings)

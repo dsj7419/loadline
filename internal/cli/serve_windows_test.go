@@ -58,14 +58,14 @@ func TestServe_PortReservedOrHeldExclusivelyNamesThePort(t *testing.T) {
 	for _, demo := range []bool{false, true} {
 		t.Run(fmt.Sprintf("demo %v", demo), func(t *testing.T) {
 			f := newServeFixture(t)
-			f.port = listenExclusively(t)
-			o := f.options()
+			f.Port = listenExclusively(t)
+			o := f.Options()
 			o.Demo = demo
 
 			err := cli.Serve(t.Context(), o)
 
 			want := fmt.Sprintf("port %d is reserved by Windows or held exclusively by another program; "+
-				"pass --port to use another", f.port)
+				"pass --port to use another", f.Port)
 			if !says(err, want) {
 				t.Errorf("Serve: %v, want %q", err, want)
 			}
@@ -78,17 +78,17 @@ func TestServe_PortReservedOrHeldExclusivelyNamesThePort(t *testing.T) {
 // meanwhile leaves that binary for later, without a word, and serves.
 func TestServe_StartsWhileAnAsideBinaryStillRuns(t *testing.T) {
 	f := newServeFixture(t)
-	aside := filepath.FromSlash(installedExe(f.paths.DataDir)) + ".old"
+	aside := filepath.FromSlash(installedExe(f.Paths.DataDir)) + ".old"
 	exetest.Run(t, aside)
 
-	r := f.start()
-	f.snapshot()
-	r.stop(t)
+	r := f.Start()
+	f.Snapshot()
+	r.Stop(t)
 
 	if _, err := os.Lstat(aside); err != nil {
 		t.Errorf("the server removed %s, which still runs: %v", aside, err)
 	}
-	if log := f.logText(); strings.Contains(log, removedMessage) || strings.Contains(log, "level=WARN") {
+	if log := f.LogText(); strings.Contains(log, removedMessage) || strings.Contains(log, "level=WARN") {
 		t.Errorf("log tells of the binary that still runs:\n%s", log)
 	}
 }

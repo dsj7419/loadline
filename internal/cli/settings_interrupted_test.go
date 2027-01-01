@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 // twoConfigDirs is a sandbox with two config folders, for command to edit:
@@ -22,7 +23,7 @@ func twoConfigDirs(t *testing.T, command string) (first, second string, port int
 	cli.SetElevated(t, false)
 	noStarts(t)
 	home, first := sandbox(t, ownerSettings)
-	port = freePort(t)
+	port = porttest.Free(t)
 	writeConfigPort(t, home, port)
 	second = t.TempDir()
 	writeSettings(t, second, ownerSettings)

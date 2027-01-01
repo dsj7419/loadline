@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/fileedit"
@@ -22,14 +24,14 @@ import (
 // token, install and the server still start, and doctor finds nothing amiss.
 func TestCommands_GoOnBesideABackupOfTheConfigFile(t *testing.T) {
 	t.Setenv("LOADLINE_HOME", t.TempDir())
-	f := newServeFixture(t)
+	f := daemontest.New(t, cli.SealedPlatform, cli.Version)
 	paths, err := config.DefaultPaths()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.paths = paths
-	f.writeConfig(fmt.Sprintf(`{"port":%d,"claudePath":%q}`, f.port, writeClaude(t, "2.1.330 (Claude Code)")))
-	f.clock = clocktest.New(time.Now().Add(-time.Hour))
+	f.Paths = paths
+	f.WriteConfig(fmt.Sprintf(`{"port":%d,"claudePath":%q}`, f.Port, writeClaude(t, "2.1.330 (Claude Code)")))
+	f.Clock = clocktest.New(time.Now().Add(-time.Hour))
 	held, err := os.ReadFile(paths.ConfigFile)
 	if err != nil {
 		t.Fatal(err)
@@ -38,12 +40,12 @@ func TestCommands_GoOnBesideABackupOfTheConfigFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := config.Load(paths.ConfigFile, f.home)
+	cfg, err := config.Load(paths.ConfigFile, f.Home)
 	if err != nil {
 		t.Fatal(err)
 	}
 	starts := &spawner{}
-	env := relay.Env{Getenv: func(string) string { return "" }, Home: f.home, Now: time.Now, Exe: testExe, Spawn: starts.spawn}
+	env := relay.Env{Getenv: func(string) string { return "" }, Home: f.Home, Now: time.Now, Exe: testExe, Spawn: starts.spawn}
 	dir := t.TempDir()
 
 	if code := relay.RunHook(t.Context(), strings.NewReader(`{"session_id":"s1","hook_event_name":"SessionStart"}`), env, paths, cfg); code != 0 {
@@ -55,8 +57,8 @@ func TestCommands_GoOnBesideABackupOfTheConfigFile(t *testing.T) {
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
 		t.Fatalf("install = %d, stderr %q", got.code, got.stderr)
 	}
-	f.start()
-	waitFor(t, "the server to take the hook's event", func() bool { return len(filetest.Names(t, paths.SpoolDir)) == 0 })
+	f.Start()
+	daemontest.WaitFor(t, "the server to take the hook's event", func() bool { return len(filetest.Names(t, paths.SpoolDir)) == 0 })
 	if got, want := run(t, "doctor", "--config-dir", dir), "✔ data directory: "+paths.DataDir+"\n"; !strings.Contains(got.stdout, want) {
 		t.Errorf("doctor printed\n%s\nwant %q in it", got.stdout, want)
 	}

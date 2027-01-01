@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 // standardProfile points the commands at a standard profile of the test's
@@ -31,7 +33,7 @@ func standardProfile(t *testing.T) string {
 	t.Setenv("LOCALAPPDATA", local)
 	t.Setenv("APPDATA", roaming)
 	// No claude runs: the config names one that is not there.
-	contents := fmt.Sprintf(`{"port":%d,"claudePath":%q}`, freePort(t), filepath.Join(home, "no-claude"))
+	contents := fmt.Sprintf(`{"port":%d,"claudePath":%q}`, porttest.Free(t), filepath.Join(home, "no-claude"))
 	if err := os.WriteFile(filepath.Join(roaming, "loadline", "config.json"), []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -73,14 +75,14 @@ func admitsNobodyElse(t *testing.T, dir string) {
 // stopped, and checks that it started.
 func serveTheDefault(t *testing.T) {
 	t.Helper()
-	f := newServeFixture(t)
+	f := daemontest.New(t, cli.SealedPlatform, cli.Version)
 	paths, err := config.DefaultPaths()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.paths = paths
-	f.start().stop(t)
-	if log := f.logText(); !strings.Contains(log, "loadline started") {
+	f.Paths = paths
+	f.Start().Stop(t)
+	if log := f.LogText(); !strings.Contains(log, "loadline started") {
 		t.Errorf("the server's log in %s: %q", paths.DataDir, log)
 	}
 }
@@ -139,16 +141,16 @@ func TestDefaultSetup_GoesThroughWithTheTokensTemporaryNameLeftBehind(t *testing
 	if err := os.Link(filepath.Join(data, "token"), leftover); err != nil {
 		t.Fatal(err)
 	}
-	f := newServeFixture(t)
+	f := daemontest.New(t, cli.SealedPlatform, cli.Version)
 	paths, err := config.DefaultPaths()
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.paths = paths
+	f.Paths = paths
 	// Bounded: a server that starts, as it should, runs until the time is up.
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	if err := cli.Serve(ctx, f.options()); err != nil {
+	if err := cli.Serve(ctx, f.Options()); err != nil {
 		t.Errorf("a real server: %v, want it to start as before", err)
 	}
 }

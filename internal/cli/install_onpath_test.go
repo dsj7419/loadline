@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/filetest"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 // putLoadline puts an empty loadline, which nothing here runs, into folder.
@@ -52,7 +53,7 @@ func installLacking(t *testing.T, home string) (dir, change string) {
 		t.Fatal(err)
 	}
 	t.Setenv("LOADLINE_HOME", home)
-	writeConfigPort(t, home, freePort(t))
+	writeConfigPort(t, home, porttest.Free(t))
 	dir = t.TempDir()
 	writeSettings(t, dir, ownerSettings)
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -44,15 +45,15 @@ func dataDirHoldsMarker(t *testing.T, dir, marker string) (string, bool) {
 func TestServe_ShowsASessionNameButKeepsItOffDisk(t *testing.T) {
 	const marker = "quartz-lantern-on-the-quay"
 	f := statusFixture(t, `[{"configDir":"~/.claude","label":"Main"}]`)
-	f.claude.setAgents(f.defaultDir(), fmt.Sprintf(
+	f.Claude.SetAgents(f.DefaultDir(), fmt.Sprintf(
 		`[{"sessionId":"polled","kind":"interactive","pid":101,"status":"busy","name":%q,"cwd":"/p","startedAt":1795299000000}]`, marker))
-	r := f.start()
-	f.send(wire.StatusPath, f.envelope(protocol.KindStatus, f.defaultDir(), t0, fmt.Sprintf(
+	r := f.Start()
+	f.Send(wire.StatusPath, f.Envelope(protocol.KindStatus, f.DefaultDir(), t0, fmt.Sprintf(
 		`{"session_id":"lined","session_name":%q,"model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"}}`, marker)))
 
-	waitFor(t, "both sessions named on the page", func() bool {
-		lined, okL := sessionByID(f.snapshot(), "lined")
-		polled, okP := sessionByID(f.snapshot(), "polled")
+	daemontest.WaitFor(t, "both sessions named on the page", func() bool {
+		lined, okL := daemontest.SessionByID(f.Snapshot(), "lined")
+		polled, okP := daemontest.SessionByID(f.Snapshot(), "polled")
 		return okL && okP && lined.Name == marker && polled.Name == marker
 	})
 	if got := runStatus(t); got.code != 0 || !strings.Contains(got.stdout, marker) {
@@ -61,13 +62,13 @@ func TestServe_ShowsASessionNameButKeepsItOffDisk(t *testing.T) {
 
 	// Stopping flushes and closes the history, so a name that persistence
 	// would have kept is on disk by now if it is kept at all.
-	r.stop(t)
+	r.Stop(t)
 	// The sessions themselves were written, so the history did run the store:
 	// the name's absence is because it is never stored, not because nothing was.
-	if db, err := os.ReadFile(f.paths.DBFile); err != nil || !bytes.Contains(db, []byte("polled")) {
+	if db, err := os.ReadFile(f.Paths.DBFile); err != nil || !bytes.Contains(db, []byte("polled")) {
 		t.Fatalf("the history does not hold the session that was recorded (%v); the test would prove nothing", err)
 	}
-	if path, held := dataDirHoldsMarker(t, f.paths.DataDir, marker); held {
+	if path, held := dataDirHoldsMarker(t, f.Paths.DataDir, marker); held {
 		t.Errorf("%s holds the session name, want it kept in memory only", path)
 	}
 }
@@ -77,17 +78,17 @@ func TestServe_ShowsASessionNameButKeepsItOffDisk(t *testing.T) {
 // makes its last step fail.
 func TestServe_KeepsTheHistoryWhenItCannotBeRebuilt(t *testing.T) {
 	f := newServeFixture(t)
-	f.start().stop(t)
+	f.Start().Stop(t)
 	f.execHistory(`CREATE VIEW rebuild_pending AS SELECT 1`)
 
-	r := f.start()
-	f.hook(f.defaultDir(), "s1", "SessionStart")
-	r.stop(t)
+	r := f.Start()
+	f.Hook(f.DefaultDir(), "s1", "SessionStart")
+	r.Stop(t)
 
-	if got := strings.Count(f.logText(), "may still be on disk"); got != 1 {
-		t.Errorf("the log says %d times that names may still be on disk, want once:\n%s", got, f.logText())
+	if got := strings.Count(f.LogText(), "may still be on disk"); got != 1 {
+		t.Errorf("the log says %d times that names may still be on disk, want once:\n%s", got, f.LogText())
 	}
-	if history, err := os.ReadFile(f.paths.DBFile); err != nil || !bytes.Contains(history, []byte("s1")) {
+	if history, err := os.ReadFile(f.Paths.DBFile); err != nil || !bytes.Contains(history, []byte("s1")) {
 		t.Errorf("the history did not go on recording (%v)", err)
 	}
 }

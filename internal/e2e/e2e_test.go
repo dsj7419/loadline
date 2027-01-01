@@ -5,28 +5,22 @@ package e2e_test
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
-	"strings"
-	"sync"
+	"slices"
 	"testing"
 	"time"
 
 	"go.uber.org/goleak"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/hermetictest"
-	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
-	"github.com/dsj7419/loadline/internal/serverclient"
-	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -76,185 +70,40 @@ const (
 // fixtureCallAt is when the fixture's model call was made.
 var fixtureCallAt = time.Unix(0, 1795299794980000000)
 
-// claude answers `claude agents --json --all` and `claude auth status` with
-// what the test sets for each config dir.
-type claude struct {
-	mu     sync.Mutex
-	agents map[domain.ConfigDir]string
-	polls  int
-}
-
-func (c *claude) Run(_ context.Context, dir domain.ConfigDir, args ...string) ([]byte, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	switch strings.Join(args, " ") {
-	case "agents --json --all":
-		c.polls++
-		if out, ok := c.agents[dir]; ok {
-			return []byte(out), nil
-		}
-		return []byte("[]"), nil
-	case "auth status --json":
-		return []byte(`{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"dev@example.com","subscriptionType":"max"}`), nil
-	default:
-		return nil, fmt.Errorf("unexpected claude %q", args)
-	}
-}
-
-func (c *claude) list(dir domain.ConfigDir, out string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.agents[dir] = out
-}
-
-func (c *claude) pollCount() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.polls
-}
-
 // hangBound is how long any wait in these tests lasts before the run is
 // taken to have hung. It decides nothing: each wait ends as soon as what it
 // waits for holds, and a loaded machine with the race detector on can take
 // seconds to start the server, open the history and restore it.
 const hangBound = 30 * time.Second
 
-// eventually polls cond until it holds, failing the test once hangBound has
-// passed without it.
-func eventually(t *testing.T, what string, cond func() bool) {
+// newMachine returns a machine whose clock starts a minute after the fixture's
+// model call.
+func newMachine(t *testing.T) *daemontest.Machine {
 	t.Helper()
-	deadline := time.Now().Add(hangBound)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
+	m := daemontest.New(t, config.Platform{TrustFrom: tempRoot}, cli.Version)
+	m.Clock = clocktest.New(fixtureCallAt.Add(time.Minute))
+	return m
 }
 
-// machine is a running server and the means to feed and read it.
-type machine struct {
-	t      *testing.T
-	port   int
-	token  []byte
-	http   *http.Client
-	client serverclient.Client
-	// stop shuts the server down and waits for it.
-	stop func()
-}
+// onWallClock has a server run its deferred work on wall-clock timers.
+func onWallClock(o *cli.ServeOptions) { o.Ticker = nil }
 
-// serve runs the server in-process until it is stopped or the test ends.
-// It first writes the config the server reads, replacing any there: one
-// that names the server's port and the stand-in claude besides the options,
-// so that a server that loses either still serves on the test's port and
-// runs no real claude.
-func serve(t *testing.T, o cli.ServeOptions) *machine {
+func postLogs(t *testing.T, m *daemontest.Machine, body []byte) {
 	t.Helper()
-	hermetictest.WriteConfig(t, o.Paths.ConfigFile, `{}`, o.Port)
-	ready := make(chan struct{})
-	o.Ready = func(string) { close(ready) }
-	o.Platform.TrustFrom = tempRoot
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- cli.Serve(ctx, o) }()
-	var stopOnce sync.Once
-	stop := func() {
-		stopOnce.Do(func() {
-			cancel()
-			select {
-			case err := <-done:
-				if err != nil {
-					t.Errorf("Serve: %v, want nil", err)
-				}
-			case <-time.After(hangBound):
-				t.Errorf("Serve did not stop within %v", hangBound)
-			}
-		})
-	}
-	t.Cleanup(stop)
-	select {
-	case <-ready:
-	case err := <-done:
-		t.Fatalf("Serve returned before listening: %v", err)
-	case <-time.After(hangBound):
-		t.Fatalf("Serve did not listen within %v", hangBound)
-	}
-
-	token, err := token.Ensure(o.Paths.TokenFile)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, wire.BaseURL(m.Port)+"/v1/logs", bytes.NewReader(body))
 	if err != nil {
-		t.Fatalf("Ensure: %v", err)
-	}
-	httpClient := &http.Client{Transport: &http.Transport{Proxy: nil}}
-	t.Cleanup(httpClient.CloseIdleConnections)
-	return &machine{
-		t: t, port: o.Port, token: token, http: httpClient,
-		client: serverclient.Client{BaseURL: wire.BaseURL(o.Port), Token: token, HTTP: httpClient},
-		stop:   stop,
-	}
-}
-
-func (m *machine) send(path string, kind protocol.Kind, dir domain.ConfigDir, at time.Time, payload string) {
-	m.t.Helper()
-	id, err := protocol.NewEventID()
-	if err != nil {
-		m.t.Fatalf("NewEventID: %v", err)
-	}
-	env := protocol.Envelope{
-		V: protocol.SchemaVersion, ID: id, Kind: kind, At: at, ConfigDir: string(dir), PID: 4242,
-		Payload: json.RawMessage(payload),
-	}
-	if err := m.client.Send(m.t.Context(), path, env); err != nil {
-		m.t.Fatalf("send to %s: %v", path, err)
-	}
-}
-
-func (m *machine) postLogs(body []byte) {
-	m.t.Helper()
-	req, err := http.NewRequestWithContext(m.t.Context(), http.MethodPost, wire.BaseURL(m.port)+"/v1/logs", bytes.NewReader(body))
-	if err != nil {
-		m.t.Fatalf("new request: %v", err)
+		t.Fatalf("new request: %v", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-Loadline-Token", string(m.token))
-	resp, err := m.http.Do(req)
+	req.Header.Set("X-Loadline-Token", string(m.Token()))
+	resp, err := m.HTTP.Do(req)
 	if err != nil {
-		m.t.Fatalf("post logs: %v", err)
+		t.Fatalf("post logs: %v", err)
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		m.t.Fatalf("post logs: status %d", resp.StatusCode)
+		t.Fatalf("post logs: status %d", resp.StatusCode)
 	}
-}
-
-func (m *machine) snapshot() tracker.View {
-	m.t.Helper()
-	body, err := m.client.Get(m.t.Context(), "/api/snapshot", 32<<20)
-	if err != nil {
-		m.t.Fatalf("snapshot: %v", err)
-	}
-	var v tracker.View
-	if err := json.Unmarshal(body, &v); err != nil {
-		m.t.Fatalf("decode snapshot: %v", err)
-	}
-	return v
-}
-
-func session(v tracker.View, id domain.SessionID) (tracker.SessionView, bool) {
-	for _, s := range v.Sessions {
-		if s.ID == id {
-			return s, true
-		}
-	}
-	return tracker.SessionView{}, false
-}
-
-func account(v tracker.View, dir domain.ConfigDir) (tracker.AccountView, bool) {
-	for _, a := range v.Accounts {
-		if a.Dir == dir {
-			return a, true
-		}
-	}
-	return tracker.AccountView{}, false
 }
 
 func needsYouAlerts(v tracker.View, id domain.SessionID) int {
@@ -273,63 +122,50 @@ func needsYouAlerts(v tracker.View, id domain.SessionID) int {
 // dirA, the poll of dirB and the probe of account A never landed.
 func watched(v tracker.View, dirA domain.ConfigDir) string {
 	describe := func(id domain.SessionID) string {
-		s, ok := session(v, id)
+		s, ok := daemontest.SessionByID(v, id)
 		if !ok {
 			return "absent"
 		}
 		return fmt.Sprintf("%s under %s", s.State, s.Dir)
 	}
 	email := "absent"
-	if a, ok := account(v, dirA); ok {
+	if a, ok := daemontest.AccountByDir(v, dirA); ok {
 		email = fmt.Sprintf("%q", a.Email)
 	}
 	return fmt.Sprintf("s1 %s, s2 %s, account A's email %s", describe(s1), describe(s2), email)
 }
 
 func TestE2E_HookStatusOTLPAndPollProduceView(t *testing.T) {
-	t.Setenv("LOADLINE_HOME", t.TempDir())
-	paths, err := config.DefaultPaths()
-	if err != nil {
-		t.Fatalf("DefaultPaths: %v", err)
-	}
-	home := t.TempDir()
-	dirA := config.ResolveConfigDir("", home)
-	dirB := config.ResolveConfigDir(filepath.Join(home, ".claude-b"), home)
+	m := newMachine(t)
+	dirA, dirB := m.DefaultDir(), m.Dir(".claude-b")
 	// Claude Code has run under both accounts, so their config dirs exist.
-	for _, dir := range []domain.ConfigDir{dirA, dirB} {
-		if err := os.MkdirAll(string(dir), 0o700); err != nil {
-			t.Fatalf("create %s: %v", dir, err)
-		}
-	}
+	m.MakeDirs(dirB)
 	logs, err := os.ReadFile(otlpFixture)
 	if err != nil {
 		t.Fatalf("read fixture: %v", err)
 	}
-	t0 := fixtureCallAt.Add(time.Minute)
-	clock := clocktest.New(t0)
-	fake := &claude{agents: make(map[domain.ConfigDir]string)}
 
 	// 1. The server, polling a claude that lists nothing yet. That first
 	// answer may be applied after the feeds below, and then changes nothing:
 	// s1 is too new for an absence to end it.
-	m := serve(t, cli.ServeOptions{
-		Paths: paths, Home: home, Port: porttest.Free(t), NoOpen: true, Runner: fake, Clock: clock.Now,
+	m.Start(onWallClock)
+	daemontest.WaitFor(t, "the first poll", func() bool {
+		return slices.Contains(m.Claude.Calls(), daemontest.Call{Dir: dirA, Command: daemontest.AgentsCommand})
 	})
-	eventually(t, "the first poll", func() bool { return fake.pollCount() > 0 })
 
 	// 2. What the session's process reports from now on: s1 waits on a
 	// permission prompt and s2 is busy.
-	fake.list(dirA, `[{"sessionId":"`+string(s1)+`","kind":"interactive","pid":4242,"status":"waiting",`+
+	m.Claude.SetAgents(dirA, `[{"sessionId":"`+string(s1)+`","kind":"interactive","pid":4242,"status":"waiting",`+
 		`"waitingFor":"permission prompt","cwd":"/work/demo","startedAt":1795299700000}]`)
-	fake.list(dirB, `[{"sessionId":"`+string(s2)+`","kind":"interactive","pid":4343,"status":"busy",`+
+	m.Claude.SetAgents(dirB, `[{"sessionId":"`+string(s2)+`","kind":"interactive","pid":4343,"status":"busy",`+
 		`"cwd":"/work/other","startedAt":1795299700000}]`)
 
 	// 3. The feeds, stamped a second before the polls that follow them. A hook
 	// has the accounts polled that the server knows by then, so it goes only
 	// once the server shows s2 under its account: dirB is then polled as well
 	// as dirA.
-	fedAt := t0
-	clock.Advance(time.Second)
+	fedAt := m.Clock.Now()
+	m.Clock.Advance(time.Second)
 	// What the waits below last saw goes to the log if the test fails, since
 	// a wait that times out says nothing of the state.
 	var lastSeen string
@@ -338,32 +174,32 @@ func TestE2E_HookStatusOTLPAndPollProduceView(t *testing.T) {
 			t.Logf("the last wait saw %s", lastSeen)
 		}
 	}()
-	m.send(wire.StatusPath, protocol.KindStatus, dirB, fedAt,
-		`{"session_id":"`+string(s2)+`","model":{"id":"claude-sonnet-5-5","display_name":"Sonnet 5.5"}}`)
-	eventually(t, "s2's status line", func() bool {
-		snapshot := m.snapshot()
+	m.Send(wire.StatusPath, m.Envelope(protocol.KindStatus, dirB, fedAt,
+		`{"session_id":"`+string(s2)+`","model":{"id":"claude-sonnet-5-5","display_name":"Sonnet 5.5"}}`))
+	daemontest.WaitFor(t, "s2's status line", func() bool {
+		snapshot := m.Snapshot()
 		lastSeen = watched(snapshot, dirA)
-		s, ok := session(snapshot, s2)
+		s, ok := daemontest.SessionByID(snapshot, s2)
 		return ok && s.Dir == dirB
 	})
-	m.send(wire.HookPath, protocol.KindHook, dirA, fedAt,
-		`{"session_id":"`+string(s1)+`","hook_event_name":"SessionStart","source":"startup","cwd":"/work/demo"}`)
-	m.send(wire.StatusPath, protocol.KindStatus, dirA, fedAt,
+	m.Send(wire.HookPath, m.Envelope(protocol.KindHook, dirA, fedAt,
+		`{"session_id":"`+string(s1)+`","hook_event_name":"SessionStart","source":"startup","cwd":"/work/demo"}`))
+	m.Send(wire.StatusPath, m.Envelope(protocol.KindStatus, dirA, fedAt,
 		`{"session_id":"`+string(s1)+`","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},`+
-			`"context_window":{"used_percentage":31},"rate_limits":{"seven_day":{"used_percentage":42,"resets_at":1795400000}}}`)
-	m.postLogs(logs)
+			`"context_window":{"used_percentage":31},"rate_limits":{"seven_day":{"used_percentage":42,"resets_at":1795400000}}}`))
+	postLogs(t, m, logs)
 
 	// 4. The hook asked for polls, which find s1 waiting and s2 busy. Each
 	// account's answer is applied as it comes, and the prober asks
 	// who account A is on its own schedule, with the model call's email
 	// standing in until then, so one snapshot must show all three.
 	var v tracker.View
-	eventually(t, "s1 to need the user, s2 to work and account A's probed email", func() bool {
-		v = m.snapshot()
+	daemontest.WaitFor(t, "s1 to need the user, s2 to work and account A's probed email", func() bool {
+		v = m.Snapshot()
 		lastSeen = watched(v, dirA)
-		first, firstOK := session(v, s1)
-		second, secondOK := session(v, s2)
-		a, aOK := account(v, dirA)
+		first, firstOK := daemontest.SessionByID(v, s1)
+		second, secondOK := daemontest.SessionByID(v, s2)
+		a, aOK := daemontest.AccountByDir(v, dirA)
 		return firstOK && first.State == domain.StateNeedsYou &&
 			secondOK && second.State == domain.StateWorking &&
 			aOK && a.Email == "dev@example.com"
@@ -371,14 +207,14 @@ func TestE2E_HookStatusOTLPAndPollProduceView(t *testing.T) {
 	if len(v.Accounts) != 2 || v.Accounts[0].Dir != dirA || v.Accounts[1].Dir != dirB {
 		t.Errorf("accounts %+v, want %s and %s", v.Accounts, dirA, dirB)
 	}
-	if a, _ := account(v, dirA); a.SevenDay == nil || a.SevenDay.UsedPct != 42 {
+	if a, _ := daemontest.AccountByDir(v, dirA); a.SevenDay == nil || a.SevenDay.UsedPct != 42 {
 		t.Errorf("account A = %+v, want its status line's week", a)
 	}
-	first, _ := session(v, s1)
+	first, _ := daemontest.SessionByID(v, s1)
 	if first.WaitReason != "permission prompt" || first.Model != "Opus 5.5" || first.ContextPct != 31 {
 		t.Errorf("s1 = %+v, want it waiting on a permission prompt, on Opus 5.5 at 31%% context", first)
 	}
-	if second, _ := session(v, s2); second.Dir != dirB {
+	if second, _ := daemontest.SessionByID(v, s2); second.Dir != dirB {
 		t.Errorf("s2 = %+v, want it under %s", second, dirB)
 	}
 	if len(v.Models) == 0 || v.Models[0].Requests == 0 || v.Models[0].CostUSD <= 0 || len(first.Models) == 0 {
@@ -391,12 +227,12 @@ func TestE2E_HookStatusOTLPAndPollProduceView(t *testing.T) {
 	// 5. Once s1 has waited past 20 s, it alerts. A snapshot evaluates the
 	// alerts at the clock's time, and a poll that comes meanwhile finds s1
 	// still waiting, which keeps when its wait began.
-	clock.Advance(19 * time.Second)
-	if n := needsYouAlerts(m.snapshot(), s1); n != 0 {
+	m.Clock.Advance(19 * time.Second)
+	if n := needsYouAlerts(m.Snapshot(), s1); n != 0 {
 		t.Errorf("%d needs-you alerts after 19 s, want none", n)
 	}
-	clock.Advance(2 * time.Second)
-	if n := needsYouAlerts(m.snapshot(), s1); n != 1 {
+	m.Clock.Advance(2 * time.Second)
+	if n := needsYouAlerts(m.Snapshot(), s1); n != 1 {
 		t.Errorf("%d needs-you alerts after 21 s, want 1", n)
 	}
 }

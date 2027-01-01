@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -29,38 +31,38 @@ func runStatus(t *testing.T) result {
 
 // statusFixture is a server whose Loadline home is LOADLINE_HOME, as the
 // status command finds it.
-func statusFixture(t *testing.T, accounts string) *serveFixture {
+func statusFixture(t *testing.T, accounts string) *daemontest.Machine {
 	t.Helper()
 	t.Setenv("LOADLINE_HOME", t.TempDir())
-	f := newServeFixture(t)
+	f := daemontest.New(t, cli.SealedPlatform, cli.Version)
 	paths, err := config.DefaultPaths()
 	if err != nil {
 		t.Fatalf("DefaultPaths: %v", err)
 	}
-	f.paths = paths
-	f.writeConfig(fmt.Sprintf(`{"port":%d,"accounts":%s}`, f.port, accounts))
+	f.Paths = paths
+	f.WriteConfig(fmt.Sprintf(`{"port":%d,"accounts":%s}`, f.Port, accounts))
 	return f
 }
 
 func TestStatus_PrintsOneRowPerSessionAndPerAccountWithout(t *testing.T) {
 	f := statusFixture(t, `[{"configDir":"~/.claude","label":"Main"},{"configDir":"~/.claude-b","label":"B"},`+
 		`{"configDir":"~/.claude-work","label":"Work"}]`)
-	f.claude.setAgents(f.defaultDir(), `[{"sessionId":"s1","kind":"interactive","pid":101,"status":"waiting",`+
+	f.Claude.SetAgents(f.DefaultDir(), `[{"sessionId":"s1","kind":"interactive","pid":101,"status":"waiting",`+
 		`"waitingFor":"permission prompt","name":"copper-lantern","cwd":"/p","startedAt":1795299000000}]`)
-	f.start()
-	waitFor(t, "the poll of s1", func() bool {
-		s, ok := sessionByID(f.snapshot(), "s1")
+	f.Start()
+	daemontest.WaitFor(t, "the poll of s1", func() bool {
+		s, ok := daemontest.SessionByID(f.Snapshot(), "s1")
 		return ok && s.State == domain.StateNeedsYou
 	})
 
 	resets := time.Date(2026, time.November, 23, 9, 0, 0, 0, time.Local)
-	f.send(wire.StatusPath, f.envelope(protocol.KindStatus, f.defaultDir(), t0, fmt.Sprintf(
+	f.Send(wire.StatusPath, f.Envelope(protocol.KindStatus, f.DefaultDir(), t0, fmt.Sprintf(
 		`{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},`+
 			`"context_window":{"used_percentage":31},"rate_limits":{"seven_day":{"used_percentage":93,"resets_at":%d}}}`,
 		resets.Unix())))
-	f.hook(f.defaultDir(), "s2", "SessionStart")
-	f.hook(f.defaultDir(), "s2", "SessionEnd")
-	f.send(wire.StatusPath, f.envelope(protocol.KindStatus, f.dir(".claude-work"), t0,
+	f.Hook(f.DefaultDir(), "s2", "SessionStart")
+	f.Hook(f.DefaultDir(), "s2", "SessionEnd")
+	f.Send(wire.StatusPath, f.Envelope(protocol.KindStatus, f.Dir(".claude-work"), t0,
 		`{"session_id":"aaaaaaaa-0000-4000-8000-000000000003","model":{"id":"claude-sonnet-5-5","display_name":"Sonnet 5.5"},`+
 			`"context_window":{"used_percentage":8}}`))
 
@@ -80,11 +82,11 @@ func TestStatus_PrintsOneRowPerSessionAndPerAccountWithout(t *testing.T) {
 // becomes a space, as a line feed does.
 func TestStatus_PrintsLineSeparatorsAsSpaces(t *testing.T) {
 	f := statusFixture(t, `[{"configDir":"~/.claude","label":"Main"}]`)
-	f.claude.setAgents(f.defaultDir(), `[{"sessionId":"s1","kind":"interactive","pid":101,"status":"waiting",`+
+	f.Claude.SetAgents(f.DefaultDir(), `[{"sessionId":"s1","kind":"interactive","pid":101,"status":"waiting",`+
 		`"waitingFor":"permission prompt","name":"copper\u2028lantern\u2029two","cwd":"/p","startedAt":1795299000000}]`)
-	f.start()
-	waitFor(t, "the poll of s1", func() bool {
-		_, ok := sessionByID(f.snapshot(), "s1")
+	f.Start()
+	daemontest.WaitFor(t, "the poll of s1", func() bool {
+		_, ok := daemontest.SessionByID(f.Snapshot(), "s1")
 		return ok
 	})
 
@@ -101,7 +103,7 @@ func TestStatus_PrintsLineSeparatorsAsSpaces(t *testing.T) {
 func TestStatus_NotRunning(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("LOADLINE_HOME", home)
-	contents := fmt.Sprintf(`{"port":%d}`, freePort(t))
+	contents := fmt.Sprintf(`{"port":%d}`, porttest.Free(t))
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(contents), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -121,7 +123,7 @@ const pastAHooksWait = 300 * time.Millisecond
 // port.
 func statusHome(t *testing.T) int {
 	t.Helper()
-	port := freePort(t)
+	port := porttest.Free(t)
 	writeConfigPort(t, loadlineHome(t).DataDir, port)
 	return port
 }
