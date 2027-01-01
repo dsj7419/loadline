@@ -184,6 +184,7 @@ func TestEveryLinkCheck_RefusesEachReparseKindButDeduplicated(t *testing.T) {
 		{name: "CheckLink of bin as selfinstall checks it", at: "bin", folder: true, check: func(_, _, path string) error { return CheckLink(path) }},
 		{name: "the walk of a file", at: "token", check: func(dir, _, _ string) error { return Make(dir) }},
 		{name: "the walk of a folder", at: "spool", folder: true, check: func(dir, _, _ string) error { return Make(dir) }},
+		{name: "the walk of a moved spool", at: filepath.Join("spool.remaking-0123456789abcdef", "link"), folder: true, check: func(dir, _, _ string) error { return Make(dir) }},
 		{name: "Check of a file", at: "token", check: func(dir, top, _ string) error { return problemOf(dir, top) }},
 		{name: "the walk of the browser profile", at: "browser", folder: true, check: func(dir, _, _ string) error { return Make(dir) }},
 		{name: "Check of the browser profile", at: "browser", folder: true, check: func(dir, top, _ string) error { return problemOf(dir, top) }},
@@ -198,10 +199,10 @@ func TestEveryLinkCheck_RefusesEachReparseKindButDeduplicated(t *testing.T) {
 				dir := filepath.Join(top, "loadline")
 				path := dir
 				if way.at != "" {
-					if err := fsperm.MkdirAll(dir); err != nil {
+					path = filepath.Join(dir, way.at)
+					if err := fsperm.MkdirAll(filepath.Dir(path)); err != nil {
 						t.Fatal(err)
 					}
-					path = filepath.Join(dir, way.at)
 				}
 				kind.make(t, top, path, way.folder, way.opened)
 				want := kind.refusal(path, way.at == "", way.folder)

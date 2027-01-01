@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 
+	"github.com/dsj7419/loadline/internal/filehold"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
@@ -255,7 +256,7 @@ func removeAside(path string) (gone bool, err error) {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return true, nil
-	case errors.Is(err, fs.ErrPermission), foreign != "":
+	case filehold.Transient(err), foreign != "":
 		return false, nil
 	case err != nil:
 		return false, err

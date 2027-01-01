@@ -259,6 +259,7 @@ func TestSecure_RestoresWhatTheDataDirectoryPassesDown(t *testing.T) {
 	}
 	read := func(path string) error { _, err := os.ReadFile(path); return err }
 	putEvent := func(path string) error { return spool.Queue{Dir: path}.Put(hookEvent(t)) }
+	look := func(path string) error { _, err := os.ReadDir(path); return err }
 	for name, tt := range map[string]struct {
 		path, list string
 		folder     bool
@@ -267,6 +268,7 @@ func TestSecure_RestoresWhatTheDataDirectoryPassesDown(t *testing.T) {
 		"the token, without the user's entry": {path: "token", list: "D:AI(A;ID;FA;;;SY)(A;ID;FA;;;BA)", usable: read},
 		"the binary, for SYSTEM alone":        {path: filepath.Join("bin", "loadline.exe"), list: "D:AI(A;ID;FA;;;SY)", usable: read},
 		"the spool, for SYSTEM alone":         {path: "spool", list: "D:AI(A;OICIID;FA;;;SY)", folder: true, usable: putEvent},
+		"a moved spool, for SYSTEM alone":     {path: "spool.remaking-0123456789abcdef", list: "D:AI(A;OICIID;FA;;;SY)", folder: true, usable: look},
 		"the spool, passing nothing on": {
 			path: "spool", list: "D:AI(A;ID;FA;;;" + user + ")(A;ID;FA;;;SY)(A;ID;FA;;;BA)", folder: true, usable: putEvent,
 		},
@@ -274,6 +276,11 @@ func TestSecure_RestoresWhatTheDataDirectoryPassesDown(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			home, top := loadlineHome(t)
 			path := filepath.Join(home, tt.path)
+			if tt.folder {
+				if err := os.MkdirAll(path, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
 			fspermtest.SetAccessListAsIs(t, path, tt.list)
 			// So that the temporary folder can be removed whatever Secure did.
 			t.Cleanup(func() { _ = fsperm.ClearExplicit(path) })

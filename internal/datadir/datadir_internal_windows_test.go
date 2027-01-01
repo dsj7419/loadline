@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -778,8 +777,8 @@ func TestRemakeSpool_LeavesTheEventsToTheRunThatMovedItLast(t *testing.T) {
 
 // Windows denies access to a folder that is being removed, and to one that the user
 // has no right to, which a hook is not to wait for.
-func TestOwnPaths_WaitsForTheRemovalOfAMovedSpoolOnly(t *testing.T) {
-	for name, waits := range map[string]bool{
+func TestOwnPaths_PassesOverAMovedSpoolThatIsBeingRemoved(t *testing.T) {
+	for name, passes := range map[string]bool{
 		"spool.remaking-0123456789abcdef": true,
 		"bin":                             false,
 	} {
@@ -789,17 +788,57 @@ func TestOwnPaths_WaitsForTheRemovalOfAMovedSpoolOnly(t *testing.T) {
 			if err := os.Mkdir(path, 0o700); err != nil {
 				t.Fatal(err)
 			}
-			var starts sync.Once
 			removed := &repair{before: func(string, fspath.Entry) error {
-				starts.Do(func() { time.AfterFunc(settleBudget/2, fspermtest.DeletePending(t, path)) })
+				fspermtest.DeletePending(t, path)
 				return nil
 			}}
+			var found tree
 			var err error
 
-			waited := deadlinetest.Waited(t, func() { _, err = ownPaths(dir, removed) })
+			waited := deadlinetest.Waited(t, func() { found, err = ownPaths(dir, removed) })
 
-			if waits != (waited > 0) || waits != (err == nil) {
-				t.Errorf("ownPaths = %v after %v; want it to wait for the removal: %t", err, waited, waits)
+			if waited != 0 || passes != (err == nil) || passes != found.unjudged {
+				t.Errorf("ownPaths = %v after %v, something left unjudged: %t; want it passed over at once and unjudged: %t", err, waited, found.unjudged, passes)
+			}
+		})
+	}
+}
+
+// Nothing reads from a moved spool, so a program that has it open, or the bad folder
+// in it, can't keep Loadline from starting. Others can still open bad then. Check
+// says so where bad alone is held, and can't see it where the moved spool is.
+func TestVerifySecureAndCheck_PassOverAMovedSpoolThatIsHeld(t *testing.T) {
+	for held, wantCheck := range map[string]string{"": "", spoolBadDir: spoolBadDir + " is not private"} {
+		t.Run("held: spool.remaking/"+held, func(t *testing.T) {
+			dir := home(t)
+			aside := filepath.Join(dir, "spool.remaking-0123456789abcdef")
+			writeAt(t, filepath.Join(aside, spoolBadDir, "1-0000000a.json"))
+			fspermtest.Permissive(t, aside)
+			release := fspermtest.HoldAsRenaming(t, filepath.Join(aside, held))
+			var verified, err, checkErr error
+			var problem string
+
+			waited := deadlinetest.Waited(t, func() {
+				verified = Verify(dir, filepath.Dir(dir))
+				err = secured(dir, filepath.Dir(dir))
+				problem, checkErr = Check(dir, filepath.Dir(dir))
+			})
+
+			if waited != 0 || verified != nil || err != nil {
+				t.Errorf("after %v: Verify = %v, Secure = %v; want both to go ahead at once", waited, verified, err)
+			}
+			if checkErr != nil || (problem == "") != (wantCheck == "") || !strings.Contains(problem, wantCheck) {
+				t.Errorf("Check = %q, %v; want %q", problem, checkErr, wantCheck)
+			}
+			if private, err := fsperm.DirPrivate(aside); err != nil || !private {
+				t.Errorf("the moved spool is private: %t, %v; want it so while it stays", private, err)
+			}
+			release()
+			if err := Make(dir); err != nil {
+				t.Fatal(err)
+			}
+			if names := filetest.Names(t, dir); slices.ContainsFunc(names, remakingAside) {
+				t.Errorf("the data directory holds %q; want the moved spool removed by the next Make", names)
 			}
 		})
 	}
