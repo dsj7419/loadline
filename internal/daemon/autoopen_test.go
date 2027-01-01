@@ -18,8 +18,7 @@ import (
 	"github.com/dsj7419/loadline/internal/waittest"
 )
 
-// openDelay is how long a starting server gives an open dashboard to
-// reconnect before it opens one.
+// openDelay is how long a server waits before it opens a dashboard.
 const openDelay = 3 * time.Second
 
 var boot = time.Date(2026, time.November, 21, 8, 0, 0, 0, time.UTC)
@@ -162,9 +161,6 @@ func TestServe_NoOpenMakesNoProfile(t *testing.T) {
 	}
 }
 
-// A profile that the server cannot use by the time it opens the dashboard
-// never keeps it from opening: it opens in the browser's default profile,
-// and the log says once why.
 func TestServe_AutoOpenFallsBackToTheDefaultProfileWhenTheProfileIsRefused(t *testing.T) {
 	f := newServeFixture(t)
 	program := f.chromiumAppWindow()

@@ -17,9 +17,8 @@ const (
 	// the queue is full is dropped.
 	queueSize = 4096
 	// batchSize and batchEvery bound how long a change waits: a batch is
-	// written as soon as it holds batchSize changes, and whatever is queued
-	// is written at each tick of batchEvery, so a change waits at most one
-	// tick, plus any write still in progress.
+	// written once it holds batchSize changes, and at each tick of batchEvery.
+	// So a change waits at most one tick, plus any write still in progress.
 	batchSize  = 100
 	batchEvery = 250 * time.Millisecond
 	// failureLogEvery spaces the warnings about writes that fail.
@@ -32,12 +31,10 @@ const (
 // write is one change to the history, written inside a batch's transaction.
 type write func(context.Context, *sql.Tx) error
 
-// AsyncRecorder is the tracker's Recorder: it queues each change the
-// tracker reports and writes the queue to the history in batches, one
-// transaction a batch, from a goroutine of its own. A change never waits
-// for the database; one that comes when the queue is full is dropped and
-// counted. A batch that fails is logged, at most once a minute, and its
-// changes are counted as lost.
+// AsyncRecorder is the tracker's Recorder: it queues each change, and a
+// goroutine of its own writes the queue to the history in batches, one
+// transaction a batch. A change never waits for the database; one that comes
+// when the queue is full is dropped and counted.
 type AsyncRecorder struct {
 	store *SQLite
 	log   *slog.Logger
@@ -81,9 +78,7 @@ func (r *AsyncRecorder) SessionChanged(s domain.Session) {
 	r.enqueue(func(ctx context.Context, tx *sql.Tx) error { return upsertSession(ctx, tx, s) })
 }
 
-// AccountChanged implements tracker.Recorder. Each upsert replaces the
-// account's row, so however often the account is reported it is stored
-// once.
+// AccountChanged implements tracker.Recorder.
 func (r *AsyncRecorder) AccountChanged(a domain.Account, counted *tracker.ValueBase) {
 	a.Limits = ownLimits(a.Limits)
 	r.enqueue(withValueBase(a.Dir, counted, func(ctx context.Context, tx *sql.Tx) error { return upsertAccount(ctx, tx, a) }))

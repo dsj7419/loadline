@@ -33,10 +33,9 @@ func usersAlone(dataDir, trustFrom string) bool {
 }
 
 // appendToLog has write put one record into the log in dataDir, as far as it
-// can, for a server that does not hold the log: another one may be running. It
-// opens the log for this record alone, in append mode, creating it private,
-// without the rotation of the running server's log; the record goes in one
-// write, so it lands whole beside what a running server writes.
+// can, for a server that does not hold the log: another one may be running. So
+// it leaves the log's rotation alone, and the record goes in one write, which
+// lands whole beside what a running server writes.
 func appendToLog(dataDir string, write func(log *slog.Logger)) {
 	file, err := os.OpenFile(filepath.Clean(filepath.Join(dataDir, logName)), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {

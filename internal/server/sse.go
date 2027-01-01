@@ -17,14 +17,12 @@ import (
 var errSubscriptionClosed = errors.New("the subscription closed")
 
 // noDeadlineWarning makes the warning about streams without write deadlines
-// once per process: the cause is the platform's, the same for every stream.
+// once per process.
 var noDeadlineWarning sync.Once
 
 // handleEvents streams the view as server-sent events: the server's version
-// first, then the whole view once on connect and again each time the state
-// publishes one, with a comment in between often enough to keep the
-// connection open. The stream ends when the request's context does, the
-// subscription closes, or a write fails or takes longer than its deadline.
+// first, then the whole view on connect and each time the state publishes one,
+// with a comment in between often enough to keep the connection open.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	views, unsubscribe := s.state.Subscribe()
 	defer unsubscribe()
@@ -36,7 +34,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("Cache-Control", "no-store")
-	// Tells a proxy not to buffer the stream, should one ever sit in front.
+	// Tells a proxy not to buffer the stream.
 	h.Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 	stream := eventStream{
@@ -56,8 +54,8 @@ type serverEvent struct {
 	Version string `json:"version"`
 }
 
-// stream sends the server's version and then each of views, with heartbeat
-// comments in between, until something ends the stream. It returns what did.
+// stream writes the events of one client until something ends the stream, and
+// returns what did.
 func (s *Server) stream(ctx context.Context, stream eventStream, views <-chan tracker.View) error {
 	server, err := json.Marshal(serverEvent{Version: s.version})
 	if err != nil {
@@ -108,8 +106,7 @@ type eventStream struct {
 	w       io.Writer
 	rc      *http.ResponseController
 	timeout time.Duration
-	// noDeadline is called for each write the writer cannot set a deadline
-	// on.
+	// noDeadline is called for each write that has no deadline.
 	noDeadline func()
 }
 

@@ -69,8 +69,8 @@ func TestServe_PrunesTheHistoryAtStartupAndDaily(t *testing.T) {
 	waittest.For(t, "the next day's prune", func() bool { return len(f.usageMinutes(history)) == 0 })
 }
 
-// A retention longer than a time.Duration can count, some 292 years, keeps
-// everything rather than wrapping around into a cut in the future.
+// 106752 days are more than a time.Duration can count. Wrapping around, they
+// would put the cut in the future.
 func TestServe_KeepsTheHistoryForARetentionTooLongToCount(t *testing.T) {
 	f := newServeFixture(t)
 	f.WriteConfig(`{"retentionDays": 106752, "idleExitMinutes": 0}`)
@@ -255,9 +255,8 @@ func stopBeforeHistory(t *testing.T, o *daemon.Options) context.Context {
 	return ctx
 }
 
-// A server stopped as it starts, as by Ctrl+C, before it has opened the
-// history is only leaving. Nothing is wrong with the history, and a warning
-// would send the user looking for a fault.
+// Nothing is wrong with the history, and a warning would send the user looking
+// for a fault.
 func TestServe_StoppedBeforeItOpensTheHistoryWarnsOfNothing(t *testing.T) {
 	f := newServeFixture(t)
 	o := f.Options()

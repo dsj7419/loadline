@@ -60,8 +60,7 @@ type Deps struct {
 	// leaves each as it is.
 	AccountKey func(domain.ConfigDir) domain.ConfigDir
 	// Stop is called for each accepted request to stop the server, on the
-	// request's goroutine, and must not block. Nil leaves the route out: a
-	// stop request is then refused as by a server from before it.
+	// request's goroutine, and must not block. Nil leaves the route out.
 	Stop func()
 	// Token is the ingest token. The UI cookie is derived from it. An empty
 	// token admits nobody to any authenticated route.
@@ -77,15 +76,13 @@ type Deps struct {
 	// Log receives the server's diagnostics, which never include tokens,
 	// cookies, login codes or request bodies. Nil discards them.
 	Log *slog.Logger
-	// Demo serves a made-up state that no event may change. The ingest
-	// routes refuse every event, token and all, with 503 "demo mode": a
-	// hook then keeps its event for the real server, as it does when none
-	// runs. The UI and its API work as ever.
+	// Demo serves a made-up state that no event may change. The ingest routes
+	// refuse every event, token and all, with 503 "demo mode": a hook then
+	// keeps its event for the real server, as it does when none runs.
 	Demo bool
-	// HoldIngest has the ingest routes refuse every event, with 503
-	// "starting", until OpenIngest is called: an event must not reach a
-	// state that is still being put in place. A hook keeps what is refused
-	// for a later drain. The UI, its API and /healthz work as ever.
+	// HoldIngest has the ingest routes refuse every event, with 503 "starting",
+	// until OpenIngest is called: an event must not reach a state that is still
+	// being put in place. A hook keeps what is refused for a later drain.
 	HoldIngest bool
 }
 
@@ -189,8 +186,7 @@ func (s *Server) routes(static http.Handler) http.Handler {
 	mux.Handle("GET "+wire.SnapshotPath, s.requireUI(http.HandlerFunc(s.handleSnapshot)))
 	mux.Handle("GET "+wire.DiagPath, s.requireToken(http.HandlerFunc(s.handleDiag)))
 	mux.Handle("POST "+wire.LoginCodePath, s.requireToken(http.HandlerFunc(s.handleLoginCode)))
-	// The one method each of these routes takes, which a 405 for any other
-	// lists alone in Allow.
+	// onlyMethod is the one method that each of these routes takes, by path.
 	onlyMethod := map[string]string{}
 	if s.stop != nil {
 		// The token alone, never the cookie: a browser sends the cookie to
@@ -203,10 +199,9 @@ func (s *Server) routes(static http.Handler) http.Handler {
 		mux.Handle("GET "+wire.StopPath, s.refuseAllBut(http.MethodPost))
 		onlyMethod[wire.StopPath] = http.MethodPost
 	}
-	// These routes take GET alone. The mux routes HEAD to a GET route too,
-	// but a HEAD from a link checker or a preview must not spend a login
-	// code, and a HEAD must not hold an event stream whose output is thrown
-	// away.
+	// The mux routes HEAD to a GET route too, but a HEAD from a link checker or
+	// a preview must not spend a login code, nor hold an event stream whose
+	// output is thrown away.
 	getOnly := map[string]http.Handler{
 		wire.EventsPath: s.requireUI(http.HandlerFunc(s.handleEvents)),
 		wire.LoginPath:  http.HandlerFunc(s.handleLogin),
@@ -219,9 +214,7 @@ func (s *Server) routes(static http.Handler) http.Handler {
 	return secureHeaders(s.checkHost(s.checkOrigin(s.refuseUnroutedMethods(mux, onlyMethod))))
 }
 
-// refuseAllBut answers every request with the 405 that refuseUnroutedMethods
-// gives a method the route does not take, for a route that takes method
-// alone.
+// refuseAllBut refuses every request, for a route that takes method alone.
 func (s *Server) refuseAllBut(method string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Allow", method)
@@ -229,8 +222,7 @@ func (s *Server) refuseAllBut(method string) http.Handler {
 	})
 }
 
-// refuseHead answers HEAD with the 405 that refuseUnroutedMethods gives any
-// other method the route does not take.
+// refuseHead refuses HEAD on a route that takes GET alone.
 func (s *Server) refuseHead(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead {
@@ -243,12 +235,12 @@ func (s *Server) refuseHead(next http.Handler) http.Handler {
 }
 
 // refuseUnroutedMethods answers a request that no route takes with the same
-// short JSON error as every other refusal; the mux would answer in plain
-// text. Since GET / takes every path, such a request has the wrong method,
-// or a path the mux redirects to its canonical form, which it is left to do.
-// The methods to list in Allow come from the handler the mux reserves for
-// that case, run against a writer that keeps only headers; a route that takes
-// one method alone (onlyMethod, by path) lists that method alone.
+// short JSON error as every other refusal; the mux would answer in plain text.
+// Since GET / takes every path, such a request has the wrong method, or a path
+// the mux redirects to its canonical form, which it is left to do. The methods
+// to list in Allow come from the handler the mux reserves for that case, run
+// against a writer that keeps only headers. For a path of onlyMethod they would
+// name methods that it refuses, so it lists its own alone.
 func (s *Server) refuseUnroutedMethods(mux *http.ServeMux, onlyMethod map[string]string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h, pattern := mux.Handler(r)
@@ -285,7 +277,6 @@ func (s *Server) ingest(h http.HandlerFunc) http.Handler {
 	return s.requireToken(s.refuseInDemo(s.refuseWhileHeld(s.rateLimit(h))))
 }
 
-// refuseWhileHeld answers every request with 503 until ingest opens.
 func (s *Server) refuseWhileHeld(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.ingestOpen.Load() {
@@ -296,7 +287,6 @@ func (s *Server) refuseWhileHeld(next http.Handler) http.Handler {
 	})
 }
 
-// refuseInDemo answers every request with 503 in demo mode.
 func (s *Server) refuseInDemo(next http.Handler) http.Handler {
 	if !s.demo {
 		return next

@@ -69,11 +69,9 @@ func newDashboardOpener(o Options, cfg config.Config) dashboardOpener {
 	return opener
 }
 
-// openDashboard opens the dashboard, signed in by a fresh login code, once
-// the server has served for openDelay, unless the policy says not to or a
-// dashboard has connected by then. A dashboard left open by the server
-// before this one reconnects on its own, and a second window would only
-// get in the way.
+// openDashboard opens the dashboard, signed in by a fresh login code, once the
+// server has served for openDelay, unless the policy says not to or a dashboard
+// has connected by then: a second window would only get in the way.
 func (s *instance) openDashboard(ctx context.Context) {
 	o := s.opener
 	if o.mode == config.OpenNever || !s.after.Sleep(ctx, openDelay) {
@@ -116,10 +114,9 @@ func (s *instance) openDashboard(ctx context.Context) {
 	}
 }
 
-// shouldOpen applies the open policy: never, always, or once per boot,
-// which opens unless the stamp records the current boot, within sameBoot.
-// A zero currentBoot is a boot time that could not be read, which opens as
-// always does.
+// shouldOpen applies the open policy. Once per boot opens unless the stamp
+// records the current boot, within sameBoot. A zero currentBoot is a boot time
+// that could not be read, and opens too.
 func shouldOpen(mode config.OpenMode, stampBoot, currentBoot time.Time, haveStamp bool) bool {
 	switch mode {
 	case config.OpenNever:

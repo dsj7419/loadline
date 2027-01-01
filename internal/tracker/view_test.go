@@ -612,7 +612,7 @@ func TestView_NeedsYouShowsTheTarget(t *testing.T) {
 }
 
 // The target a prompt waits on is shown on the dashboard but never written to
-// an alert's message, which the history and an OS notification carry.
+// an alert's message, which an OS notification carries.
 func TestTracker_TheNeedsYouAlertNamesNoTarget(t *testing.T) {
 	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
 	request := hook(1, s1, "PermissionRequest")
@@ -741,11 +741,9 @@ func TestTimestamp_JSON(t *testing.T) {
 	}
 }
 
-// A time outside the years JSON can hold never comes through the ingest
-// routes, which refuse it, but the view encodes whatever the state holds:
-// one bad time must not cost every client its dashboard. A time the view
-// always sets is held at the nearest year it can show; one that may be
-// unknown shows as unknown.
+// The ingest routes refuse a time outside the years JSON can hold, but the view
+// encodes whatever the state holds: one bad time must not cost every client its
+// dashboard.
 func TestView_TimesOutsideTheEncodableYearsStillEncode(t *testing.T) {
 	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
 	pastYear9999 := time.Date(9999, 12, 31, 23, 59, 59, 0, time.FixedZone("", -3600))

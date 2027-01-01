@@ -161,8 +161,8 @@ func TestUpgrade_InstallHandsARunningServerOverToTheNewBinary(t *testing.T) {
 // build builds the package pkg into out, with ldflags, for this system and
 // without cgo, as a release build is. The build tool runs with the test
 // binary's environment from before TestMain sealed it, which keeps the go
-// command's caches in the user's home, less what would tie it to a session:
-// it reads nothing of Loadline's or Claude Code's, and writes only out.
+// command's caches in the user's home, less what would tie it to a session: it
+// reads nothing of Loadline's or Claude Code's.
 func build(t *testing.T, out, pkg, ldflags string) {
 	t.Helper()
 	goTool, err := exec.LookPath("go")

@@ -70,14 +70,12 @@ func (a *accountEntry) sevenDay() windowState {
 	return windowState{a.account.Limits.SevenDay, a.readings.SevenDay, a.samples.SevenDay, domain.SevenDayLength}
 }
 
-// observe applies the rate limits a status line reports, as fresh as freshAs,
-// when the newest response its process is known to have got came, zero when
-// none is known. A line that reports no window is no observation of them,
-// and one observed no later than the limits held is older news. Each window
-// is judged on its own (see windowState.observe), and the limits are observed
-// afresh when the line was news of either. It returns whether a window's
-// values moved, as opposed to being observed afresh, and the windows that
-// gained a sample.
+// observe applies the rate limits that a status line as fresh as freshAs
+// reports (see responseClock.freshAs). A line observed no later than the limits
+// held is older news. Each window is judged on its own, and the limits are
+// observed afresh when the line was news of either. It returns whether a
+// window's values moved, as opposed to being observed afresh, and the windows
+// that gained a sample.
 func (a *accountEntry) observe(l domain.Limits, freshAs time.Time) (moved bool, sampled domain.Limits) {
 	held := a.account.Limits
 	if (l.FiveHour == nil && l.SevenDay == nil) || !l.ObservedAt.After(held.ObservedAt) {
@@ -96,17 +94,15 @@ func (a *accountEntry) observe(l domain.Limits, freshAs time.Time) (moved bool, 
 }
 
 // observe returns the window as a line observed at at, as fresh as freshAs,
-// leaves it, the line reading it as reading, or leaving it out when that is
-// nil; whether the line was news of the window; and the window it sampled,
-// if any.
+// leaves it, whether the line was news of the window, and the window it
+// sampled, if any. reading is nil when the line leaves the window out.
 //
-// Each session's line carries the limits of that session's own last
-// response, so an idle session goes on reporting an older reading while a
-// busy one reports the current one. Against a window held that has not reset
-// by at, a fresher line's reading is news whichever way it moves, which takes
-// in a reset that kept its reset time, and a staler line is no news of the
-// window at all. When neither line is the fresher, the window decides (see
-// takes and standsUnreported).
+// The line of an idle session carries an older reading than a busy one's (see
+// responseClock). Against a window held that has not reset by at, a fresher
+// line's reading is news whichever way it moves, which takes in a reset that
+// kept its reset time, and a staler line is no news of the window at all. When
+// neither line is the fresher, the window decides (see takes and
+// standsUnreported).
 func (w windowState) observe(reading *domain.Window, at, freshAs time.Time) (next windowState, news bool, sampled *domain.Window) {
 	if unexpired(w.held, at) != nil {
 		switch compareFreshness(freshAs, w.reading.freshAs) {
@@ -159,14 +155,13 @@ func (w windowState) standsUnreported(at time.Time) bool {
 	return w.held != nil && w.held.ResetsAt.After(at)
 }
 
-// takes reports whether reading, from a line observed at at that is no
-// fresher than the one held, is news of the window. Within one window usage
-// never goes down. So, unless the window held has reset by at, a reading of
-// the same window, told by its reset time, is news unless it is lower; one
-// with a later reset is of a window begun since, and one with an earlier
-// reset of a window gone by. Without both reset times, a lower reading is
-// news only once the one held was first taken longer ago than the window
-// lasts, by when the window has reset.
+// takes reports whether reading, from a line observed at at that is no fresher
+// than the one held, is news of the window. Within one window usage never goes
+// down. So, unless the window held has reset by at, a reading with the same
+// reset time is news unless it is lower; one with a later reset is of a window
+// begun since, and one with an earlier reset of a window gone by. Without both
+// reset times, a lower reading is news only once the one held was first taken
+// longer ago than the window lasts.
 func (w windowState) takes(reading *domain.Window, at time.Time) bool {
 	held := unexpired(w.held, at)
 	if held == nil {

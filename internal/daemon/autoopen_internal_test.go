@@ -50,8 +50,6 @@ func TestDashboardOpener_ModeFromTheFlagsAndConfig(t *testing.T) {
 		{name: "always", config: config.OpenAlways, want: config.OpenAlways},
 		{name: "never", config: config.OpenNever, want: config.OpenNever},
 		{name: "--no-open", opts: Options{NoOpen: true}, config: config.OpenAlways, want: config.OpenNever},
-		// A demo is started by hand, to be looked at, whatever the real server
-		// opened this boot; and it leaves the stamp to the real server.
 		{name: "demo", opts: Options{Demo: true}, config: config.OpenOncePerLogin, want: config.OpenAlways},
 		{name: "demo, never", opts: Options{Demo: true}, config: config.OpenNever, want: config.OpenNever},
 		{name: "demo, --no-open", opts: Options{Demo: true, NoOpen: true}, config: config.OpenOncePerLogin, want: config.OpenNever},

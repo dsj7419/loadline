@@ -34,9 +34,9 @@ type accountCredits struct {
 	reportedAt time.Time
 }
 
-// recordCall adds call in its place in time order.
-// Calls come in as they end, which is nearly the order they began in, so the
-// place is almost always at or near the end.
+// recordCall adds call in its place in time order. Calls come in as they end,
+// which is nearly the order they began in, so the place is almost always at or
+// near the end.
 func (c *accountCredits) recordCall(call domain.CreditCall) {
 	i := sort.Search(len(c.calls), func(i int) bool { return c.calls[i].BeganAt.After(call.BeganAt) })
 	c.calls = slices.Insert(c.calls, i, call)

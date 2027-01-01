@@ -124,9 +124,7 @@ var finds = map[string]func(context.Context, *sql.Tx) error{
 	"by the commit": func(context.Context, *sql.Tx) error { return nil },
 }
 
-// A context that ends within a transaction has it rolled back, and a
-// statement or the commit then learns only that it is over. That its context
-// ended is what the caller has to know.
+// That its context ended is what the caller has to know (see whyDone).
 func TestInTx_SaysThatItsContextEnded(t *testing.T) {
 	for name, find := range finds {
 		t.Run(name, func(t *testing.T) {

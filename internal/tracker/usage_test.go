@@ -11,9 +11,6 @@ import (
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
-// Usage too large to add up stops at the largest a count or a cost can be:
-// a count that wrapped would show as negative, and a cost that overflowed
-// to infinity could not be encoded, so the view could not be served at all.
 func TestTracker_UsageSumsSaturate(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	h.tr.Apply(hook(0, s1, "SessionStart"))
@@ -89,8 +86,7 @@ func TestTracker_UsageAddsUpAfterADayAgesOut(t *testing.T) {
 	}
 }
 
-// Negative counts, which no real call reports, add up as numbers do and stop
-// at the smallest a count can be rather than wrapping round to a large one.
+// No real call reports a negative count.
 func TestTracker_NegativeUsageSumsSaturate(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	h.tr.Apply(hook(0, s1, "SessionStart"))

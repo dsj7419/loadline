@@ -17,10 +17,7 @@ func (s *stops) deps(d *server.Deps) { d.Stop = func() { s.n.Add(1) } }
 
 func stopRequest() *http.Request { return tokenRequest(http.MethodPost, "/api/stop", nil) }
 
-// A stop request ends the server, so it takes the token, which only the
-// user's own processes hold. Never the cookie: a browser sends it to every
-// port on 127.0.0.1, while a page of another origin cannot send the token's
-// header without a preflight the server never grants.
+// The token alone stops the server, never the cookie (see Server.routes).
 func TestStop_RouteTable(t *testing.T) {
 	refused := []struct {
 		name    string
@@ -103,8 +100,7 @@ func TestStop_RouteTable(t *testing.T) {
 		})
 	}
 
-	// A server that cannot stop on request answers as one from before the
-	// route did: 405, which tells the client to say how to end it instead.
+	// A 405 tells the client to say how to end the server instead.
 	t.Run("no Stop", func(t *testing.T) {
 		h := newHarness(t)
 

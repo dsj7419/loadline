@@ -51,9 +51,8 @@ func checkLetGoOf(t *testing.T, path string) {
 	}
 }
 
-// When a transaction's context ends, the call that began it may return
-// before the transaction is rolled back. The server lets go of the lock on
-// its history once Close has returned, so by then the file has to be closed.
+// The server lets go of the lock on its history once Close has returned, so by
+// then the file has to be closed.
 func TestClose_WaitsForATransactionAtWork(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "loadline.db")
 	s, err := Open(t.Context(), path)
@@ -114,9 +113,8 @@ func (c *refusingConnector) Connect(context.Context) (driver.Conn, error) {
 	return nil, errors.New("the database is locked")
 }
 
-// An open fails for want of a connection when another program keeps the
-// database to itself, once SQLite has waited for it as long as it does. To
-// connect again only to close would take that long again.
+// Connecting again only to close would take all of the busy timeout a second
+// time.
 func TestClose_DoesNotConnectAgainAfterAFailedOpen(t *testing.T) {
 	connector := &refusingConnector{}
 	db := sql.OpenDB(connector)

@@ -1,6 +1,7 @@
-// Package e2e_test runs the whole server in-process, fed the way Claude Code
-// feeds it: hooks, status lines and OpenTelemetry posted to its routes, and
-// `claude agents` and `claude auth status` answered by a stand-in claude.
+// Package e2e_test runs the whole server, in-process or as the program a user
+// installs, fed the way Claude Code feeds it: hooks, status lines and
+// OpenTelemetry, with `claude agents` and `claude auth status` answered by a
+// stand-in claude.
 package e2e_test
 
 import (
