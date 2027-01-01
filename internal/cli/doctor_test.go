@@ -617,7 +617,7 @@ func TestDoctor_NamesAnInstalledProgramThatIsAnother(t *testing.T) {
 			return "! binary: " + program + " is another version than this loadline; loadline install replaces it with this one, " + cli.Version
 		}},
 		"a program that cannot be read": {daemontest.InstallUnreadable, func(_ string, err error) string {
-			return fmt.Sprintf("! binary: cannot be compared with this loadline: %v", err)
+			return fmt.Sprintf("! binary: cannot be compared with this loadline: %v; run loadline install, which puts this right or says what keeps you out", err)
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {

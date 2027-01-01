@@ -111,6 +111,9 @@ func Rotate(path string) ([]byte, error) {
 
 func readToken(path string) ([]byte, error) {
 	data, err := os.ReadFile(filepath.Clean(path))
+	if errors.Is(err, fs.ErrPermission) && !datadir.SecureLetsRead(path, err) {
+		return nil, fmt.Errorf("read token file: %w; delete it to generate a new token, then run loadline install", err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("read token file: %w", err)
 	}

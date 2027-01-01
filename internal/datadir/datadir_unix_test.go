@@ -3,6 +3,7 @@
 package datadir_test
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -225,6 +226,62 @@ func TestSecure_TakesBackADataDirectoryWithNoOwnerPermissions(t *testing.T) {
 	}
 	if _, err := os.ReadFile(token); err != nil {
 		t.Errorf("after Secure, the user cannot read the token: %v", err)
+	}
+}
+
+// Each mode lacks another right of the owner's. A folder that can be listed but
+// not passed through gives the names of what it holds and nothing else of it.
+func TestSecure_TakesBackAFolderOfLoadlinesThatKeepsItsOwnerOut(t *testing.T) {
+	for _, name := range []string{"bin", "spool"} {
+		// seen says that the user sees what the folder holds, so that doctor
+		// has nothing to say.
+		for _, tt := range []struct {
+			mode fs.FileMode
+			seen bool
+		}{{mode: 0}, {mode: 0o300}, {mode: 0o400}, {mode: 0o600}, {mode: 0o500, seen: true}} {
+			t.Run(fmt.Sprintf("%s with mode %#o", name, tt.mode), func(t *testing.T) {
+				home := filepath.Join(t.TempDir(), "loadline")
+				folder := filepath.Join(home, name)
+				if err := os.MkdirAll(folder, 0o700); err != nil {
+					t.Fatal(err)
+				}
+				held := put(t, folder, "1-0000000b.json", "x")
+				fspermtest.LockOut(t, folder)
+				if err := os.Chmod(folder, tt.mode); err != nil {
+					t.Fatal(err)
+				}
+
+				want := folder + " keeps you from seeing what it holds; run loadline install"
+				if tt.seen {
+					want = ""
+				}
+				if got, err := datadir.Check(home, filepath.Dir(home)); err != nil || got != want {
+					t.Errorf("Check = %q, %v; want %q", got, err, want)
+				}
+				if err := datadir.Verify(home, filepath.Dir(home)); err != nil {
+					t.Errorf("Verify = %v, want nil: Secure puts the folder right", err)
+				}
+				if !datadir.SecureLetsRead(folder, fs.ErrPermission) {
+					t.Error("SecureLetsRead of the folder = false, want true")
+				}
+				if _, err := os.ReadFile(held); err != nil && !datadir.SecureLetsRead(held, err) {
+					t.Errorf("SecureLetsRead of %v = false, want true", err)
+				}
+				if err := secured(home, filepath.Dir(home)); err != nil {
+					t.Fatalf("Secure: %v", err)
+				}
+
+				if info, err := os.Stat(folder); err != nil || info.Mode().Perm() != 0o700 {
+					t.Errorf("after Secure, the folder is %v (%v); want mode 0700", info, err)
+				}
+				if _, err := os.ReadFile(held); err != nil {
+					t.Errorf("after Secure, the user cannot read what the folder holds: %v", err)
+				}
+				if got, err := datadir.Check(home, filepath.Dir(home)); err != nil || got != "" {
+					t.Errorf("after Secure, Check = %q, %v; want nothing", got, err)
+				}
+			})
+		}
 	}
 }
 

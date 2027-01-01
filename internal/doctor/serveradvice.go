@@ -85,7 +85,7 @@ func endServePort(holder *serverlock.Holder, port int) string {
 // handed over. Of the others that is not certain: a server of 0.1.0 cannot be
 // asked.
 func installAdvice(d Deps, running serverclient.Info, holder *serverlock.Holder, took serverctl.TokenAnswer) string {
-	// Where the two binaries cannot be compared, install fails and replaces none.
+	// The binary check reports the error.
 	replaces, _ := d.ReplacesBinary()
 	handover := serverctl.Handover{
 		Port: d.Port, Version: d.Version, Replaced: replaces,

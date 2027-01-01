@@ -120,10 +120,10 @@ func RegainList(dir string) (bool, error) {
 	return false, ErrStillLocked
 }
 
-// passable reports nothing here: Windows lets every account pass through any
+// Passable reports nothing here: Windows lets every account pass through any
 // folder (bypass traverse checking), and a folder's listing lets its lister
 // look at what it holds.
-func passable(string) error { return nil }
+func Passable(string) error { return nil }
 
 // ListableOnceRegained reports, changing nothing, whether dir, a folder this
 // process cannot list, could be listed once RegainList gave the user its

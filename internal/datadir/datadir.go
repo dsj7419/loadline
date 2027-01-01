@@ -77,8 +77,8 @@ func SecureIfPresent(dir, top string) (note string, err error) {
 // SecureLetsRead reports whether err, from reading path or a file in it, path
 // being one of Loadline's files or folders in the data directory, is a refusal
 // that Secure, where it goes ahead, can undo. On Windows it clears what keeps
-// the user out of each of them. Elsewhere it changes the mode of the directory
-// alone, which helps when that is what hides path.
+// the user out of each of them. Elsewhere it changes the modes of folders
+// alone, which helps when one of them hides path, or is path.
 func SecureLetsRead(path string, err error) bool {
 	if !errors.Is(err, fs.ErrPermission) {
 		return false
@@ -86,8 +86,8 @@ func SecureLetsRead(path string, err error) bool {
 	if runtime.GOOS == "windows" {
 		return true
 	}
-	_, err = os.Lstat(path)
-	return errors.Is(err, fs.ErrPermission)
+	private, err := fsperm.EntryPrivate(path)
+	return errors.Is(err, fs.ErrPermission) || err == nil && !private
 }
 
 // PutRightFirst is the error for a dry run of command that err ends, where

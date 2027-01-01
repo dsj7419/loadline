@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -235,8 +236,8 @@ type tree struct {
 	link      string
 	linked    fspath.Entry
 	moreNames bool
-	// locked is the first folder among them that the user may not list, or
-	// "": what it holds is not in paths.
+	// locked is the first folder among them that the user may not list or
+	// pass through, or "": what it holds is not in paths.
 	locked string
 	// profile is the dashboard's browser profile when the walk found it, or
 	// "". It is among paths, and what it holds is not (browserProfile).
@@ -621,7 +622,13 @@ func profileKeptOutProblem(path string) string {
 // does for the data directory itself, and so it does where a shell could read
 // path as another (fsperm.PasteUnsafe). A bare grant would leave in force a
 // denial the list may hold, so the words say to take that off first.
+//
+// Elsewhere only a folder gets here (fsperm.EntryPrivate), and it takes no more
+// than a change of its owner (fsperm.TakeOverAdvice).
 func takeOverAdvice(path string) string {
+	if runtime.GOOS != "windows" {
+		return fsperm.TakeOverAdvice(path)
+	}
 	if private, err := fsperm.EntryPrivate(filepath.Dir(path)); err != nil || !private || fsperm.PasteUnsafe(path) {
 		return "take it over for Administrators with takeown /a, take off whatever denies you access, " +
 			"and give you full control of it with icacls"
@@ -813,6 +820,9 @@ func (t *tree) walk(path string, typ fs.FileMode, fix *repair) error {
 		return nil
 	}
 	entries, err := os.ReadDir(path)
+	if err == nil {
+		err = fsperm.Passable(path)
+	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil

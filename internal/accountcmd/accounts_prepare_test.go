@@ -80,7 +80,7 @@ func TestAccountsAdd_SendsToInstallForALockedDataDirectoryApartFromTheConfig(t *
 	_, denied := os.Stat(program)
 	add := []string{"add", "ops", "--purpose", "on call", "--no-mcp"}
 
-	want := fmt.Sprintf("loadline: read %s: %v; run loadline install, which lets you back in or says what keeps you out\n", program, denied)
+	want := fmt.Sprintf("loadline: read %s: %v; run loadline install, which puts this right or says what keeps you out\n", program, denied)
 	for _, flag := range []string{"--dry-run", "--yes"} {
 		if got := f.run("", append(add, flag)...); got.code != 1 || got.stderr != want || got.stdout != "" {
 			t.Errorf("accounts add %s = %d, stdout %q, stderr:\n%s\nwant 1, nothing, and:\n%s", flag, got.code, got.stdout, got.stderr, want)

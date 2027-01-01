@@ -2,7 +2,10 @@ package datadir
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 
 	"github.com/dsj7419/loadline/internal/filehold"
 	"github.com/dsj7419/loadline/internal/fspath"
@@ -94,10 +97,35 @@ func shutOut(dir string) (locked, changeable bool, err error) {
 // changed to let the user back into it.
 func lookAt(dir string) (fspath.Entry, error) {
 	entry, err := inspect(dir)
-	if filehold.Transient(err) {
+	switch {
+	case filehold.Transient(err):
 		return fspath.InspectAsOwner(dir)
+	case errors.Is(err, fs.ErrPermission):
+		return entry, shutAbove(dir, err)
 	}
 	return entry, err
+}
+
+// shutAbove adds to err, a refusal to look at dir, which folder above it keeps
+// the user out and what to do: the nearest one that can be looked at itself.
+// Loadline changes none of those. A change of mode is offered only where the user
+// can make it and it helps. Windows keeps nobody from passing through a folder, so
+// this is for the other systems.
+func shutAbove(dir string, err error) error {
+	folder := filepath.Dir(dir)
+	for folder != filepath.Dir(folder) {
+		if _, lookErr := os.Lstat(folder); lookErr == nil {
+			break
+		}
+		folder = filepath.Dir(folder)
+	}
+	advice := "set LOADLINE_HOME to a folder of your own"
+	if info, statErr := os.Stat(folder); statErr == nil && info.Mode()&0o100 == 0 {
+		if changeable, ownerErr := canChangeList(folder); ownerErr == nil && changeable {
+			advice = "let yourself pass through it with chmod u+x, or " + advice
+		}
+	}
+	return fmt.Errorf("%w; %s keeps you out, and Loadline changes no folder above its data directory: %s, then run loadline install", err, folder, advice)
 }
 
 // unchangeable reports dir, a folder the user may list, as one whose

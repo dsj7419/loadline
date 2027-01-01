@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -31,12 +32,11 @@ const installedIsAnotherProgram = "The installed Loadline is another version, wh
 // leave a locked data directory locked, with the installed program out of reach.
 func (f addFlags) refuseIfAnotherInstalled(paths config.Paths, report accountReport) (int, bool) {
 	another, err := selfinstall.AnotherInstalled(paths.DataDir)
-	if selfinstall.SecureLetsCompare(paths.DataDir, err) {
-		if *f.dryRun && paths.ConfigInDataDir() {
-			err = f.putRightFirst(err)
-		} else {
-			err = fmt.Errorf("%w; run loadline install, which lets you back in or says what keeps you out", err)
-		}
+	switch {
+	case *f.dryRun && paths.ConfigInDataDir() && selfinstall.SecureLetsCompare(paths.DataDir, err):
+		err = f.putRightFirst(err)
+	case errors.Is(err, fs.ErrPermission):
+		err = fmt.Errorf("%w%s", err, selfinstall.CompareAdvice)
 	}
 	if err != nil {
 		return report.endsWith(err), false

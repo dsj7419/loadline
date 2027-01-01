@@ -126,7 +126,7 @@ type world struct {
 	holderAsked int
 
 	// replacesBinary says that install would replace the installed binary, and
-	// notCompared why that cannot be told.
+	// notCompared why it cannot be compared.
 	replacesBinary bool
 	notCompared    error
 }
@@ -811,7 +811,7 @@ func TestDoctor_WarnsUnlessTheInstalledBinaryIsThisOne(t *testing.T) {
 		says        string
 	}{
 		"another one":                 {replaces: true, says: "%s is another version than this loadline; loadline install replaces it with this one, 0.2.0"},
-		"one that cannot be compared": {notCompared: errors.New("made-up fault"), says: "cannot be compared with this loadline: made-up fault"},
+		"one that cannot be compared": {notCompared: errors.New("made-up fault"), says: "cannot be compared with this loadline: made-up fault; run loadline install, which puts this right or says what keeps you out"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
@@ -1028,11 +1028,18 @@ func TestDoctor_SaysWhenInstallLeavesAServerOfAnotherVersionRunning(t *testing.T
 // version again. A server of 0.1.0 cannot be asked to stop, so the doctor
 // promises no hand-over.
 func TestDoctor_SendsTheUserToInstallWhenItWouldReplaceTheBinary(t *testing.T) {
-	for _, version := range []string{"0.1.0", "0.1.1\x1b[2K"} {
-		t.Run(serverclient.ShownVersion(version), func(t *testing.T) {
-			w := newWorld(t, serving(version))
+	for name, tt := range map[string]struct {
+		version     string
+		notCompared error
+	}{
+		"a server of 0.1.0":            {version: "0.1.0"},
+		"a server of an odd version":   {version: "0.1.1\x1b[2K"},
+		"a binary that cannot be read": {version: "0.1.1", notCompared: fs.ErrPermission},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t, serving(tt.version))
 			w.deps.Version = "0.2.0"
-			w.replacesBinary = true
+			w.replacesBinary, w.notCompared = true, tt.notCompared
 
 			got := w.run()
 
@@ -1041,7 +1048,7 @@ func TestDoctor_SendsTheUserToInstallWhenItWouldReplaceTheBinary(t *testing.T) {
 				Status: doctor.Warn,
 				Detail: fmt.Sprintf("running at %s, on %s, not this loadline's 0.2.0: "+
 					"run loadline install, which hands the server over or says what to do instead",
-					wire.BaseURL(w.port), serverclient.ShownVersion(version)),
+					wire.BaseURL(w.port), serverclient.ShownVersion(tt.version)),
 			}})
 		})
 	}
