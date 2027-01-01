@@ -653,13 +653,11 @@ func TestTracker_ReportedSpendLimitEndsWithItsPeriod(t *testing.T) {
 	}
 }
 
-// Two sessions of one account: s1 works on credits, its status line reporting
-// the weekly window at 100%, while s2 sits idle and, refreshed every 5 s, goes
-// on reporting the 97% its own last response carried. Both readings have the
-// same reset, so they describe one window, in which usage never goes down:
-// the 97% is older news, not a drop below the limit. The account is at its
-// limit throughout, so every call after the first 100% reading is paid for
-// with credits, and the stretch on credits has a single start.
+// s1 works on credits, its status line reporting the weekly window at 100%,
+// while s2 sits idle and, refreshed every 5 s, goes on reporting the 97% its
+// own last response carried. That is older news, not a drop below the limit:
+// every call after the first 100% reading is paid for with credits, and the
+// stretch on credits has a single start.
 func TestTracker_AnIdleSessionsOlderReadingKeepsTheStretchOnCredits(t *testing.T) {
 	grants := map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: []domain.CreditGrant{{USD: 1000, AddedAt: at(-86400)}}}}
 	h := newSubscribedHarness(t, tracker.Config{Accounts: grants, Alerts: defaultAlerts})
@@ -709,11 +707,9 @@ func TestTracker_AnIdleSessionsOlderReadingKeepsTheStretchOnCredits(t *testing.T
 	}
 }
 
-// A day of the same disagreement leaves the view as cheap as ever: the tracker
-// holds its lock while it builds one, so a slow view stalls ingest. A view's
-// cost is held to one that grows linearly with the hours of readings, which
-// costtest checks on any machine; BenchmarkTracker_ViewAfterADayOfIdleReadings
-// measures a view after the day.
+// The tracker holds its lock while it builds a view, so a slow one stalls
+// ingest. Its cost is held to one that grows linearly, which costtest checks on
+// any machine.
 func TestTracker_ADayOfAnIdleSessionsReadingsKeepsViewsCheap(t *testing.T) {
 	after := func(hours int) *tracker.Tracker {
 		h := newSubscribedHarness(t, tracker.Config{Accounts: aThousandDollars, Alerts: defaultAlerts})
@@ -736,12 +732,9 @@ func TestTracker_ADayOfAnIdleSessionsReadingsKeepsViewsCheap(t *testing.T) {
 	costtest.AssertLinear(t, hours, "hours of readings", func(hours int) func() { return viewing(after(hours)) })
 }
 
-// A month of stretches on credits half a minute long, one every minute, each
-// with a call in it: a view walks the calls and the spans together, where
-// looking through the spans for each call would take seconds under the lock.
-// A view's cost is held to one that grows linearly with the days of
-// stretches, which costtest checks on any machine;
-// BenchmarkTracker_ViewOverManySpansAndCalls measures a view of the month.
+// Half-minute stretches on credits, one every minute, each with a call in it: a
+// view walks the calls and the spans together, where looking through the spans
+// for each call would take seconds under the lock.
 func TestTracker_AViewTakesOnePassOverTheSpansAndCalls(t *testing.T) {
 	over := func(days int) *tracker.Tracker {
 		h := newSubscribedHarness(t, tracker.Config{Accounts: aBillionDollars, Alerts: defaultAlerts})
@@ -838,15 +831,12 @@ func onCreditsSpans(h *harness, sec int) []domain.OnCreditsSpan {
 	return domain.OnCreditsSpans(domain.WindowSamples{SevenDay: recordedWeeklySamples(h)}, at(sec))
 }
 
-// Two sessions of one account are busy as it crosses its weekly limit. A
-// status line carries the rate limits that came with the response headers of
-// its process's newest call, as the call began, but only once the call has
-// ended, when the line's API time grows by the whole call. long's four-minute
-// call began at 5 s, when its response headers reported 98%, and its line at
-// 246 s still reports that 98%, after short's calls have reported 100% since
-// 62 s. The reading is older than the crossing, so the stretch on credits that
-// began there goes on: one span, one since, and every call that began in it
-// counted, which leaves out long's four dollars.
+// Two sessions of one account are busy as it crosses its weekly limit. long's
+// four-minute call began at 5 s, when its response headers reported 98%, and
+// its line at 246 s still reports that 98%, after short's calls have reported
+// 100% since 62 s. The reading is older than the crossing, so the stretch on
+// credits that began there goes on, and every call that began in it is counted,
+// which leaves out long's four dollars.
 func TestTracker_TwoBusySessionsCrossingTheLimitKeepOneSpan(t *testing.T) {
 	h := newSubscribedHarness(t, tracker.Config{Accounts: aThousandDollars, Alerts: defaultAlerts})
 	account := busyAccount{h: h, apiTime: true, calls: true}
@@ -921,10 +911,9 @@ func TestTracker_EitherSignalAloneDatesALongCallsReadingAtItsStart(t *testing.T)
 }
 
 // The crossing again, but long's last call is a short one that began at 244 s,
-// after the crossing, and its line reports 0%: the owner's mid-week reset,
-// which kept its reset time. The reading was taken after the crossing, so it
-// ends the stretch on credits, from either signal or both, however much API
-// time long had counted before.
+// after the crossing, and its line reports 0%: a reset before its time, which
+// kept the reset time. It ends the stretch on credits, from either signal or
+// both, however much API time long had counted before.
 func TestTracker_AResetHeardAfterTheCrossingEndsTheSpan(t *testing.T) {
 	const anHourMS = 3_600_000
 	for name, account := range map[string]busyAccount{

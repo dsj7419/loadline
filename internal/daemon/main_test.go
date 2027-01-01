@@ -14,7 +14,7 @@ import (
 )
 
 // The run is sealed, so that a test that loses its stand-in for claude or its
-// port, as a mutant of the code under test can make it, reaches neither the
+// port, as a mistake in the code under test can make it, reaches neither the
 // user's claude nor the user's server. Every server a test starts must be gone,
 // goroutines and all, by the end of the run.
 func TestMain(m *testing.M) {

@@ -84,11 +84,9 @@ func requestsKept(t *testing.T, s *store.SQLite) int {
 	return n
 }
 
-// The tracker calls the recorder with its lock held, so a database that is
-// slow or locked must never hold it up: what does not fit is dropped and
-// counted. The database stays locked throughout and Close gives up what is
-// queued, so that nothing here waits on how fast the database writes; each
-// call is then kept, dropped or counted as lost, exactly once.
+// The database stays locked throughout and Close gives up what is queued, so
+// that nothing here waits on how fast the database writes. Each call is then
+// kept, dropped or counted as lost, exactly once.
 func TestAsyncRecorder_NeverBlocksWhenFull(t *testing.T) {
 	s, path := openStore(t)
 	release := holdWriteLock(t, path)
@@ -186,11 +184,9 @@ func TestAsyncRecorder_DropsWhatComesAfterClose(t *testing.T) {
 	closeRecorder(t, rec)
 }
 
-// A shutdown must not wait on a database that never frees up. Close gives up
-// at its deadline and abandons the writes, which then end because Close ended
-// them: a Close that waited on the database would leave them to wait out the
-// database's own 5 s for the lock, and fail as the database fails them. Once
-// Close returns, every change is counted, as the server logs the count next.
+// Close ends the writes it abandons: left alone, they would wait out the
+// database's own 5 s for the lock. Once it returns, every change is counted, as
+// the server logs the count next.
 func TestAsyncRecorder_CloseGivesUpAtItsDeadline(t *testing.T) {
 	s, path := openStore(t)
 	release := holdWriteLock(t, path)
@@ -335,7 +331,6 @@ func TestAsyncRecorder_CloseReportsAWriterThatDoesNotEnd(t *testing.T) {
 	})
 }
 
-// A database that keeps failing is logged once a minute, not once a write.
 func TestAsyncRecorder_CountsWriteErrorsAndLogsThemOncePerMinute(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, _ := openStore(t)
@@ -355,8 +350,6 @@ func TestAsyncRecorder_CountsWriteErrorsAndLogsThemOncePerMinute(t *testing.T) {
 	})
 }
 
-// The recorder keeps its own copy of the windows it is handed, so that what
-// it writes is what was reported, whatever becomes of the caller's.
 func TestAsyncRecorder_KeepsItsOwnCopyOfTheWindows(t *testing.T) {
 	s, path := openStore(t)
 	release := holdWriteLock(t, path)
@@ -382,8 +375,6 @@ func TestAsyncRecorder_KeepsItsOwnCopyOfTheWindows(t *testing.T) {
 	}
 }
 
-// One write that fails costs that write alone, not the batch it was queued
-// in.
 func TestAsyncRecorder_LosesOnlyTheWriteThatFails(t *testing.T) {
 	s, path := openStore(t)
 	release := holdWriteLock(t, path)
@@ -440,7 +431,6 @@ func TestAsyncRecorder_KeepsAChangeAndItsCountTogether(t *testing.T) {
 	}
 }
 
-// A recorder writes later, on another goroutine, so it keeps its own copy.
 func TestAsyncRecorder_KeepsItsOwnCopyOfTheValueBase(t *testing.T) {
 	s, path := openStore(t)
 	release := holdWriteLock(t, path)
@@ -458,8 +448,6 @@ func TestAsyncRecorder_KeepsItsOwnCopyOfTheValueBase(t *testing.T) {
 	}
 }
 
-// A model call with a token count at the largest a count can be costs the
-// changes queued beside it nothing.
 func TestAsyncRecorder_AHugeModelCallCostsNothingElse(t *testing.T) {
 	s, _ := openStore(t)
 	rec, _ := newRecorder(t, s)

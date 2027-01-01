@@ -30,14 +30,12 @@ var contentTypes = map[string]string{
 const versionMeta = `<meta name="loadline-version" content="">`
 
 // staticHandler serves files the way http.FileServerFS does, except that it
-// never lists a directory: a directory without an index.html, like a path
-// that names nothing, is not found. Nil files serve nothing. Files of the
-// UI's types go out under the types in contentTypes, and the index.html at
-// the root names the server's version.
+// never lists a directory. Nil files serve nothing. The index.html at the root
+// names the server's version.
 //
-// A browser asks for every file again on each load. The files keep their
-// names from version to version, so a script kept from an earlier one would
-// otherwise run in a page that names this one.
+// A browser asks for every file again on each load. The files keep their names
+// from version to version, so a script kept from an earlier one would otherwise
+// run in a page that names this one.
 //
 // It answers "not found" itself rather than through the file server, whose
 // error replies drop the Cache-Control header that API paths must keep.

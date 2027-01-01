@@ -229,10 +229,7 @@ func assertStreamEnded(t *testing.T, h *harness, s *stream) {
 	})
 }
 
-// The page compares the version with its own, to tell a page from another
-// version than the server's apart from a fault. It needs it before the first
-// view, which it may not be able to read, and again on every connection:
-// another server may answer the next one.
+// Again on every connection: another server may answer the next one.
 func TestSSE_BeginsEveryStreamWithTheServersVersion(t *testing.T) {
 	h, ts := newStreamServer(t, nil)
 	h.sink.setView(testView(t0))

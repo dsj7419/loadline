@@ -117,11 +117,10 @@ func fullAccount(dir domain.ConfigDir) domain.Account {
 	}
 }
 
-// notKept are the fields of a session that the history leaves out. The name is
-// never written to disk: it may be a title summarized from the user's first
-// prompt. The tracker works out the last activity and the exit from the others
-// when it restores the session; what the session waits on stays unknown until
-// it asks again.
+// notKept are the fields of a session that the history leaves out: its name
+// (see upsertSessionSQL), its last activity and its exit, which the tracker
+// works out from the others, and what it waits on, which stays unknown until it
+// asks again.
 var notKept = []string{"Session.Name", "Session.LastActivityAt", "Session.Exited", "Session.Wait"}
 
 // fullSession is a session with every exported field set but those notKept
@@ -285,8 +284,6 @@ func TestSQLite_NeverHoldsAToolTarget(t *testing.T) {
 	}
 }
 
-// Times are kept to the millisecond. A restored time is never later than the
-// one recorded, so that it cannot make an event that followed look stale.
 func TestSQLite_TimesComeBackNoLaterThanTheyWere(t *testing.T) {
 	s, _ := openStore(t)
 	session := domain.NewSession(s1, dirA, at(0).Add(999_999_999*time.Nanosecond))
@@ -301,7 +298,6 @@ func TestSQLite_TimesComeBackNoLaterThanTheyWere(t *testing.T) {
 	}
 }
 
-// An account the store keeps with no windows comes back with none.
 func TestSQLite_AccountWithoutWindowsKeepsNone(t *testing.T) {
 	s, _ := openStore(t)
 	bare := domain.Account{Dir: dirB}
@@ -448,8 +444,7 @@ func TestSQLite_TimelineKeepsTheLast50Changes(t *testing.T) {
 	}
 }
 
-// A timeline is the order the changes came in, whatever their times say: a
-// clock set back dates the changes after it before those ahead of it.
+// A clock set back dates the changes after it before those ahead of it.
 func TestSQLite_TimelineFollowsTheOrderOfTheChanges(t *testing.T) {
 	s, _ := openStore(t)
 	for i := range 60 {
@@ -466,9 +461,9 @@ func TestSQLite_TimelineFollowsTheOrderOfTheChanges(t *testing.T) {
 	}
 }
 
-// Earlier versions also kept a session's total duration, cache warmth and
-// fast mode in its metrics. A row they wrote still loads, with the metrics
-// this version keeps, so dropping those needs no migration.
+// Builds from before 0.1.0 also kept a session's total duration, cache warmth
+// and fast mode. Decoding passes over a field that it does not know, so
+// dropping one needs no migration.
 func TestSQLite_LoadsMetricsAnEarlierVersionWrote(t *testing.T) {
 	s, path := openStore(t)
 	ctx := t.Context()
@@ -492,8 +487,6 @@ func TestSQLite_LoadsMetricsAnEarlierVersionWrote(t *testing.T) {
 	}
 }
 
-// A row this version cannot read, such as one a damaged file or another
-// program left, costs that row alone.
 func TestSQLite_LoadSkipsTheRowsItCannotRead(t *testing.T) {
 	s, path := openStore(t)
 	ctx := t.Context()
@@ -636,9 +629,8 @@ func TestSQLite_LeavesAnAccountItCannotReadAsItIs(t *testing.T) {
 	}
 }
 
-// The retention holds for a session that cannot be read as for any other:
-// its times can, and nothing else would ever delete it. A session that goes
-// on after that is recorded like a new one.
+// Its times can be read, and the retention holds for it as for any other. A
+// session that goes on after that is recorded like a new one.
 func TestSQLite_PrunesASessionItCannotRead(t *testing.T) {
 	s, path := openStore(t)
 	ctx := t.Context()
@@ -843,10 +835,6 @@ func historyAcrossACut(t *testing.T, s *store.SQLite) {
 	}
 }
 
-// Of each window's samples before a cut, the history keeps one, standing for
-// the span on credits they leave open at the cut: dated at the span's start,
-// with the reset time the span had come to. A restart then rebuilds the span,
-// whether or not a prune came first.
 func TestSQLite_KeepsTheStartOfASpanOnCreditsOpenAtTheCut(t *testing.T) {
 	want := map[domain.ConfigDir]domain.WindowSamples{
 		dirA: {
@@ -888,7 +876,6 @@ func TestSQLite_KeepsTheStartOfASpanOnCreditsOpenAtTheCut(t *testing.T) {
 	}
 }
 
-// Once a span on credits has closed before the cut, nothing of it is kept.
 func TestSQLite_PruneForgetsASpanOnCreditsThatClosedBeforeTheCut(t *testing.T) {
 	s, _ := openStore(t)
 	historyAcrossACut(t, s)
@@ -935,8 +922,7 @@ func TestSQLite_ValueBasesRoundTripAndPrune(t *testing.T) {
 	}
 }
 
-// SQLite holds an infinite amount as readily as any other. Added to, it would
-// come out as the largest number there is, and be shown.
+// SQLite holds an infinite amount as readily as any other.
 func TestSQLite_LeavesOutAValueBaseThatIsNotFinite(t *testing.T) {
 	for _, column := range []string{"used_pct", "latest_used_pct", "spend_usd", "waiting_usd"} {
 		for _, amount := range []string{"9e999", "-9e999"} {
@@ -1068,7 +1054,6 @@ func TestOpen_ManyAtOnceOnANewDatabase(t *testing.T) {
 	}
 }
 
-// A sum of token counts too large to hold stops at the largest it can.
 func TestSQLite_UsageSumsStopAtTheLargestCount(t *testing.T) {
 	s, _ := openStore(t)
 	huge := domain.APIRequest{

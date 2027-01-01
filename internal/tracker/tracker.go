@@ -195,8 +195,9 @@ func New(clock Clock, cfg Config, rec Recorder) *Tracker {
 	}
 }
 
-// Apply folds one event into the state. A Status also reports its account's
-// rate limits: the newest observation wins.
+// Apply folds one event into the state. A Status also carries its account's
+// rate limits, which count unless they are older news (see
+// accountEntry.observe).
 func (t *Tracker) Apply(e domain.Event) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -417,10 +418,9 @@ func (t *Tracker) Restore(s Restored) {
 // store does not keep worked out.
 //
 // It was last active when its state last changed or, if later, at its last
-// status line: a hook that did neither is forgotten. The loss of a session is
-// nothing it did, so for a lost one the change of state before that counts,
-// and its start when none is kept. Never was it active after it was last seen,
-// though a clock set back can leave a time in timeline that says so.
+// status line. The loss of a session is nothing it did, so for a lost one the
+// state before that counts. Never was it active after it was last seen, though
+// a clock set back can leave a time in timeline that says so.
 //
 // One that ended or was parked has exited. A background session that failed is
 // only presumed to have: its process can live on, and the store does not say.
@@ -470,11 +470,10 @@ func (t *Tracker) KnownDirs() []domain.ConfigDir {
 }
 
 // HasLive reports whether any session keeps the server awake: one that is open,
-// in a process as far as is known, and not aged out. An aged one can live on, but
-// only a sign of life settles that, and one that is dead would otherwise keep
-// the server up for good. It needs no more than the polls a server without a
-// live session makes, the first of them at once. A blocked session can be
-// without a process for days, and the hooks of the next one start the server
+// in a process as far as is known, and not aged out. An aged one can live on,
+// but one that is dead would keep the server up for good, and the polls that a
+// server makes without a live session are enough to tell. A blocked session can
+// be without a process for days, and the hooks of the next one start the server
 // again.
 func (t *Tracker) HasLive() bool {
 	return t.anyShown(func(s domain.Session, _ time.Time) bool { return runs(s) })
@@ -563,11 +562,10 @@ func (t *Tracker) applyToSession(e domain.Event, id domain.SessionID, dir domain
 	after := domain.Apply(before, e)
 	if isHidden(before, t.newest) && after.Exited && findsNoProcess(e) {
 		// That its process has gone is no news of a session the view was done
-		// with a day after it failed. It is no proof either: a poll can miss a
-		// session that lives, or list the old record of one resumed in another
-		// account. So the session stays as it was. Nor is it recorded: Claude
-		// Code lists the record for good, and a session seen again by every
-		// server would never leave the store.
+		// with, and no proof: a poll can miss a session that lives, or list the
+		// old record of one resumed in another account. So the session stays as
+		// it was. Nor is it recorded: Claude Code goes on listing the record,
+		// and a session seen again by every server would never leave the store.
 		return entry
 	}
 	entry.session = after
@@ -615,11 +613,10 @@ func subjectOf(e domain.Event) (id domain.SessionID, dir domain.ConfigDir, at ti
 	}
 }
 
-// opensSession reports whether e makes a session known that was not. An
-// absence never does, and neither does the record `claude agents --all`
-// keeps of a finished background session that started over a day ago and has
-// no process: it lists those forever, and each would come back every time the
-// old one expired.
+// opensSession reports whether e makes a session known that was not. An absence
+// never does, and neither does the record `claude agents --all` keeps of a
+// finished background session that started over a day ago and has no process:
+// still listed, it would come back every time the old one expired.
 func opensSession(e domain.Event) bool {
 	switch e := e.(type) {
 	case domain.Hook, domain.Status:
@@ -692,13 +689,13 @@ func (t *Tracker) observeLimits(dir domain.ConfigDir, l domain.Limits, freshAs t
 // carries the account's email, which stands in when the account probe has
 // not supplied one.
 func (t *Tracker) attach(s *sessionEntry, r domain.APIRequest) {
-	// A call stamped before the clock was set back would date its session
-	// ahead of every response after the step, and seem to begin after a limit
-	// that it began before, so it is taken to end at the step, as a poll is
-	// dated there. That still makes it newer than the responses held from
+	// A call stamped before the clock was set back is taken to end at the step,
+	// as a poll is dated there. Left as it is, it would date its session ahead
+	// of every response after the step, and seem to begin after a limit that it
+	// began before. It still counts as newer than the responses held from
 	// before the step, which is accepted: its session's next reading is taken
-	// once, until another session's next response, and a call made at the
-	// limit in between may go uncounted on credits.
+	// once, until another session's next response, and a call made at the limit
+	// in between may go uncounted on credits.
 	ended := notAhead(r.At, t.newest)
 	s.responses.call(ended, r.DurationMS)
 	dir := s.session.Dir
@@ -748,10 +745,8 @@ func (t *Tracker) link(e *sessionEntry) {
 	}
 }
 
-// clearGap reports how far from the /clear that ended before the session
-// next began, and whether next is what replaced it: neither is linked yet,
-// before ended with /clear, and next began in the same process within
-// clearLinkWindow of that.
+// clearGap reports how far from the /clear that ended before the session next
+// began, and whether next is what replaced it.
 func clearGap(before, next *sessionEntry) (time.Duration, bool) {
 	b, n := before.session, next.session
 	if before == next || before.replacedBy != "" || next.replaces != "" ||

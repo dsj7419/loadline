@@ -41,8 +41,6 @@ var defaultAlerts = domain.AlertConfig{WeeklyPct: 90, ContextPct: 85, NeedsYouAf
 // at is sec seconds after t0.
 func at(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
 
-// The test doubles.
-
 // fakeTicker runs nothing until the test fires it.
 type fakeTicker struct {
 	mu     sync.Mutex
@@ -295,8 +293,6 @@ func assertNoView(t *testing.T, ch <-chan tracker.View) {
 	}
 }
 
-// Events.
-
 func hook(sec int, id domain.SessionID, name string) domain.Hook {
 	return domain.Hook{At: at(sec), Dir: dirA, Session: id, PID: pidA, Name: name}
 }
@@ -355,8 +351,7 @@ func request(when time.Time, id domain.SessionID, model string, costUSD float64)
 	}
 }
 
-// modelCosts reduces totals to model and cost, which is what most usage
-// tests compare.
+// modelCost is what most usage tests compare of a total.
 type modelCost struct {
 	model    string
 	costUSD  float64
@@ -372,8 +367,6 @@ func costsOf(totals []tracker.ModelTotal) []modelCost {
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
-
-// Tests.
 
 func TestNew_NilRecorderRecordsNothing(t *testing.T) {
 	tr := tracker.New(func() time.Time { return t0 }, tracker.Config{Ticker: &fakeTicker{}}, nil)
@@ -1062,8 +1055,7 @@ func TestTracker_NeedsYouRecheckPublishesOnlyNewAlerts(t *testing.T) {
 	h.tr.Apply(hook(0, s1, "PermissionRequest"))
 	receive(t, views)
 
-	// A recheck that finds the same alerts publishes nothing: the page counts
-	// the wait from stateAt itself.
+	// The page counts the wait by itself.
 	h.clock.Set(at(10))
 	h.ticker.fire()
 	assertNoView(t, views)

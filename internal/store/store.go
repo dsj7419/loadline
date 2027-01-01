@@ -1,16 +1,14 @@
-// Package store keeps what the tracker learns across restarts: accounts,
-// sessions and their state changes, rate-limit samples, per-minute usage and
-// what each account's value per percent is counted from, in a SQLite database.
-// It holds figures and names only, never a prompt, a response or anything a
-// tool read or wrote.
+// Package store keeps what the tracker learns across restarts in a SQLite
+// database: accounts, sessions and their state changes, rate-limit samples,
+// per-minute usage and what each account's value per percent is counted from.
+// It never holds a prompt, a response or anything a tool read or wrote.
 //
-// SQLite writes to the database through AsyncRecorder, which the tracker
-// reports each change to, and Load gives the tracker back what a new run
-// needs. Two things a session holds are not kept: the state it was in before
-// its current one, and the time of its newest observation. A session
-// restored mid-compaction therefore takes the state the next poll reports
-// once the compaction ends, and its first events are judged stale against
-// its last state change alone.
+// The tracker reports each change to an AsyncRecorder, which writes it, and
+// Load gives back what a new run needs. Such a run knows neither the state a
+// session was in before its current one nor the time of its newest observation.
+// A session restored mid-compaction therefore takes the state the next poll
+// reports once the compaction ends, and its first events are judged stale
+// against its last state change alone.
 package store
 
 import (
@@ -53,10 +51,9 @@ const (
 	sevenDayWindow = "seven_day"
 )
 
-// metricsColumn is how a session's metrics are kept in metrics_json. Its
-// names are the stored format, so they stay fixed whatever the domain calls
-// the fields. Rows that earlier versions wrote also hold durationMS,
-// cacheWarm and fastMode, which decoding passes over.
+// metricsColumn is how a session's metrics are kept in metrics_json. Its names
+// are the stored format, so they stay fixed whatever the domain calls the
+// fields.
 type metricsColumn struct {
 	Model         string  `json:"model"`
 	ModelID       string  `json:"modelId"`

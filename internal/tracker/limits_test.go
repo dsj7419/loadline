@@ -154,10 +154,8 @@ func TestTracker_OneWindowTakenTheOtherOlderNews(t *testing.T) {
 	}
 }
 
-// Without the reset time, a lower reading can be told from an older one only
-// by age: once the reading held was first taken longer ago than its window
-// lasts, the window has reset since. Taking the same reading again does not
-// make it any younger.
+// Without the reset time, a lower reading can be told from an older one only by
+// age. Taking the same reading again does not make it any younger.
 func TestTracker_WithoutAResetTimeALowerReadingWaitsOutTheWindow(t *testing.T) {
 	for name, tc := range map[string]struct {
 		length   time.Duration
@@ -281,10 +279,9 @@ func shownWeekly(h *harness, st domain.Status) float64 {
 	return pctOf(h.account(dirA).SevenDay)
 }
 
-// One account's weekly window as its status lines reported it over half an
-// hour, the readings taken in turn from a working session and an idle one,
-// all with the same reset: 74, 75, 72, 72, 78, 72, 80. The window shown never
-// falls below the freshest reading.
+// One account's weekly window as a working session and an idle one report it in
+// turn, all with the same reset. The window shown never falls below the
+// freshest reading.
 func TestTracker_AlternatingSessionsShowTheFreshestReading(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	working, idle := s1, s2
@@ -314,11 +311,11 @@ func TestTracker_AlternatingSessionsShowTheFreshestReading(t *testing.T) {
 	}
 }
 
-// The owner's mid-week reset keeps the reset time and takes the window from
-// 95% to 0%. The busy session's next response reports the 0%, which is news
-// however much lower it is, and the 95% an idle session goes on reporting
-// from its older response is not, however much higher. Here the tracker
-// knows how fresh each reading is from the sessions' calls alone.
+// A window that resets before its time, and keeps its reset time, goes from 95%
+// to 0%. The busy session's next response reports the 0%, which is news however
+// much lower it is, and the 95% an idle session goes on reporting from its
+// older response is not, however much higher. Here the tracker knows how fresh
+// each reading is from the sessions' calls alone.
 func TestTracker_AResetThatKeepsItsResetTimeShowsFromTheNextResponse(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	busy, idle := s1, s2
@@ -414,17 +411,14 @@ func TestTracker_ALineIsNeverDatedBeforeItsProcesssLastResponse(t *testing.T) {
 	}
 }
 
-// A process makes three 20-second calls one after another, from 65 s, and its
-// line at 126 s counts them all: its API time grew by a minute, which dates
-// the line at 66 s, between the first call's start and the last's, and next
-// to the first's, as the calls ran back to back. The owner's mid-week reset,
-// which kept its reset time, came at 99 s, after another session's line dated
-// 98 s held 100%, so only the last call, begun at 105 s, heard it, and the
-// line reports that call's 0%. The calls' records date the process's first
-// line to grow once they have come at the latest of their starts, and the
-// reset shows there: at that very line when they come before it, and
-// otherwise at the next, even one whose own growth, from subagents' calls
-// side by side, dates it before the other session's reading.
+// A process makes three 20-second calls back to back, from 65 s, and its line
+// at 126 s counts them all: its API time grew by a minute, which dates the line
+// at 66 s. A reset before its time, which kept the reset time, came at 99 s,
+// after another session's line dated 98 s held 100%, so only the last call,
+// begun at 105 s, heard it, and the line reports that call's 0%. The calls'
+// records show the reset: at that very line when they come before it, and
+// otherwise at the next, even one whose own growth, from subagents' calls side
+// by side, dates it before the other session's reading.
 func TestTracker_AResetTheLastOfSeveralCallsHeardShowsOnceTheirRecordsCome(t *testing.T) {
 	records := func(h *harness) {
 		for _, end := range []int{85, 105, 125} {
@@ -460,10 +454,9 @@ func TestTracker_AResetTheLastOfSeveralCallsHeardShowsOnceTheirRecordsCome(t *te
 }
 
 // A garbled count can put a response's start further back than a duration
-// reaches, or after the call that brought it. The response is then dated as
-// long ago as a duration reaches, or when the call ended, and never ahead of
-// the line or call that brought it, which would make its process's readings
-// the freshest from then on.
+// reaches, or after the call that brought it. Dated ahead of the line or call
+// that brought it, the response would make its process's readings the freshest
+// from then on.
 func TestTracker_AGarbledCountDatesNoResponseAhead(t *testing.T) {
 	for name, garbled := range map[string]func(h *harness){
 		"a line's API time grown past what a duration holds": func(h *harness) {
@@ -515,9 +508,8 @@ func TestTracker_AnAPITimeGrownFromBelowZeroDatesTheLineByItsGrowth(t *testing.T
 	}
 }
 
-// The tracker learns of every response a session gets while it watches it,
-// so a session it has seen none from has had none since its first line: what
-// it reports is older than any reading whose response the tracker knows.
+// What a session reports that the tracker has seen no response from is older
+// than any reading whose response the tracker knows (see compareFreshness).
 func TestTracker_AReadingOfUnknownFreshnessIsOlderNews(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	busy, idle := s1, s2
@@ -597,10 +589,9 @@ func TestTracker_AResetThatKeepsItsResetTimeEndsTheStretchOnCredits(t *testing.T
 	}
 }
 
-// A session ID can belong to two live processes at once: Claude Code keeps
-// it when a session is resumed, and the first terminal may still be open.
-// Each process counts its own API time, so the idle one's high count going up
-// from the busy one's low count says nothing of a new response.
+// Two processes of one session each count their own API time, so the idle one's
+// high count going up from the busy one's low count says nothing of a new
+// response.
 func TestTracker_TwoProcessesOfOneSessionDoNotFlipTheWindow(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	shared := s1
@@ -670,7 +661,7 @@ func TestTracker_AResumeOnAnotherAccountDoesNotFlipTheFirstAccount(t *testing.T)
 
 // As above with no help from API time, the old process's staying below the
 // resumed one's: only the resumed process's calls, which are on B, could make
-// the old process's reading of A look fresh, and they must not.
+// the old process's reading of A look fresh.
 func TestTracker_AResumedProcesssCallsDoNotFreshenTheOldOnesReading(t *testing.T) {
 	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts}, dirA, dirB)
 	moved, busyA := s1, s3
@@ -696,10 +687,10 @@ func TestTracker_AResumedProcesssCallsDoNotFreshenTheOldOnesReading(t *testing.T
 	}
 }
 
-// A session's process ends, and the owner's reset comes before the session is
-// resumed: the resumed process counts its API time from nothing, and an idle
-// session goes on reporting its older 95%. The resumed process's 0% shows by
-// its second response, and the idle 95% does not come back.
+// A session's process ends, and the window resets before its time and before
+// the session is resumed: the resumed process counts its API time from nothing,
+// and an idle session goes on reporting its older 95%. The resumed process's 0%
+// shows by its second response.
 func TestTracker_ASessionResumedAfterItEndedCountsItsAPITimeAfresh(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	resumed, idle := s1, s2
@@ -764,13 +755,11 @@ func fromProcess(st domain.Status, pid int) domain.Status {
 	return st
 }
 
-// A session is resumed on the same account while its first process stays
-// open and idle, and the owner's reset keeps the reset time. When the lines
-// name their processes, each is judged by its own: the resumed process's API
-// time growing from where its first line put it dates its 0%, however far
-// below the first process's count it stays, and the first process's older 97%
-// does not come back. The resumed process counts from nothing when the session
-// saved no API time, and otherwise continues from what it saved.
+// A session is resumed on the same account while its first process stays open
+// and idle, and a reset before its time keeps the reset time. The resumed
+// process's API time growing from where its first line put it dates its 0%,
+// however far below the first process's count it stays, and the first process's
+// older 97% does not come back.
 func TestTracker_ASameWindowResetShowsWhileAnotherProcessOfTheSessionLives(t *testing.T) {
 	for name, base := range map[string]int64{
 		"counting from nothing":                              0,
@@ -826,14 +815,12 @@ func TestTracker_TheCallsALineTakesDateItsProcess(t *testing.T) {
 	}
 }
 
-// A process of a session goes while another stays open and idle at 97%, and
-// the next process to resume the session takes the gone one's PID. It counts
-// on from what the session saved, below the gone process's count, so it must
-// be judged on its own count: its 0% after the owner's reset shows once its
-// API time grows. A process that is killed leaves no end behind, as the poll
-// still lists the session for the one left open, but the new process's start
-// says it is new; one that exits ends the session, though the new process's
-// lines may come before its start does.
+// A process of a session goes while another stays open and idle at 97%, and the
+// next process to resume the session takes the gone one's PID. It counts on
+// from what the session saved, below the gone process's count, so it must be
+// judged on its own count. A process that is killed leaves no end behind, as
+// the poll still lists the session for the one left open; one that exits ends
+// the session, though the new process's lines may come before its start does.
 func TestTracker_ANewProcessOnAGoneOnesPIDCountsAfresh(t *testing.T) {
 	for name, gone := range map[string]func(h *harness){
 		"killed, and the new process started": func(h *harness) {
@@ -874,9 +861,7 @@ func TestTracker_ANewProcessOnAGoneOnesPIDCountsAfresh(t *testing.T) {
 
 // A new process on a gone one's PID has had no response of its own when its
 // first line comes, and that line may carry what the session last heard, from
-// before the owner's reset, which kept its reset time. It is older news than a
-// reading whose response is known, however fresh the gone process's last
-// response was.
+// before a reset that kept its reset time.
 func TestTracker_ANewProcessOnAGoneOnesPIDIsNotAsFreshAsTheGoneOne(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	line := func(sec, pid int, pct float64, ms int64) domain.Status {

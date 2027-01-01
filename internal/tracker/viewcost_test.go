@@ -80,23 +80,21 @@ func newBenchTracker(b *testing.B, credits map[domain.ConfigDir]domain.AccountCo
 // megabyte is the unit the views' allocation budgets are set in.
 const megabyte = 1_000_000
 
-// The bytes a view may allocate: what it allocated once it stopped copying
-// the history it reads, plus a quarter, rounded up to a whole megabyte. A
-// day's view allocated 16.6 kB and a month's 8.3 MB; while they copied the
-// history, 21.2 MB and 134.8 MB.
+// The bytes a view may allocate: what one does, 16.6 kB after a day of readings
+// and 8.3 MB after a month of stretches, plus a quarter, rounded up to a whole
+// megabyte. A view that copied the history it reads would take 21.2 MB and
+// 134.8 MB.
 const (
 	dayViewBudget   = 1 * megabyte
 	monthViewBudget = 11 * megabyte
 )
 
-// A view after a day of readings allocates within its budget: everything a
-// view allocates is garbage once it is sent, so a view that copies the
-// history it reads raises the tracker's peak memory with every look.
+// Everything a view allocates is garbage once it is sent, so a view that copies
+// the history it reads raises the tracker's peak memory with every look.
 func TestTracker_ADayViewAllocatesWithinItsBudget(t *testing.T) {
 	assertViewAllocatesWithin(t, BenchmarkTracker_ViewAfterADayOfIdleReadings, dayViewBudget)
 }
 
-// A view of a month of stretches on credits allocates within its budget.
 func TestTracker_AMonthViewAllocatesWithinItsBudget(t *testing.T) {
 	assertViewAllocatesWithin(t, BenchmarkTracker_ViewOverManySpansAndCalls, monthViewBudget)
 }

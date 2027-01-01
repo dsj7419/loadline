@@ -26,9 +26,6 @@ func locked(mu *sync.Mutex) int {
 	return 1
 }
 
-// The rate limit and the recent event IDs must read the time while they hold
-// their locks: requests that race for a lock then see the clock in the order
-// they are served, and none looks like the clock stepping back.
 func TestIngest_ReadsTheClockInsideTheLimiterAndDedupLocks(t *testing.T) {
 	var srv *Server
 	var underLimiter, underDedup int

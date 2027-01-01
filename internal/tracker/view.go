@@ -55,9 +55,9 @@ type AccountView struct {
 	SpendMonthUSD float64 `json:"spendMonthUSD"`
 	// BudgetUSD is the daily budget, or 0 for none.
 	BudgetUSD float64 `json:"budgetUSD"`
-	// Credits is null unless a status line reported the account's spend limit
-	// within the last hour, or the account is a subscription, and the owner
-	// recorded usage credits for it or it is on credits now.
+	// Credits is null unless a status line reported a spend limit that still
+	// stands (see reportedAsOf), or the account is a subscription, and the
+	// owner recorded usage credits for it or it is on credits now.
 	Credits *CreditsView `json:"credits"`
 	// ValuePerPct is null unless the account is a subscription, a reading of
 	// its current weekly window whose age is known began the count, the usage
@@ -133,10 +133,9 @@ type SessionView struct {
 	// tool, or one too long to send, or when it isn't certain which prompt the
 	// user is asked.
 	WaitTool string `json:"waitTool"`
-	// WaitTarget is the short target of that prompt — what it is for — or empty
-	// when it has none. It is set and cleared with WaitTool, and like it the
-	// history never keeps it. It is text, not markup, cut with an ellipsis for
-	// width and given whole in a title.
+	// WaitTarget is the short target of that prompt, or empty when it has none.
+	// It is set and cleared with WaitTool, and like it the history never keeps
+	// it. It is text, not markup.
 	WaitTarget string `json:"waitTarget"`
 	// WaitSince is when the newest wait of a session in needs_you began. Its
 	// alert has that time as well, once the wait has lasted long enough to alert.
@@ -280,9 +279,8 @@ var stateOrder = []domain.State{
 	domain.StateStarting, domain.StateIdle, domain.StateParked, domain.StateEnded,
 }
 
-// buildView forgets what has aged out by now and returns the view as of
-// now. It also dates the alerts, which is why it needs the lock even though
-// it only reads otherwise.
+// buildView returns the view as of now. It forgets what has aged out by then
+// and dates the alerts, so it needs the lock.
 func (t *Tracker) buildView(now time.Time) View {
 	t.expire(now)
 	usage := t.usage.summarize(dayOf(now, t.cfg.Location))

@@ -62,9 +62,7 @@ func logLines(t *testing.T, f *serveFixture) []string {
 	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
-// A server that a hook or a status line started has a stderr that goes
-// nowhere, so why it could not start goes to its log as well: one line,
-// which never holds the token.
+// One line, which never holds the token.
 func TestServe_LogsWhyItCouldNotStart(t *testing.T) {
 	for name, setUp := range map[string]func(t *testing.T, f *serveFixture) (reason string){
 		"a bad config": func(_ *testing.T, f *serveFixture) string {
@@ -202,10 +200,6 @@ func TestServe_StartFailuresAppendToTheLog(t *testing.T) {
 	}
 }
 
-// The log goes only into a data directory that is the user's alone: one that
-// is not there yet is the job of a start that gets far enough to secure it,
-// and one that Loadline refuses may hold a link, or a file of someone
-// else's, where the log would go.
 func TestServe_LeavesAStartFailureOutOfADataDirectoryItCannotTrust(t *testing.T) {
 	t.Run("no data directory yet", func(t *testing.T) {
 		f := newServeFixture(t)

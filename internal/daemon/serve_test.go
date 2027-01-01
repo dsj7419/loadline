@@ -1327,8 +1327,6 @@ func wantWaiting(t *testing.T, view tracker.View) {
 	}
 }
 
-// The tracker moves its times back when the system clock is set back, and
-// the server's log says so.
 func TestServe_LogsTheClockBeingSetBack(t *testing.T) {
 	f := newServeFixture(t)
 	var mu sync.Mutex
@@ -1352,7 +1350,6 @@ func TestServe_LogsTheClockBeingSetBack(t *testing.T) {
 	}
 }
 
-// The server says where it listens: the loopback address, on its port.
 func TestServe_ListensOnTheLoopbackAddress(t *testing.T) {
 	f := newServeFixture(t)
 
@@ -1525,8 +1522,6 @@ func TestServe_RemovesNothingInADemoOrAfterLosingThePortRace(t *testing.T) {
 	})
 }
 
-// Housekeeping never keeps the server from starting: what it cannot do is
-// a warning in the log.
 func TestServe_WarnsOfWhatItCannotRemoveAndServesAnyway(t *testing.T) {
 	f := newServeFixture(t)
 	_, aside := f.plantAside()
@@ -1648,11 +1643,10 @@ func onClock(clock *clocktest.Clock) func(*daemon.Options) {
 	}
 }
 
-// A server stops answering well before it exits: it closes its listener
-// first, and writes and closes the history last. A server that starts in
-// between, as one a hook starts does, takes the port at once, but must not
-// read the history until the old one has closed it, or it misses what the
-// old one wrote last.
+// A server closes its listener first when it stops, and writes and closes the
+// history last. One that starts in between, as one a hook starts does, takes
+// the port at once, but would miss what the old one writes last if it read the
+// history then.
 func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 	// begin runs a first server whose history close is held, has it apply
 	// a subagent's start as the last event before it is asked to stop, and
@@ -1958,11 +1952,8 @@ func diagStatus(t *testing.T, f *serveFixture, tok []byte) int {
 	return resp.StatusCode
 }
 
-// A server that keeps the history reads the ingest token only once it holds
-// the history's lock, so a loadline token rotate that swaps the token while it
-// holds that lock has finished before the server reads it. Here the test holds
-// the lock and rotates the token while the server waits for it; once the test
-// lets go, the server takes the new token on /api/diag and refuses the old.
+// A loadline token rotate swaps the token while it holds the history's lock, as
+// the test does here while the server waits for it.
 func TestServe_ReadsTheTokenOnceItHoldsTheHistory(t *testing.T) {
 	f := newServeFixture(t)
 	old := f.Token()
@@ -2007,8 +1998,8 @@ func TestServe_ReadsTheTokenOnceItHoldsTheHistory(t *testing.T) {
 }
 
 // holdHistory takes the history's lock at path, as a server does, records
-// holder in it unless holder is the zero Holder, as a server from before
-// servers recorded themselves leaves it, and holds it until the test ends.
+// holder in it unless holder is the zero Holder, and holds it until the test
+// ends.
 func holdHistory(t *testing.T, path string, holder serverlock.Holder) {
 	t.Helper()
 	lock, err := serverlock.Acquire(context.Background(), path, 0, nil)
@@ -2024,12 +2015,10 @@ func holdHistory(t *testing.T, path string, holder serverlock.Holder) {
 	}
 }
 
-// A server busy enough to miss the health check, as one under load is,
-// still holds the port and the history: a spare server, as a hook starts
-// one, leaves as quietly as it does beside a server that answers, and logs
-// nothing. So it does when the lock's file does not say which port its
-// holder serves, as a server that has yet to write it, or one from before
-// servers did, leaves it.
+// A server busy enough to miss the health check still holds the port and the
+// history. A spare logs nothing beside it, nor when the lock's file does not
+// say which port its holder serves, as a server that has yet to write it, or
+// could not, leaves it.
 func TestServe_ASpareLeavesQuietlyBesideABusyServerOnItsPort(t *testing.T) {
 	for name, record := range map[string]func(port int) serverlock.Holder{
 		"its record names this port": func(port int) serverlock.Holder { return serverlock.Holder{Port: port, PID: os.Getpid()} },
@@ -2052,9 +2041,8 @@ func TestServe_ASpareLeavesQuietlyBesideABusyServerOnItsPort(t *testing.T) {
 	}
 }
 
-// Where the file system takes no lock, nothing tells a silent server from
-// another program, whatever the lock's file says. So a spare says that another
-// program has the port, as it does where nobody holds the history.
+// Without a lock, nothing tells a silent server from another program, whatever
+// the lock's file says.
 func TestServe_ASpareTakesASilentServerForAnotherProgramWhereTheFileSystemTakesNoLock(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{Port: f.Port, PID: os.Getpid()})
@@ -2070,9 +2058,7 @@ func TestServe_ASpareTakesASilentServerForAnotherProgramWhereTheFileSystemTakesN
 }
 
 // The history's lock is one per data directory, whatever port its holder
-// serves. A server that finds its port taken by another program says so,
-// whichever Loadline server holds the history on another port: none of
-// Loadline's answers on this one, and none will.
+// serves. None of Loadline's servers answers on this port, and none will.
 func TestServe_PortHeldByAnotherProgramWhileAServerOnAnotherPortHoldsTheHistory(t *testing.T) {
 	f := newServeFixture(t)
 	elsewhere := porttest.Free(t)
@@ -2086,12 +2072,10 @@ func TestServe_PortHeldByAnotherProgramWhileAServerOnAnotherPortHoldsTheHistory(
 	}
 }
 
-// Between a change of port in the config and the install that moves the
-// server, the one on the old port holds the history, and every hook starts a
-// spare on the new port. One of those holds the port while it waits for the
-// history, answering nothing, and the next leaves quietly beside it, as a
-// spare does beside a server on its own port: the port is no other
-// program's.
+// Between a change of port in the config and the install that moves the server,
+// every hook starts a spare on the new port. One of those holds the port while
+// it waits for the history, answering nothing, and the next leaves quietly
+// beside it: the port is no other program's.
 func TestServe_ASpareLeavesQuietlyWhileTheServerFromBeforeAPortChangeHoldsTheHistory(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{Port: porttest.Free(t), PID: os.Getpid()})
@@ -2109,10 +2093,8 @@ func TestServe_ASpareLeavesQuietlyWhileTheServerFromBeforeAPortChangeHoldsTheHis
 	}
 }
 
-// A spare that waits for the history answers nothing. So a program that
-// answers on the new port, and not as Loadline does, is no spare: a server
-// that finds it there names the cause, and logs it, though the
-// server from before the port change still holds the history.
+// A spare that waits for the history answers nothing. So a program that answers
+// on the new port, and not as Loadline does, is no spare.
 func TestServe_NamesAProgramThatAnswersOnTheNewPortAfterAPortChange(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{Port: porttest.Free(t), PID: os.Getpid()})
@@ -2133,12 +2115,11 @@ func TestServe_NamesAProgramThatAnswersOnTheNewPortAfterAPortChange(t *testing.T
 	}
 }
 
-// A program may be slow to answer, as a development server that builds its
-// first page is. It is no spare either, and is named as long as it answers
-// within the server's HealthTimeout, however long a hook would have waited.
-// That timeout is long here, so that a loaded machine cannot make the answer
-// miss it; TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer pins the
-// server's own.
+// A development server that builds its first page is slow to answer. It is no
+// spare either, and is named as long as it answers within the server's
+// HealthTimeout. That timeout is long here, so that a loaded machine cannot
+// make the answer miss it; TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer
+// pins the server's own.
 func TestServe_NamesAProgramThatIsSlowToAnswerOnTheNewPort(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{Port: porttest.Free(t), PID: os.Getpid()})
@@ -2203,9 +2184,7 @@ func TestServe_ASpareSaysItsPortIsTakenWhileAServePortServerHoldsTheHistory(t *t
 	}
 }
 
-// A server given a port with serve --port is no spare: whoever typed it is
-// told that the port is taken, though the server on the configured port
-// holds the history.
+// Whoever typed serve --port is told that the port is taken.
 func TestServe_GivenAPortAnotherProgramHoldsSaysSoBesideTheConfiguredPortsServer(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{Port: f.Port, PID: os.Getpid()})
@@ -2221,10 +2200,6 @@ func TestServe_GivenAPortAnotherProgramHoldsSaysSoBesideTheConfiguredPortsServer
 	}
 }
 
-// After the port changes in the config, every hook starts the server on the
-// new port, while the one on the old port holds the history for as long as
-// a session keeps it busy. The server that cannot start names it, and what
-// ends it.
 func TestServe_OnANewlyConfiguredPortWhileTheOldPortsServerRuns(t *testing.T) {
 	f := newServeFixture(t)
 	old := f.Start()
@@ -2249,9 +2224,6 @@ func TestServe_OnANewlyConfiguredPortWhileTheOldPortsServerRuns(t *testing.T) {
 	}
 }
 
-// A server that holds the history without saying which port it serves, as
-// one from before servers recorded themselves does, is named as far as it
-// can be, with what ends it.
 func TestServe_SaysWhatEndsAHolderOfTheHistoryThatRecordedNothing(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{})
@@ -2269,9 +2241,8 @@ func TestServe_SaysWhatEndsAHolderOfTheHistoryThatRecordedNothing(t *testing.T) 
 	}
 }
 
-// The server records whether it was given its port, as serve --port gives
-// it, or took the configured one: install moves only a server of the
-// configured port, which a port change leaves on the old one.
+// Install moves only a server of the configured port, which a port change
+// leaves on the old one.
 func TestServe_RecordsWhetherItWasGivenItsPort(t *testing.T) {
 	for name, given := range map[string]bool{"the configured port": false, "a port given with --port": true} {
 		t.Run(name, func(t *testing.T) {
@@ -2292,9 +2263,8 @@ func TestServe_RecordsWhetherItWasGivenItsPort(t *testing.T) {
 	}
 }
 
-// A data directory on a file system that takes no lock, as some network
-// shares do, served before servers took one there: the server still starts,
-// and says in its log that servers are not kept from the history there.
+// Some network shares take no lock. Version 0.1.0 took none anywhere, so a
+// server there must go on starting.
 func TestServe_RunsWithoutTheLockWhereTheFileSystemTakesNone(t *testing.T) {
 	f := newServeFixture(t)
 
