@@ -8,22 +8,33 @@ All notable changes to Loadline are recorded here. The format follows
 
 ### Added
 
+- `loadline start` runs `claude` on the account that the current folder is assigned to, and says
+  which one that is. What you type after it goes to `claude`. In a folder that is assigned to none,
+  `claude` runs as it does without Loadline. `LOADLINE_ACCOUNT=LABEL` names the account for one
+  start. When Loadline can't be sure of the account, it says why and runs nothing. (#28)
+- `config.json` takes `purpose`, which says what an account is for, and `projects`, which assigns
+  folders to accounts by pattern. Without either, Loadline works as before. (#27)
+- `loadline shell-init bash` and `loadline shell-init zsh` print a shell function that makes `claude`
+  go through `loadline start`. It is there only if you add a line to your shell's profile, which
+  Loadline never edits. (#29)
 - `loadline accounts add NAME --purpose TEXT` sets up another Claude Code account, `~/.claude-NAME`,
   that signs in for itself and shares the main one's skills, agents, commands, rules, plugins,
-  `CLAUDE.md`, prompt history, transcripts and file history. It writes launchers, `claude-NAME`,
-  that start `claude` on it with the main account's settings, has the account keep transcripts at
-  least as long as the main one does, copies your MCP servers, and enters the account in
-  `config.json`. It shows every step first, stops where something that it did not make is in the
-  way, and finishes or repairs a setup when you run it again. `loadline accounts list` lists the
-  accounts and what each is for. `loadline accounts remove NAME` takes the links, the launchers and
-  the entry out again, but for a link that the main account itself goes through. The account's
-  folder stays, with the keys of the MCP servers that `claude` keeps there, and no file of yours is
+  `CLAUDE.md`, prompt history, transcripts and file history. Where Claude Code's own install is in
+  `~/.local/bin`, it writes launchers, `claude-NAME`, that start `claude` on the account with the
+  main account's settings. It has the account keep transcripts at least as long as the main one
+  does, copies your MCP servers, and enters the account in `config.json`. It shows every step first,
+  and overwrites nothing that it did not make: it stops, or leaves the file and says so. Run again,
+  it finishes or repairs a setup. It asks you to run `loadline install` first when the installed
+  Loadline is another version. `loadline accounts list` lists the accounts and what each is for.
+  `loadline accounts remove NAME` takes the links, the launchers and the entry out again. A link
+  that the main account itself goes through stays, and then the entry does too. The account's folder
+  stays, with the keys of the MCP servers that `claude` keeps there, and no file of yours is
   deleted. (#30)
 - `loadline doctor` warns when an account that shares the main account's transcripts can delete them
   earlier than the main account does, and when an API key or another credential in the shared
   `settings.json` signs every account in. (#30)
 - `loadline doctor` warns when several accounts in `config.json` lead to one folder, by a link for
-  instance, and names them. The dashboard shows each as an account of its own, with the folder's
+  instance, and names them. Two such entries stay two accounts on the dashboard, with the folder's
   sessions now on one and now on the other. There is no such warning on macOS, where each path can
   have a sign-in of its own. (#208)
 - `loadline install` ends by saying how to run Loadline when no `loadline` is on your `PATH`: which
@@ -42,6 +53,10 @@ All notable changes to Loadline are recorded here. The format follows
   estimates what one percent of its weekly limit is worth, in list-price dollars — reckoned from
   this computer's calls alone, so use on claude.ai or on another computer makes it read low. (#31,
   #32)
+- A session whose process has exited can be dismissed from the dashboard: **Dismiss** hides it until
+  its state changes or the dashboard sees it run again. A line below the sessions says how many are
+  dismissed, and shows them, each with a **Restore** button. The browser remembers a dismissal over
+  a reload. Before, the session stayed in the list until it expired. (#77)
 - `loadline token rotate` changes the ingest token and ends every dashboard sign-in. It stops the
   server, writes a new token to the data directory and into the OpenTelemetry headers of each
   `settings.json` it was installed into, and starts the server again, so a page must sign in again.
@@ -53,15 +68,15 @@ All notable changes to Loadline are recorded here. The format follows
 ### Changed
 
 - Loadline needs Claude Code 2.1.327 or later, where it took 2.1.300 before, and `loadline doctor`
-  fails for an older one. That is the first version to which `loadline accounts add` can give your MCP
-  servers without their keys on a command line. With an older one it stops before it changes anything;
-  `--no-mcp` leaves the servers out.
+  fails for an older one. That is the first version to which `loadline accounts add` can give your
+  MCP servers without their keys on a command line. With an older one and servers to copy, it stops
+  before it changes anything; `--no-mcp` leaves them out.
 - With `-h` or `--help`, every command prints how it is used to standard output, so that it can be
   piped, and writes its flags as you type them, such as `--dry-run`. Most wrote it to standard error,
   with `-dry-run`, and `loadline hook -h` printed nothing. `loadline start` passes both on to `claude`.
-- When the data directory or a settings file lets other users in, `loadline doctor` and the server's
-  refusal now add that, once it is made private again, you should run `loadline token rotate`, since
-  whoever it let in may have read the token. (#63)
+- When the data directory or a settings file lets other users in, `loadline doctor` now adds that,
+  once it is private again, you should run `loadline token rotate`, since whoever it let in may have
+  read the token. (#63)
 - On Windows, the advice for a data directory that keeps you out is to reset its permissions. Where
   that would let other users in, as on a second drive, it now adds that you should run
   `loadline token rotate` afterwards. (#63)
@@ -86,8 +101,8 @@ All notable changes to Loadline are recorded here. The format follows
   file was replaced while it ran, install names the process to end. (#33)
 - `loadline doctor` warns when a demo answers on the configured port, where it keeps the server from
   starting, and says how to stop it. It used to report the demo as the running server. (#33)
-- `loadline doctor` names another program that answers on the configured port, and says what to do.
-  It used to say that the next session starts the server there. (#33)
+- `loadline doctor` says so when another program has the configured port, and what to do. It used to
+  say that the next session starts the server there. (#33)
 - `loadline uninstall`, run with no `--config-dir`, now ends by noting that it reached only the
   default Claude Code config directory: if you installed Loadline into other config directories, run
   it again with the same `--config-dir` flags you gave `loadline install`, or sessions there keep
@@ -96,10 +111,10 @@ All notable changes to Loadline are recorded here. The format follows
   within it, or a hidden format character, such as a zero-width space or a right-to-left override:
   it could make the text around it read as something else. Loadline refuses such a config and names
   the character. An upgrade stops there: `loadline install` changes nothing and leaves the old
-  server running until you correct the label. It now does so with `--port` as well, for any config
-  that Loadline cannot load; before, it stopped the old server, and the new one could not start.
-  The two joiners, U+200C and U+200D, are still taken, as joined emoji and words in Persian and
-  several Indian scripts need them. The flags of England, Scotland and Wales are refused, though
+  server running until you correct the label. With `--port`, too, install now stops there, for any
+  config that Loadline cannot load; before, it stopped the old server, and the new one could not
+  start. The two joiners, U+200C and U+200D, are still taken, as joined emoji and words in Persian
+  and several Indian scripts need them. The flags of England, Scotland and Wales are refused, though
   0.1.1 took them: they are spelled with hidden characters that can carry invisible text. (#134)
 - When `config.json` holds `accounts` twice, the last list replaces the first one whole. An account
   in it used to take what it left out, such as its label, from the first list's account at the same
@@ -166,13 +181,10 @@ All notable changes to Loadline are recorded here. The format follows
 - A subagent that Claude resumes counts as running again when Loadline had missed its first start or
   got it late. Such a one was taken to have stopped for good. A stop that arrives after the subagent
   was resumed no longer takes the resumed one off the count.
-- A session is shown under **Needs you** when Claude Code notifies you that an MCP server asks you to
-  open a web address. Run `loadline install` again: it adds that notification to the `Notification`
-  hook in your settings.
-- A session whose process has exited can be dismissed from the dashboard: **Dismiss** hides it until
-  its state changes or the dashboard sees it run again. A line below the sessions says how many are
-  dismissed, and shows them, each with a **Restore** button. The browser remembers a dismissal over a
-  reload. Before, the session stayed in the list until it expired. (#77)
+- A session is shown under **Needs you** when Claude Code notifies you that an MCP server asks you
+  to open a web address. Run `loadline install` again: it adds that notification to the
+  `Notification` hook in your settings. If you have put a hook of your own into that group, add
+  `elicitation_url_dialog` to its `matcher` yourself.
 - `loadline status` and `loadline doctor` print a name with a joined emoji, such as a family, or a
   Persian word as it is. They left out the joiners in it, U+200C and U+200D, which took the emoji
   apart and misspelled the word. (#133)
@@ -214,11 +226,11 @@ All notable changes to Loadline are recorded here. The format follows
   valid JSON, or that names no valid port or two of them, still gives 8289.
 - `--config-dir` reads a leading `~/` or `~\` as your home folder, as `config.json` does. Command
   Prompt passes the `~` on as it is, and the command then looked for a folder of that name.
-- When a `settings.json` that `loadline install`, `loadline accounts` or `loadline token rotate`
-  would edit is a link whose target is gone, Loadline refuses and names the link and where it
-  pointed, as `loadline doctor` does too, so you can bring that file back or remove the link. It used
-  to follow the broken link, find nothing, and leave a new plain file in the link's place, which
-  dropped the link and cut off the account whose settings it reached.
+- When a `settings.json` that Loadline would edit is a link whose target is gone, Loadline refuses
+  and names the link and where it pointed, as `loadline doctor` does too, so you can bring that file
+  back or remove the link. `loadline install` used to follow the broken link, find nothing, and
+  leave a new plain file in the link's place, which dropped the link and cut off the account whose
+  settings it reached.
 - On Linux and macOS, the `chmod` command that `loadline doctor` gives for a `settings.json` that others
   can read works for a path with a blank in it too.
 - When a config folder is a relative link, such as one to `../claude-config`, inside a folder that is a
@@ -241,11 +253,10 @@ All notable changes to Loadline are recorded here. The format follows
   when the name of a folder above it ends in a blank. With a folder beside that one whose name is the
   same but for the blank, the edit could go into the `settings.json` below it, with no backup of that
   file, and was reported for the first.
-- Two configuration folders that reach the same `settings.json`, through a junction, a `subst`
-  drive or a symlinked parent, or because one folder's `settings.json` is a link to the other's,
-  are edited once. They used to be edited twice, and the second edit failed because the first had
-  already changed the file, which could leave an account out of `loadline install` and give
-  `loadline token rotate` the wrong advice.
+- Two configuration folders that reach the same `settings.json`, through a junction, a `subst` drive
+  or a symlinked parent, or because one folder's `settings.json` is a link to the other's, are
+  edited once. They used to be edited twice, and the second edit failed because the first had
+  already changed the file, which could leave an account out of `loadline install`.
 - Ctrl+C now stops `loadline uninstall` before the next settings file. It says which files it has
   changed and which not. Before, it changed them all and reported success. (#182)
 - On Windows, install and `loadline doctor` skip a `PATH` entry that names no folder, such as `\\`
@@ -296,12 +307,12 @@ All notable changes to Loadline are recorded here. The format follows
   no longer counted as requests. Neither they nor a reply that broke off mark an account at its limit
   as on usage credits any more. Claude Code reports both from 2.1.349 on; their tokens and cost count.
 - A spend limit whose dollars the status line reports, as behind a Claude apps gateway, is shown
-  however the account signs in, until it resets, and is called a spend limit on the card and in its
-  alert. It was shown for subscription accounts only, as their credits, though such a gateway takes
-  the place of a subscription's sign-in. The alert that either is running out is headed **Nearly
-  spent**, where it said **Credits low**.
+  however the account signs in, and is called a spend limit on the card and in its alert. It was
+  shown for subscription accounts only, as their credits, though such a gateway takes the place of a
+  subscription's sign-in. It goes when it resets, or an hour after the last report. The alert that
+  either is running out is headed **Nearly spent**, where it said **Credits low**.
 - An open dashboard says so when it cannot read what the server sends, as after an upgrade, instead
-  of standing still under "Live": it dims the last data it could read and offers a **Reload**
+  of standing still under "Live": it keeps the last data it could read and offers a **Reload**
   button. When it can read the data but the server's version changed, it stays live and offers the
   same button. A state, alert, sign-in or credit source it does not know is shown as unknown and no
   longer stops the page. (#107)
@@ -309,7 +320,7 @@ All notable changes to Loadline are recorded here. The format follows
   configured accounts, or of a session that reports to it at that moment, with empty entries. (#111)
 - A server that cannot read its history at the start leaves it as it is and runs without one, as it
   does when the file cannot be opened. `loadline.log` says that history is off and why, and the next
-  start tries again. Before, it went on writing, and replaced the e-mail address, plan and sign-in
+  start tries again. Before, it went on writing, and replaced the email address, plan and sign-in
   it kept of each account, and what it kept of the sessions still at work. (#117)
 - An account or session in the history that this version cannot read, because the file is damaged or
   a newer Loadline wrote it, is left as it is, and a version that can read it restores it. Until
@@ -326,16 +337,17 @@ All notable changes to Loadline are recorded here. The format follows
   server stops, or the next one does after it was ended hard, `loadline.db` and `loadline.db-wal` can
   still hold it. Now and then SQLite misses a copy from when it rearranged the file.
 - On Windows, `loadline install` no longer refuses a data directory in a folder you can list when
-  the only right its permissions deny you is reading its attributes. It lets you back in and makes
-  the directory private, as the server already did, and `loadline doctor` says that it will. (#90)
+  its permissions give you no access and deny you reading its attributes. It lets you back in and
+  makes the directory private, as the server already did, and `loadline doctor` says that it will.
+  (#90)
 - On Windows, `loadline install` and the server let you back into a data directory whose permissions
   keep you out even when you cannot list the folder that holds it. `loadline install` now prepares
   such a directory before it reads what is already there, so one it cannot even look at no longer
   stops the install. (#90)
 - On Windows, when `loadline install`, the server or `loadline doctor` refuses a data directory, or
   a file of Loadline's in it, because its permissions keep you out, it names the folder or file and
-  its owner, and says what to do without losing anything of yours. In some cases all it said was
-  "Access is denied". SECURITY.md describes each case. (#90)
+  its owner, if the owner can be read, and says what to do without losing anything of yours. In some
+  cases all it said was "Access is denied". SECURITY.md says more. (#90)
 - On Windows, when `loadline install`, the server or `loadline doctor` may not read who owns a folder
   above the data directory, it says that it cannot tell who may move the data directory aside, and to
   set `LOADLINE_HOME` to a folder of your own. All it said was `read the owner of <folder>: Access is
@@ -347,25 +359,14 @@ All notable changes to Loadline are recorded here. The format follows
 - On Windows, a data directory that Loadline cannot let you back into keeps its permissions exactly
   as they were. Some that an older program wrote came back with entries marked as inherited, or cut
   off from the folder above. (#90)
-- On Windows, an empty data directory or a spool that other users of the computer could write to is now
-  made anew when Loadline secures it, and hook events waiting in such a spool are dropped. The default
-  location is not affected.
-- `loadline accounts add` and `loadline accounts remove` prepare the data directory as `loadline install`
-  does before they write `config.json` into it, as they do under a custom `LOADLINE_HOME` and by default
-  on macOS: they let you back into one whose permissions keep you out, make it private, say how many
-  hook events that dropped, and refuse what `loadline install` refuses. With `--dry-run` they refuse
-  what `loadline install --dry-run` refuses. Where `config.json` is elsewhere, as by default on Windows
-  and Linux, they leave the data directory as it is, and `loadline accounts add` sends you to `loadline
-  install` when its permissions keep you out of the installed Loadline.
-- `loadline accounts add` stops, leaves your accounts and `config.json` as they are and tells you to run
-  `loadline install` first when the installed Loadline, the one every Claude Code hook runs, is a
-  different version than the one you run the command with. What it writes to `config.json` can be more
-  than an older version reads, which would leave that version unable to load the file until `loadline
-  install` replaces it.
+- On Windows, an empty data directory or a spool that other users of the computer could write to is
+  now made anew when Loadline secures it, and hook events waiting in such a spool are dropped. One
+  that cannot be made anew is refused, with what to do. The default location is not affected.
 - On Windows, a browser given as a batch file is refused when its path holds a character that
   `cmd.exe`, which runs it, can act on, as a folder named `R&D`, `Tools(x64)` or `100%` does.
-  Before, `cmd.exe` could run another program in its place, or the dashboard did not open and
-  Loadline did not say so. The refusal names the character and says to set `browser` to the
+  Before, from a folder such as the first two, the dashboard did not open and Loadline did not say
+  so, or `cmd.exe` ran another program in its place. One in a folder with a `%` in its name could
+  work, and is refused too. The refusal names the character and says to set `browser` to the
   browser's own program; moving the batch file to a folder with a plain name works too. (#92)
 - On Linux, a Chromium-family browser from Snap opens the dashboard in your normal profile when the
   data directory is where Snap keeps it out, as the default one in `~/.local/state` is. Before,
@@ -385,10 +386,8 @@ All notable changes to Loadline are recorded here. The format follows
   folder without the dot. One in the other folder stays there and is no longer used.
 - On Windows, a `claude.cmd`, such as npm's, runs with a bracket, a comma, a semicolon or an equals
   sign in its path, as in `C:\Tools(x64)`, however `claudePath` leads to it. Before, with
-  `claudePath` empty or an absolute path, `cmd.exe`, which runs it, could end its path there and run
-  another program, and from a folder such as `C:\R&D` it went on to run what the rest of the path
-  led to from the folder Loadline ran in. A `claude.cmd` that Windows finds and `cmd.exe` did not,
-  such as `claude.cmd.` with a dot after it, runs now too. (#136)
+  `claudePath` empty or an absolute path, `claude` did not run from such a folder, or `cmd.exe` ran
+  another program in its place. (#136)
 - On Windows, a `claude.cmd` with an `&`, a `^` or a `%` in its path is refused, since `cmd.exe`, or
   npm's `claude.cmd` itself, still misreads these. That includes setups that ran before: a `%`, or
   any of the three with `claudePath` set to `claude`. Set `claudePath` to claude's own `claude.exe`,
@@ -443,10 +442,10 @@ All notable changes to Loadline are recorded here. The format follows
 
 ### Security
 
-- On Windows, when `LOADLINE_HOME` ended in a blank, for instance, Loadline checked one folder and
-  put its files into another. When `--config-dir` ended in a blank and a separator, it checked one
-  folder and looked for `settings.json` in another. Now both are the folder without the blank. A
-  data directory in the other one stays there and is no longer used.
+- On Windows, when `LOADLINE_HOME` ended in a blank, Loadline checked one folder and put its files
+  into another. When `--config-dir` ended in a blank and a separator, it checked one folder and
+  looked for `settings.json` in another. Now both are the folder without the blank. A data directory
+  in the other one stays there and is no longer used.
 - On Windows, a data directory is refused when the name of a folder above it ends in a blank. The
   check of who else could move that folder aside looked at another folder instead.
 - Loadline is built with Go 1.27.5, which fixes two faults in Go's `net/http`, GO-2026-7051 and
@@ -464,6 +463,9 @@ All notable changes to Loadline are recorded here. The format follows
 - An ON CREDITS badge or alert that 0.1.1 raised for a call already under way at the limit can stay
   until that limit's window resets: the history from before the upgrade does not say when a call
   began. (#95)
+- To go back to 0.1.1, first take `purpose` and `projects` out of `config.json`, which 0.1.1 refuses
+  with them. It cannot read the history of 0.2.0 and runs without one. docs/how-it-works.md has the
+  steps.
 
 ## [0.1.1] - 2026-11-24
 
