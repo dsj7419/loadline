@@ -138,6 +138,20 @@ func TestConfirm_IsNeverAYesWhenItCannotAskOrRead(t *testing.T) {
 	}
 }
 
+func TestFailAndWarn_PrintNamesAsText(t *testing.T) {
+	err := fmt.Errorf("install: %w", errors.Join(errors.New("a\u202eb\nc is in use"), errGone))
+	const text = "install: ab c is in use\nthe terminal is gone\n"
+	var stderr bytes.Buffer
+	stdio := console.IO{Err: &stderr}
+
+	code := console.Fail(stdio, err)
+	console.Warn(stdio, err)
+
+	if want := "loadline: " + text + "loadline: warning: " + text; code != console.ExitFailure || stderr.String() != want {
+		t.Errorf("Fail = %d, and with Warn printed %+q; want %d and %+q", code, stderr.String(), console.ExitFailure, want)
+	}
+}
+
 // Output with a gap in it would read as if it were whole.
 func TestPrinter_StopsAtTheFirstError(t *testing.T) {
 	w := &failsAt{nth: 2}

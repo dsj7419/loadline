@@ -475,6 +475,54 @@ func TestInstall_WarnsAboutTheUsersOwnTelemetry(t *testing.T) {
 	}
 }
 
+func TestErrorsAndWarnings_PrintNamesWithoutInvisibleCharacters(t *testing.T) {
+	// folder returns a new one with a right-to-left override in its name, and
+	// how it is printed.
+	folder := func(t *testing.T) (path, printed string) {
+		t.Helper()
+		parent := t.TempDir()
+		path = filepath.Join(parent, "ho\u202eme")
+		if err := os.Mkdir(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path, filepath.Join(parent, "home")
+	}
+	t.Run("an error", func(t *testing.T) {
+		sandbox(t, "")
+		dir, printed := folder(t)
+
+		got := run(t, "install", "--config-dir", filepath.Join(dir, "typo"), "--yes")
+
+		if want := "loadline: config dir " + filepath.Join(printed, "typo") + " does not exist\n"; got.code != 1 || got.stderr != want {
+			t.Errorf("install = %d, stderr %+q; want 1 and %+q", got.code, got.stderr, want)
+		}
+	})
+	t.Run("a warning", func(t *testing.T) {
+		sandbox(t, "")
+		dir, printed := folder(t)
+		writeSettings(t, dir, `{"env": {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4318"}}`)
+
+		got := run(t, "install", "--config-dir", dir, "--dry-run")
+
+		if want := "loadline: warning: " + filepath.Join(printed, "settings.json") + ": "; got.code != 0 || !strings.HasPrefix(got.stderr, want) {
+			t.Errorf("install = %d, stderr %+q; want 0 and %+q first", got.code, got.stderr, want)
+		}
+	})
+	t.Run("a file that token rotate leaves as it was", func(t *testing.T) {
+		rotateHome(t)
+		noStarts(t)
+		cli.SetElevated(t, true)
+		dir, printed := folder(t)
+		writeSettings(t, dir, `{}`)
+
+		got := run(t, "token", "rotate", "--config-dir", dir)
+
+		if want := "loadline: " + filepath.Join(printed, "settings.json") + ": it holds no header"; got.code != 1 || !strings.HasPrefix(got.stderr, want) {
+			t.Errorf("token rotate = %d, stderr %+q; want 1 and %+q first", got.code, got.stderr, want)
+		}
+	})
+}
+
 func TestInstall_EditsEveryConfigDir(t *testing.T) {
 	_, first := sandbox(t, ownerSettings)
 	second := t.TempDir()

@@ -4,6 +4,7 @@
 package termtext
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"unicode"
@@ -52,4 +53,36 @@ func Cell(s string) string {
 			return ' '
 		}
 	}, s)
+}
+
+// Error returns the text of err as Cell does, but each of several joined errors
+// stays on a line of its own. A line break in a name is no such line: it
+// becomes a space.
+func Error(err error) string {
+	var shown strings.Builder
+	rest := err.Error()
+	for _, part := range wrapped(err) {
+		before, after, found := strings.Cut(rest, part.Error())
+		if !found {
+			continue
+		}
+		if before != "\n" {
+			before = Cell(before)
+		}
+		shown.WriteString(before)
+		shown.WriteString(Error(part))
+		rest = after
+	}
+	return shown.String() + Cell(rest)
+}
+
+// wrapped returns the errors that err wraps itself.
+func wrapped(err error) []error {
+	if several, ok := err.(interface{ Unwrap() []error }); ok {
+		return several.Unwrap()
+	}
+	if one := errors.Unwrap(err); one != nil {
+		return []error{one}
+	}
+	return nil
 }

@@ -225,7 +225,7 @@ func review(out *console.Printer, stdio console.IO, edits []settingsEdit, o revi
 	for _, e := range edits {
 		show(out, e)
 		for _, warning := range e.warnings {
-			_, _ = fmt.Fprintf(stdio.Err, "loadline: warning: %s: %s\n", e.path, warning)
+			console.Warn(stdio, fmt.Errorf("%s: %s", e.path, warning))
 		}
 	}
 

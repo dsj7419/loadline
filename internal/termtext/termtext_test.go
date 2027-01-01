@@ -1,6 +1,9 @@
 package termtext_test
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"strconv"
 	"strings"
 	"testing"
@@ -58,6 +61,40 @@ func TestCell(t *testing.T) {
 		})
 	}
 }
+
+func TestError(t *testing.T) {
+	open := func(name string) error { return &fs.PathError{Op: "open", Path: name, Err: fs.ErrPermission} }
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{name: "plain text", err: errors.New("no such account"), want: "no such account"},
+		{name: "a name in the text", err: errors.New("a\u202eb\nc is missing"), want: "ab c is missing"},
+		{name: "a name in an error it wraps", err: fmt.Errorf("read: %w; try again", open("a\u202eb\nc")), want: "read: open ab c: permission denied; try again"},
+		{name: "a name beside an error it wraps", err: fmt.Errorf("a\u2028b: %w: c\nd", open("e")), want: "a b: open e: permission denied: c d"},
+		{
+			name: "several errors",
+			err:  fmt.Errorf("install: %w; try again", errors.Join(open("a\nb"), errors.Join(open("c\u202ed"), errors.New("e\rf")), open("g"))),
+			want: "install: open a b: permission denied\nopen cd: permission denied\ne f\nopen g: permission denied; try again",
+		},
+		{name: "two errors in a sentence", err: fmt.Errorf("%w, and then %w", open("a\nb"), open("c\nd")), want: "open a b: permission denied, and then open c d: permission denied"},
+		{name: "an error it does not show", err: hiding{open("a\nb")}, want: "it failed for c d"},
+		{name: "a line break for a name", err: open("\n"), want: "open  : permission denied"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := termtext.Error(tc.err); got != tc.want {
+				t.Errorf("Error(%q) = %q, want %q", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+// hiding wraps an error and says something else.
+type hiding struct{ err error }
+
+func (hiding) Error() string   { return "it failed for c\nd" }
+func (h hiding) Unwrap() error { return h.err }
 
 // Every character of the four categories acts on the line. Escape shows each,
 // and Cell leaves none but the two joiners.

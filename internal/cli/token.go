@@ -288,15 +288,13 @@ func (r rotation) report(results []fileResult, left error) int {
 
 	code := console.ExitOK
 	for _, res := range stuck {
-		_, _ = fmt.Fprintf(r.stdio.Err, "loadline: %s: %s\n", res.file, res.reason)
+		console.Fail(r.stdio, fmt.Errorf("%s: %s", res.file, res.reason))
 	}
 	if len(stuck) > 0 {
-		_, _ = io.WriteString(r.stdio.Err, "loadline: run loadline install with the same --config-dir flags to finish\n")
-		code = console.ExitFailure
+		code = console.Fail(r.stdio, errors.New("run loadline install with the same --config-dir flags to finish"))
 	}
 	if left != nil {
-		_, _ = fmt.Fprintf(r.stdio.Err, "loadline: %v\n", left)
-		code = console.ExitFailure
+		code = console.Fail(r.stdio, left)
 	}
 	return r.out.Exit(r.stdio, code)
 }

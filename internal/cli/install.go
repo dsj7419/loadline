@@ -324,7 +324,7 @@ func noteAside(out *console.Printer, stdio console.IO, dataDir string) {
 
 func warnAside(stdio console.IO, err error) {
 	if err != nil {
-		_, _ = fmt.Fprintf(stdio.Err, "loadline: warning: %v\n", err)
+		console.Warn(stdio, err)
 	}
 }
 

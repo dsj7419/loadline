@@ -195,6 +195,9 @@ All notable changes to Loadline are recorded here. The format follows
 - The table of `loadline status` and the checks of `loadline doctor` show a space for a line
   separator, U+2028, or a paragraph separator, U+2029, in a name or a folder. They printed the
   character itself, at which some terminals break the line. (#149)
+- The errors and warnings of every command print a name as `loadline doctor` does: a control
+  character, such as a line break in a folder's name, becomes a space, and a hidden one, such as a
+  right-to-left override, is left out. They used to print both as they were. (#340)
 - When the server has to stop before all its history is written, its log says how many changes were
   lost. The number used to be too low, or missing, since it was read before all of them were counted.
   The log no longer says `history not all written at shutdown` after a slow shutdown that lost

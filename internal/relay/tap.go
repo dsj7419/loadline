@@ -24,6 +24,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/serverclient"
+	"github.com/dsj7419/loadline/internal/termtext"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -275,7 +276,7 @@ func runStatusLine(ctx context.Context, command string, stdin io.Reader, stdout,
 		return code
 	}
 	if stderr != nil {
-		_, _ = fmt.Fprintf(stderr, "loadline tap: run the status line: %v\n", err)
+		_, _ = fmt.Fprintf(stderr, "loadline tap: run the status line: %s\n", termtext.Error(err))
 	}
 	return console.ExitFailure
 }

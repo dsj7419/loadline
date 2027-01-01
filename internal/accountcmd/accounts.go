@@ -108,7 +108,7 @@ func (f changeFlags) parse(args []string, stdio console.IO) (name string, code i
 // misused says what is wrong with the arguments, and returns the exit code for
 // that.
 func (f changeFlags) misused(err error) int {
-	_, _ = fmt.Fprintf(f.Output(), "loadline %s: %v\n", f.Name(), err)
+	_, _ = fmt.Fprintf(f.Output(), "loadline %s: %s\n", f.Name(), termtext.Error(err))
 	f.Usage()
 	return console.ExitUsage
 }
