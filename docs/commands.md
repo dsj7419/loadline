@@ -134,8 +134,8 @@ loadline serve [--port N] [--no-open] [--demo]
 
 Runs the server in your terminal. You seldom need it, since Claude Code sessions start the server in
 the background. It ends with Ctrl+C, with `loadline stop`, or by itself `idleExitMinutes` after the
-last live session. If a server or a demo already has the port, it ends at once and says nothing; with
-`--demo` it says so, and the exit code is 1.
+last live session. If a server or a demo already has the port, it says so and ends at once. The exit
+code is 0, but with `--demo` it is 1.
 
 - `--demo` shows a made-up computer. It takes no events and never runs `claude`.
 - `--no-open` doesn't open the dashboard.
