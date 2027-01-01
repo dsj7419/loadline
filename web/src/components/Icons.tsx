@@ -1,4 +1,4 @@
-// Small icons drawn in the text colour around them. Each sits beside text
+// Small icons drawn in the text color around them. Each sits beside text
 // that says the same thing, so all of them are hidden from screen readers.
 
 /** A warning triangle. */

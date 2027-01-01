@@ -18,16 +18,16 @@ import (
 	"github.com/dsj7419/loadline/internal/porttest"
 )
 
-// defaultPort is the port the owner's own Loadline serves on, which no test
-// may ever reach.
+// defaultPort is the port that the user's own Loadline serves on unless its
+// config names another. No test may ever reach it.
 const defaultPort = 8289
 
-// sandbox is a tree that holds everything a real Loadline process run by
-// these tests reads or writes: its home folders, its data directory and
-// config, Claude Code's config dir, a stand-in claude and the binaries
-// under test. The owner's own setup must stay out of their reach, so each
-// child runs in the tree with an environment built from an allow-list, and
-// check fails a step that would let anything point outside the tree.
+// sandbox is a tree that holds everything a real Loadline process run by these
+// tests reads or writes: its home folders, its data directory and config,
+// Claude Code's config dir, a stand-in claude and the binaries under test. The
+// user's own setup must stay out of their reach, so each child runs in the tree
+// with an environment built from an allow-list, and check fails a step that
+// would let anything point outside the tree.
 type sandbox struct {
 	tree string
 	// configDir is Claude Code's config dir, which every install names.
@@ -283,15 +283,12 @@ func TestSandbox_RefusesEveryWayOutOfTheTree(t *testing.T) {
 		"a variable off the list":        {edit: func(s *sandbox) { s.env = append(s.env, "GOFLAGS=-v") }},
 		"the default port":               {edit: func(s *sandbox) { s.port = defaultPort }},
 		"a claude outside":               {edit: func(s *sandbox) { s.claude = filepath.Join(outside, "claude"+exeSuffix()) }},
-		// Without a config a Loadline command takes the defaults: the
-		// default port, and the claude on the machine's PATH.
 		"no config yet": {config: func(t *testing.T, s *sandbox) {
 			t.Helper()
 			if err := os.Remove(filepath.Join(s.loadlineHome, "config.json")); err != nil {
 				t.Fatal(err)
 			}
 		}},
-		// A server a hook or a status line starts would open the browser.
 		"a config that lets a server open the dashboard": {config: func(t *testing.T, s *sandbox) {
 			t.Helper()
 			config := fmt.Sprintf(`{"port":%d,"claudePath":%q,"idleExitMinutes":1}`, s.port, s.claude)
@@ -322,9 +319,6 @@ func TestSandbox_RefusesEveryWayOutOfTheTree(t *testing.T) {
 	}
 }
 
-// Before the config is written, a Loadline command would take the defaults:
-// the default port, and the claude on the machine's PATH. No step that runs
-// one is built then.
 func TestSandbox_BuildsNoCommandBeforeTheConfigExists(t *testing.T) {
 	s := newSandbox(t)
 	exe := filepath.Join(s.tree, "build", "loadline"+exeSuffix())

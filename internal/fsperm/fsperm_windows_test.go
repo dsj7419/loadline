@@ -127,10 +127,9 @@ func moveIn(t *testing.T, path string) {
 	}
 }
 
-// Applying a list to a folder makes Windows apply it to everything the
-// folder holds again, rewriting what each file inherited, files another
-// Loadline process is writing at that moment among them. A folder that has
-// the private list already is left as it is.
+// Applying a list to a folder makes Windows apply it to everything the folder
+// holds again, rewriting what each file inherited, files another Loadline
+// process is writing at that moment among them.
 func TestPrivate_ChangesNothingInAFolderThatIsPrivateAlready(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "loadline")
 	if err := fsperm.MkdirAll(root); err != nil {
@@ -149,9 +148,6 @@ func TestPrivate_ChangesNothingInAFolderThatIsPrivateAlready(t *testing.T) {
 	}
 }
 
-// A folder that keeps nothing of what its parent passes down has the
-// private list only when it has that list itself. Any other list of its
-// own is replaced with it.
 func TestPrivate_ReplacesAnyOtherListOfTheFoldersOwn(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	reference := filepath.Join(t.TempDir(), "reference")
@@ -268,9 +264,6 @@ func TestExposure_NoAccessListAdmitsEveryone(t *testing.T) {
 	}
 }
 
-// Windows keeps allow entries of several kinds, each laying its trustee out
-// in its own way, and lets the trustee of any of them in. Exposure names
-// the trustee of each.
 func TestExposure_NamesWhoEveryKindOfAllowEntryAdmits(t *testing.T) {
 	for name, entry := range map[string]fspermtest.Entry{
 		"plain":                              {},
@@ -326,8 +319,6 @@ func TestExposure_NamesCreatorGroupButNotCreatorOwner(t *testing.T) {
 	}
 }
 
-// An object entry that lets every signed-in user delete a folder above the
-// data directory lets them move it aside, as a plain one does.
 func TestMovableAncestor_CountsEveryKindOfAllowEntry(t *testing.T) {
 	for name, kind := range map[string]byte{"plain": 0, "object": fspermtest.Object, "compound": fspermtest.Compound} {
 		t.Run(name, func(t *testing.T) {
@@ -395,10 +386,6 @@ func withEntries(t *testing.T, path string, entries ...[]byte) string {
 	return path
 }
 
-// A file or folder in a private folder holds nothing of its own when all it
-// has is what that folder passes down, full control for the user, SYSTEM
-// and Administrators, or when it is a folder with the private list itself.
-// Anything else is its own.
 func TestEntryPrivate_TakesOnlyWhatAPrivateFolderGives(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	trusted := "(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
@@ -478,8 +465,6 @@ func TestEntryPrivate_TakesOnlyWhatAPrivateFolderGives(t *testing.T) {
 			t.Helper()
 			return storedAsIs(t, filepath.Join(root, "spool"), true, "D:AI(A;ID;FA;;;"+user+")(A;ID;FA;;;SY)(A;ID;FA;;;BA)")
 		}, false},
-		// Windows keeps two entries for one trustee when one has unused bytes
-		// after its SID: three entries, then, without one of the three.
 		"a file with SYSTEM's entry twice, once with room to spare": {func(t *testing.T, root string) string {
 			t.Helper()
 			return withEntries(t, filepath.Join(root, "token"),
@@ -696,12 +681,9 @@ func TestMovableAncestor_TheDefaultDataDirectoryPasses(t *testing.T) {
 	}
 }
 
-// A folder above the data directory that this account may pass through but
-// not look at, with no right to read its attributes and inside a folder it
-// may not list, as a folder someone else shared can be, is refused: Loadline
-// cannot tell whether another user could move the data directory aside
-// through it. "shared" here lets every signed-in user delete or rename what
-// it holds, so an unseen one would go unjudged.
+// A folder above the data directory that this account may pass through but not
+// look at, as one that someone else shared can be. "shared" here lets every
+// signed-in user delete or rename what it holds, which would go unjudged.
 func TestMovableAncestor_RefusesAFolderTheUserCannotLookAt(t *testing.T) {
 	top := pathtest.PrivateTop(t)
 	open := filepath.Join(top, "dropbox", "shared")
@@ -951,7 +933,6 @@ func TestClearExplicit_LeavesOnlyWhatThePrivateFolderPassesDown(t *testing.T) {
 	}
 }
 
-// PrivateHere makes the folder private and changes nothing it holds.
 func TestPrivateHere_PassesNothingDownToWhatTheFolderHolds(t *testing.T) {
 	root := sharedRoot(t)
 	file := filepath.Join(root, "token")
@@ -970,9 +951,8 @@ func TestPrivateHere_PassesNothingDownToWhatTheFolderHolds(t *testing.T) {
 	}
 }
 
-// Only the list Private gives counts: protected, with the three entries and
-// nothing else. The same entries passed down from a private folder above do
-// not, since that folder may change them.
+// The same entries passed down from a private folder above do not count, since
+// that folder may change them.
 func TestDirPrivate_TellsTheListPrivateGives(t *testing.T) {
 	root := sharedRoot(t)
 	if private, err := fsperm.DirPrivate(root); err != nil || private {
@@ -1000,8 +980,6 @@ func TestDirPrivate_TellsTheListPrivateGives(t *testing.T) {
 	}
 }
 
-// PassDown passes the private list down whatever the folder has: a file it
-// holds takes the list then, even when the folder had it already.
 func TestPassDown_PassesTheListDownEvenWhenTheFolderHasItAlready(t *testing.T) {
 	root := sharedRoot(t)
 	file := filepath.Join(root, "token")
@@ -1044,9 +1022,7 @@ func lockedFolder(t *testing.T, sddl string) string {
 // access list, but not list what it holds.
 const openOnly = "0x120080"
 
-// listEntry is the entry RegainList adds: one for the user alone, on the
-// folder itself and passed on to nothing, that lets them open the folder as
-// a listing does, list what it holds and pass through it.
+// listEntry is the entry RegainList adds, for the user alone.
 func listEntry(t *testing.T) fspermtest.ACE {
 	t.Helper()
 	user, err := windows.StringToSid(fspermtest.UserSID(t))
@@ -1086,9 +1062,6 @@ func TestListable_TellsWhetherTheUserMayListAFolder(t *testing.T) {
 	}
 }
 
-// Its owner may always read and change a folder's list, whatever the list
-// says, unless an OWNER RIGHTS entry says what the owner may do instead. An
-// elevated process may as Administrators, which own what it creates.
 func TestCanChangeList_TellsWhetherTheUserMayChangeAFoldersList(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	for name, tt := range map[string]struct {
@@ -1113,8 +1086,6 @@ func TestCanChangeList_TellsWhetherTheUserMayChangeAFoldersList(t *testing.T) {
 	}
 }
 
-// A folder whose list keeps its owner from listing it gets one entry more,
-// for the user alone, and they may list it then. Nobody else gains anything.
 func TestRegainList_LetsTheUserListAFolderThatKeepsThemOut(t *testing.T) {
 	for name, list := range map[string]string{
 		"a list that gives nothing": "D:P",
@@ -1144,10 +1115,6 @@ func TestRegainList_LetsTheUserListAFolderThatKeepsThemOut(t *testing.T) {
 	}
 }
 
-// The entry goes after every entry given to the folder explicitly, and so
-// after each denial among them, which it cannot override then, and before
-// what the folder inherits. Whether the list is protected, and whether
-// Windows worked out what it inherits, stays as it was.
 func TestRegainList_KeepsEntryOrderAndControlBits(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	mine := "(A;;" + openOnly + ";;;" + user + ")"
@@ -1186,11 +1153,6 @@ func TestRegainList_KeepsEntryOrderAndControlBits(t *testing.T) {
 	}
 }
 
-// Windows does not always report a list as the folder has it. One that it has
-// not worked out inheritance for it reports as protected, or with the entries
-// that match what the folder above passes down as inherited. RegainList
-// stores the list the folder has, with the entry added, and not the list
-// Windows reports.
 func TestRegainList_KeepsAListThatWindowsReportsAsAnother(t *testing.T) {
 	const same = "D:(A;OICI;FA;;;SY)"
 	dir := lockedFolder(t, same)
@@ -1213,10 +1175,6 @@ func TestRegainList_KeepsAListThatWindowsReportsAsAnother(t *testing.T) {
 	}
 }
 
-// An allow entry cannot override a denial before it, so the entry does not
-// let the user list a folder whose list denies them that. The list is put
-// back exactly as it was, byte for byte: removing the denial would let in
-// everyone else it keeps out.
 func TestRegainList_PutsBackTheListWhenADenialKeepsTheUserOut(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	for name, store := range map[string]func(t *testing.T, dir string){
@@ -1265,8 +1223,6 @@ func TestRegainList_PutsBackTheListWhenADenialKeepsTheUserOut(t *testing.T) {
 	}
 }
 
-// A folder whose list the user may not change cannot be taken back, and is
-// left as it is.
 func TestRegainList_LeavesAFolderTheUserMayNotChange(t *testing.T) {
 	dir := lockedFolder(t, "D:P(A;;"+openOnly+";;;OW)")
 	before := fspermtest.Descriptor(t, dir)
@@ -1296,11 +1252,8 @@ func TestRegainList_ChangesNothingInAFolderTheUserMayList(t *testing.T) {
 	}
 }
 
-// Doctor tells beforehand, changing nothing, whether the entry RegainList
-// adds would let the user list the folder: a denial before it keeps it from
-// that when it applies to the user, and only then. A denial of reading the
-// folder's attributes, and nothing else, does not where the user may list the
-// folder above, which gives them the attributes of all it holds.
+// A denial of reading the folder's attributes, and nothing else, does not keep
+// the user out where they may list the folder above (attributesReadable).
 func TestListableOnceRegained_TellsWhetherTheEntryWouldLetTheUserIn(t *testing.T) {
 	const denyReadAttributes = "D:P(D;;LO;;;WD)"
 	for name, tt := range map[string]struct {
@@ -1327,9 +1280,7 @@ func TestListableOnceRegained_TellsWhetherTheEntryWouldLetTheUserIn(t *testing.T
 		// The folder above gives nothing else a listing asks for.
 		"deny reading extended attributes to everyone, nothing else": {list: "D:P(D;;SW;;;WD)"},
 		"deny synchronizing to everyone, nothing else":               {list: "D:P(D;;0x100000;;;WD)"},
-		// A folder without an access list admits everyone already, and
-		// RegainList has no entry to add to it.
-		"no access list at all": {list: "D:NO_ACCESS_CONTROL"},
+		"no access list at all":                                      {list: "D:NO_ACCESS_CONTROL"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := lockedFolder(t, tt.list)
@@ -1356,11 +1307,10 @@ func TestListableOnceRegained_TellsWhetherTheEntryWouldLetTheUserIn(t *testing.T
 	}
 }
 
-// The entry goes after the denials a folder was given explicitly, and before
-// those it inherited. Where Windows has not worked out what a folder
-// inherits, it reports entries as inherited that the folder was given
-// explicitly, when the folder above passes the same down. The answer must be
-// the one RegainList comes to, which goes by the list the folder has.
+// Where Windows has not worked out what a folder inherits, it reports as
+// inherited a denial that the folder was given explicitly, when the folder
+// above passes the same down. By that report the entry RegainList adds would go
+// before the denial, and let the user in.
 func TestListableOnceRegained_AgreesWithRegainListWhereWindowsReportsAnotherList(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	trio := "(A;OICI;FA;;;" + user + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
@@ -1411,14 +1361,6 @@ func TestOwnerName_NamesTheOwnerOfAFolder(t *testing.T) {
 	}
 }
 
-// The advice gives a command to paste only for a path no shell an
-// administrator may paste it into reads as another: cmd expands %VAR% and,
-// with delayed expansion, !VAR!, PowerShell expands $name and `-escapes
-// inside double quotes and takes typographic double quotes for quotes, and a
-// control character ends or changes the line. A format character, such as a
-// bidirectional override or a zero-width space, shows the path otherwise
-// than the command acts on it. A path holding any of those gets the tool's
-// name and what to reset instead.
 func TestResetAdvice_QuotesThePathOrNamesTheTool(t *testing.T) {
 	for _, dir := range []string{
 		`D:\tools\loadline`, `D:\shared tools\loadline`, `D:\R&D\loadline`, `D:\it's\loadline`, `D:\Zoë Ōta 山田\loadline`,

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
@@ -164,8 +165,6 @@ func TestMovableAncestor_JudgesAFolderByItsModeWhateverItsNameEndsIn(t *testing.
 	}
 }
 
-// A symbolic link on the way puts the data directory in the folders that
-// hold the link's target, which are judged too.
 func TestMovableAncestor_JudgesTheFoldersThatReallyHoldTheDirectory(t *testing.T) {
 	top := t.TempDir()
 	shared := filepath.Join(top, "shared")
@@ -202,14 +201,7 @@ func TestMovableAncestor_JudgesTheFoldersThatReallyHoldTheDirectory(t *testing.T
 	})
 }
 
-// A folder above the data directory that the user cannot reach, because a
-// folder higher up denies everyone the right to enter it, is refused:
-// Loadline cannot tell whether another user could move the data directory
-// aside through it. Root may enter any folder, so the test proves nothing then.
 func TestMovableAncestor_RefusesAFolderTheUserCannotReach(t *testing.T) {
-	if os.Geteuid() == 0 {
-		skiptest.OutsideCI(t, "root can reach every folder, so the test proves nothing")
-	}
 	top := t.TempDir()
 	locked := filepath.Join(top, "locked")
 	inner := filepath.Join(locked, "inner")
@@ -217,10 +209,7 @@ func TestMovableAncestor_RefusesAFolderTheUserCannotReach(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(locked, 0o000); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	fspermtest.LockOut(t, locked)
 	_, reachErr := os.Stat(inner)
 	if reachErr == nil {
 		skiptest.OutsideCI(t, "this account can reach the folder all the same, so the test proves nothing")
@@ -236,9 +225,8 @@ func TestMovableAncestor_RefusesAFolderTheUserCannotReach(t *testing.T) {
 	}
 }
 
-// A data directory reached through a symbolic link that leads to itself is
-// refused, not passed over: Loadline cannot follow the name to see what holds
-// it. The cause is named and no permission advice is given.
+// Loadline cannot follow such a name to see what holds the directory. Nothing
+// about permissions would help.
 func TestMovableAncestor_RefusesAFolderReachedThroughASelfLink(t *testing.T) {
 	top := t.TempDir()
 	loop := filepath.Join(top, "loop")
@@ -261,11 +249,10 @@ func TestMovableAncestor_RefusesAFolderReachedThroughASelfLink(t *testing.T) {
 	}
 }
 
-// A file where a folder belongs leaves os.Stat failing with ENOTDIR, which is
-// not fs.ErrNotExist. The check reads such a path as one not made yet:
-// Loadline would create the folder private, and the file is no ancestor it
-// must judge. The file sits two levels up, so the check meets ENOTDIR on an
-// ancestor it would otherwise refuse, not on the data directory.
+// Below a file os.Stat fails with ENOTDIR, which is not fs.ErrNotExist. Nothing
+// is there that someone could move aside, and nothing can be made there. The
+// file sits two levels up, so that the check meets ENOTDIR above the data
+// directory too.
 func TestMovableAncestor_PassesOverAFileWhereAFolderBelongs(t *testing.T) {
 	top := t.TempDir()
 	file := filepath.Join(top, "file")
@@ -321,9 +308,8 @@ func folderOfMode(t *testing.T, mode fs.FileMode) string {
 	return dir
 }
 
-// Listing a folder takes reading it, and looking at what it holds, as the
-// walk does at each entry, takes searching it: a folder its owner may read but
-// not search keeps them out as much as one they may not read.
+// Listing a folder takes reading it, and looking at what it holds takes
+// searching it.
 func TestListable_TakesReadingAndSearching(t *testing.T) {
 	if os.Geteuid() == 0 {
 		skiptest.OutsideCI(t, "root may list any folder, whatever its mode")
@@ -340,9 +326,6 @@ func TestListable_TakesReadingAndSearching(t *testing.T) {
 	}
 }
 
-// A folder whose mode keeps its owner from listing it gets every right for
-// its owner back, and keeps what it gives others: nobody else gains
-// anything. One its owner may list already is left as it is.
 func TestRegainList_GivesTheOwnerBackAFolderOfTheirs(t *testing.T) {
 	if os.Geteuid() == 0 {
 		skiptest.OutsideCI(t, "root may list any folder, whatever its mode")
@@ -378,9 +361,6 @@ func TestRegainList_GivesTheOwnerBackAFolderOfTheirs(t *testing.T) {
 	}
 }
 
-// Giving the owner every right lets them list a folder unless they have every
-// right already: then something besides the mode keeps them out, such as an
-// access control list that macOS keeps beside it, and RegainList cannot.
 func TestListableOnceRegained_TellsWhetherTheModeIsWhatKeepsTheOwnerOut(t *testing.T) {
 	if os.Geteuid() == 0 {
 		skiptest.OutsideCI(t, "root may list any folder, whatever its mode")
@@ -394,16 +374,6 @@ func TestListableOnceRegained_TellsWhetherTheModeIsWhatKeepsTheOwnerOut(t *testi
 	}
 }
 
-// The advice gives a command to paste only for a path the shell reads as
-// itself inside single quotes, each single quote in it closing them, escaped
-// with a backslash, and opening them again. A path that holds what a shell,
-// or a shell of another system an administrator may paste it into, would
-// expand or end a line at gets the tool's name and what to change instead,
-// as does one that holds a backslash, which fish reads as an escape even
-// inside single quotes, or a format character, such as a bidirectional
-// override or a zero-width space, which shows the path otherwise than the
-// command acts on it. Either way the owner of the folder alone changes:
-// Loadline judges the owner of each of its files once it may list them.
 func TestResetAdvice_QuotesThePathOrNamesTheTool(t *testing.T) {
 	for dir, quoted := range map[string]string{
 		"/srv/loadline":              "'/srv/loadline'",

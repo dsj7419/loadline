@@ -144,22 +144,20 @@ type Options struct {
 	beforeHistoryClose func()
 }
 
-// ErrAlreadyServing says that another Loadline server, or a demo, already has
-// the port, so this one left it alone. It is no failure: binding the port is
-// what keeps to one server per machine. Serve returns it for a caller that says
-// so to whoever typed the command, as serve does.
+// ErrAlreadyServing says that another Loadline server, or a demo, already has the
+// port, so this one left it alone. It is no failure: binding the port is what keeps
+// to one server per machine.
 var ErrAlreadyServing = errors.New("another Loadline server already serves the port")
 
-// Serve runs the server until ctx ends, it is asked to stop or no session
-// has been live for the configured idle time, then shuts it down gracefully.
-// It returns why the server could not start, or why it could no longer serve,
-// and ErrAlreadyServing when another loadline already serves the port: binding
-// the port is what keeps to one server per machine. A server that has stopped
-// answering may still be writing the history, so once it has the port, a server
-// waits for that one to close it, up to serverlock.ReleaseWithin, before it
-// opens the history itself. It makes the data directory private to the user
-// each time it starts. It logs what it returns as well, as far as it can, and
-// whatever else the server has to say goes to its log alone.
+// Serve runs the server until ctx ends, it is asked to stop or no session has
+// been live for the configured idle time, then shuts it down gracefully. It
+// returns why the server could not start, or could no longer serve, and
+// ErrAlreadyServing when another loadline already serves the port. A server that
+// has stopped answering may still be writing the history, so once it has the port,
+// a server waits for that one to close it, up to serverlock.ReleaseWithin, before
+// it opens the history itself. It makes the data directory private to the user
+// each time it starts. What it returns it logs as well, as far as it can, but for
+// ErrAlreadyServing.
 func Serve(ctx context.Context, o Options) error {
 	failToStart := func(err error) error {
 		logStartFailure(o.Paths.DataDir, o.Platform.TrustFrom, err)
@@ -220,7 +218,7 @@ func Serve(ctx context.Context, o Options) error {
 			_ = listener.Close()
 			return nil
 		case errors.Is(err, serverlock.ErrUnsupported):
-			// Servers ran there before they took the lock.
+			// No reason not to serve: the warning below says what can go wrong.
 			lockless = err
 		case err != nil:
 			_ = listener.Close()
@@ -263,8 +261,6 @@ func Serve(ctx context.Context, o Options) error {
 			"cannot name it, and install cannot find it on another port", "err", unrecorded)
 	}
 	if !o.Demo {
-		// A demo serves a made-up machine and leaves the real one's files
-		// alone.
 		removeAsideAndLog(log, o)
 	}
 	s := newInstance(ctx, o, cfg, projects, port, tok, log)
@@ -291,12 +287,11 @@ func lockHistory(ctx context.Context, o Options, port int) (*serverlock.Lock, er
 	return lock, err
 }
 
-// historyHeldError says which server holds the history's lock at lockPath,
-// as it recorded itself, and what ends it, for a server that was to serve
-// port. One that serves another port, as after the port changed in the
-// config, holds it for as long as a session keeps it busy. One recorded on
-// port no longer answers there, since this server has the port: it is
-// stopping.
+// historyHeldError says which server holds the history's lock at lockPath, as
+// it recorded itself, and what ends it, for a server that was to serve port.
+// One on another port, as after the port changed in the config, holds it for as
+// long as a session keeps it busy. One recorded on port no longer answers
+// there, since this server has the port: it is stopping.
 func historyHeldError(lockPath string, port int) error {
 	holder, known := serverlock.ReadHolder(lockPath)
 	switch {
@@ -331,16 +326,16 @@ func removeAsideAndLog(log *slog.Logger, o Options) {
 	}
 }
 
-// secureServedDataDir prepares the data directory as datadir.Secure does.
-// A demo holds no real data, takes no events, installs no binary, and no
-// hook runs anything from its data directory, so for a demo the check that
-// nobody else can move the directory aside only reports, as relaxed, what it
-// would refuse, for the log: the directory is still made private, with
-// nothing in it but Loadline's own files and no link among them.
+// secureServedDataDir prepares the data directory as datadir.Secure does. A
+// demo holds no real data, takes no events, installs no binary, and no hook
+// runs anything from its data directory. So for a demo the check that nobody
+// else can move the directory aside only reports, as relaxed, what it would
+// refuse: the directory is still made private, with nothing in it but
+// Loadline's own files and no link among them.
 //
 // It logs the events that were dropped itself, since the server may yet fail or
-// give way to another one. The log of a directory that it secured is safe to write,
-// even where what is left of a moved spool has usersAlone say no.
+// give way to another one. The log of a directory that it secured is safe to
+// write, even where what is left of a moved spool has usersAlone say no.
 func secureServedDataDir(o Options) (relaxed, err error) {
 	dir, trustFrom := o.Paths.DataDir, o.Platform.TrustFrom
 	if !o.Demo {
@@ -363,28 +358,23 @@ func secureServedDataDir(o Options) (relaxed, err error) {
 	return datadir.Verify(dir, trustFrom), nil
 }
 
-// listenRefusal says what came of a listen that failed: a refusal, in the words
-// that a command gives, or nothing about a port that a loadline already serves,
-// which is no failure: two sessions that start together each start a server, and
-// the one that loses the race leaves quietly. So does one that finds a server
-// that holds the port and the history's lock, but answers nothing, as it starts,
-// stops or is too busy to. And so does one that takes its port from the
-// config, and finds nothing answering there, while the server from before that
-// port changed holds the history: the port may be another such spare's, which
-// answers nothing while it waits for the history, and none starts until install
-// has moved that server. Another program that says nothing looks the same, and
-// goes unnamed until then. One that answers is no spare, and is named. One
-// given its port, with serve --port, says that another program has it. A
-// demo is not one of them, and says why it cannot start. ErrAlreadyServing says
-// that it is: a server or a demo has the port, and no other program's, so a
-// caller with someone to tell can say so. A spare whose server from before a
-// port change holds the history elsewhere is no served port: what has the port
-// is a spare, or another program that says nothing.
+// listenRefusal explains a listen that failed. For a port that a loadline already
+// serves it returns ErrAlreadyServing, which is no failure: two sessions that start
+// together each start a server, and the one that loses the race leaves. So does one
+// that finds a server that holds the port and the history's lock, but answers
+// nothing, as it starts, stops or is too busy to.
+//
+// It returns nil to one that takes its port from the config, and finds nothing
+// answering there, while the server from before that port changed holds the
+// history: the port may be another such spare's, which answers nothing while it
+// waits for the history, and none starts until install has moved that server.
+// Another program that says nothing looks the same, and goes unnamed until
+// then. One given its port, with serve --port, says that another program has
+// it, and a demo why it cannot start.
 //
 // What holds the port is given serverclient.PatientTimeout to answer: a
-// development server may take that long over its first page. A Loadline
-// server that runs answers at once, so this holds up no server that finds one
-// there.
+// development server may take that long over its first page. A Loadline server
+// that runs answers at once.
 func listenRefusal(ctx context.Context, port int, o Options, err error) error {
 	client := serverclient.Client{BaseURL: wire.BaseURL(port), HealthTimeout: cmp.Or(o.HealthTimeout, serverclient.PatientTimeout)}
 	// answered tells of client's health check below.
@@ -423,8 +413,9 @@ type instance struct {
 	srv     *server.Server
 	spool   spool.Queue
 	// configured holds the config dirs of the accounts the config names.
-	// configured, dropped, poller and prober are nil in demo mode.
+	// configured, keys, dropped, poller and prober are nil in demo mode.
 	configured []domain.ConfigDir
+	keys       *accountKeys
 	dropped    *droppedDirs
 	poller     *poll.Poller
 	prober     *accounts.Prober
@@ -466,7 +457,6 @@ func newInstance(ctx context.Context, o Options, cfg config.Config, projects *pr
 	}
 	deps := server.Deps{
 		Token: token, Port: port, Static: web.FS(), Version: o.Version, Clock: clock, Log: log, Demo: o.Demo,
-		// A request repeated while the server stops changes nothing.
 		Stop: sync.OnceFunc(func() { close(s.stopAsked) }),
 	}
 	if o.Demo {
@@ -484,7 +474,8 @@ func newInstance(ctx context.Context, o Options, cfg config.Config, projects *pr
 	defaultDir := config.ResolveConfigDir("", o.Home)
 	dirs, configs := accountConfigs(cfg.Accounts, o.Home)
 	s.configured = dirs
-	startDirs := slices.Concat(dirs, []domain.ConfigDir{defaultDir})
+	s.keys = newAccountKeys(dirs, config.AccountFolder, after)
+	startDirs := slices.Concat(dirs, []domain.ConfigDir{s.keys.of(defaultDir)})
 	trackerCfg.Accounts, trackerCfg.Projects = configs, projects
 	if len(cfg.Projects) > 0 {
 		// Otherwise no folder belongs to an account, whatever its path, and
@@ -528,7 +519,7 @@ func newInstance(ctx context.Context, o Options, cfg config.Config, projects *pr
 		s.prober.Observe(dir)
 	}
 
-	deps.State, deps.Kick, deps.OnDir = s.tracker, s.poller.Kick, s.noteDir
+	deps.State, deps.Kick, deps.OnDir, deps.AccountKey = s.tracker, s.poller.Kick, s.noteDir, s.keys.of
 	deps.HoldIngest = true
 	s.srv = server.New(deps)
 	s.poller.OnPoll = s.srv.NotePoll
@@ -572,8 +563,8 @@ func seedDemo(t *tracker.Tracker, now time.Time) {
 	}
 }
 
-// noteDir notes the config dir an event named: a dropped one is polled again,
-// and a new one is probed.
+// noteDir notes a config dir that an event named, or that another path leads to:
+// a dropped one is polled again, and a new one is probed.
 func (s *instance) noteDir(dir domain.ConfigDir) {
 	s.dropped.named(dir)
 	s.prober.Observe(dir)
@@ -600,6 +591,15 @@ func (s *instance) listSessions(client claudecli.Client) func(context.Context, d
 				return nil, nil
 			}
 			return nil, err
+		}
+		if key := s.keys.of(dir); key != dir {
+			// While the folder didn't answer, events and the history can have put
+			// sessions under dir. Such an event can still be under way, so dir
+			// keeps its turn. The key's poll finds out which sessions are left.
+			s.tracker.MoveSessions(dir, key)
+			s.noteDir(key)
+			s.prober.Forget(dir)
+			return nil, fmt.Errorf("%s is the account %s", dir, key)
 		}
 		polls, err := client.Agents(ctx, dir, at)
 		if err != nil && ctx.Err() == nil {
@@ -640,12 +640,11 @@ func (s *instance) run(ctx context.Context, listener net.Listener) error {
 	httpServer.RegisterOnShutdown(endRequests)
 	served := make(chan error, 1)
 	go func() { served <- httpServer.Serve(listener) }()
-	// Restart recovery begins with what the history kept. It waits until
-	// the server is serving, so that a loadline that lost the race for the
-	// port finds this one healthy, and ingest waits for it: an event applied
-	// first would replace the session it restores. The hooks spool what is
-	// refused meanwhile, for the drain below.
-	s.history = s.history.restore(ctx, s.tracker)
+	// The history is restored once the server serves, so that a loadline that
+	// lost the race for the port finds this one healthy. Ingest waits for it:
+	// an event applied first would replace the session it restores. The hooks
+	// spool what is refused meanwhile, for the drain below.
+	s.history = s.history.restore(ctx, s.tracker, s.keys.of)
 	// A server stopped by now takes nothing in. Its restore may have been cut
 	// short, which leaves it without a history to keep an event in. The hooks
 	// spool what it refuses, for the next server.
@@ -666,9 +665,9 @@ func (s *instance) run(ctx context.Context, listener net.Listener) error {
 	var background workers
 	idle := make(chan struct{})
 	if !s.opts.Demo {
-		// Restart recovery: what the hooks spooled while no server ran goes
-		// in before the first poll, which would otherwise find those
-		// sessions missing, and which confirms what it applied.
+		// What the hooks spooled while no server ran goes in before the first
+		// poll, which would otherwise find those sessions missing, and which
+		// confirms what it applied.
 		s.drain(work)
 		background.start("listing the sessions", func() { s.poller.Run(work) })
 		background.start("looking up the accounts", func() { s.prober.Run(work) })

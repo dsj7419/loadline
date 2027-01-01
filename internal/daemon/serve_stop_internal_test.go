@@ -111,12 +111,10 @@ func (h watchedHistory) Close() error {
 	return h.historyDB.Close()
 }
 
-// A server that stops waits for its workers, though for no longer than their
-// limit, and only then writes the rest of its history. A poll that hangs costs
-// the history nothing, and the log does not say it does. One that comes back
-// after the stop with no session in it does not end those the history has at
-// work. A server whose context ends before its workers start has none to wait
-// for.
+// A poll that hangs costs the history nothing, and the log does not say it
+// does. One that comes back after the stop with no session in it does not end
+// those the history has at work. A server whose context ends before its workers
+// start has none to wait for.
 func TestInstance_WaitsForItsWorkersUpToTheirLimit(t *testing.T) {
 	const stopping, stopped = "level=INFO msg=\"loadline stopping\" reason=\"stop requested\"\n", "level=INFO msg=\"loadline stopped\"\n"
 	for name, tt := range map[string]struct {
@@ -264,9 +262,7 @@ func (c *hungClock) now() time.Time {
 	return restartT0.Add(time.Since(c.began))
 }
 
-// A worker left behind can wake up once the history and the log are closed,
-// when they may be another server's. It changes neither, and opens no
-// dashboard, which would find no server.
+// A dashboard that a worker opens late would find no server.
 func TestInstance_NamesEveryWorkerItLeavesBehindAndNoneDoesHarmLater(t *testing.T) {
 	r := newRestoreRun(t)
 	logPath := filepath.Join(r.paths.DataDir, logName)

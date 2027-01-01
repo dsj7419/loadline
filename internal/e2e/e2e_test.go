@@ -1,6 +1,7 @@
-// Package e2e_test runs the whole server in-process, fed the way Claude Code
-// feeds it: hooks, status lines and OpenTelemetry posted to its routes, and
-// `claude agents` and `claude auth status` answered by a stand-in claude.
+// Package e2e_test runs the whole server, in-process or as the program a user
+// installs, fed the way Claude Code feeds it: hooks, status lines and
+// OpenTelemetry, with `claude agents` and `claude auth status` answered by a
+// stand-in claude.
 package e2e_test
 
 import (
@@ -23,6 +24,7 @@ import (
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -70,12 +72,6 @@ const (
 
 // fixtureCallAt is when the fixture's model call was made.
 var fixtureCallAt = time.Unix(0, 1795299794980000000)
-
-// hangBound is how long any wait in these tests lasts before the run is
-// taken to have hung. It decides nothing: each wait ends as soon as what it
-// waits for holds, and a loaded machine with the race detector on can take
-// seconds to start the server, open the history and restore it.
-const hangBound = 30 * time.Second
 
 // newMachine returns a machine whose clock starts a minute after the fixture's
 // model call.
@@ -150,7 +146,7 @@ func TestE2E_HookStatusOTLPAndPollProduceView(t *testing.T) {
 	// answer may be applied after the feeds below, and then changes nothing:
 	// s1 is too new for an absence to end it.
 	m.Start(onWallClock)
-	daemontest.WaitFor(t, "the first poll", func() bool {
+	waittest.For(t, "the first poll", func() bool {
 		return slices.Contains(m.Claude.Calls(), daemontest.Call{Dir: dirA, Command: daemontest.AgentsCommand})
 	})
 
@@ -177,7 +173,7 @@ func TestE2E_HookStatusOTLPAndPollProduceView(t *testing.T) {
 	}()
 	m.Send(wire.StatusPath, m.Envelope(protocol.KindStatus, dirB, fedAt,
 		`{"session_id":"`+string(s2)+`","model":{"id":"claude-sonnet-5-5","display_name":"Sonnet 5.5"}}`))
-	daemontest.WaitFor(t, "s2's status line", func() bool {
+	waittest.For(t, "s2's status line", func() bool {
 		snapshot := m.Snapshot()
 		lastSeen = watched(snapshot, dirA)
 		s, ok := daemontest.SessionByID(snapshot, s2)
@@ -195,7 +191,7 @@ func TestE2E_HookStatusOTLPAndPollProduceView(t *testing.T) {
 	// who account A is on its own schedule, with the model call's email
 	// standing in until then, so one snapshot must show all three.
 	var v tracker.View
-	daemontest.WaitFor(t, "s1 to need the user, s2 to work and account A's probed email", func() bool {
+	waittest.For(t, "s1 to need the user, s2 to work and account A's probed email", func() bool {
 		v = m.Snapshot()
 		lastSeen = watched(v, dirA)
 		first, firstOK := daemontest.SessionByID(v, s1)

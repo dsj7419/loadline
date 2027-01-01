@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"reflect"
 	"testing"
@@ -12,7 +11,6 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/dsj7419/loadline/internal/exetest"
-	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/server"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -70,11 +68,9 @@ func TestServer_AnswersAsTheServerItStandsInFor(t *testing.T) {
 // realServer has the server's own handler answer, and returns its port.
 func realServer(t *testing.T, token []byte, demo bool) int {
 	t.Helper()
-	s := httptest.NewUnstartedServer(nil)
-	port := hermetictest.PortOf(t, s.Listener.Addr())
+	s, port := servertest.Unstarted(t)
 	s.Config.Handler = server.New(server.Deps{Token: token, Port: port, Version: version, Demo: demo, Stop: func() {}}).Handler()
 	s.Start()
-	t.Cleanup(s.Close)
 	return port
 }
 

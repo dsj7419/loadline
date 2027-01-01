@@ -84,8 +84,6 @@ func TestLoad_Projects(t *testing.T) {
 	})
 }
 
-// A path that can match no folder is refused: its project would open in the
-// wrong account, and nothing would say so.
 func TestLoad_ProjectsRefused(t *testing.T) {
 	type row struct {
 		name, path, account string
@@ -229,8 +227,7 @@ func TestLoad_AdviceOnAPathIsTaken(t *testing.T) {
 	}
 }
 
-// A letter that is not saved as UTF-8 reads as U+FFFD. The path would match no
-// folder of its real name, and nothing would say so.
+// A letter that is not saved as UTF-8 reads as U+FFFD.
 func TestLoad_ProjectPathNotSavedAsUTF8(t *testing.T) {
 	for name, folder := range map[string]string{
 		"Windows-1252": "B\xfcro",
@@ -384,8 +381,7 @@ func TestConfig_NameMain(t *testing.T) {
 	}
 }
 
-// Two labels that differ only in a zero-width joiner look alike, so neither
-// is chosen over the other. The error shows a label as it is.
+// The error shows a label as it is.
 func TestAccountByLabel_PassesOverJoiners(t *testing.T) {
 	cfg := config.Defaults()
 	cfg.Accounts = []config.AccountSetting{
@@ -622,8 +618,6 @@ func TestLoadAccountMap_UnreadableFileIsAnError(t *testing.T) {
 	}
 }
 
-// Load and LoadAccountMap name the key of a value they cannot take, and say
-// what it has to be in the words of JSON.
 func TestLoad_NamesTheKeyOfAValueOfTheWrongType(t *testing.T) {
 	const account = `"accounts":[{"configDir":"~/.claude","label":"Main"},`
 	for _, tt := range []struct{ contents, want string }{
@@ -671,9 +665,6 @@ func TestLoad_NamesTheKeyOfAValueOfTheWrongType(t *testing.T) {
 	}
 }
 
-// Of a list that is there twice, the last one counts, and nothing of the first
-// is left in it: not a value its entry leaves out, nor an entry it does not
-// have.
 func TestLoad_TheLastOfTwoListsReplacesTheFirst(t *testing.T) {
 	accounts := []string{
 		`[{"configDir":"~/.claude","label":"Main","purpose":"Clients","plan":"Ultra","dailyBudgetUSD":5,"credits":[{"usd":5,"addedAt":"2026-11-21T12:00:00Z"}]},` +

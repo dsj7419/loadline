@@ -60,8 +60,7 @@ var hookFields = []string{
 const permissionFilePath = "/work/harbor-api/memory/notes.md"
 
 // permissionInput is a PermissionRequest whose tool_input holds that file path
-// and sizeBytes of content carrying the canary. Only the short target, the
-// file's name and folder, should ever leave the hook.
+// and sizeBytes of content carrying the canary.
 func permissionInput(t *testing.T, sizeBytes int) string {
 	t.Helper()
 	return marshal(t, map[string]any{
@@ -153,8 +152,7 @@ func TestRunHook_LargePayloadForwardsAllowlistOnly(t *testing.T) {
 	}
 }
 
-// Fifty megabytes on stdin is far beyond any real payload. The hook must
-// still get through it, in memory that does not grow with the input.
+// Fifty megabytes on stdin is far beyond any real payload.
 func TestRunHook_FiftyMegabytesOfStdinStayWithinBoundedMemory(t *testing.T) {
 	relay.SetHookSendTimeout(t, postWindow)
 	f := newFixture(t)
@@ -184,10 +182,7 @@ func TestRunHook_FiftyMegabytesOfStdinStayWithinBoundedMemory(t *testing.T) {
 	}
 }
 
-// The same bound holds for a large member inside tool_input, which a
-// permission prompt scans on its own to work out the target. The tool's input
-// is passed over as it is read, so a 50 MiB content field there costs no more
-// memory than a small one, and only the short target leaves the hook.
+// A permission prompt's tool_input is scanned on its own, for the target.
 func TestRunHook_FiftyMegabytesInToolInputStayWithinBoundedMemory(t *testing.T) {
 	relay.SetHookSendTimeout(t, postWindow)
 	f := newFixture(t)
@@ -217,11 +212,9 @@ func TestRunHook_FiftyMegabytesInToolInputStayWithinBoundedMemory(t *testing.T) 
 	}
 }
 
-// With the server down, the hook's check and its post fail, and the hook
-// spools the event and starts a server. The bounds here are the test's own.
-// The hook is timed only against a hang: a loaded machine can slow its work
-// around the check and the post without bound, and
-// TestRunHook_GivesUpOnAHungServer proves the bounds themselves.
+// The bounds here are the test's own. The hook is timed only against a hang: a
+// loaded machine can slow its work around the check and the post without bound,
+// and TestRunHook_GivesUpOnAHungServer proves the bounds themselves.
 func TestRunHook_ServerDownSpoolsAndSpawnsOnSessionStart(t *testing.T) {
 	const check, send = 300 * time.Millisecond, 300 * time.Millisecond
 	relay.SetHookSendTimeout(t, send)
@@ -317,8 +310,6 @@ func TestRunHook_GivesUpOnAHungServer(t *testing.T) {
 	deadlinetest.AssertHeldFor(t, "the post", posts[0], send)
 }
 
-// The hook's post is capped at 300 ms. Hooks run asynchronously, so the
-// cap bounds only how long the hook's process lives.
 func TestRunHook_CapsItsPostAt300ms(t *testing.T) {
 	if got := relay.HookSendTimeout(); got != 300*time.Millisecond {
 		t.Errorf("the hook's post is bounded by %v, want 300ms", got)
@@ -378,9 +369,6 @@ func TestRunHook_RefusedEventIsSpooledUnderItsID(t *testing.T) {
 	}
 }
 
-// The hook forwards only the short target of a permission prompt, worked out
-// in the hook process, and drops the tool's input, a 1 MiB content field and
-// all.
 func TestRunHook_ForwardsOnlyTheShortTarget(t *testing.T) {
 	relay.SetHookSendTimeout(t, postWindow)
 	f := newFixture(t)
@@ -409,9 +397,6 @@ func TestRunHook_ForwardsOnlyTheShortTarget(t *testing.T) {
 	}
 }
 
-// With the server down, the prompt is spooled, and the spooled copy, which
-// goes to disk, carries no target: the target reaches neither the spool nor
-// the directory beneath it.
 func TestRunHook_SpoolsNoToolTarget(t *testing.T) {
 	f := newFixture(t)
 	f.token()
@@ -435,9 +420,6 @@ func TestRunHook_SpoolsNoToolTarget(t *testing.T) {
 	}
 }
 
-// The other spool path keeps no target either. With the token unreadable the
-// hook never sends, so it spools the prompt straight away; that copy, bound
-// for disk, carries no target, and none of it reaches the spool directory.
 func TestRunHook_SpoolsNoToolTargetWhenTheTokenCannotBeRead(t *testing.T) {
 	f := newFixture(t)
 	srv := f.serve()
@@ -497,10 +479,8 @@ func spoolHolds(t *testing.T, dir, text string) string {
 	return ""
 }
 
-// After loadline token rotate changes the token, a session still running
-// posts with the old one, which the server refuses with 401. The hook spools
-// the event rather than lose it, so it counts once the session restarts and
-// the spool is drained.
+// After loadline token rotate changes the token, a session still running posts
+// with the old one.
 func TestRunHook_SpoolsAnEventTheServerRefusesForItsToken(t *testing.T) {
 	f := newFixture(t)
 	srv := f.serve(func(s *ingestServer) { s.answer = http.StatusUnauthorized })
@@ -545,9 +525,8 @@ func TestRunHook_InvalidJSONExitsZero(t *testing.T) {
 	}
 }
 
-// A field too long to forward, over 4 KiB, is left out; the rest of the
-// event still goes, and never makes an envelope the server, or a spool,
-// would refuse.
+// The limit is 4 KiB. The rest of the event must not make an envelope that the
+// server, or a spool, would refuse.
 func TestRunHook_DropsFieldsTooLargeToForward(t *testing.T) {
 	relay.SetHookSendTimeout(t, postWindow)
 	for name, tt := range map[string]struct {
@@ -607,8 +586,6 @@ func TestRunHook_KeepsAFieldOf4KiB(t *testing.T) {
 	}
 }
 
-// A token that cannot be read leaves the hook nothing to send with, so the
-// event waits in the spool for a server that can read it.
 func TestRunHook_UnreadableTokenSpools(t *testing.T) {
 	f := newFixture(t)
 	srv := f.serve()

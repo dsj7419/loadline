@@ -24,37 +24,20 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/outputtest"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // waitServing waits until the server client points at answers.
 func waitServing(t *testing.T, what string, client serverclient.Client) {
 	t.Helper()
-	daemontest.WaitFor(t, what, func() bool { return client.Healthy(t.Context()) })
-}
-
-// syncBuffer is a buffer the server's goroutines may write while the test
-// reads it.
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
+	waittest.For(t, what, func() bool { return client.Healthy(t.Context()) })
 }
 
 // serveHome gives RunServe a Loadline home and a user's home of the test's
@@ -83,7 +66,7 @@ func TestServe_SecondInstanceSaysThatALoadlineRunsAndGoes(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	firstDone := make(chan int, 1)
-	var firstErr syncBuffer
+	var firstErr outputtest.Buffer
 	go func() {
 		firstDone <- cli.RunServe(ctx, []string{"--no-open"}, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: &firstErr}, cli.SealedPlatform)
 	}()
@@ -101,7 +84,7 @@ func TestServe_SecondInstanceSaysThatALoadlineRunsAndGoes(t *testing.T) {
 	// failure of its own. On one that waits on nothing it decides nothing: that
 	// one is long gone by then.
 	var endedAtBound atomic.Bool
-	endFirst := time.AfterFunc(hangBound, func() {
+	endFirst := time.AfterFunc(waittest.HangBound, func() {
 		endedAtBound.Store(true)
 		cancel()
 	})
@@ -115,7 +98,7 @@ func TestServe_SecondInstanceSaysThatALoadlineRunsAndGoes(t *testing.T) {
 
 		if endedAtBound.Load() {
 			t.Errorf("the second RunServe returned only once the first server was ended at the hang bound (%v), want it gone without waiting on that server",
-				hangBound)
+				waittest.HangBound)
 		}
 		if want := cli.AlreadyServingNotice; code != 0 || stdout.String() != want || stderr.Len() != 0 {
 			t.Errorf("second RunServe = %d, stdout %q, stderr %q; want 0 and %q", code, stdout.String(), stderr.String(), want)
@@ -149,7 +132,7 @@ func TestServe_SecondInstanceAsksTheRunningServerOnlyWhoItIs(t *testing.T) {
 	first := newHoldingLoadline(t)
 	serveHome(t, first.port)
 	done := make(chan int, 1)
-	var stdout, stderr syncBuffer
+	var stdout, stderr outputtest.Buffer
 	go func() {
 		done <- cli.RunServe(t.Context(), nil, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
 	}()
@@ -165,9 +148,9 @@ func TestServe_SecondInstanceAsksTheRunningServerOnlyWhoItIs(t *testing.T) {
 	case <-first.holding:
 		t.Error("the second RunServe opened more than its health check on the running server before it returned, want it gone once that server had answered")
 		first.release()
-		receiveWithin(t, done)
-	case <-time.After(hangBound):
-		t.Fatalf("the second RunServe did not return within %v", hangBound)
+		waittest.Receive(t, "the second RunServe to return", done)
+	case <-time.After(waittest.HangBound):
+		t.Fatalf("the second RunServe did not return within %v", waittest.HangBound)
 	}
 	if requests := first.requestsSeen(); !slices.Equal(requests, []string{"GET /healthz"}) {
 		t.Errorf("the running server saw requests %q from the second instance, want the health check alone", requests)
@@ -201,7 +184,7 @@ func newHoldingLoadline(t *testing.T) *holdingLoadline {
 		t.Fatalf("listen: %v", err)
 	}
 	f.port = hermetictest.PortOf(t, listener.Addr())
-	f.server = &http.Server{Handler: http.HandlerFunc(f.answer), ConnState: f.noteConnection, ReadHeaderTimeout: hangBound}
+	f.server = &http.Server{Handler: http.HandlerFunc(f.answer), ConnState: f.noteConnection, ReadHeaderTimeout: waittest.HangBound}
 	f.release = sync.OnceFunc(func() {
 		close(f.released)
 		_ = f.server.Close()
@@ -261,7 +244,7 @@ func (f *holdingLoadline) connectionsBefore(t *testing.T) int {
 	defer func() { _ = conn.Close() }()
 	own := conn.LocalAddr().String()
 	before := -1
-	daemontest.WaitFor(t, "the running server to take the test's own connection", func() bool {
+	waittest.For(t, "the running server to take the test's own connection", func() bool {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		before = slices.Index(f.connections, own)
@@ -350,7 +333,7 @@ func TestRunServe_TheServerSaysWhichReleaseItIs(t *testing.T) {
 	info, answers := client.ServerInfo(t.Context())
 	cancel()
 
-	if code := receiveWithin(t, done); code != 0 {
+	if code := waittest.Receive(t, "RunServe to return", done); code != 0 {
 		t.Errorf("RunServe = %d, want 0", code)
 	}
 	if !answers || info.Version != "0.2.0-test" {
@@ -431,8 +414,6 @@ func TestRunServe_DemoAndPortFlags(t *testing.T) {
 	}
 }
 
-// Whoever runs loadline serve in a terminal reads there why it does not
-// serve, in one line, and the exit code says that it failed.
 func TestRunServe_SaysWhyItDoesNotServe(t *testing.T) {
 	for name, setUp := range map[string]func(t *testing.T, paths config.Paths) (reason string){
 		"a config that does not load": func(t *testing.T, paths config.Paths) string {
@@ -473,7 +454,7 @@ func TestRunServe_SaysWhyItDoesNotServe(t *testing.T) {
 				t.Fatal(err)
 			}
 			reason := setUp(t, paths)
-			ctx, cancel := context.WithTimeout(t.Context(), hangBound)
+			ctx, cancel := context.WithTimeout(t.Context(), waittest.HangBound)
 			defer cancel()
 			var stdout, stderr bytes.Buffer
 

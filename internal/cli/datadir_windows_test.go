@@ -69,8 +69,6 @@ func assertOnlyTheUser(t *testing.T, paths ...string) {
 	}
 }
 
-// An earlier Loadline left its data directory as the folder above it passed
-// it down; installing again makes it, and all it holds, private.
 func TestInstall_MakesTheDataDirPrivate(t *testing.T) {
 	home := sharedHome(t)
 	earlier := map[string]string{
@@ -79,9 +77,8 @@ func TestInstall_MakesTheDataDirPrivate(t *testing.T) {
 		filepath.Join(home, "loadline.db"):  "history",
 	}
 	writeAll(t, earlier)
-	// A waiting event in the exposed spool is dropped when install makes the
-	// spool anew; its own test covers the drop. Here it only makes the spool
-	// exist so the remade, empty spool can be checked private.
+	// The waiting event only makes the spool exist, so that the remade, empty
+	// one can be checked too.
 	writeAll(t, map[string]string{filepath.Join(home, "spool", "1-0000000a.json"): `{}`})
 	dir := t.TempDir()
 
@@ -97,10 +94,6 @@ func TestInstall_MakesTheDataDirPrivate(t *testing.T) {
 	assertOnlyTheUser(t, paths...)
 }
 
-// A spool that others could write to, holding only waiting events, is made
-// anew when install secures the data directory, which drops those events,
-// since a file name does not show who wrote one. Install says how many it
-// dropped, and the spool is left new, empty and private.
 func TestInstall_RemakesASpoolOthersCouldWriteToAndReportsTheDroppedEvents(t *testing.T) {
 	home := sharedHome(t)
 	writeAll(t, map[string]string{
@@ -149,8 +142,6 @@ func TestInstall_ReportsTheDroppedEventsWhenItThenRefusesTheDataDir(t *testing.T
 	}
 }
 
-// The doctor tells a user whose data directory admits others to install
-// again, which must then fix it even with nothing else to change.
 func TestInstall_WithNothingElseToChangeMakesTheDataDirPrivate(t *testing.T) {
 	home := sharedHome(t)
 	dir := t.TempDir()
@@ -230,10 +221,9 @@ func TestDoctor_PassesOverAFileAnotherProcessIsWritingInTheDataDir(t *testing.T)
 }
 
 // A folder between a drive root and the data directory, as D:\tools is above
-// D:\tools\loadline, inherits the root's "Authenticated Users: Modify",
-// which lets them move it aside and put a binary of their own at the path
-// every hook runs. Install refuses before it shows or asks or writes
-// anything, since nothing could be installed there.
+// D:\tools\loadline, inherits the root's "Authenticated Users: Modify", which
+// lets them move it aside and put a binary of their own at the path every hook
+// runs.
 func TestInstall_RefusesADataDirOthersCanMoveAside(t *testing.T) {
 	tools := filepath.Join(driveRoot(t), "tools")
 	if err := os.Mkdir(tools, 0o700); err != nil {
@@ -341,7 +331,6 @@ func TestDoctorInstallAndServe_TakeADataDirInAFolderMadeForItsOwner(t *testing.T
 	}
 }
 
-// Doctor names who else the data directory lets in, and not its owner.
 func TestDoctor_NamesWhoIsBesideTheOwnerOfTheDataDir(t *testing.T) {
 	home := inPrivateRoot(t)
 	homeAt(t, home)
@@ -400,9 +389,6 @@ func TestInstall_RefusesADataDirThatIsALink(t *testing.T) {
 	}
 }
 
-// Doctor sends the user to install for a file of Loadline's that keeps
-// them, or the hooks, out of it. Install puts the data directory right
-// before it reads the token or the binary, so it gets that far.
 func TestInstall_RepairsWhatKeepsTheUserOutOfLoadlinesFiles(t *testing.T) {
 	for name, tt := range map[string]struct{ path, rights string }{
 		"the spool, nobody may add a file": {"spool", "DC"},

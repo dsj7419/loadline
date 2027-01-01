@@ -29,8 +29,6 @@ func TestEditingSettings_WaitsForSettingsItCannotReadYet(t *testing.T) {
 	}
 }
 
-// A command that waits prints nothing, so people press Ctrl+C. It ends there,
-// and what it says is true for what it has done by then.
 func TestEditingSettings_AnInterruptEndsTheWait(t *testing.T) {
 	const waited = ": interrupted while it waited for another program to let go of the file; nothing was written to it"
 	for _, tc := range []struct {

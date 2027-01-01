@@ -14,11 +14,8 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
-// A demo holds no real data, takes no events, installs no binary, and no
-// hook runs anything from its data directory. So it runs from a folder that
-// others could move aside, as a temporary folder can be, and says in its log
-// that it let that pass. A real server refuses the same folder, and the demo
-// still makes its data directory private.
+// A temporary folder is one that others can move aside. A real server refuses
+// the same folder, and the demo still makes its data directory private.
 func TestServe_DemoRunsFromADataDirOthersCouldMoveAside(t *testing.T) {
 	movable := movableFolder(t)
 	f := newServeFixture(t)
@@ -58,8 +55,7 @@ func TestServe_DemoRunsFromADataDirOthersCouldMoveAside(t *testing.T) {
 	}
 }
 
-// The demo lets only that check pass: a data directory that holds what is
-// not Loadline's is still refused, since making it private would take it
+// Making a folder private that holds what is not Loadline's would take that
 // from its owner.
 func TestServe_DemoStillRefusesADataDirThatHoldsOtherThings(t *testing.T) {
 	f := newServeFixture(t)

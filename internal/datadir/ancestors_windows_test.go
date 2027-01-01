@@ -19,9 +19,6 @@ import (
 	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
-// The right to change a folder's permissions (WRITE_DAC) or take it over
-// (WRITE_OWNER) lets its holder give themselves DELETE on it, and
-// FILE_DELETE_CHILD, and then move it, or what it holds, aside.
 func TestVerify_RefusesAFolderAboveOthersCanTakeOver(t *testing.T) {
 	for name, mask := range map[string]windows.ACCESS_MASK{
 		"WRITE_DAC (change permissions)": windows.WRITE_DAC,
@@ -57,12 +54,9 @@ func TestVerify_RefusesAFolderAboveOthersCanTakeOver(t *testing.T) {
 	}
 }
 
-// A junction on the path, a relocated AppData or a dotfiles link, puts the
-// data directory in the folders that hold the junction's target, which the
-// path's own names never show. Here one of them lets every signed-in user
-// delete what it holds, so they could move the target aside and put a
-// folder of their own there, which the junction, and every hook, then leads
-// into.
+// A junction on the path can be a relocated AppData, or a dotfiles link. Here
+// one of the folders that hold its target lets every signed-in user delete what
+// it holds.
 func TestVerify_ChecksTheFoldersThatReallyHoldTheDataDirectory(t *testing.T) {
 	top := pathtest.PrivateTop(t)
 	holder := filepath.Join(top, "real")
@@ -157,8 +151,6 @@ func finalPath(t *testing.T, path string) string {
 	return strings.TrimPrefix(windows.UTF16ToString(buf[:n]), `\\?\`)
 }
 
-// A \\?\ path names the same folders as the plain one, and is judged the
-// same, with top in either form.
 func TestVerify_JudgesAnExtendedLengthPathAsThePlainOne(t *testing.T) {
 	top := driveRoot(t)
 	tools := filepath.Join(top, "tools")

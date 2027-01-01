@@ -7,6 +7,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/timer"
 	"github.com/dsj7419/loadline/internal/tracker"
@@ -23,6 +24,7 @@ const (
 type historyDB interface {
 	Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped store.Skipped, err error)
 	Prune(ctx context.Context, before time.Time) error
+	ForgetAccounts(ctx context.Context, before time.Time) error
 	Close() error
 }
 
@@ -94,19 +96,24 @@ func retentionOf(days int) time.Duration {
 
 // restore gives the tracker what the history kept from earlier runs, as far
 // back as the retention reaches, which covers every total the view shows, and
-// has the tracker record to the history from then on. It returns the history
-// the server goes on with.
+// has the tracker record to the history from then on. An account unused for
+// longer is deleted first, so that the tracker never learns of it. accountKey
+// returns the key of an account's path.
 //
-// That is nil when the history cannot be read, or the server is stopped
-// meanwhile. The tracker then takes each account and session it meets for
-// new, and would record it over what an earlier run kept. So nothing can
-// write to a history that was not read: only here does it get a recorder, and
-// one left unread is closed.
-func (h *history) restore(ctx context.Context, t *tracker.Tracker) *history {
+// It returns the history the server goes on with: nil when the history cannot
+// be read, or the server is stopped meanwhile. The tracker then takes each
+// account and session it meets for new, and would record it over what an
+// earlier run kept. So only here does a history get a recorder, and one left
+// unread is closed.
+func (h *history) restore(ctx context.Context, t *tracker.Tracker, accountKey func(domain.ConfigDir) domain.ConfigDir) *history {
 	if h == nil {
 		return nil
 	}
-	restored, skipped, err := h.db.Load(ctx, h.clock().Add(-h.retention))
+	since := h.clock().Add(-h.retention)
+	if err := h.db.ForgetAccounts(ctx, since); err != nil && ctx.Err() == nil {
+		h.failures.note("forgetting unused accounts failed", h.path, err)
+	}
+	restored, skipped, err := h.db.Load(ctx, since)
 	if err != nil {
 		if !causedByStop(ctx, err) {
 			warnHistoryOff(h.log, err)
@@ -118,6 +125,10 @@ func (h *history) restore(ctx context.Context, t *tracker.Tracker) *history {
 		h.log.Warn("history rows skipped: this version cannot read them; it leaves those of accounts and sessions as they are, and a newer loadline may be able to read them",
 			"accounts", skipped.Accounts, "sessions", skipped.Sessions, "others", skipped.Others)
 	}
+	// An account kept under another path than its key had what that path led to
+	// at the time, which can have been another account's folder. So what it used
+	// isn't the key's.
+	restored.KeyBy(accountKey)
 	// Recording begins before the restore, which records nothing itself, so
 	// that no change to what it restores goes unrecorded.
 	h.rec = h.record()

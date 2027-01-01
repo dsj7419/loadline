@@ -9,10 +9,8 @@ import (
 
 func holdDeps(d *server.Deps) { d.HoldIngest = true }
 
-// A server that holds ingest takes no event until its state is in place: an
-// event applied before the history is restored would make its session look
-// new, and the restored copy would be dropped. The hooks keep what is
-// refused, and a drain applies it once ingest opens.
+// An event applied before the history is restored would make its session look
+// new, and the restored copy would be dropped.
 func TestHoldIngest_RefusesEveryIngestRouteUntilOpened(t *testing.T) {
 	routes := map[string]func() *http.Request{
 		"hook":   func() *http.Request { return hookRequest(hookEnvelope(t, eventID(1))) },

@@ -16,8 +16,7 @@ const maxClockStepBack = 10 * time.Minute
 // now reads the clock. A reading more than maxClockStepBack before the newest
 // one taken so far means the system clock was set back. Everything stamped
 // before then is dated ahead of what is stamped after, and would make it all
-// look stale, so the tracker moves the times it holds back by the step. It
-// logs a warning when it does.
+// look stale, so the tracker moves the times it holds back by the step.
 func (t *Tracker) now() time.Time {
 	// The times the tracker holds are wall times, and a step of the system
 	// clock moves the wall time alone: the monotonic reading must not hide
@@ -75,11 +74,8 @@ func (t *Tracker) rebase(d time.Duration) {
 	t.alerts.shift(d)
 }
 
-// shift moves the times the account was probed and observed at, those its
-// windows' readings were taken at, the times of the calls and report its
-// credits are worked out from, and those of the readings its value per percent
-// is counted between, by d. Reset times stay as they are: Claude Code reports
-// them from the service's clock.
+// shift moves the account's times by d. Reset times stay as they are: Claude
+// Code reports them from the service's clock.
 func (a *accountEntry) shift(d time.Duration) {
 	a.account.ProbedAt = shifted(a.account.ProbedAt, d)
 	a.account.Limits.ObservedAt = shifted(a.account.Limits.ObservedAt, d)

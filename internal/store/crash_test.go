@@ -123,11 +123,12 @@ func TestOpen_SetsThePragmas(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 
 	for pragma, want := range map[string]string{
-		"PRAGMA journal_mode": "wal",
-		"PRAGMA busy_timeout": "5000",
-		"PRAGMA foreign_keys": "1",
-		"PRAGMA synchronous":  "1",
-		"PRAGMA user_version": fmt.Sprint(len(migrations)),
+		"PRAGMA journal_mode":  "wal",
+		"PRAGMA busy_timeout":  "5000",
+		"PRAGMA foreign_keys":  "1",
+		"PRAGMA synchronous":   "1",
+		"PRAGMA secure_delete": "1",
+		"PRAGMA user_version":  fmt.Sprint(len(migrations)),
 	} {
 		var got string
 		if err := s.db.QueryRowContext(t.Context(), pragma).Scan(&got); err != nil {

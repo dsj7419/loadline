@@ -24,6 +24,7 @@ import (
 	"github.com/dsj7419/loadline/internal/greettest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -91,8 +92,8 @@ func TestClient_SendPostsTheEnvelopeWithTheToken(t *testing.T) {
 // The real server takes what the client sends: the Host header, the token
 // header and the envelope all pass its checks.
 func TestClient_SendIsAcceptedByTheServer(t *testing.T) {
-	ts, port := unstartedServer(t)
-	sink := &recordingSink{}
+	ts, port := servertest.Unstarted(t)
+	sink := &servertest.Sink{}
 	ts.Config.Handler = server.New(server.Deps{State: sink, Token: testToken, Port: port}).Handler()
 	ts.Start()
 	client := serverclient.Client{BaseURL: wire.BaseURL(port), Token: testToken}
@@ -101,7 +102,7 @@ func TestClient_SendIsAcceptedByTheServer(t *testing.T) {
 		t.Fatalf("Send: %v", err)
 	}
 
-	events := sink.applied()
+	events := sink.Applied()
 	if len(events) != 1 {
 		t.Fatalf("server applied %d events, want 1", len(events))
 	}
@@ -411,8 +412,8 @@ func TestClient_ServerInfo(t *testing.T) {
 func TestClient_ServerInfoAgainstTheServer(t *testing.T) {
 	for name, demo := range map[string]bool{"a server": false, "a demo": true} {
 		t.Run(name, func(t *testing.T) {
-			ts, port := unstartedServer(t)
-			ts.Config.Handler = server.New(server.Deps{State: &recordingSink{}, Port: port, Version: "1.2.3", Demo: demo}).Handler()
+			ts, port := servertest.Unstarted(t)
+			ts.Config.Handler = server.New(server.Deps{State: &servertest.Sink{}, Port: port, Version: "1.2.3", Demo: demo}).Handler()
 			ts.Start()
 
 			got, ok := (serverclient.Client{BaseURL: wire.BaseURL(port)}).ServerInfo(t.Context())
@@ -457,8 +458,8 @@ func TestShownVersion(t *testing.T) {
 }
 
 func TestClient_HealthyAgainstTheServer(t *testing.T) {
-	ts, port := unstartedServer(t)
-	ts.Config.Handler = server.New(server.Deps{State: &recordingSink{}, Port: port}).Handler()
+	ts, port := servertest.Unstarted(t)
+	ts.Config.Handler = server.New(server.Deps{State: &servertest.Sink{}, Port: port}).Handler()
 	ts.Start()
 
 	if !(serverclient.Client{BaseURL: wire.BaseURL(port)}).Healthy(t.Context()) {
@@ -485,6 +486,7 @@ func TestNoteAnswer(t *testing.T) {
 		"a server without a health page": {url: page(http.StatusNotFound, ""), timeout: long, answered: true},
 		"a program that speaks no HTTP":  {url: startRawServer(t, "-ERR unknown command\r\n"), timeout: long, answered: true},
 		"a program that hangs up":        {url: startRawServer(t, ""), timeout: long},
+		"an answer that breaks off":      {url: startRawServer(t, brokenOff), timeout: long, answered: true},
 		"a program that says nothing":    {url: startHungServer(t, long)},
 		"nothing":                        {url: closedPortURL(t)},
 	} {
@@ -635,6 +637,9 @@ func startStatusLineServer(t *testing.T, statusLine string) string {
 	return startRawServer(t, statusLine+"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }
 
+// brokenOff ends after a whole health answer, though its length says that more was to come.
+const brokenOff = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n" + `{"app":"loadline"}`
+
 // startRawServer reads each request, writes answer as it is, and hangs up.
 func startRawServer(t *testing.T, answer string) string {
 	t.Helper()
@@ -679,6 +684,15 @@ func TestClient_GetRefusesAnAnswerOverTheLimit(t *testing.T) {
 	})), Token: testToken}
 	if body, err := exact.Get(t.Context(), "/api/snapshot", 1<<10); err != nil || len(body) != 1<<10 {
 		t.Errorf("Get of exactly the limit = %d bytes, %v; want it all", len(body), err)
+	}
+}
+
+func TestClient_RefusesAnAnswerThatBreaksOff(t *testing.T) {
+	client := serverclient.Client{BaseURL: startRawServer(t, brokenOff), Token: testToken}
+	for name, ask := range map[string]func(context.Context, string, int64) ([]byte, error){"Get": client.Get, "Post": client.Post} {
+		if body, err := ask(t.Context(), "/api/snapshot", 1<<10); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("%s = %q, %v; want %v", name, body, err, io.ErrUnexpectedEOF)
+		}
 	}
 }
 
@@ -729,8 +743,8 @@ func TestClient_PostFailsUnlessTheServerAnswers200(t *testing.T) {
 // The real server hands the client a login code: the Host header, the
 // token and the method all pass its checks.
 func TestClient_PostGetsALoginCodeFromTheServer(t *testing.T) {
-	ts, port := unstartedServer(t)
-	ts.Config.Handler = server.New(server.Deps{State: &recordingSink{}, Token: testToken, Port: port}).Handler()
+	ts, port := servertest.Unstarted(t)
+	ts.Config.Handler = server.New(server.Deps{State: &servertest.Sink{}, Token: testToken, Port: port}).Handler()
 	ts.Start()
 	client := serverclient.Client{BaseURL: wire.BaseURL(port), Token: testToken}
 

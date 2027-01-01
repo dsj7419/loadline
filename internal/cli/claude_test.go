@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/skiptest"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
 
 // refusedClaude is a claude that is there, and that Loadline refuses to run.
@@ -122,7 +123,7 @@ func TestServe_LogsWhyItRefusesAClaude(t *testing.T) {
 
 			r := f.Start(func(o *daemon.Options) { o.Runner = nil })
 			for _, failed := range []string{`msg="poll failed"`, `msg="probe failed"`} {
-				daemontest.WaitFor(t, "the log to say "+failed, func() bool { return strings.Contains(f.LogText(), failed) })
+				waittest.For(t, "the log to say "+failed, func() bool { return strings.Contains(f.LogText(), failed) })
 			}
 			f.Hook(f.DefaultDir(), "s1", "SessionStart")
 

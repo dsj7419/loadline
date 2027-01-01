@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/filetest"
@@ -286,7 +287,7 @@ func TestReadHookInput_ToleratesMistypedFields(t *testing.T) {
 
 func TestReadHookInput_ReportsReadErrors(t *testing.T) {
 	failure := errors.New("pipe closed")
-	r := io.MultiReader(strings.NewReader(`{"session_id":"s",`), failingReader{failure})
+	r := io.MultiReader(strings.NewReader(`{"session_id":"s",`), iotest.ErrReader(failure))
 
 	_, err := protocol.ReadHookInput(r)
 
@@ -294,10 +295,6 @@ func TestReadHookInput_ReportsReadErrors(t *testing.T) {
 		t.Errorf("ReadHookInput() = %v, want it to wrap %v", err, failure)
 	}
 }
-
-type failingReader struct{ err error }
-
-func (r failingReader) Read([]byte) (int, error) { return 0, r.err }
 
 // repeatReader yields n copies of one byte without holding them in memory.
 type repeatReader struct {

@@ -101,9 +101,6 @@ func plantWhatABrowserLeaves(t *testing.T, profile string) (unchanged func(*test
 	}
 }
 
-// Loadline makes the profile before the browser first launches, with the
-// private list of its own, protected from what the data directory passes
-// down, so that the data directory's list never goes through it.
 func TestPrepareBrowserProfile_MakesItPrivate(t *testing.T) {
 	home, _ := securedHome(t)
 	profile := filepath.Join(home, "browser")
@@ -118,10 +115,6 @@ func TestPrepareBrowserProfile_MakesItPrivate(t *testing.T) {
 	}
 }
 
-// When Secure makes the data directory private, the directory passes its
-// new list down, and Windows stops at a folder whose list is protected. The
-// profile's is from the moment Loadline makes it, so what the browser keeps
-// there is never rewritten, however much it holds.
 func TestSecure_PassesNothingDownIntoTheBrowserProfile(t *testing.T) {
 	top := pathtest.PrivateTop(t)
 	home := filepath.Join(top, "loadline")
@@ -167,10 +160,6 @@ func TestSecure_PassesNothingDownIntoTheBrowserProfile(t *testing.T) {
 	}
 }
 
-// A browser folder Loadline did not make, or that no longer has the list it
-// made it with, cannot be told from one someone else set up, and the files in
-// it keep whatever they inherited. Nothing takes it, and nothing changes it:
-// the profile is the browser's cache, and the browser makes a new one.
 func TestMake_RefusesABrowserProfileItDidNotMakePrivate(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	for _, tt := range []struct {

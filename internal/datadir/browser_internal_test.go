@@ -71,9 +71,6 @@ func profileGoingAway(t *testing.T, gone func(t *testing.T, profile string)) {
 	}
 }
 
-// A refused profile is to be removed, as the refusal says, and the user may
-// remove it while a hook starts the server, which secures the data
-// directory. One that goes after the walk found it holds nothing to refuse.
 func TestMake_TakesADataDirectoryWhoseBrowserProfileIsRemovedMeanwhile(t *testing.T) {
 	profileGoingAway(t, func(t *testing.T, profile string) {
 		t.Helper()

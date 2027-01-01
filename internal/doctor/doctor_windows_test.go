@@ -15,9 +15,6 @@ import (
 	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
-// A config dir that is itself a link into a dotfiles repository, a junction
-// here, puts settings.json, and the token install writes into it, in that
-// repository just as a linked file does.
 func TestDoctor_ALinkedConfigDirWarnsLikeALinkedFile(t *testing.T) {
 	w := newWorld(t)
 	dotfiles := filepath.Join(t.TempDir(), "dotfiles", "claude")
@@ -41,11 +38,9 @@ func TestDoctor_ALinkedConfigDirWarnsLikeALinkedFile(t *testing.T) {
 	})
 }
 
-// A link at the settings file is followed to where install writes the token
-// even through a linked folder above it, such as a home folder linked by a
-// junction. A junction stands in for the file's symbolic link here, which
-// would take a privilege to make: both stand for another path, and the
-// doctor follows both alike.
+// A junction stands in for the file's symbolic link here, which would take a
+// privilege to make: both stand for another path, and the doctor follows both
+// alike.
 func TestSymlinked_FollowsTheFileThroughALinkedFolderAbove(t *testing.T) {
 	root := t.TempDir()
 	linkFolder(t, filepath.Join(root, "home"), filepath.Join(root, "dotfiles", "home"))
@@ -140,14 +135,11 @@ func settingsWithTag(t *testing.T, tag uint32, kind fspath.ReparseKind) string {
 	return settings
 }
 
-// A Git for Windows installed for one user, with its cmd folder on PATH, and
-// a status line that works, in the Git Bash form, under the Claude Code that
-// PowerShell, cmd or the Start menu starts. Run inside Git Bash, or through
-// Claude Code's own Bash tool, the doctor sees Git Bash's own folders at the
-// front of PATH, among them mingw64\bin with a git.exe and no bin\bash.exe
-// beside it. It must judge the settings as it does from any other terminal,
-// not call them unwired and send the user to an install that would rewrite
-// them for PowerShell.
+// Run inside Git Bash, or through Claude Code's own Bash tool, the doctor sees
+// Git Bash's own folders at the front of PATH, among them mingw64\bin with a
+// git.exe and no bin\bash.exe beside it. It must judge the settings as it does
+// from any other terminal, not call them unwired and send the user to an
+// install that would rewrite them for PowerShell.
 func TestDoctor_InGitBashLeavesAWorkingStatusLineAlone(t *testing.T) {
 	const git = `C:\Users\example\AppData\Local\Programs\Git`
 	files := []string{

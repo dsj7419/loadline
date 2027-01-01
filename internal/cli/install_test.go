@@ -508,9 +508,7 @@ func TestInstall_DefaultsToTheClaudeDirInHome(t *testing.T) {
 	if got.code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr: %s", got.code, got.stderr)
 	}
-	// Windows ignores case in paths, and the default dir is normalized to
-	// lower case there.
-	if want := "--- " + filepath.Join(claudeDir, "settings.json"); !strings.Contains(strings.ToLower(got.stdout), strings.ToLower(want)) {
+	if want := "--- " + filepath.Join(claudeDir, "settings.json") + "\n"; !strings.Contains(got.stdout, want) {
 		t.Errorf("stdout does not diff %s:\n%s", want, got.stdout)
 	}
 }
@@ -604,10 +602,8 @@ func defaultClaudeDir(t *testing.T, settings string) {
 	writeSettings(t, claudeDir, settings)
 }
 
-// Run with no --config-dir, uninstall touches only the default config dir, so
-// it closes by naming the other folders a user may have installed into, which
-// it cannot reach for them. It does so on every run that ends well: a removal,
-// a dry run, and one that finds nothing to remove.
+// Every run that ends well points to them: a removal, a dry run, and one that
+// finds nothing to remove.
 func TestUninstall_WithoutConfigDirPointsToOtherFolders(t *testing.T) {
 	const notice = "other Claude Code config directories"
 
@@ -673,9 +669,6 @@ func TestUninstall_WithoutConfigDirPointsToOtherFolders(t *testing.T) {
 	})
 }
 
-// When uninstall cannot write its output, it reports that once, not twice:
-// review ends the run on the write error, and the command does not also fall
-// through to a second report of it.
 func TestUninstall_OutputWriteErrorIsReportedOnce(t *testing.T) {
 	_, dir := sandbox(t, ownerSettings)
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
@@ -717,8 +710,6 @@ func TestInstall_RefusesALoadlineHomeThatHoldsOtherThings(t *testing.T) {
 	}
 }
 
-// Install makes the data directory private as soon as it can, but makes a
-// new one only once the user has agreed.
 func TestInstall_MakesNoDataDirWithoutAYes(t *testing.T) {
 	home := dataDirApart(t, t.TempDir())
 	dir := t.TempDir()
@@ -761,8 +752,6 @@ func noteLine(path string) string {
 	return "Note: " + filepath.Join("bin", filepath.Base(path)) + ", left by an earlier upgrade, goes once nothing runs it.\n"
 }
 
-// A binary an upgrade moved aside goes as housekeeping, never as a change.
-// With nothing else to do, install has nothing to install or to ask about.
 func TestInstall_DoesNotClaimToInstallWhenOnlyAsideBinariesGo(t *testing.T) {
 	home, dir := sandbox(t, ownerSettings)
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
@@ -781,8 +770,6 @@ func TestInstall_DoesNotClaimToInstallWhenOnlyAsideBinariesGo(t *testing.T) {
 	}
 }
 
-// Once it has installed, install removes what earlier upgrades moved aside,
-// apart from the changes it showed, and says so before the restart notice.
 func TestInstall_RemovesAsideBinariesOnceItHasInstalled(t *testing.T) {
 	home, dir := sandbox(t, ownerSettings)
 	aside := asideBinary(t, home)
@@ -803,9 +790,6 @@ func TestInstall_RemovesAsideBinariesOnceItHasInstalled(t *testing.T) {
 	}
 }
 
-// A dry run removes nothing. It notes what earlier upgrades moved aside
-// after the changes, as none of them, whether or not anything else is to
-// change.
 func TestInstall_DryRunNotesAsideBinariesOutsideTheChanges(t *testing.T) {
 	for name, installed := range map[string]bool{"everything else up to date": true, "with changes": false} {
 		t.Run(name, func(t *testing.T) {
@@ -841,8 +825,6 @@ func TestInstall_DryRunNotesAsideBinariesOutsideTheChanges(t *testing.T) {
 	}
 }
 
-// Housekeeping never fails install. What it cannot do is a warning, and
-// install says and does all it would have otherwise.
 func TestInstall_WarnsOfAsideBinariesItCannotHandleAndSucceeds(t *testing.T) {
 	failure := errors.New("the disk is failing")
 	for _, tc := range []struct {

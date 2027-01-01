@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -39,8 +40,6 @@ var defaultAlerts = domain.AlertConfig{WeeklyPct: 90, ContextPct: 85, NeedsYouAf
 
 // at is sec seconds after t0.
 func at(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
-
-// The test doubles.
 
 // fakeTicker runs nothing until the test fires it.
 type fakeTicker struct {
@@ -294,8 +293,6 @@ func assertNoView(t *testing.T, ch <-chan tracker.View) {
 	}
 }
 
-// Events.
-
 func hook(sec int, id domain.SessionID, name string) domain.Hook {
 	return domain.Hook{At: at(sec), Dir: dirA, Session: id, PID: pidA, Name: name}
 }
@@ -354,8 +351,7 @@ func request(when time.Time, id domain.SessionID, model string, costUSD float64)
 	}
 }
 
-// modelCosts reduces totals to model and cost, which is what most usage
-// tests compare.
+// modelCost is what most usage tests compare of a total.
 type modelCost struct {
 	model    string
 	costUSD  float64
@@ -371,8 +367,6 @@ func costsOf(totals []tracker.ModelTotal) []modelCost {
 }
 
 func near(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
-
-// Tests.
 
 func TestNew_NilRecorderRecordsNothing(t *testing.T) {
 	tr := tracker.New(func() time.Time { return t0 }, tracker.Config{Ticker: &fakeTicker{}}, nil)
@@ -1061,8 +1055,7 @@ func TestTracker_NeedsYouRecheckPublishesOnlyNewAlerts(t *testing.T) {
 	h.tr.Apply(hook(0, s1, "PermissionRequest"))
 	receive(t, views)
 
-	// A recheck that finds the same alerts publishes nothing: the page counts
-	// the wait from stateAt itself.
+	// The page counts the wait by itself.
 	h.clock.Set(at(10))
 	h.ticker.fire()
 	assertNoView(t, views)
@@ -1297,6 +1290,23 @@ func TestTracker_RecorderCalled(t *testing.T) {
 	}
 }
 
+// The recorder writes on another goroutine, so what it is given stays as it was.
+func TestTracker_WindowsStayAsTheyWereRecorded(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	resets5h, resets7d := at(0).Add(3*time.Hour), at(0).Add(48*time.Hour)
+	h.tr.Apply(withWindows(statusLine(1, s1), window(10, resets5h), window(20, resets7d)))
+	_, accounts, samples, _ := h.rec.recorded()
+	given := []domain.Limits{accounts[len(accounts)-1].Limits, samples[0].limits}
+
+	h.tr.Apply(withWindows(statusLine(2, s1), window(30, resets5h), window(40, resets7d)))
+
+	for _, l := range given {
+		if l.FiveHour.UsedPct != 10 || l.SevenDay.UsedPct != 20 {
+			t.Errorf("windows handed out became %v%% and %v%%, want them left at 10%% and 20%%", l.FiveHour.UsedPct, l.SevenDay.UsedPct)
+		}
+	}
+}
+
 // A recorder given to a tracker at work hears what changes from then on: not
 // what the tracker knew before, nor what a store gives back.
 func TestTracker_RecordToReportsWhatChangesFromThenOn(t *testing.T) {
@@ -1409,6 +1419,75 @@ func TestTracker_RestoreRebuildsUsageSamplesAndTimelines(t *testing.T) {
 	}
 	if got := h.session(s1).Timeline; !slices.Equal(got, want) {
 		t.Errorf("timeline\n got %v\nwant %v", got, want)
+	}
+}
+
+func TestRestored_KeyBy(t *testing.T) {
+	kept := func(dirs ...domain.ConfigDir) tracker.Restored {
+		r := tracker.Restored{Samples: make(map[domain.ConfigDir]domain.WindowSamples), ValueBases: make(map[domain.ConfigDir]tracker.ValueBase)}
+		for _, dir := range dirs {
+			r.Accounts = append(r.Accounts, domain.Account{Dir: dir})
+			r.Samples[dir] = domain.WindowSamples{SevenDay: []domain.Sample{{At: at(0), UsedPct: 40}}}
+			r.ValueBases[dir] = tracker.ValueBase{SpendUSD: 0.25}
+		}
+		r.Usage = []tracker.UsageRow{{Dir: dirA, Session: s1, CostUSD: 1}, {Dir: dirB, Session: s2, CostUSD: 2}}
+		return r
+	}
+	// The store leaves out a row that it cannot read, as those of unread and
+	// unused here.
+	const unread, unused domain.ConfigDir = "/home/dev/.claude-unread", "/home/dev/.claude-unused"
+	got, want := kept(dirC, dirB, dirA), kept(dirC, dirB)
+	got.Samples[unused] = got.Samples[dirA]
+	got.Sessions = []domain.Session{{ID: s1, Dir: dirA}, {ID: s2, Dir: dirB}, {ID: s3, Dir: dirC}, {ID: "s4", Dir: unread}, {ID: "s5", Dir: unread}}
+	want.Sessions = []domain.Session{{ID: s1, Dir: dirB}, {ID: s2, Dir: dirB}, {ID: s3, Dir: dirC}, {ID: "s4", Dir: dirB}, {ID: "s5", Dir: dirB}}
+
+	var asked []domain.ConfigDir
+	got.KeyBy(func(dir domain.ConfigDir) domain.ConfigDir {
+		asked = append(asked, dir)
+		if dir == dirA || dir == unread || dir == unused {
+			return dirB
+		}
+		return dir
+	})
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("KeyBy\n got %+v\nwant %+v", got, want)
+	}
+	if order := []domain.ConfigDir{dirC, dirB, dirA, unread, unused}; !slices.Equal(asked, order) {
+		t.Errorf("asked for the keys of %v, want %v: each once, as it can take time, and the accounts' in their order", asked, order)
+	}
+}
+
+func TestTracker_MoveSessions(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	h.tr.Apply(hook(0, s1, "UserPromptSubmit"))
+	h.tr.RecordAPI(request(at(0), s1, "Opus 5.5", 0.2))
+	h.tr.Apply(sessionEnd(1, s2, "other"))
+	h.tr.Apply(onDir(hook(1, s3, "UserPromptSubmit"), dirB))
+	before, accounts, _, _ := h.rec.recorded()
+
+	h.tr.MoveSessions(dirA, dirC)
+
+	for id, want := range map[domain.SessionID]domain.ConfigDir{s1: dirC, s2: dirC, s3: dirB} {
+		if got := h.session(id).Dir; got != want {
+			t.Errorf("session %s is on %s, want %s", id, got, want)
+		}
+	}
+	for dir, want := range map[domain.ConfigDir]float64{dirA: 0.2, dirC: 0} {
+		if got := h.account(dir).SpendMonthUSD; !near(got, want) {
+			t.Errorf("%s has used $%v, want $%v", dir, got, want)
+		}
+	}
+	sessions, accountsAfter, _, _ := h.rec.recorded()
+	moved := make(map[domain.SessionID]domain.ConfigDir)
+	for _, s := range sessions[len(before):] {
+		moved[s.ID] = s.Dir
+	}
+	if want := (map[domain.SessionID]domain.ConfigDir{s1: dirC, s2: dirC}); !maps.Equal(moved, want) {
+		t.Errorf("sessions recorded %v, want %v", moved, want)
+	}
+	if added := accountsAfter[len(accounts):]; len(added) != 1 || added[0].Dir != dirC {
+		t.Errorf("accounts recorded %+v, want the new %s", added, dirC)
 	}
 }
 

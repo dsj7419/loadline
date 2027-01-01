@@ -45,8 +45,6 @@ func TestSymlinked_FollowsARelativeLinkBelowALinkedFolder(t *testing.T) {
 	})
 }
 
-// Claude Code rewrites settings.json when the user changes a setting in it,
-// and the mode it leaves is its own choice. The file holds the ingest token.
 func TestDoctor_SettingsOthersCanReadWarn(t *testing.T) {
 	w := newWorld(t)
 	if err := os.Chmod(w.settings, 0o644); err != nil {
@@ -68,9 +66,7 @@ func TestDoctor_SettingsOthersCanReadWarn(t *testing.T) {
 	})
 }
 
-// On macOS and Linux the hooks and launchers run the installed binary as the
-// user, so a copy that has lost its execute bit cannot be run and the binary
-// check fails.
+// The hooks and launchers run the installed binary as the user.
 func TestDoctor_NonExecutableBinaryFails(t *testing.T) {
 	w := newWorld(t)
 	if err := os.Chmod(filepath.FromSlash(w.exe), 0o600); err != nil {

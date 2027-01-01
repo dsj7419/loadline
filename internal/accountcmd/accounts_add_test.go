@@ -490,8 +490,6 @@ func TestAccountsAdd_NoNativeClaudeSkipsLaunchers(t *testing.T) {
 	f.wantServersAdded("dock", "harbor")
 }
 
-// A command that the shell would not find, or that is another one, is not
-// advised.
 func TestAccountsAdd_NamesNoCommandThatStartsSomethingElse(t *testing.T) {
 	const instead = "Next: run loadline start with the environment variable LOADLINE_ACCOUNT set to \"B\""
 	t.Run("not on PATH", func(t *testing.T) {
@@ -572,8 +570,6 @@ func TestAccountsAdd_KeepsAHistoryOfTheAccountsOwn(t *testing.T) {
 	f.wantShared()
 }
 
-// The steps come first, then the config, and claude last: an account that the
-// config names can be started, and claude makes the folder it is told of.
 func TestAccountsAdd_GoesOnAfterARunThatStoppedAnywhere(t *testing.T) {
 	stopped := errors.New("stopped here")
 	count := strings.Count(newAccountsFixture(t).newAccountSteps(), "\n")
@@ -672,7 +668,6 @@ func (f *accountsFixture) setServers(names ...string) {
 	f.write(".claude.json", string(state))
 }
 
-// What claude answers says little. The account's own file says what it has.
 func TestAccountsAdd_SaysWhichServersTheAccountHas(t *testing.T) {
 	const (
 		again   = "loadline: run the command again to add the MCP servers that are missing, or with --no-mcp, which leaves them out\n"
@@ -794,7 +789,6 @@ func TestAccountsAdd_AsksForNoVersionWithoutServersToCopy(t *testing.T) {
 	}
 }
 
-// A claude that prints no version is tried, and what the account has then tells.
 func TestAccountsAdd_TriesAClaudeOfUnknownVersion(t *testing.T) {
 	f := newAccountsFixture(t)
 	t.Setenv(claudeVersionVar, "a build of my own")
@@ -991,10 +985,6 @@ func (f *accountsFixture) installThisProgram() string {
 const installedIsAnotherLine = "The installed Loadline is another version, which may not be able to read what this " +
 	"command writes to config.json. Run loadline install first, then this command again.\n"
 
-// When the installed binary is a different program than the one now running,
-// accounts add changes no account and says to run install first, because what it
-// would write to config.json may be unreadable to the installed hooks and
-// server until install replaces them.
 func TestAccountsAdd_RefusesWhenAnotherProgramIsInstalled(t *testing.T) {
 	for _, flags := range [][]string{{"--yes"}, {"--dry-run"}} {
 		t.Run(strings.Join(flags, " "), func(t *testing.T) {

@@ -51,8 +51,9 @@ func (f *accountsFixture) configRemoved() string {
 
 // leftLine is what the command ends with when the folder can go.
 func (f *accountsFixture) leftLine() string {
-	return "left     " + f.path(".claude-b") + " in place: it holds the account's sign-in, its MCP servers and its own files, " +
-		"and nothing connects it with ~/.claude or another account in config.json any more. " +
+	return "left     " + f.path(".claude-b") + " in place: it holds the account's sign-in, its MCP servers and its own files. " +
+		"Deleting it now deletes no file of ~/.claude or another account in config.json. " +
+		"If their settings or a CLAUDE.md name a file in it, change that first. " +
 		"Delete it yourself if you no longer need it.\n"
 }
 
@@ -222,7 +223,6 @@ func TestAccountsRemove_RefusesWhileProjectsNameIt(t *testing.T) {
 	f.wantTree(before)
 }
 
-// While the config names the account, the next run finds what is left of it.
 func TestAccountsRemove_ConfigEntryGoesLast(t *testing.T) {
 	stopped := errors.New("stopped here")
 	count := strings.Count(newAccountsFixture(t).removalSteps(), "\n")
@@ -391,7 +391,6 @@ func TestAccountsRemove_NeverThroughALinkToAnotherAccount(t *testing.T) {
 	}
 }
 
-// The launchers go also when claude is not there any more.
 func TestAccountsRemove_WithoutClaude(t *testing.T) {
 	f := usedAccount(t)
 	if err := os.Remove(f.claude()); err != nil {

@@ -12,20 +12,18 @@ import (
 	"github.com/dsj7419/loadline/internal/vartest"
 )
 
-// runAs makes the judgements below take sid for the user Loadline runs as,
+// runAs makes the judgments below take sid for the user Loadline runs as,
 // for the rest of the test.
 func runAs(t *testing.T, sid *windows.SID) {
 	t.Helper()
 	vartest.Set(t, &currentUser, func() (*windows.SID, error) { return sid.Copy() })
 }
 
-// A CI runner may run as the built-in Administrator, this machine's account
-// of RID 500, whose SID the security descriptor string format writes by an
-// alias, LA, as it writes SYSTEM as SY and Administrators as BA. Every
-// judgement of a list compares SIDs, not their text, so each holds for such
-// a user as for any other: the list Private gives is exactly private, a
-// file's inherited copy of it too, it admits nobody else, and the user owns
-// what they own.
+// A CI runner may run as the built-in Administrator, this machine's account of
+// RID 500, whose SID the security descriptor string format writes by an alias,
+// LA, as it writes SYSTEM as SY and Administrators as BA. Every judgment of a
+// list compares SIDs, not their text, so each holds for such a user as for any
+// other.
 func TestJudgements_HoldForAUserWhoseSIDTheFormatWritesByAnAlias(t *testing.T) {
 	admin, err := windows.StringToSid("LA")
 	if err != nil {
@@ -42,7 +40,7 @@ func TestJudgements_HoldForAUserWhoseSIDTheFormatWritesByAnAlias(t *testing.T) {
 	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Put back for the user the test runs as, once the judgements are done,
+	// Put back for the user the test runs as, once the judgments are done,
 	// so that the temporary folder can be removed.
 	t.Cleanup(func() {
 		_ = ClearExplicit(file)

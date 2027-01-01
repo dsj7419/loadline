@@ -174,10 +174,9 @@ func keepValueBase(t *testing.T, db *store.SQLite, dir domain.ConfigDir, base tr
 	record(t, db, func(r tracker.Recorder) { r.ValueBaseSet(dir, base) })
 }
 
-// An event that arrives while the history is being restored would make its
-// session look new, and the restored copy, its subagents and its timeline
-// would be lost and then overwritten. Ingest waits for the restore; the
-// health check does not.
+// An event applied before the restore would lose its session the subagents and
+// the timeline that the history kept, and then have them overwritten. The health
+// check does not wait for the restore.
 func TestServe_TakesNoEventUntilTheHistoryIsRestored(t *testing.T) {
 	dir := t.TempDir()
 	home := filepath.Join(dir, "home")
@@ -479,10 +478,9 @@ func (r restoreRun) run(t *testing.T, stopped bool, loadErr error, ready func(se
 	return outcome
 }
 
-// A server stopped as it restores the history is only leaving. It warns of
-// nothing, and it leaves the history as it was: what it takes for new, not
-// having restored it, would replace what an earlier run kept. The hooks spool
-// what it refuses, for the next server.
+// A server stopped as it restores the history is only leaving, and warns of
+// nothing. What it takes for new, not having restored it, would replace what an
+// earlier run kept. The hooks spool what it refuses, for the next server.
 func TestServe_StoppedWhileItRestoresLeavesTheHistoryAsItWas(t *testing.T) {
 	r := newRestoreRun(t)
 	before := r.everyRow(t)
@@ -508,6 +506,27 @@ func TestServe_StoppedWhileItRestoresLeavesTheHistoryAsItWas(t *testing.T) {
 	}
 }
 
+// The server can be stopped before it has asked anything of its history.
+func TestHistory_RestoreWarnsOfNothingOnceTheServerIsStopped(t *testing.T) {
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "loadline.db"))
+	if err != nil {
+		t.Fatalf("open the history: %v", err)
+	}
+	var logged bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logged, nil))
+	h := &history{db: db, clock: time.Now, log: log, failures: newFailureLog(log, time.Now)}
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+
+	if got := h.restore(stopped, tracker.New(time.Now, tracker.Config{}, nil), nil); got != nil {
+		t.Error("the server goes on with a history that it has not read")
+	}
+
+	if logged.Len() != 0 {
+		t.Errorf("logged %q, want nothing", logged.String())
+	}
+}
+
 // A request that does not end can use up the whole shutdown before the server
 // closes its history.
 func TestHistory_CloseWarnsOfNothingWhenAllIsWritten(t *testing.T) {
@@ -528,9 +547,8 @@ func TestHistory_CloseWarnsOfNothingWhenAllIsWritten(t *testing.T) {
 	}
 }
 
-// A server that could not read its history knows nothing of what an earlier
-// run kept, and would record what it takes for new over it. It works without
-// a history instead, and leaves this one for the next server.
+// What the server takes for new, it would record over what an earlier run kept.
+// It works without a history instead.
 func TestServe_LeavesAHistoryItCannotReadAsItWas(t *testing.T) {
 	r := newRestoreRun(t)
 	before := r.everyRow(t)

@@ -2,8 +2,8 @@ import type { JSX } from 'preact';
 import type { SessionState } from '../api/types';
 import { stateLabels } from '../model/describe';
 
-// Each state's icon differs in shape as well as colour, and always sits beside
-// the state's name, so a state never rests on colour alone.
+// Each state's icon differs in shape as well as color, and always sits beside
+// the state's name, so a state never rests on color alone.
 const shapes: Readonly<Record<SessionState, () => JSX.Element>> = {
   needs_you: () => (
     <>

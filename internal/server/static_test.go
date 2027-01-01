@@ -90,10 +90,6 @@ func TestStatic_NoFilesServesNothing(t *testing.T) {
 	assertStatus(t, h.do(request(http.MethodGet, "/healthz", nil)), http.StatusOK)
 }
 
-// The page sends X-Content-Type-Options: nosniff, so a browser runs a script
-// or applies a stylesheet only under its exact type. The types are the
-// server's own rather than the operating system's, which on Windows come
-// from the registry and can be anything.
 func TestStatic_TypesEachEmbeddedFileItself(t *testing.T) {
 	files := fstest.MapFS{
 		"index.html":        {Data: []byte("<!doctype html>")},
@@ -148,9 +144,7 @@ func TestStatic_TypesNoRedirectOrMissingFile(t *testing.T) {
 	}
 }
 
-// The built page leaves room for the version of the server that serves it,
-// which it compares with the version of each server it connects to. The
-// version is the build's, and is escaped like any text put into HTML.
+// The version is the build's, and is escaped like any text put into HTML.
 func TestStatic_IndexNamesTheServersVersion(t *testing.T) {
 	tests := []struct{ name, version, want string }{
 		{name: "a release", version: "0.2.0", want: "0.2.0"},
@@ -186,9 +180,6 @@ func TestStatic_IndexNamesTheServersVersion(t *testing.T) {
 	}
 }
 
-// A reload after an upgrade has to bring the new page. The files keep their
-// names from version to version, so a browser that kept app.js would run the
-// old script in a page that names the new version.
 func TestStatic_AReloadFetchesThePageAnew(t *testing.T) {
 	for _, target := range []string{"/", "/app.js", "/app.css"} {
 		t.Run(target, func(t *testing.T) {

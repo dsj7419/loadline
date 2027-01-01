@@ -21,16 +21,14 @@ type assignment struct {
 }
 
 // assign asks the project map about e's project folder, unless it is the one
-// asked about last: a view is built several times a second, and should not
-// match every session's folder against every pattern. Whatever gives e a
-// session that may have another folder calls it, and clears e.assigned first
-// when the session has begun a process: its drive can be back by then, or its
-// drive letter another folder's.
+// asked about last, and keeps the answer with e: a view is built several times
+// a second, and should not match every session's folder against every pattern.
+// Whatever gives e a session that may have another folder calls it, and clears
+// e.assigned first when the session has begun a process: its drive can be back
+// by then, or its drive letter another folder's.
 //
 // The answer comes at once, from the path Claude Code reported, and again once
-// the folder's physical path is known (see locate). The map says which
-// spellings are one path and what to make of a folder that has two paths, so
-// that whatever else asks it about the folder gets the same account.
+// the folder's physical path is known (see locate).
 func (t *Tracker) assign(e *sessionEntry) {
 	reported := e.session.ProjectDir
 	folder := pathkey.Key(reported)

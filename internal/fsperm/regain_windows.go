@@ -178,7 +178,7 @@ func ListableOnceRegained(dir string) (bool, error) {
 // attributesReadable reports whether this process may read the attributes of
 // dir. NTFS lets whoever dir's own list gives that right read them, and
 // whoever may list the folder above, even when dir's own list denies them
-// that, which a judgement of that list alone does not see. An allow entry
+// that, which a judgment of that list alone does not see. An allow entry
 // added to the list takes neither away.
 func attributesReadable(dir string) (bool, error) {
 	handle, err := fspath.OpenItself(dir, windows.FILE_READ_ATTRIBUTES)
@@ -234,11 +234,9 @@ func presentList(sd *windows.SECURITY_DESCRIPTOR) (*windows.ACL, error) {
 }
 
 // withListEntry returns dacl with the entry RegainList adds after the last
-// entry given explicitly, laid out as an access list: in a list in the order
-// Windows keeps, after the denials and allows given explicitly and before
-// every inherited entry. A list out of that order keeps each of its explicit
-// denials ahead of the entry all the same. Every other entry is copied as it
-// is, byte for byte.
+// entry given explicitly. So each explicit denial stays ahead of it, also in a
+// list that is out of the order Windows keeps. Every other entry is copied byte
+// for byte.
 func withListEntry(dacl *windows.ACL) (*windows.ACL, error) {
 	user, err := currentUser()
 	if err != nil {
@@ -390,18 +388,16 @@ func grants(sd *windows.SECURITY_DESCRIPTOR, dacl *windows.ACL, rights windows.A
 // owner from changing it need not let an administrator do that either, so a
 // reset alone (ResetAdvice) can be refused. They always may take the folder
 // over, for Administrators, whom Loadline trusts with it, and then reset its
-// permissions to what the folder above passes down, which reaches all it
-// holds in one go.
+// permissions to what the folder above passes down, which reaches all it holds
+// in one go.
 //
-// In the user's profile, where the folder above passes full control down,
-// that reset is enough, and is the two commands a file gets: the advice gives
-// them to paste, unless the path holds what a shell reads otherwise
-// (PasteUnsafe). On another drive the folder above may pass down only the
-// right to modify, with which the user still may not change the list, so a
-// reset to paste would send them round in circles. The advice gives none
-// there; it says in words to take off whatever denies access and give full
-// control of the folder and all it holds, which an administrator does with
-// the account's name.
+// Where the folder above passes full control down, as in the user's profile,
+// that is enough, and the advice gives the two commands to paste, unless a
+// shell could read the path as another (PasteUnsafe). On another drive the
+// folder above may pass down only the right to modify, with which the user
+// still may not change the list. There the advice says in words to take off
+// whatever denies access and give full control, which an administrator does
+// with the account's name.
 func TakeOverAdvice(dir string) string {
 	if private, err := EntryPrivate(filepath.Dir(dir)); err == nil && private && !PasteUnsafe(dir) {
 		return `run takeown /f "` + dir + `" /a and then icacls "` + dir + `" /reset`
@@ -411,12 +407,11 @@ func TakeOverAdvice(dir string) string {
 }
 
 // ResetAdvice says what an administrator can do to dir, a folder whose
-// permissions Loadline cannot put right without widening who else may use
-// it: reset them, with icacls, to what the folder above passes down, which in
-// the user's profile lets them in. It gives the command to paste, the path in
-// double quotes, unless the path holds what a shell reads as something else
-// even there (PasteUnsafe): it names the tool and what to reset then, since
-// that command could reset another folder.
+// permissions Loadline cannot put right without widening who else may use it:
+// reset them, with icacls, to what the folder above passes down, which in the
+// user's profile lets them in. For a path that a shell could read as another
+// (PasteUnsafe) it gives no command, which could reset another folder, but the
+// tool's name.
 func ResetAdvice(dir string) string {
 	if PasteUnsafe(dir) {
 		return "reset the permissions of " + dir + " with icacls"

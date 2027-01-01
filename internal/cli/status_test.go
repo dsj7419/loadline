@@ -20,6 +20,7 @@ import (
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server/servertest"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -51,7 +52,7 @@ func TestStatus_PrintsOneRowPerSessionAndPerAccountWithout(t *testing.T) {
 	f.Claude.SetAgents(f.DefaultDir(), `[{"sessionId":"s1","kind":"interactive","pid":101,"status":"waiting",`+
 		`"waitingFor":"permission prompt","name":"copper-lantern","cwd":"/p","startedAt":1795299000000}]`)
 	f.Start()
-	daemontest.WaitFor(t, "the poll of s1", func() bool {
+	waittest.For(t, "the poll of s1", func() bool {
 		s, ok := daemontest.SessionByID(f.Snapshot(), "s1")
 		return ok && s.State == domain.StateNeedsYou
 	})
@@ -79,14 +80,12 @@ func TestStatus_PrintsOneRowPerSessionAndPerAccountWithout(t *testing.T) {
 	}
 }
 
-// Some terminals break the line at a line or a paragraph separator, so each
-// becomes a space, as a line feed does.
 func TestStatus_PrintsLineSeparatorsAsSpaces(t *testing.T) {
 	f := statusFixture(t, `[{"configDir":"~/.claude","label":"Main"}]`)
 	f.Claude.SetAgents(f.DefaultDir(), `[{"sessionId":"s1","kind":"interactive","pid":101,"status":"waiting",`+
 		`"waitingFor":"permission prompt","name":"copper\u2028lantern\u2029two","cwd":"/p","startedAt":1795299000000}]`)
 	f.Start()
-	daemontest.WaitFor(t, "the poll of s1", func() bool {
+	waittest.For(t, "the poll of s1", func() bool {
 		_, ok := daemontest.SessionByID(f.Snapshot(), "s1")
 		return ok
 	})
@@ -134,7 +133,7 @@ func statusHome(t *testing.T) int {
 // it; TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer, in package daemon,
 // pins the commands' own.
 func TestStatus_GivesASlowServerTimeToAnswer(t *testing.T) {
-	cli.SetServerHealthTimeout(t, hangBound)
+	cli.SetServerHealthTimeout(t, waittest.HangBound)
 	port := statusHome(t)
 	servertest.ServeOn(t, port, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
@@ -155,8 +154,6 @@ func TestStatus_GivesASlowServerTimeToAnswer(t *testing.T) {
 	}
 }
 
-// What has the port and does not answer may be a server too busy to, so
-// status does not say that none runs.
 func TestStatus_SaysWhenWhatHasThePortDoesNotAnswer(t *testing.T) {
 	cli.SetServerHealthTimeout(t, pastAHooksWait)
 	port := statusHome(t)
@@ -183,8 +180,6 @@ func unclearPort(port int, waited time.Duration) string {
 		"try again in a moment, or run loadline doctor", port, waited)
 }
 
-// A computer that stalls can keep even a connection from coming about, while
-// the server runs.
 func TestStatus_SaysWhenItCannotTellWhetherAServerRuns(t *testing.T) {
 	cli.SetServerHealthTimeout(t, time.Millisecond)
 	cli.ConnectNever(t)
@@ -205,7 +200,7 @@ func TestStatus_NamesAnotherProgramOnThePort(t *testing.T) {
 		"it hangs up each time": func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			cli.SetServerHealthTimeout(t, hangBound)
+			cli.SetServerHealthTimeout(t, waittest.HangBound)
 			port := statusHome(t)
 			servertest.ServeOn(t, port, answer)
 
@@ -218,7 +213,6 @@ func TestStatus_NamesAnotherProgramOnThePort(t *testing.T) {
 	}
 }
 
-// Ctrl+C while status waits is no word on the server.
 func TestStatus_SaysNothingOfAServerItDidNotWaitFor(t *testing.T) {
 	port := statusHome(t)
 	porttest.Listen(t, port)

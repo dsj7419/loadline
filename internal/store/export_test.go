@@ -8,6 +8,25 @@ import (
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
+// HoldConnection has a transaction hold the store's one connection until release
+// is called, so that whoever needs it next waits on a Go channel.
+func (s *SQLite) HoldConnection(ctx context.Context) (release func()) {
+	began, end, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = inTx(ctx, s.db, func(*sql.Tx) error {
+			close(began)
+			<-end
+			return nil
+		})
+	}()
+	<-began
+	return func() {
+		close(end)
+		<-done
+	}
+}
+
 // SetValueBase stores the value base of dir's account by itself, for tests
 // that need no recorder.
 func (s *SQLite) SetValueBase(ctx context.Context, dir domain.ConfigDir, base tracker.ValueBase) error {

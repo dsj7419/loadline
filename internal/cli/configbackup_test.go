@@ -17,6 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/relay"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
 
 // With LOADLINE_HOME, as on macOS, the config file is in the data directory,
@@ -58,7 +59,7 @@ func TestCommands_GoOnBesideABackupOfTheConfigFile(t *testing.T) {
 		t.Fatalf("install = %d, stderr %q", got.code, got.stderr)
 	}
 	f.Start()
-	daemontest.WaitFor(t, "the server to take the hook's event", func() bool { return len(filetest.Names(t, paths.SpoolDir)) == 0 })
+	waittest.For(t, "the server to take the hook's event", func() bool { return len(filetest.Names(t, paths.SpoolDir)) == 0 })
 	if got, want := run(t, "doctor", "--config-dir", dir), "✔ data directory: "+paths.DataDir+"\n"; !strings.Contains(got.stdout, want) {
 		t.Errorf("doctor printed\n%s\nwant %q in it", got.stdout, want)
 	}

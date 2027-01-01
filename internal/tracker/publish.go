@@ -36,9 +36,9 @@ func (wallTicker) AfterFunc(d time.Duration, f func()) func() bool {
 type publisher struct {
 	subscribers map[chan View]struct{}
 	lastAt      time.Time
-	// lastAlerts are the alerts of the last view published. A recheck
-	// publishes only when they change: the page counts how long a session
-	// has waited from its stateAt.
+	// lastAlerts are the alerts of the last view published. A recheck publishes
+	// only when they change: how long a session has waited, the page counts by
+	// itself.
 	lastAlerts []AlertView
 	// flushing and rechecking say whether a coalesced publish and a needs-you
 	// recheck are scheduled; stopFlush and stopRecheck cancel them.

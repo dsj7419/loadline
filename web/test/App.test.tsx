@@ -26,7 +26,7 @@ describe('App', () => {
     expect(headings.map((h) => h.textContent)).toEqual(['Needs you', 'Working', 'Idle']);
   });
 
-  it('colours limits and context windows by where their alerts fire', () => {
+  it('colors limits and context windows by where their alerts fire', () => {
     const week = { usedPct: 65, resetsAt: '2026-11-23T09:00:00Z', observedAt: '2026-11-21T17:59:00Z', projection: null };
     const { send } = renderApp();
     const view = { accounts: [accountOf({ sevenDay: week })], sessions: [sessionOf({ contextPct: 55 })] };
@@ -600,7 +600,7 @@ describe('App', () => {
     expect(notifications.shown).toEqual([alertOf().message]);
   });
 
-  it('shows a session in a state it does not know without a claim or an alert colour', async () => {
+  it('shows a session in a state it does not know without a claim or an alert color', async () => {
     const user = userEvent.setup();
     const { send } = renderApp();
     send(viewOf({ sessions: [sessionOf({ ...waiting, state: unrecognised, kind: unrecognised })] }));

@@ -115,9 +115,6 @@ func TestOwnFileProblem_WaitsOutADeletionAndLeavesOutWhatHasGone(t *testing.T) {
 	})
 }
 
-// A step that was refused on one of Loadline's own files tells nothing of why.
-// Only of a file that is there, and that no deletion keeps the step from, does
-// the refusal speak of its permissions and of what an administrator can do.
 func TestOwnRefusal_SpeaksOfPermissionsOnlyWhenTheyRefusedTheStep(t *testing.T) {
 	refused := &fs.PathError{Op: "read", Path: "token", Err: windows.ERROR_ACCESS_DENIED}
 	other := errors.New("the disk is full")
@@ -167,11 +164,6 @@ func keepsTheUserOut(t *testing.T, folder string) {
 	t.Cleanup(func() { _ = fsperm.ClearExplicit(folder) })
 }
 
-// takeown /r follows a junction out of the folder it is given, and takes
-// what the junction leads to, and goes into folders whose contents the user
-// cannot see. So the data directory is taken back with what it holds only
-// while nothing anywhere in it is a link, the browser profile included, and
-// every folder of it can be listed.
 func TestMovable_TakesBackOnlyTheDataDirectoryWhenTakeownCouldLeaveIt(t *testing.T) {
 	for name, plant := range map[string]func(t *testing.T, dir string){
 		"a junction among Loadline's files": func(t *testing.T, dir string) {
@@ -214,10 +206,6 @@ func TestMovable_TakesBackOnlyTheDataDirectoryWhenTakeownCouldLeaveIt(t *testing
 	}
 }
 
-// The profile is asked about the folder where it really is, and the command
-// takes back that folder, whatever junction or short name the data
-// directory's path holds: the folder the profile was asked about is the one
-// the command names.
 func TestOwnerProblem_OffersTheFolderWhereItReallyIs(t *testing.T) {
 	top := t.TempDir()
 	target := filepath.Join(top, "a folder with a long name")
@@ -250,18 +238,12 @@ func TestOwnerProblem_OffersTheFolderWhereItReallyIs(t *testing.T) {
 	}
 }
 
-// A file another process is writing may start being deleted the moment
-// after the walk judged it, before Make puts it right: its writer is done
-// with it, and a scanner holds it a while. Windows then refuses every read
-// of it, and the clear of its list, with "access denied", for longer than
-// Make waits. Secure passes over it, as over any temporary file that goes,
-// and takes the data directory, which is not private yet: what its folder,
-// and the data directory, pass down passes over it too.
+// A file another process is writing may start being deleted the moment after
+// the walk judged it, when its writer is done with it, and a scanner can then
+// hold it for longer than Make waits.
 func TestSecure_LeavesATemporaryFileThatStartsBeingDeletedAfterItWasJudged(t *testing.T) {
-	// The spool is left out: an exposed spool is made anew, dropping the files
-	// a put is writing before the walk judges them, so a being-deleted one in
-	// it never reaches this path. The exposed-spool states are tested in
-	// remake_windows_test.go.
+	// The spool is left out: an exposed one is made anew, and the files a put
+	// is writing are dropped with it (remake_windows_test.go).
 	for _, name := range []string{
 		".token-1234", filepath.Join("bin", ".loadline-1234.tmp"), ".config.json.loadline-1234.tmp",
 	} {
@@ -320,8 +302,6 @@ func lockedSpool(t *testing.T, prepare func(path string)) (dir, path string) {
 	return dir, path
 }
 
-// There too, a file another process is writing that belongs to someone
-// else is refused.
 func TestMake_RefusesATemporaryFileOfSomeoneElsesInAFolderThatKeptTheUserOut(t *testing.T) {
 	dir, path := lockedSpool(t, func(path string) { ownedByStranger(t, path) })
 
@@ -330,11 +310,9 @@ func TestMake_RefusesATemporaryFileOfSomeoneElsesInAFolderThatKeptTheUserOut(t *
 	}
 }
 
-// There too, what the walk finds under a temporary name may be a link put
-// in the file's place meanwhile, or a file with a name elsewhere: it is
-// refused, and nothing is done to it, which would be done to the file
-// wherever else it is. Here the look finds a link where a file stands that
-// lets others read it: the file keeps its list.
+// What the walk finds under a temporary name may be a link put in the file's
+// place meanwhile, or a file with a name elsewhere. Here the look finds a link
+// where a file stands that lets others read it, and the file keeps its list.
 func TestMake_ChangesNothingUnderATemporaryNameItRefusesInAFolderThatKeptTheUserOut(t *testing.T) {
 	var before fspermtest.List
 	dir, path := lockedSpool(t, func(path string) {
@@ -353,11 +331,6 @@ func TestMake_ChangesNothingUnderATemporaryNameItRefusesInAFolderThatKeptTheUser
 	}
 }
 
-// There too, a file another process is writing whose permissions the user
-// may not read, or may not change, is refused, in the words install's first
-// check and doctor use for it: the walk looks at it again once Windows has
-// refused a step on it for as long as Make waits, and finds it there, not
-// being deleted.
 func TestMake_RefusesATemporaryFileThatKeepsTheUserOutInAFolderThatKeptTheUserOut(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	for name, list := range map[string]string{
@@ -398,10 +371,6 @@ func ownerKeptFrom(t *testing.T, path string) {
 	t.Cleanup(func() { foreignOwner, ownerName = previousOwner, previousName })
 }
 
-// A file another process is writing that belongs to someone else and keeps
-// the user out cannot be judged by its owner, nor put right, though it is
-// there and not being deleted: install, its first check, the server and the
-// creation of the token refuse it, and doctor reports it, in the same words.
 func TestSecure_RefusesATemporaryFileOfSomeoneElsesThatKeepsTheUserOut(t *testing.T) {
 	dir := home(t)
 	path := filepath.Join(dir, ".token-1234")
@@ -421,11 +390,8 @@ func TestSecure_RefusesATemporaryFileOfSomeoneElsesThatKeepsTheUserOut(t *testin
 	}
 }
 
-// One that Make would put right, as one begun before the data directory was
-// private, may start being deleted the moment after its list was read: the
-// question whether the user may change that list is refused then, as Windows
-// refuses every question at a file being deleted. Install's first check
-// looks again, finds the file going, and passes over it.
+// The question whether the user may change the file's list is refused too once
+// the file is being deleted, as Windows refuses every question at one.
 func TestVerify_PassesOverATemporaryFileThatStartsBeingDeletedOnceItsListWasRead(t *testing.T) {
 	dir := home(t)
 	path := filepath.Join(dir, ".token-1234")
@@ -449,13 +415,9 @@ func TestVerify_PassesOverATemporaryFileThatStartsBeingDeletedOnceItsListWasRead
 	}
 }
 
-// The other steps that come to a temporary file after the walk judged it
-// pass over one that starts being deleted meanwhile too: install's first
-// check and doctor, which read its owner and its list, and Make, which reads
-// them, and its list again to clear it. The walk's look finds the file here
-// as the walk found it before its deletion started, with one name; the look
-// again after a refused step finds it as it is. Where the read of the list
-// is under test, the owner is answered for without a read.
+// The walk's look finds the file as it was before its deletion started, with
+// one name, and the look again after a refused step finds it as it is. Where
+// the read of the list is under test, the owner is answered for without a read.
 func TestEveryStep_PassesOverATemporaryFileThatStartsBeingDeletedAfterItWasJudged(t *testing.T) {
 	check := func(dir string) error {
 		problem, err := Check(dir, filepath.Dir(dir))
@@ -494,9 +456,9 @@ func TestEveryStep_PassesOverATemporaryFileThatStartsBeingDeletedAfterItWasJudge
 }
 
 // The walk makes the exposed spool anew, dropping its three waiting events,
-// then finds another program created the new spool first, so it is not
-// private. The dropped count comes back with the refusal, so install can
-// report how many events were lost before it fails.
+// then finds that another program created the new spool first. The dropped
+// count comes back with the refusal, so install can report how many events were
+// lost before it fails.
 func TestSecure_ReturnsTheDroppedCountWhenTheNewSpoolIsNotPrivate(t *testing.T) {
 	dir := home(t)
 	spool := filepath.Join(dir, "spool")
@@ -723,6 +685,100 @@ func TestSecure_CountsTheDroppedEventsThoughItWaitsForTheNewSpool(t *testing.T) 
 
 	if err != nil || waited == 0 || dropped != 1 {
 		t.Errorf("Secure = %d, %v after %v; want it to wait for the new spool and report the 1 event of the old one", dropped, err, waited)
+	}
+}
+
+// An empty folder that is open can't be removed, and the other run can have it by the
+// time that it can.
+func TestMake_LeavesAnEmptyFolderToTheRunThatMakesItAnewFirst(t *testing.T) {
+	for name, tt := range map[string]struct {
+		in         string // the data directory, or the directory itself
+		made, used bool
+	}{
+		"the data directory, removed":    {},
+		"the data directory, made anew":  {made: true},
+		"the data directory, and in use": {made: true, used: true},
+		"bin, removed":                   {in: "bin"},
+		"bin, made anew":                 {in: "bin", made: true},
+		"bin, and in use":                {in: "bin", made: true, used: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "loadline")
+			folder := filepath.Join(dir, tt.in)
+			if err := fsperm.MkdirAll(folder); err != nil {
+				t.Fatal(err)
+			}
+			fspermtest.Permissive(t, folder)
+			open, err := os.Open(folder)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = open.Close() })
+			var next fspath.Entry
+			otherRun := func() {
+				_ = open.Close()
+				err := os.Remove(folder)
+				if err == nil && tt.made {
+					err = fsperm.MkdirAll(folder)
+				}
+				if err == nil && tt.made {
+					next, err = fspath.Inspect(folder)
+				}
+				if err != nil {
+					t.Error(err)
+				}
+				if tt.used {
+					writeAt(t, filepath.Join(folder, "token"))
+				}
+			}
+
+			deadlinetest.Waited(t, func() {
+				time.AfterFunc(settleBudget/2, otherRun)
+				err = Make(dir)
+			})
+
+			if err != nil {
+				t.Fatalf("Make(%s) = %v; want it to go on with what the other run left", dir, err)
+			}
+			if now, err := fspath.Inspect(folder); err != nil || tt.made && now.ID != next.ID {
+				t.Errorf("%s is %v, %v; want the folder that the other run made, %v", folder, now.ID, err, next.ID)
+			}
+			if private, err := fsperm.EntryPrivate(folder); err != nil || !private {
+				t.Errorf("%s is private: %t, %v; want it so", folder, private, err)
+			}
+			if held := filetest.Names(t, folder); slices.Contains(held, "token") != tt.used {
+				t.Errorf("%s holds %q; want the other run's token in it: %t", folder, held, tt.used)
+			}
+		})
+	}
+}
+
+// Windows refuses to list a folder that another run has just opened to remove it, as
+// one in use, and a folder that is being removed, with "access denied".
+func TestRemakeEmptyFolder_WaitsForARunThatIsRemovingIt(t *testing.T) {
+	for name, hold := range map[string]func(tb testing.TB, path string) (release func()){
+		"opened to be removed": fspermtest.HoldAsRenaming,
+		"being removed":        fspermtest.DeletePending,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "loadline")
+			if err := fsperm.MkdirAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			fspermtest.Permissive(t, dir)
+			release := hold(t, dir)
+			var remade bool
+			var err error
+
+			deadlinetest.Waited(t, func() {
+				time.AfterFunc(settleBudget/2, release)
+				remade, err = remakeEmptyFolder(dir, dir)
+			})
+
+			if err != nil || !remade {
+				t.Errorf("remakeEmptyFolder = %t, %v; want it to make the folder once it can", remade, err)
+			}
+		})
 	}
 }
 

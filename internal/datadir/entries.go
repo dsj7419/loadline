@@ -77,13 +77,7 @@ var tempNames = [...]struct{ prefix, suffix string }{
 // Temporary reports whether name is that of a file Loadline writes before it
 // puts it in place under its own name. Such a file belongs to the process
 // writing it, which may be another Loadline process at work right now, and
-// which renames, links or deletes it at any moment. The preparation and the
-// check of the data directory look at its names first, and refuse one that
-// is also a file elsewhere (judgeTemporary). One with that name alone they
-// judge where it is, by its owner and its access list, and the preparation
-// takes others off it (repairTemporary). Any of them passes over a file
-// that goes meanwhile (isGoneOrGoing), and refuses one whose permissions
-// keep the user from reading or changing them (temporaryRefusal).
+// which renames, links or deletes it at any moment (isGoneOrGoing).
 func Temporary(name string) bool {
 	for _, temp := range tempNames {
 		if strings.HasPrefix(name, temp.prefix) && strings.HasSuffix(name, temp.suffix) {
@@ -252,22 +246,20 @@ func (t tree) linkProblem() string {
 	return linkProblem(t.link, t.linked)
 }
 
-// ownPaths walks what Loadline keeps in dir: each entry it owns, the files
-// the system leaves there, which are made private with it, and everything
-// below the folders among them, except the regular files that are still
-// being written (Temporary), which it judges by their names
-// (judgeTemporary), noting in temporary those with that name alone, and
-// what the dashboard's browser profile holds, which the browser keeps
-// (browserProfile). It follows no link: it stops at the first, and at the
-// first file with a name elsewhere. A dir that does not exist holds nothing,
-// and an entry that goes while it looks, as a spooled event does once
+// ownPaths walks what Loadline keeps in dir: each entry it owns, the files the
+// system leaves there, which are made private with it, and everything below the
+// folders among them. The files still being written it judges by their names
+// alone (judgeTemporary), and it does not go into the dashboard's browser
+// profile (browserProfile). It follows no link: it stops at the first, and at
+// the first file with a name elsewhere. A dir that does not exist holds
+// nothing, and an entry that goes while it looks, as a spooled event does once
 // drained, is left out.
 //
-// fix, when it is set, may change each path as the walk comes to it and,
-// for a folder, once the walk is through it, and each of temporary as the
-// walk judges it (repair), but never the browser profile, and never a
-// folder that holds a temporary name the walk could not judge. Without it,
-// a folder the user may not list is noted in locked, not an error.
+// fix, when it is set, may change each path as the walk comes to it and, for a
+// folder, once the walk is through it, and each of temporary as the walk judges
+// it (repair), but never the browser profile, and never a folder that holds a
+// temporary name the walk could not judge. Without it, a folder the user may
+// not list is noted in locked, not an error.
 func ownPaths(dir string, fix *repair) (tree, error) {
 	var found tree
 	entries, err := os.ReadDir(dir)
@@ -389,7 +381,6 @@ func namesIn(dir string, id fspath.FileID, keep func(name string) bool) ([]strin
 	return names, nil
 }
 
-// anyName keeps every name in namesIn.
 func anyName(string) bool { return true }
 
 // temporaryVerdict is what judgeTemporary makes of a temporary name.
@@ -505,9 +496,8 @@ func ownRefusal(dir, path string, err error) error {
 	return refusalSentence(path, err, func() string { return ownKeptOutProblem(dir, path) })
 }
 
-// profileRefusal is ownRefusal for the dashboard's browser profile, which
-// Loadline never repairs and so always has removed and made again
-// (profileKeptOutProblem), rather than taken over and kept.
+// profileRefusal is ownRefusal for the dashboard's browser profile
+// (profileKeptOutProblem).
 func profileRefusal(path string, err error) error {
 	return refusalSentence(path, err, func() string { return profileKeptOutProblem(path) })
 }
@@ -574,11 +564,9 @@ func ownKeptOutProblem(dir, path string) string {
 }
 
 // unreadTail ends the refusal of path, one of Loadline's own files or folders
-// in dir whose owner cannot be read. The token, the installed binary and a
-// spooled event hold nothing of the user's own and install makes each again,
-// so they are removed; everything else may hold the user's own data, so the
-// data directory is renamed aside instead, which keeps all it holds and loses
-// nothing, once the server and the dashboard have let its files go.
+// in dir whose owner cannot be read: what holds nothing of the user's own is
+// removed, and for anything else the data directory is renamed aside
+// (ownKeptOutProblem).
 func unreadTail(dir, path string) string {
 	switch {
 	case path == filepath.Join(dir, "token"):
@@ -594,10 +582,9 @@ func unreadTail(dir, path string) string {
 }
 
 // profileKeptOutProblem refuses path, the dashboard's browser profile, whose
-// permissions the user may not both read and change. Loadline never repairs
-// the profile, whatever its owner: it has it removed and makes a new one. So
-// it does here too, rather than have it taken over and kept, which a second
-// refusal would then undo.
+// permissions the user may not both read and change. Loadline never repairs the
+// profile, whatever its owner, so here too it has it removed and makes a new
+// one: one taken over and kept would be refused again.
 func profileKeptOutProblem(path string) string {
 	return path + " does not let you both read and change who may use it, so Loadline cannot make sure the dashboard's " +
 		"browser profile there can be trusted: remove it, or have an administrator remove it if you cannot, " +

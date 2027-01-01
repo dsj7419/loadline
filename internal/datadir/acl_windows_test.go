@@ -35,8 +35,6 @@ func hookEvent(t *testing.T) protocol.Envelope {
 	}
 }
 
-// An object entry, which lets its trustee into a file as a plain one does,
-// is taken off the token and the binary every hook runs.
 func TestSecure_TakesOffAnObjectEntryThatAdmitsOthers(t *testing.T) {
 	for _, name := range []string{"token", filepath.Join("bin", "loadline.exe")} {
 		t.Run(name, func(t *testing.T) {
@@ -55,7 +53,6 @@ func TestSecure_TakesOffAnObjectEntryThatAdmitsOthers(t *testing.T) {
 	}
 }
 
-// Doctor reports such an entry, so that the user is sent to remove it.
 func TestCheck_ReportsAnObjectEntryThatAdmitsOthers(t *testing.T) {
 	home, top := loadlineHome(t)
 	token := filepath.Join(home, "token")
@@ -131,9 +128,6 @@ func TestSecure_TakesOffACreatorGroupEntryOnTheSpool(t *testing.T) {
 	}
 }
 
-// Whatever was given to one of Loadline's files or folders explicitly, a
-// denial included, and any list of its own but Loadline's private one, is
-// taken off, so that only what the data directory passes down applies.
 func TestSecure_LeavesOnlyWhatTheDataDirectoryPassesDown(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	for name, tt := range map[string]struct{ path, list string }{
@@ -171,8 +165,6 @@ func TestSecure_LeavesOnlyWhatTheDataDirectoryPassesDown(t *testing.T) {
 	}
 }
 
-// A deny entry admits nobody, yet one on the spool keeps every hook from
-// spooling an event, and install and the server take it off.
 func TestSecure_TakesOffADenyEntryThatLocksTheUserOut(t *testing.T) {
 	home, top := loadlineHome(t)
 	spoolDir := filepath.Join(home, "spool")
@@ -195,7 +187,6 @@ func TestSecure_TakesOffADenyEntryThatLocksTheUserOut(t *testing.T) {
 	}
 }
 
-// One on the binary keeps every hook from running it.
 func TestSecure_TakesOffADenyEntryOnTheBinary(t *testing.T) {
 	home, top := loadlineHome(t)
 	exe := filepath.Join(home, "bin", "loadline.exe")
@@ -222,9 +213,6 @@ func unreadable(t *testing.T, path string) {
 	}
 }
 
-// A file of Loadline's whose list the user may not read gets past the walk,
-// and is refused where its list is read: Loadline cannot tell what it lets
-// in, or take it off.
 func TestSecure_RefusesAFileWhoseAccessListItCannotRead(t *testing.T) {
 	home, top := loadlineHome(t)
 	log := filepath.Join(home, "loadline.log")
@@ -245,12 +233,8 @@ func TestCheck_RefusesAFileWhoseAccessListItCannotRead(t *testing.T) {
 	}
 }
 
-// A list of fewer entries than the data directory passes down, each still
-// marked inherited, holds nothing explicit and is not protected, yet it is
-// not what the data directory passes down: without the user's entry, the
-// user is locked out of a file of their own, and a folder whose entries pass
-// nothing on gives what is created in it nothing. Secure puts back what the
-// data directory passes down.
+// Without the user's entry, the user is locked out of a file of their own, and
+// a folder whose entries pass nothing on gives what is created in it nothing.
 func TestSecure_RestoresWhatTheDataDirectoryPassesDown(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	want := map[bool]string{
@@ -299,9 +283,6 @@ func TestSecure_RestoresWhatTheDataDirectoryPassesDown(t *testing.T) {
 	}
 }
 
-// A protected list that is the private one entry for entry but for the
-// kind of one of them, or their order, or with one entry more, is not the
-// private list.
 func TestSecure_ReplacesAProtectedListThatIsNotExactlyThePrivateOne(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	private := "(A;OICI;FA;;;" + user + ")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
@@ -333,8 +314,6 @@ func TestSecure_ReplacesAProtectedListThatIsNotExactlyThePrivateOne(t *testing.T
 	}
 }
 
-// A folder of Loadline's whose list keeps the user out is reported, since
-// what it holds cannot be judged, and install puts it right.
 func TestCheck_ReportsAFolderOfLoadlinesThatKeepsTheUserOut(t *testing.T) {
 	home, top := loadlineHome(t)
 	spoolDir := filepath.Join(home, "spool")
@@ -348,9 +327,6 @@ func TestCheck_ReportsAFolderOfLoadlinesThatKeepsTheUserOut(t *testing.T) {
 	}
 }
 
-// The files the system leaves in a folder may be in the data directory, so
-// they are made private with it: access given to one explicitly is taken
-// off, and doctor reports it until it is.
 func TestSecure_TakesOffAccessGivenToASystemFile(t *testing.T) {
 	home, top := loadlineHome(t)
 	ini := filepath.Join(home, "desktop.ini")
@@ -369,10 +345,6 @@ func TestSecure_TakesOffAccessGivenToASystemFile(t *testing.T) {
 	}
 }
 
-// Windows keeps two entries for one trustee when one carries unused bytes
-// after its SID, so three entries can hold the same trustee twice, and one
-// of the three not at all. Such a list is not what the data directory passes
-// down, and Secure puts that back.
 func TestSecure_PutsBackAListThatHoldsOneTrusteeTwice(t *testing.T) {
 	user, system, admins := fspermtest.UserSID(t), "S-1-5-18", "S-1-5-32-544"
 	const fileFlags, folderFlags = 0x10, 0x13

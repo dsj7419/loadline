@@ -43,8 +43,6 @@ func mainSpellings() map[string]func(t *testing.T, f *startFixture) string {
 	return spellings
 }
 
-// With CLAUDE_CONFIG_DIR set, even to the folder it uses anyway, Claude Code
-// keeps its state in another file, and doesn't know the user's MCP servers.
 func TestStart_TheMainAccountByAnotherPath(t *testing.T) {
 	for name, spell := range mainSpellings() {
 		t.Run(name, func(t *testing.T) {
@@ -110,8 +108,6 @@ func TestPoll_TheMainAccountByAnotherPath(t *testing.T) {
 // entryInAdvice is the entry of accounts that a refusal says to add.
 var entryInAdvice = regexp.MustCompile(`to name the main account, add (\{.*?\}) to accounts`)
 
-// A user who has added one account finds only that in the config. The main
-// one has no label there, and so nothing to name it by.
 func TestStart_SaysHowToNameTheMainAccount(t *testing.T) {
 	for name, tc := range map[string]struct {
 		others   []map[string]string // the other accounts

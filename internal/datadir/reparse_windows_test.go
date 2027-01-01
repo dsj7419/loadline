@@ -103,14 +103,8 @@ func problemOf(dir, top string) error {
 	return errors.New(problem)
 }
 
-// The checks refuse a link among Loadline's own files, or as the data
-// directory, because opening it would follow it somewhere else. Windows has
-// links of many kinds, each a reparse point, and reparse points of other
-// kinds besides, which Loadline cannot tell where they lead, or whether they
-// do. Each is refused, in a sentence that says what it is, except a
-// deduplicated file, which is the ordinary file it was. Deduplication makes
-// files alone reparse points: a folder with its tag is refused as a reparse
-// point of a kind Loadline does not know.
+// Deduplication makes files alone reparse points, so a folder with its tag is a
+// reparse point of a kind Loadline does not know.
 func TestEveryLinkCheck_RefusesEachReparseKindButDeduplicated(t *testing.T) {
 	kinds := []struct {
 		name string
@@ -232,10 +226,9 @@ func unknownKindRefusal(tag string) func(path string, dataDir, folder bool) stri
 	}
 }
 
-// A data directory that is a reparse point nothing on the volume handles
-// cannot be opened through, so Verify and Check cannot find the folders
-// that really hold it. They refuse it for that before they judge what it
-// is, and take none, whatever they say.
+// A data directory that is a reparse point nothing on the volume handles cannot
+// be opened through, so Verify and Check cannot find the folders that really
+// hold it. They refuse it for that before they judge what it is.
 func TestVerify_RefusesADataDirectoryThatIsAReparsePointNothingHandles(t *testing.T) {
 	for _, tag := range []uint32{fspermtest.TagThirdParty, fspermtest.TagOneDrive, fspermtest.TagDedup} {
 		t.Run(fmt.Sprintf("tag 0x%08X", tag), func(t *testing.T) {
@@ -265,10 +258,9 @@ func linkRefusal(path string, dataDir, _ bool) string {
 	return path + " is a link, which Loadline's own files must never be: remove it, then run loadline install"
 }
 
-// Data deduplication keeps a file's data in a store it shares with other
-// files, and makes the file a reparse point that leads nowhere else: a
-// deduplicated binary is the binary every hook runs. Install and the server
-// take it, and take off it what was given to others, as they do for any.
+// Data deduplication keeps a file's data in a store it shares with other files,
+// and makes the file a reparse point that leads nowhere else: a deduplicated
+// binary is the binary every hook runs.
 func TestSecure_AcceptsADeduplicatedBinary(t *testing.T) {
 	top := t.TempDir()
 	dir := filepath.Join(top, "loadline")

@@ -39,8 +39,6 @@ func TestFailureLog_LogsEachFailureOnceAMinute(t *testing.T) {
 	}
 }
 
-// A clock that steps back, as after a correction, must not keep a failure
-// quiet until it catches up.
 func TestFailureLog_LogsAgainAfterTheClockStepsBack(t *testing.T) {
 	var out bytes.Buffer
 	clock := clocktest.New(idleT0)

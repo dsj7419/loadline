@@ -9,9 +9,7 @@ import (
 )
 
 // A hook or a server that outlived an upgrade still runs the binary it moved
-// aside, which Windows will not let anything delete. Removing that binary is
-// housekeeping, never a change, so install has nothing to do and nothing to
-// ask, and leaves the binary for later without a word.
+// aside, which Windows will not let anything delete.
 func TestInstall_SaysAlreadyInstalledWhileAnAsideBinaryStillRuns(t *testing.T) {
 	home, dir := sandbox(t, ownerSettings)
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {

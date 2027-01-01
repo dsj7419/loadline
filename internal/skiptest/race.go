@@ -2,4 +2,6 @@
 
 package skiptest
 
-const raceEnabled = true
+// UnderRace says that the race detector is on, which slows the code it
+// instruments several times over, and unevenly.
+const UnderRace = true

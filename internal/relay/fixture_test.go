@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,11 +17,11 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/relay"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
@@ -124,7 +123,6 @@ func (f *fixture) env() relay.Env {
 	}
 }
 
-// wantConfigDir is the config dir every envelope of the fixture names.
 func (f *fixture) wantConfigDir() string {
 	return string(config.ResolveConfigDir(f.vars["CLAUDE_CONFIG_DIR"], f.home))
 }
@@ -232,9 +230,7 @@ func (f *fixture) serve(opts ...func(*ingestServer)) *ingestServer {
 	for _, opt := range opts {
 		opt(s)
 	}
-	ts := httptest.NewUnstartedServer(nil)
-	f.t.Cleanup(ts.Close)
-	port := hermetictest.PortOf(f.t, ts.Listener.Addr())
+	ts, port := servertest.Unstarted(f.t)
 	loadline := server.New(server.Deps{State: s.sink, Token: f.token(), Port: port}).Handler()
 	release := make(chan struct{})
 	// wait holds r, the arrival at index a, for d, and reports false when
@@ -295,8 +291,6 @@ func (s *ingestServer) arrive(path string) int {
 	return len(s.arrivals) - 1
 }
 
-// gaveUp notes that the client of the held arrival at index i gave up on
-// it.
 func (s *ingestServer) gaveUp(i int) {
 	now := time.Now()
 	s.mu.Lock()
@@ -304,7 +298,6 @@ func (s *ingestServer) gaveUp(i int) {
 	s.arrivals[i].gaveUp = now
 }
 
-// finish notes that the server has finished with the arrival at index i.
 func (s *ingestServer) finish(i int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -331,7 +324,6 @@ func (s *ingestServer) heldFor(path string) []time.Duration {
 	return held
 }
 
-// arrived returns every request that has reached the server so far.
 func (s *ingestServer) arrived() []arrival {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -348,7 +340,6 @@ func (s *ingestServer) record(path string, raw []byte) int {
 	return len(s.posts) - 1
 }
 
-// answered notes that the held post at index i is being answered.
 func (s *ingestServer) answered(i int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

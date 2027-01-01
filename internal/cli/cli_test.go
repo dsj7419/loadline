@@ -49,9 +49,9 @@ func runWith(ctx context.Context, platform config.Platform, args ...string) resu
 	return result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
 
-// noClaude points PATH at a folder with no claude, so a command that falls back
-// on the defaults, whose claudePath is empty, finds none and runs no stand-in,
-// as a run with the real claude gone would.
+// noClaudeOnPath points PATH at a folder with no claude, so a command that
+// falls back on the defaults, whose claudePath is empty, finds none and runs no
+// stand-in, as a run with the real claude gone would.
 func noClaudeOnPath(t *testing.T) {
 	t.Helper()
 	t.Setenv("PATH", t.TempDir())

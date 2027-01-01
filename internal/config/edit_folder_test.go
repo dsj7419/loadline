@@ -77,8 +77,6 @@ func TestEditAccounts_ErrorsSayThatTwoPathsAreOneFolder(t *testing.T) {
 		fmt.Sprintf(`"Work" is in use by projects[0] "~/work": accounts[0] "~/.claude-b", the same folder as %q`, key))
 }
 
-// The entry with the folder as it is given is the one that is meant, whatever
-// other entries lead there.
 func TestEditAccounts_TakeTheEntryWithTheSameKeyFirst(t *testing.T) {
 	top := t.TempDir()
 	folder, link := makeFolder(t, top, "folder"), filepath.Join(top, "link")
@@ -107,7 +105,7 @@ func TestEditAccounts_RefuseToGuessAmongLinks(t *testing.T) {
 	fspermtest.LinkFolder(t, first, folder)
 	fspermtest.LinkFolder(t, second, folder)
 	contents := accountsIn(t, first, makeFolder(t, top, "other"), second)
-	want := fmt.Sprintf("several accounts lead to the folder %q: accounts[0] %q, accounts[2] %q; "+
+	want := fmt.Sprintf("several accounts lead to the folder %s: accounts[0] %q, accounts[2] %q; "+
 		"only one entry in accounts can stand for a folder, so take out the others", dirOf(folder), first, second)
 
 	assertAddRefused(t, contents, config.AccountSetting{ConfigDir: folder, Label: "A"}, nil, want)
@@ -135,8 +133,6 @@ func TestEditAccounts_KnowAFolderThatIsGoneByItsKey(t *testing.T) {
 	}
 }
 
-// A caller that asks for the account first, for its label or its purpose, gets
-// the one that the edits then change.
 func TestConfig_AccountAt(t *testing.T) {
 	home, link := linkedFolder(t, ".claude-b")
 	fspermtest.LinkFolder(t, filepath.Join(home, ".claude-c"), makeFolder(t, home, "c"))
@@ -211,11 +207,11 @@ func TestConfig_FoldersListedTwice(t *testing.T) {
 	fspermtest.LinkFolder(t, path("to-to-c"), path("to-c"))
 	brokenLink(t, path("broken"))
 	lead := func(folder, entries string, names ...string) string {
-		args := []any{dirOf(path(folder))}
+		args := []any{path(folder)}
 		for _, name := range names {
 			args = append(args, path(name))
 		}
-		return fmt.Sprintf("%q: "+entries, args...)
+		return fmt.Sprintf("%s: "+entries, args...)
 	}
 	for name, tt := range map[string]struct{ listed, want []string }{
 		"each once": {

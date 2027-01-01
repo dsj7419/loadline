@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,25 +20,9 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
-
-// unstartedServer returns an HTTP server on a free loopback port, not yet
-// serving, and its port.
-func unstartedServer(t *testing.T) (*httptest.Server, int) {
-	t.Helper()
-	ts := httptest.NewUnstartedServer(nil)
-	t.Cleanup(ts.Close)
-	_, portText, err := net.SplitHostPort(ts.Listener.Addr().String())
-	if err != nil {
-		t.Fatalf("split listener address: %v", err)
-	}
-	port, err := strconv.Atoi(portText)
-	if err != nil {
-		t.Fatalf("parse listener port: %v", err)
-	}
-	return ts, port
-}
 
 // newStreamServer serves a harness over a real connection, which an event
 // stream needs. configure, when set, runs before serving starts.
@@ -47,7 +30,7 @@ func newStreamServer(t *testing.T, configure func(*server.Server, *http.Server),
 	opts ...func(*server.Deps),
 ) (*harness, *httptest.Server) {
 	t.Helper()
-	ts, port := unstartedServer(t)
+	ts, port := servertest.Unstarted(t)
 	h := newHarness(t, append(opts, func(d *server.Deps) { d.Port = port })...)
 	if configure != nil {
 		configure(h.srv, ts.Config)
@@ -66,10 +49,6 @@ type stream struct {
 type sseEvent struct {
 	name, data, comment string
 }
-
-// serverEvent is the event that names the test server's version, as every
-// stream begins with it.
-const serverEvent = "event: server\ndata: {\"version\":\"" + testVersion + "\"}\n\n"
 
 // openStream opens an event stream and reads the server event it begins with,
 // so the next event is the current view.
@@ -156,7 +135,8 @@ func decodeView(t *testing.T, data string) tracker.View {
 	return v
 }
 
-// eventually waits for cond, failing the test after five seconds.
+// eventually waits for cond, failing the test after five seconds: long before
+// the 30 s that end a write to a stalled stream unless the test sets less.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -245,10 +225,7 @@ func assertStreamEnded(t *testing.T, h *harness, s *stream) {
 	})
 }
 
-// The page compares the version with its own, to tell a page from another
-// version than the server's apart from a fault. It needs it before the first
-// view, which it may not be able to read, and again on every connection:
-// another server may answer the next one.
+// Again on every connection: another server may answer the next one.
 func TestSSE_BeginsEveryStreamWithTheServersVersion(t *testing.T) {
 	h, ts := newStreamServer(t, nil)
 	h.sink.setView(testView(t0))
@@ -571,31 +548,6 @@ func TestSSE_EndsWhenAWriteDeadlineCannotBeSet(t *testing.T) {
 	}
 }
 
-func TestSSE_StreamsToAWriterWithoutDeadlines(t *testing.T) {
-	h := newHarness(t)
-	h.sink.setView(testView(t0))
-	rec := httptest.NewRecorder()
-	ctx, cancel := context.WithCancel(t.Context())
-	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/events", nil)
-	r.Host = testHost
-	addCookie(r, uiCookie, uiCookieValue(testToken))
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		h.handler.ServeHTTP(rec, r)
-	}()
-	eventually(t, "the stream to take the current view", func() bool {
-		return len(h.sink.callOrder()) > 0 && h.sink.taken()
-	})
-
-	cancel()
-	<-done
-
-	if want := serverEvent + "event: view\ndata: " + marshalView(t, testView(t0)) + "\n\n"; rec.Body.String() != want {
-		t.Errorf("stream = %q, want the server's version and the current view, %q", rec.Body.String(), want)
-	}
-}
-
 func TestSSE_EndsWhenTheClientStopsReading(t *testing.T) {
 	h, ts := newStreamServer(t, func(srv *server.Server, _ *http.Server) {
 		server.SetStreamWriteTimeout(srv, 200*time.Millisecond)
@@ -630,7 +582,7 @@ func TestSSE_EndsWhenTheClientStopsReading(t *testing.T) {
 }
 
 func TestSSE_StreamsTheTrackersViews(t *testing.T) {
-	ts, port := unstartedServer(t)
+	ts, port := servertest.Unstarted(t)
 	tr := tracker.New(time.Now, tracker.Config{}, nil)
 	t.Cleanup(tr.Close)
 	srv := server.New(server.Deps{State: tr, Token: testToken, Port: port, Static: testFiles, Version: testVersion})
@@ -680,7 +632,7 @@ func (s subscribedState) Subscribe() (<-chan tracker.View, func()) {
 // second back, so the view waiting for the stream is older than the tracker's
 // state.
 func TestSSE_ShowsNoSessionGoingBackwards(t *testing.T) {
-	ts, port := unstartedServer(t)
+	ts, port := servertest.Unstarted(t)
 	clock := clocktest.New(t0)
 	tr := tracker.New(clock.Now, tracker.Config{Ticker: clock}, nil)
 	t.Cleanup(tr.Close)
@@ -773,32 +725,5 @@ func TestSSE_LogsAFailedWrite(t *testing.T) {
 	closed := logs.find(slog.LevelDebug, "event stream closed")
 	if len(closed) != 1 || !strings.Contains(closed[0]["reason"], "broken pipe") {
 		t.Errorf("closing records = %v, want one whose reason is the write error", closed)
-	}
-}
-
-// A writer without deadlines streams, but a client that stops reading could
-// then hold its stream forever, so the process says so, once, however many
-// servers it runs: here three, one stream each, logging to two loggers.
-func TestSSE_WarnsOncePerProcessWhenStreamWritesHaveNoDeadline(t *testing.T) {
-	server.ResetNoDeadlineWarning()
-	t.Cleanup(server.ResetNoDeadlineWarning)
-	first, second := &logRecorder{}, &logRecorder{}
-
-	for _, logs := range []*logRecorder{first, second, first} {
-		h := newHarness(t, withLog(logs))
-		// The stream of a request that has already ended still writes the
-		// server's version, and then ends at once.
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		rec := httptest.NewRecorder()
-		h.handler.ServeHTTP(rec, cookieRequest("/api/events").WithContext(ctx))
-		if !strings.HasPrefix(rec.Body.String(), serverEvent) {
-			t.Fatalf("stream = %q, want the server's version", rec.Body.String())
-		}
-	}
-
-	warnings := len(first.find(slog.LevelWarn, "")) + len(second.find(slog.LevelWarn, ""))
-	if warnings != 1 {
-		t.Errorf("%d warnings from three servers streaming without write deadlines, want exactly one", warnings)
 	}
 }

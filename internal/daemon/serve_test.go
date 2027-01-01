@@ -42,6 +42,7 @@ import (
 	"github.com/dsj7419/loadline/internal/spool"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -150,7 +151,7 @@ func (f *serveFixture) spool(env protocol.Envelope) {
 // with all of their interval to run.
 func (f *serveFixture) passDebounce(dirs int) {
 	f.t.Helper()
-	daemontest.WaitFor(f.t, fmt.Sprintf("the pause of %d dirs", dirs), func() bool {
+	waittest.For(f.t, fmt.Sprintf("the pause of %d dirs", dirs), func() bool {
 		pauses := slices.DeleteFunc(f.Clock.JustArmed(), func(d time.Duration) bool { return d != poll.DefaultDebounce })
 		return len(pauses) == dirs
 	})
@@ -171,7 +172,7 @@ func (f *serveFixture) nextPollIn() time.Duration {
 		f.t.Fatalf("claude ran for %v, want one dir alone, or the next poll can be of any", dirs)
 	}
 	var next time.Duration
-	daemontest.WaitFor(f.t, "the poller to schedule its next poll", func() bool {
+	waittest.For(f.t, "the poller to schedule its next poll", func() bool {
 		armed := f.Clock.JustArmed()
 		for _, d := range []time.Duration{poll.DefaultFast, poll.DefaultSlow} {
 			if slices.Contains(armed, d) {
@@ -390,7 +391,7 @@ func advanceUntilExit(t *testing.T, clock *clocktest.Clock, r *daemontest.Runnin
 func awaitIdleCheck(t *testing.T, clock *clocktest.Clock, r *daemontest.Running) bool {
 	t.Helper()
 	scheduled := false
-	daemontest.WaitFor(t, "the next idle check, or Serve to return", func() bool {
+	waittest.For(t, "the next idle check, or Serve to return", func() bool {
 		if closed(r.Done) {
 			return true
 		}
@@ -440,7 +441,7 @@ func TestServe_DrainsTheSpoolBeforeTheFirstPoll(t *testing.T) {
 func TestServe_DrainsTheSpoolEvery10sAndSetsAsideWhatCanNeverApply(t *testing.T) {
 	f := newServeFixture(t)
 	f.Start()
-	daemontest.WaitFor(t, "the first poll", func() bool { return len(f.dirsCalled(daemontest.AgentsCommand)) > 0 })
+	waittest.For(t, "the first poll", func() bool { return len(f.dirsCalled(daemontest.AgentsCommand)) > 0 })
 	f.WaitArmed(10 * time.Second)
 
 	f.spool(f.Envelope(protocol.KindHook, f.DefaultDir(), t0, `{"session_id":"s2","hook_event_name":"SessionStart"}`))
@@ -448,11 +449,11 @@ func TestServe_DrainsTheSpoolEvery10sAndSetsAsideWhatCanNeverApply(t *testing.T)
 	polls := f.callsFor(f.DefaultDir(), daemontest.AgentsCommand)
 	f.Clock.Advance(10 * time.Second)
 
-	daemontest.WaitFor(t, "the drained session", func() bool {
+	waittest.For(t, "the drained session", func() bool {
 		_, ok := daemontest.SessionByID(f.Snapshot(), "s2")
 		return ok
 	})
-	daemontest.WaitFor(t, "the event without a session to be set aside", func() bool {
+	waittest.For(t, "the event without a session to be set aside", func() bool {
 		bad, _ := os.ReadDir(filepath.Join(f.Paths.SpoolDir, "bad"))
 		left, _ := os.ReadDir(f.Paths.SpoolDir)
 		return len(bad) == 1 && len(left) == 1
@@ -460,8 +461,8 @@ func TestServe_DrainsTheSpoolEvery10sAndSetsAsideWhatCanNeverApply(t *testing.T)
 	// The drain asks for a poll to confirm what it applied.
 	f.WaitArmed(500 * time.Millisecond)
 	f.Clock.Advance(500 * time.Millisecond)
-	daemontest.WaitFor(t, "the poll the drain asked for", func() bool { return f.callsFor(f.DefaultDir(), daemontest.AgentsCommand) > polls })
-	daemontest.WaitFor(t, "the drain to be logged", func() bool { return strings.Contains(f.LogText(), "events=1") })
+	waittest.For(t, "the poll the drain asked for", func() bool { return f.callsFor(f.DefaultDir(), daemontest.AgentsCommand) > polls })
+	waittest.For(t, "the drain to be logged", func() bool { return strings.Contains(f.LogText(), "events=1") })
 }
 
 func TestServe_PollsAndProbesEveryKnownDir(t *testing.T) {
@@ -472,7 +473,7 @@ func TestServe_PollsAndProbesEveryKnownDir(t *testing.T) {
 
 	want := []domain.ConfigDir{f.DefaultDir(), f.Dir(".claude-b")}
 	slices.Sort(want)
-	daemontest.WaitFor(t, "both dirs polled and probed", func() bool {
+	waittest.For(t, "both dirs polled and probed", func() bool {
 		polled, probed := f.dirsCalled(daemontest.AgentsCommand), f.dirsCalled(daemontest.AuthCommand)
 		slices.Sort(polled)
 		slices.Sort(probed)
@@ -483,11 +484,11 @@ func TestServe_PollsAndProbesEveryKnownDir(t *testing.T) {
 	// next poll of any dir begins.
 	f.WaitArmed(30 * time.Second)
 	f.statusLine(f.Dir(".claude-work"), "s9")
-	daemontest.WaitFor(t, "the new dir probed", func() bool {
+	waittest.For(t, "the new dir probed", func() bool {
 		return slices.Contains(f.dirsCalled(daemontest.AuthCommand), f.Dir(".claude-work"))
 	})
 	f.Clock.Advance(30 * time.Second)
-	daemontest.WaitFor(t, "the new dir polled", func() bool {
+	waittest.For(t, "the new dir polled", func() bool {
 		return slices.Contains(f.dirsCalled(daemontest.AgentsCommand), f.Dir(".claude-work"))
 	})
 }
@@ -505,7 +506,7 @@ func TestServe_KnowsTheSameAccountsWhicheverSessionStartedIt(t *testing.T) {
 	r := f.Start()
 
 	want := []domain.ConfigDir{f.DefaultDir()}
-	daemontest.WaitFor(t, "the default dir polled and probed", func() bool {
+	waittest.For(t, "the default dir polled and probed", func() bool {
 		return slices.Equal(f.dirsCalled(daemontest.AgentsCommand), want) && slices.Equal(f.dirsCalled(daemontest.AuthCommand), want)
 	})
 	// Every dir known from the start is polled at once, and the server waits for
@@ -523,7 +524,7 @@ func TestServe_LabelsAndBudgetsComeFromTheConfig(t *testing.T) {
 	f.WriteConfig(`{"accounts":[{"configDir":"~/.claude-b","label":"Work","dailyBudgetUSD":25}]}`)
 	f.Start()
 
-	daemontest.WaitFor(t, "the configured account", func() bool {
+	waittest.For(t, "the configured account", func() bool {
 		a, ok := daemontest.AccountByDir(f.Snapshot(), f.Dir(".claude-b"))
 		return ok && a.Label == "Work" && a.BudgetUSD == 25
 	})
@@ -546,7 +547,7 @@ func TestServe_PlanComesFromTheConfig(t *testing.T) {
 	f.WriteConfig(`{"accounts":[{"configDir":"~/.claude-b","label":"B","plan":"Ultra"}]}`)
 	r := f.Start()
 
-	daemontest.WaitFor(t, "both accounts probed", func() bool {
+	waittest.For(t, "both accounts probed", func() bool {
 		view := f.Snapshot()
 		configured, okB := daemontest.AccountByDir(view, b)
 		other, okDefault := daemontest.AccountByDir(view, f.DefaultDir())
@@ -598,7 +599,7 @@ func TestServe_ListsEveryConfiguredAccountFromTheStart(t *testing.T) {
 		}
 	}
 	assertListed("once the server is ready")
-	daemontest.WaitFor(t, "a failed poll and probe of Work", func() bool {
+	waittest.For(t, "a failed poll and probe of Work", func() bool {
 		return f.callsFor(work, daemontest.AgentsCommand) > 0 && f.callsFor(work, daemontest.AuthCommand) > 0
 	})
 	assertListed("after claude failed for Work")
@@ -671,7 +672,7 @@ func TestServe_AssignsAFolderReachedThroughALink(t *testing.T) {
 
 	f.statusLineIn(linked)
 
-	daemontest.WaitFor(t, "the session to be assigned by the folder's own path", func() bool {
+	waittest.For(t, "the session to be assigned by the folder's own path", func() bool {
 		s, ok := daemontest.SessionByID(f.Snapshot(), "s1")
 		return ok && s.AssignedAccount == "Main" && s.AssignedBy == pattern && s.Project == linked
 	})
@@ -704,13 +705,13 @@ func TestServe_AFolderThatCannotBeReachedHoldsNothingUp(t *testing.T) {
 
 	first := f.Start(hang)
 	f.statusLineIn(folder)
-	daemontest.WaitFor(t, "the folder to be looked up", func() bool { return asked.Load() == 1 })
+	waittest.For(t, "the folder to be looked up", func() bool { return asked.Load() == 1 })
 	f.statusLineIn(folder)
 	assertAssigned("while the look-up hangs")
 	first.Stop(t)
 
 	second := f.Start(hang)
-	daemontest.WaitFor(t, "the restored session's folder to be looked up", func() bool { return asked.Load() == 2 })
+	waittest.For(t, "the restored session's folder to be looked up", func() bool { return asked.Load() == 2 })
 	assertAssigned("restored")
 	second.Stop(t)
 }
@@ -758,7 +759,7 @@ func TestServe_CreditsComeFromTheConfig(t *testing.T) {
 	f.Start()
 
 	var configured, other tracker.AccountView
-	daemontest.WaitFor(t, "both accounts probed", func() bool {
+	waittest.For(t, "both accounts probed", func() bool {
 		view := f.Snapshot()
 		configured, _ = daemontest.AccountByDir(view, b)
 		other, _ = daemontest.AccountByDir(view, c)
@@ -789,7 +790,7 @@ func TestServe_CreditsCountTheDaysTheHistoryKeeps(t *testing.T) {
 			f.WriteConfig(`{` + tc.retention + `"accounts":[{"configDir":"~/.claude-b","credits":[{"usd":20,"addedAt":"2026-11-21T12:00:00-08:00"}]}]}`)
 			f.Start()
 
-			daemontest.WaitFor(t, "the credits", func() bool {
+			waittest.For(t, "the credits", func() bool {
 				a, ok := daemontest.AccountByDir(f.Snapshot(), f.Dir(".claude-b"))
 				return ok && a.Credits != nil && a.Credits.Days == tc.days
 			})
@@ -831,16 +832,16 @@ func TestServe_LogsStartupShutdownAndFailuresOncePerMinute(t *testing.T) {
 	f := newServeFixture(t)
 	f.Claude.Answer = failing("locate claude: executable file not found")
 	r := f.Start()
-	daemontest.WaitFor(t, "a failed poll", func() bool { return len(f.dirsCalled(daemontest.AgentsCommand)) > 0 })
+	waittest.For(t, "a failed poll", func() bool { return len(f.dirsCalled(daemontest.AgentsCommand)) > 0 })
 	// A probe that comes back once the server stops is not logged.
-	daemontest.WaitFor(t, "a failed probe", func() bool { return strings.Contains(f.LogText(), "probe failed") })
+	waittest.For(t, "a failed probe", func() bool { return strings.Contains(f.LogText(), "probe failed") })
 	f.WaitArmed(30 * time.Second)
 
 	// Slow polls every 30 s fail the same way; one line a minute says so.
 	for range 3 {
 		polls := f.callsFor(f.DefaultDir(), daemontest.AgentsCommand)
 		f.Clock.Advance(30 * time.Second)
-		daemontest.WaitFor(t, "the next poll", func() bool { return f.callsFor(f.DefaultDir(), daemontest.AgentsCommand) > polls })
+		waittest.For(t, "the next poll", func() bool { return f.callsFor(f.DefaultDir(), daemontest.AgentsCommand) > polls })
 		f.WaitArmed(30 * time.Second)
 	}
 	r.Stop(t)
@@ -924,7 +925,7 @@ func TestServe_StartupDrainAsksForNoExtraPoll(t *testing.T) {
 	f.spool(f.Envelope(protocol.KindHook, f.DefaultDir(), t0.Add(-time.Minute),
 		`{"session_id":"s1","hook_event_name":"SessionStart","source":"startup"}`))
 	f.Start()
-	daemontest.WaitFor(t, "the first poll", func() bool { return len(f.dirsCalled(daemontest.AgentsCommand)) > 0 })
+	waittest.For(t, "the first poll", func() bool { return len(f.dirsCalled(daemontest.AgentsCommand)) > 0 })
 	// The poll does not list s1, which ended a minute ago, so the poller
 	// waits its idle interval.
 	f.WaitArmed(30 * time.Second)
@@ -958,12 +959,12 @@ func TestServe_NeverRunsClaudeForAMissingConfigDir(t *testing.T) {
 		`{"configDir":"~/.claude-file","label":"File"}]}`)
 	r := f.Start()
 
-	daemontest.WaitFor(t, "the existing account polled and probed", func() bool {
+	waittest.For(t, "the existing account polled and probed", func() bool {
 		return f.callsFor(existing, daemontest.AgentsCommand) > 0 && f.callsFor(existing, daemontest.AuthCommand) > 0
 	})
 	// A poll that comes back just as the hook is taken in has the dir it names
 	// polled at once, without the pause.
-	daemontest.WaitFor(t, "the poller to miss the dirs known from the start", func() bool {
+	waittest.For(t, "the poller to miss the dirs known from the start", func() bool {
 		return f.missed(f.DefaultDir()) && f.missed(typo) && f.missed(file)
 	})
 	// No probe of a missing dir is tried again: the next is the existing
@@ -973,12 +974,12 @@ func TestServe_NeverRunsClaudeForAMissingConfigDir(t *testing.T) {
 	f.Hook(gone, "s-gone", "SessionEnd")
 	// The hook asks for a poll of its own, before the two on schedule.
 	f.passDebounce(2)
-	daemontest.WaitFor(t, "the poller to miss the dir the hook named", func() bool { return f.missed(gone) })
+	waittest.For(t, "the poller to miss the dir the hook named", func() bool { return f.missed(gone) })
 	f.WaitArmed(30 * time.Second)
 	for range 2 {
 		before := f.callsFor(existing, daemontest.AgentsCommand)
 		f.Clock.Advance(30 * time.Second)
-		daemontest.WaitFor(t, "the next round of polls", func() bool { return f.callsFor(existing, daemontest.AgentsCommand) > before })
+		waittest.For(t, "the next round of polls", func() bool { return f.callsFor(existing, daemontest.AgentsCommand) > before })
 		f.WaitArmed(30 * time.Second)
 	}
 	r.Stop(t)
@@ -1022,7 +1023,7 @@ func wantDroppedUntilNamed(t *testing.T, putInPlace func(dir string)) {
 	// The clock runs past the next probe, which an idle exit would cut short.
 	f.WriteConfig(`{"accounts":[{"configDir":"~/.claude-b","label":"B"}],"idleExitMinutes":0}`)
 	f.Start()
-	daemontest.WaitFor(t, "the account polled and probed", func() bool {
+	waittest.For(t, "the account polled and probed", func() bool {
 		return f.callsFor(b, daemontest.AgentsCommand) > 0 && f.callsFor(b, daemontest.AuthCommand) > 0
 	})
 	f.WaitArmed(30 * time.Second)
@@ -1036,7 +1037,7 @@ func wantDroppedUntilNamed(t *testing.T, putInPlace func(dir string)) {
 	// later, so one step of the clock need not reach the next.
 	stepUntil := func(step time.Duration, what string, happened func() bool) {
 		t.Helper()
-		daemontest.WaitFor(t, what, func() bool {
+		waittest.For(t, what, func() bool {
 			f.Clock.Advance(step)
 			return happened()
 		})
@@ -1070,7 +1071,7 @@ func wantDroppedUntilNamed(t *testing.T, putInPlace func(dir string)) {
 	}
 
 	f.statusLine(b, "s1")
-	daemontest.WaitFor(t, "the named dir probed at once", func() bool { return f.callsFor(b, daemontest.AuthCommand) > probes })
+	waittest.For(t, "the named dir probed at once", func() bool { return f.callsFor(b, daemontest.AuthCommand) > probes })
 	stepUntil(30*time.Second, "the named dir polled again", func() bool { return f.callsFor(b, daemontest.AgentsCommand) > polls })
 }
 
@@ -1089,7 +1090,7 @@ func TestServe_ADeletedDirWithALiveSessionListsNothing(t *testing.T) {
 	f.Claude.SetAgents(b, `[{"sessionId":"s1","kind":"interactive","pid":4242,"status":"busy","cwd":"/x","startedAt":1795299000000}]`)
 	f.Start()
 	f.Hook(b, "s1", "UserPromptSubmit")
-	daemontest.WaitFor(t, "s1 working", func() bool {
+	waittest.For(t, "s1 working", func() bool {
 		s, ok := daemontest.SessionByID(f.Snapshot(), "s1")
 		return ok && s.State == domain.StateWorking
 	})
@@ -1139,7 +1140,7 @@ func TestServe_ADeletedDirWithABlockedSessionListsNothing(t *testing.T) {
 	f.WriteConfig(`{"accounts":[{"configDir":"~/.claude-b"}],"idleExitMinutes":0}`)
 	f.Claude.SetAgents(b, `[{"sessionId":"s1","kind":"background","state":"blocked","cwd":"/x"}]`)
 	f.Start()
-	daemontest.WaitFor(t, "s1 needs you", func() bool {
+	waittest.For(t, "s1 needs you", func() bool {
 		s, ok := daemontest.SessionByID(f.Snapshot(), "s1")
 		return ok && s.State == domain.StateNeedsYou
 	})
@@ -1208,7 +1209,7 @@ func wantKeptWhileAway(t *testing.T, waiting, working string, every time.Duratio
 	putBack()
 	f.Claude.SetAgents(b, working)
 	f.Clock.Advance(f.nextPollIn())
-	daemontest.WaitFor(t, "the next poll to find s1 at work", func() bool {
+	waittest.For(t, "the next poll to find s1 at work", func() bool {
 		s, _ := daemontest.SessionByID(f.Snapshot(), "s1")
 		return s.State == domain.StateWorking
 	})
@@ -1265,7 +1266,7 @@ func TestServe_ASessionIsLostOnceItsDirHasBeenAwayForADay(t *testing.T) {
 
 		f.Hook(b, "s1", "PreToolUse")
 		f.passDebounce(1)
-		daemontest.WaitFor(t, "a poll to find s1 waiting", func() bool {
+		waittest.For(t, "a poll to find s1 waiting", func() bool {
 			s, _ := daemontest.SessionByID(f.Snapshot(), "s1")
 			return s.State == domain.StateNeedsYou
 		})
@@ -1286,7 +1287,7 @@ func serveWaiting(t *testing.T, agents string, every time.Duration) (f *serveFix
 	f.WriteConfig(`{"accounts":[{"configDir":"~/.claude-b"}],"idleExitMinutes":0}`)
 	f.Claude.SetAgents(b, agents)
 	f.Start()
-	daemontest.WaitFor(t, "s1 waiting", func() bool {
+	waittest.For(t, "s1 waiting", func() bool {
 		s, ok := daemontest.SessionByID(f.Snapshot(), "s1")
 		return ok && s.State == domain.StateNeedsYou
 	})
@@ -1326,8 +1327,6 @@ func wantWaiting(t *testing.T, view tracker.View) {
 	}
 }
 
-// The tracker moves its times back when the system clock is set back, and
-// the server's log says so.
 func TestServe_LogsTheClockBeingSetBack(t *testing.T) {
 	f := newServeFixture(t)
 	var mu sync.Mutex
@@ -1351,7 +1350,6 @@ func TestServe_LogsTheClockBeingSetBack(t *testing.T) {
 	}
 }
 
-// The server says where it listens: the loopback address, on its port.
 func TestServe_ListensOnTheLoopbackAddress(t *testing.T) {
 	f := newServeFixture(t)
 
@@ -1524,8 +1522,6 @@ func TestServe_RemovesNothingInADemoOrAfterLosingThePortRace(t *testing.T) {
 	})
 }
 
-// Housekeeping never keeps the server from starting: what it cannot do is
-// a warning in the log.
 func TestServe_WarnsOfWhatItCannotRemoveAndServesAnyway(t *testing.T) {
 	f := newServeFixture(t)
 	_, aside := f.plantAside()
@@ -1647,21 +1643,10 @@ func onClock(clock *clocktest.Clock) func(*daemon.Options) {
 	}
 }
 
-// awaitClosed waits until ch is closed.
-func awaitClosed(t *testing.T, what string, ch <-chan struct{}) {
-	t.Helper()
-	select {
-	case <-ch:
-	case <-time.After(hangBound):
-		t.Fatalf("timed out waiting for %s", what)
-	}
-}
-
-// A server stops answering well before it exits: it closes its listener
-// first, and writes and closes the history last. A server that starts in
-// between, as one a hook starts does, takes the port at once, but must not
-// read the history until the old one has closed it, or it misses what the
-// old one wrote last.
+// A server closes its listener first when it stops, and writes and closes the
+// history last. One that starts in between, as one a hook starts does, takes
+// the port at once, but would miss what the old one writes last if it read the
+// history then.
 func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 	// begin runs a first server whose history close is held, has it apply
 	// a subagent's start as the last event before it is asked to stop, and
@@ -1688,7 +1673,7 @@ func TestServe_ANewServerWaitsForTheOldOneToCloseItsHistory(t *testing.T) {
 		}
 
 		first.Cancel()
-		awaitClosed(t, "the first server's history close", reached)
+		waittest.Receive(t, "the first server's history close", reached)
 		_, aside = f.plantAside()
 		clock = clocktest.New(t0)
 		second = f.Launch(onClock(clock))
@@ -1826,7 +1811,7 @@ func TestServe_ANewServerStartsWhileAPollOfTheOldOneHangs(t *testing.T) {
 	f := newServeFixture(t)
 	release := f.holdPolls()
 	first := f.Start()
-	daemontest.WaitFor(t, "the first poll", func() bool { return f.callsFor(f.DefaultDir(), daemontest.AgentsCommand) == 1 })
+	waittest.For(t, "the first poll", func() bool { return f.callsFor(f.DefaultDir(), daemontest.AgentsCommand) == 1 })
 	f.Hook(f.DefaultDir(), "s1", "SessionStart")
 	// The clock jumps to the limit, so only the poll may still be at work.
 	f.WaitArmed(24 * time.Hour) // the next prune
@@ -1846,7 +1831,7 @@ func TestServe_ANewServerStartsWhileAPollOfTheOldOneHangs(t *testing.T) {
 	if holder, ok := serverlock.ReadHolder(f.Paths.ServerLock); !ok || holder.Port != f.Port {
 		t.Errorf("the lock's file names %+v (%t), want the second server, on port %d, as its holder", holder, ok, f.Port)
 	}
-	daemontest.WaitFor(t, "the second server to list s1 at work", func() bool {
+	waittest.For(t, "the second server to list s1 at work", func() bool {
 		s, ok := daemontest.SessionByID(f.Snapshot(), "s1")
 		return ok && s.State == domain.StateWorking
 	})
@@ -1967,11 +1952,8 @@ func diagStatus(t *testing.T, f *serveFixture, tok []byte) int {
 	return resp.StatusCode
 }
 
-// A server that keeps the history reads the ingest token only once it holds
-// the history's lock, so a loadline token rotate that swaps the token while it
-// holds that lock has finished before the server reads it. Here the test holds
-// the lock and rotates the token while the server waits for it; once the test
-// lets go, the server takes the new token on /api/diag and refuses the old.
+// A loadline token rotate swaps the token while it holds the history's lock, as
+// the test does here while the server waits for it.
 func TestServe_ReadsTheTokenOnceItHoldsTheHistory(t *testing.T) {
 	f := newServeFixture(t)
 	old := f.Token()
@@ -2016,8 +1998,8 @@ func TestServe_ReadsTheTokenOnceItHoldsTheHistory(t *testing.T) {
 }
 
 // holdHistory takes the history's lock at path, as a server does, records
-// holder in it unless holder is the zero Holder, as a server from before
-// servers recorded themselves leaves it, and holds it until the test ends.
+// holder in it unless holder is the zero Holder, and holds it until the test
+// ends.
 func holdHistory(t *testing.T, path string, holder serverlock.Holder) {
 	t.Helper()
 	lock, err := serverlock.Acquire(context.Background(), path, 0, nil)
@@ -2033,12 +2015,10 @@ func holdHistory(t *testing.T, path string, holder serverlock.Holder) {
 	}
 }
 
-// A server busy enough to miss the health check, as one under load is,
-// still holds the port and the history: a spare server, as a hook starts
-// one, leaves as it does beside a server that answers, telling that Loadline
-// serves there already, and logs nothing. So it does when the lock's file
-// does not say which port its holder serves, as a server that has yet to
-// write it, or one from before servers did, leaves it.
+// A server busy enough to miss the health check still holds the port and the
+// history. A spare is told so beside it, and logs nothing, also when the lock's
+// file does not say which port its holder serves, as a server that has yet to write
+// it, or could not, leaves it.
 func TestServe_TellsThatABusyServerHasThePort(t *testing.T) {
 	for name, record := range map[string]func(port int) serverlock.Holder{
 		"its record names this port": func(port int) serverlock.Holder { return serverlock.Holder{Port: port, PID: os.Getpid()} },
@@ -2061,9 +2041,8 @@ func TestServe_TellsThatABusyServerHasThePort(t *testing.T) {
 	}
 }
 
-// Where the file system takes no lock, nothing tells a silent server from
-// another program, whatever the lock's file says. So a spare says that another
-// program has the port, as it does where nobody holds the history.
+// Without a lock, nothing tells a silent server from another program, whatever
+// the lock's file says.
 func TestServe_ASpareTakesASilentServerForAnotherProgramWhereTheFileSystemTakesNoLock(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{Port: f.Port, PID: os.Getpid()})
@@ -2079,9 +2058,7 @@ func TestServe_ASpareTakesASilentServerForAnotherProgramWhereTheFileSystemTakesN
 }
 
 // The history's lock is one per data directory, whatever port its holder
-// serves. A server that finds its port taken by another program says so,
-// whichever Loadline server holds the history on another port: none of
-// Loadline's answers on this one, and none will.
+// serves. None of Loadline's servers answers on this port, and none will.
 func TestServe_PortHeldByAnotherProgramWhileAServerOnAnotherPortHoldsTheHistory(t *testing.T) {
 	f := newServeFixture(t)
 	elsewhere := porttest.Free(t)
@@ -2095,12 +2072,10 @@ func TestServe_PortHeldByAnotherProgramWhileAServerOnAnotherPortHoldsTheHistory(
 	}
 }
 
-// Between a change of port in the config and the install that moves the
-// server, the one on the old port holds the history, and every hook starts a
-// spare on the new port. One of those holds the port while it waits for the
-// history, answering nothing, and the next leaves quietly beside it, as a
-// spare does beside a server on its own port: the port is no other
-// program's.
+// Between a change of port in the config and the install that moves the server,
+// every hook starts a spare on the new port. One of those holds the port while
+// it waits for the history, answering nothing, and the next leaves quietly
+// beside it: the port is no other program's.
 func TestServe_ASpareLeavesQuietlyWhileTheServerFromBeforeAPortChangeHoldsTheHistory(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{Port: porttest.Free(t), PID: os.Getpid()})
@@ -2118,10 +2093,8 @@ func TestServe_ASpareLeavesQuietlyWhileTheServerFromBeforeAPortChangeHoldsTheHis
 	}
 }
 
-// A spare that waits for the history answers nothing. So a program that
-// answers on the new port, and not as Loadline does, is no spare: a server
-// that finds it there names the cause, and logs it, though the
-// server from before the port change still holds the history.
+// A spare that waits for the history answers nothing. So a program that answers
+// on the new port, and not as Loadline does, is no spare.
 func TestServe_NamesAProgramThatAnswersOnTheNewPortAfterAPortChange(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{Port: porttest.Free(t), PID: os.Getpid()})
@@ -2129,7 +2102,7 @@ func TestServe_NamesAProgramThatAnswersOnTheNewPortAfterAPortChange(t *testing.T
 	o := f.Options()
 	// As a hook starts it, on the port the config names.
 	o.Port = 0
-	o.HealthTimeout = hangBound
+	o.HealthTimeout = waittest.HangBound
 
 	err := serveOnce(t, o)
 
@@ -2142,12 +2115,11 @@ func TestServe_NamesAProgramThatAnswersOnTheNewPortAfterAPortChange(t *testing.T
 	}
 }
 
-// A program may be slow to answer, as a development server that builds its
-// first page is. It is no spare either, and is named as long as it answers
-// within the server's HealthTimeout, however long a hook would have waited.
-// That timeout is long here, so that a loaded machine cannot make the answer
-// miss it; TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer pins the
-// server's own.
+// A development server that builds its first page is slow to answer. It is no
+// spare either, and is named as long as it answers within the server's
+// HealthTimeout. That timeout is long here, so that a loaded machine cannot
+// make the answer miss it; TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer
+// pins the server's own.
 func TestServe_NamesAProgramThatIsSlowToAnswerOnTheNewPort(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{Port: porttest.Free(t), PID: os.Getpid()})
@@ -2160,7 +2132,7 @@ func TestServe_NamesAProgramThatIsSlowToAnswerOnTheNewPort(t *testing.T) {
 	})
 	o := f.Options()
 	o.Port = 0
-	o.HealthTimeout = hangBound
+	o.HealthTimeout = waittest.HangBound
 
 	err := serveOnce(t, o)
 
@@ -2192,12 +2164,7 @@ func TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer(t *testing.T) {
 	if want := fmt.Sprintf("port %d is in use by another program", f.Port); !says(err, want) {
 		t.Errorf("Serve: %v, want %q", err, want)
 	}
-	select {
-	case d := <-held:
-		deadlinetest.AssertHeldFor(t, "the server's health check", d, 2*time.Second)
-	case <-time.After(hangBound):
-		t.Fatal("the program on the port saw no health check end")
-	}
+	deadlinetest.AssertHeldFor(t, "the server's health check", waittest.Receive(t, "the health check to end", held), 2*time.Second)
 }
 
 // Install leaves a server started with serve --port where it is, so nothing
@@ -2217,9 +2184,7 @@ func TestServe_ASpareSaysItsPortIsTakenWhileAServePortServerHoldsTheHistory(t *t
 	}
 }
 
-// A server given a port with serve --port is no spare: whoever typed it is
-// told that the port is taken, though the server on the configured port
-// holds the history.
+// Whoever typed serve --port is told that the port is taken.
 func TestServe_GivenAPortAnotherProgramHoldsSaysSoBesideTheConfiguredPortsServer(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{Port: f.Port, PID: os.Getpid()})
@@ -2235,10 +2200,6 @@ func TestServe_GivenAPortAnotherProgramHoldsSaysSoBesideTheConfiguredPortsServer
 	}
 }
 
-// After the port changes in the config, every hook starts the server on the
-// new port, while the one on the old port holds the history for as long as
-// a session keeps it busy. The server that cannot start names it, and what
-// ends it.
 func TestServe_OnANewlyConfiguredPortWhileTheOldPortsServerRuns(t *testing.T) {
 	f := newServeFixture(t)
 	old := f.Start()
@@ -2263,9 +2224,6 @@ func TestServe_OnANewlyConfiguredPortWhileTheOldPortsServerRuns(t *testing.T) {
 	}
 }
 
-// A server that holds the history without saying which port it serves, as
-// one from before servers recorded themselves does, is named as far as it
-// can be, with what ends it.
 func TestServe_SaysWhatEndsAHolderOfTheHistoryThatRecordedNothing(t *testing.T) {
 	f := newServeFixture(t)
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{})
@@ -2283,9 +2241,8 @@ func TestServe_SaysWhatEndsAHolderOfTheHistoryThatRecordedNothing(t *testing.T) 
 	}
 }
 
-// The server records whether it was given its port, as serve --port gives
-// it, or took the configured one: install moves only a server of the
-// configured port, which a port change leaves on the old one.
+// Install moves only a server of the configured port, which a port change
+// leaves on the old one.
 func TestServe_RecordsWhetherItWasGivenItsPort(t *testing.T) {
 	for name, given := range map[string]bool{"the configured port": false, "a port given with --port": true} {
 		t.Run(name, func(t *testing.T) {
@@ -2306,9 +2263,8 @@ func TestServe_RecordsWhetherItWasGivenItsPort(t *testing.T) {
 	}
 }
 
-// A data directory on a file system that takes no lock, as some network
-// shares do, served before servers took one there: the server still starts,
-// and says in its log that servers are not kept from the history there.
+// Some network shares take no lock. Version 0.1.0 took none anywhere, so a
+// server there must go on starting.
 func TestServe_RunsWithoutTheLockWhereTheFileSystemTakesNone(t *testing.T) {
 	f := newServeFixture(t)
 

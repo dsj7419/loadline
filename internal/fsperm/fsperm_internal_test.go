@@ -9,9 +9,7 @@ import (
 	"testing"
 )
 
-// When the folders that really hold the data directory cannot be found, as
-// on a file system that cannot say where a path leads, install and the
-// server refuse it, and say what to do.
+// A file system may not be able to say where a path leads.
 func TestMovableAncestor_SaysWhatToDoWhenThePathCannotBeResolved(t *testing.T) {
 	previous := resolve
 	resolve = func(string) (string, error) { return "", errors.New("the file system cannot say") }
@@ -26,10 +24,6 @@ func TestMovableAncestor_SaysWhatToDoWhenThePathCannotBeResolved(t *testing.T) {
 	}
 }
 
-// A folder above the data directory that is not there yet is passed over, on
-// every system: fs.ErrNotExist means "not made yet", and Loadline creates the
-// folders it will use private. Only a folder that exists but cannot be looked
-// at is refused.
 func TestMovableAncestor_StillPassesOverAFolderNotMadeYet(t *testing.T) {
 	top := t.TempDir()
 	if err := Private(top); err != nil {

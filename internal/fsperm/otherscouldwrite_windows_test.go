@@ -24,9 +24,6 @@ func exposedFolder(t *testing.T) string {
 	return dir
 }
 
-// A right beyond reading and listing, held by anyone but the user, SYSTEM,
-// Administrators or TrustedInstaller, is write access, however it is spelled.
-// Reading and listing alone is not.
 func TestOthersCouldWrite_CountsEveryRightBeyondReadingAndListing(t *testing.T) {
 	for name, tt := range map[string]struct {
 		mask windows.ACCESS_MASK
@@ -63,7 +60,6 @@ func TestOthersCouldWrite_CountsEveryRightBeyondReadingAndListing(t *testing.T) 
 	}
 }
 
-// A private folder lets nobody else in, so nobody else could write to it.
 func TestOthersCouldWrite_IsFalseForAPrivateFolder(t *testing.T) {
 	dir := exposedFolder(t)
 
@@ -72,8 +68,6 @@ func TestOthersCouldWrite_IsFalseForAPrivateFolder(t *testing.T) {
 	}
 }
 
-// An entry that only what the folder holds inherits gives the folder itself
-// nothing, so it is not write access to the folder.
 func TestOthersCouldWrite_IgnoresAnInheritOnlyEntry(t *testing.T) {
 	dir := exposedFolder(t)
 	fspermtest.Grant(t, dir, fspermtest.Write, windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT|windows.INHERIT_ONLY)
@@ -83,8 +77,6 @@ func TestOthersCouldWrite_IgnoresAnInheritOnlyEntry(t *testing.T) {
 	}
 }
 
-// A null access list, which a tool that resets one can leave, lets everyone
-// do anything, write included.
 func TestOthersCouldWrite_IsTrueWithNoAccessList(t *testing.T) {
 	dir := t.TempDir()
 	if err := windows.SetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT,
@@ -97,9 +89,6 @@ func TestOthersCouldWrite_IsTrueWithNoAccessList(t *testing.T) {
 	}
 }
 
-// SYSTEM, Administrators and TrustedInstaller are trusted with a file of
-// Loadline's, so full control for any of them is not write access by someone
-// else; the user and the system own the folders a data directory sits under.
 func TestOthersCouldWrite_TrustsTheSystemAdministratorsAndTrustedInstaller(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	for name, sid := range map[string]string{
@@ -118,9 +107,6 @@ func TestOthersCouldWrite_TrustsTheSystemAdministratorsAndTrustedInstaller(t *te
 	}
 }
 
-// OWNER RIGHTS gives its rights to whoever owns the folder, so a write right
-// for it is the owner's own, not someone else's — however the owner may be
-// kept from the folder in other ways.
 func TestOthersCouldWrite_DoesNotCountOwnerRights(t *testing.T) {
 	dir := exposedFolder(t)
 	fspermtest.SetAccessListAsIs(t, dir, "D:P(A;;FA;;;"+fspermtest.UserSID(t)+")(A;;WD;;;OW)")
@@ -130,11 +116,9 @@ func TestOthersCouldWrite_DoesNotCountOwnerRights(t *testing.T) {
 	}
 }
 
-// Another account with write access is someone else who could write.
 func TestOthersCouldWrite_IsTrueForAnotherAccount(t *testing.T) {
 	dir := exposedFolder(t)
-	// A made-up account of this machine's own domain: any write right for it
-	// is write access by someone the user is not.
+	// A made-up account, with the right to modify.
 	fspermtest.SetAccessListAsIs(t, dir, "D:P(A;;FA;;;"+fspermtest.UserSID(t)+")(A;;0x1301bf;;;S-1-5-21-1-2-3-1099)")
 
 	if got, err := OthersCouldWrite(dir); err != nil || !got {
@@ -142,8 +126,6 @@ func TestOthersCouldWrite_IsTrueForAnotherAccount(t *testing.T) {
 	}
 }
 
-// OthersCouldWrite reports the error for a path it cannot read, rather than a
-// false negative.
 func TestOthersCouldWrite_FailsForAMissingPath(t *testing.T) {
 	if _, err := OthersCouldWrite(filepath.Join(t.TempDir(), "missing")); err == nil {
 		t.Error("OthersCouldWrite of a missing path = nil error, want it to fail")

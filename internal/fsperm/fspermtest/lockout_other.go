@@ -4,6 +4,7 @@ package fspermtest
 
 import (
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/skiptest"
@@ -25,4 +26,13 @@ func LockOut(tb testing.TB, dir string) {
 			tb.Error(err)
 		}
 	})
+}
+
+// Hide keeps the user from looking at folder, which the test created in a folder
+// of its own, until the test ends, and returns how os.Stat fails there.
+func Hide(tb testing.TB, folder string) error {
+	tb.Helper()
+	LockOut(tb, filepath.Dir(folder))
+	_, err := os.Stat(folder)
+	return err
 }

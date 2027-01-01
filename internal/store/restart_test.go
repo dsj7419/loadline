@@ -162,10 +162,6 @@ func restart(t *testing.T, run creditsRun, retentionDays int, prune func(t *test
 	return ranOn, ranOnPage, restartedPage
 }
 
-// A tracker restored from the history after a restart holds the spans, the
-// spend and the time on credits that the one that ran on holds, whether the
-// history was pruned at the restart, a day before it, or not since it was
-// last written.
 func TestRestart_RebuildsTheCreditsTheTrackerHeld(t *testing.T) {
 	histories := map[string]func(t *testing.T, s *store.SQLite, since time.Time){
 		"pruned at the restart": func(t *testing.T, s *store.SQLite, since time.Time) {
@@ -285,8 +281,6 @@ func TestTracker_ACallBegunAfterTheLimitStaysOnCreditsAfterARestart(t *testing.T
 	}
 }
 
-// A check, or a reply that failed, is no more a sign of credits after a
-// restart than before it.
 func TestRestart_ACheckStaysNoSignOfCredits(t *testing.T) {
 	for name, mark := range map[string]func(r *domain.APIRequest){
 		"a check":             func(r *domain.APIRequest) { r.Check = true },
@@ -855,7 +849,7 @@ func TestRestart_ShowsNoOldFailureWithAYoungRecord(t *testing.T) {
 }
 
 // The history keeps a failed session for its whole retention, and Claude Code
-// lists its record for as long. Neither may bring back a month of failures.
+// can list its record for as long. Neither may bring back a month of failures.
 func TestRestart_ShowsNoOldFailureUntilItsProcessShows(t *testing.T) {
 	const month = 30
 	oldID := func(day int) domain.SessionID { return domain.SessionID(fmt.Sprintf("old-%02d", day)) }

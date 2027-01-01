@@ -13,9 +13,6 @@ import (
 	"github.com/dsj7419/loadline/internal/server/servertest"
 )
 
-// The old server ran the binary install moved aside. Once its process is
-// gone, install removes that binary, trying again while something, such as
-// a scanner, still holds it for a moment.
 func TestInstall_RemovesTheBinaryTheOldServerRanOnceItIsLetGo(t *testing.T) {
 	home, dir, fake := handOverHome(t)
 	aside := asideBinary(t, home)
@@ -84,9 +81,6 @@ func TestInstall_PausesBetweenTriesAtABinaryThatStaysHeld(t *testing.T) {
 	}
 }
 
-// Install tries again only once it has stopped the server that may have run
-// what an upgrade moved aside. With a server it could not ask, or none, a
-// binary still held stays held, and one try is all it takes.
 func TestInstall_TriesOnceToRemoveAsideBinariesWhenNoServerStopped(t *testing.T) {
 	for name, setUp := range map[string]func(t *testing.T) (home, dir string){
 		"no server": func(t *testing.T) (string, string) {

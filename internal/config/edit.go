@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -110,8 +109,8 @@ func AddAccount(data []byte, a AccountSetting, home string) ([]byte, AccountChan
 // it, and the list with its last entry. An account that projects names is
 // ErrAccountInUse. home is as Load takes it.
 //
-// It never takes out the main account. A folder that is the main
-// account's by SameConfigDir is ErrMainAccount, listed or not.
+// It never takes out the main account: its folder, by any path that
+// SameConfigDir knows, is ErrMainAccount, listed or not.
 //
 // What Load reads from the rest of the file stays, and so does every byte of
 // it, except that an object left empty loses the space inside. So removing the
@@ -182,38 +181,32 @@ func (c Config) AccountAt(dir domain.ConfigDir, home string) (AccountSetting, bo
 	case 1:
 		return c.Accounts[same[0]], true, nil
 	}
-	return AccountSetting{}, false, c.listedTwice(dir, same)
+	return AccountSetting{}, false, c.listedTwice(string(dir), same)
 }
 
 // FoldersListedTwice returns an error for each folder that several accounts
-// lead to, as AccountAt does for one. A folder that can't be looked at is not
-// the same as any other. home is as Load takes it.
-//
-// On macOS it returns none: Claude Code's sign-in is in the Keychain there,
-// under the folder's path, so two paths to a folder can be two accounts.
+// lead to, as AccountAt does for one, and none for a folder that AccountFolder
+// doesn't know. home is as Load takes it.
 func (c Config) FoldersListedTwice(home string) []error {
-	if runtime.GOOS == "darwin" {
-		return nil
-	}
 	listed := make(map[fspath.FileID][]int)
 	for i, account := range c.Accounts {
-		if folder, err := fspath.Follow(string(account.Dir(home))); err == nil {
-			listed[folder.ID] = append(listed[folder.ID], i)
+		if folder, known := AccountFolder(account.Dir(home)); known {
+			listed[folder] = append(listed[folder], i)
 		}
 	}
 	var twice []error
 	for _, same := range slices.SortedFunc(maps.Values(listed), slices.Compare) {
 		if len(same) > 1 {
-			twice = append(twice, c.listedTwice(c.Accounts[same[0]].Dir(home), same))
+			twice = append(twice, c.listedTwice(c.Accounts[same[0]].Folder(home), same))
 		}
 	}
 	return twice
 }
 
-// listedTwice is the error for the accounts at indexes, which all lead to dir.
-func (c Config) listedTwice(dir domain.ConfigDir, indexes []int) error {
-	return fmt.Errorf("several accounts lead to the folder %q: %s; "+
-		"only one entry in accounts can stand for a folder, so take out the others", dir, c.nameAccounts(indexes))
+// listedTwice is the error for the accounts at indexes, which all lead to folder.
+func (c Config) listedTwice(folder string, indexes []int) error {
+	return fmt.Errorf("several accounts lead to the folder %s: %s; "+
+		"only one entry in accounts can stand for a folder, so take out the others", folder, c.nameAccounts(indexes))
 }
 
 // indexOf returns the index of the account whose folder has the key dir, or -1.

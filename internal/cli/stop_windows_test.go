@@ -15,10 +15,10 @@ import (
 	"unicode/utf16"
 
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/porttest"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
 
 // powerShellLine returns the line of the instruction that PowerShell is to
@@ -56,7 +56,7 @@ func runPowerShell(t *testing.T, command string) []string {
 	for _, u := range units {
 		encoded = binary.LittleEndian.AppendUint16(encoded, u)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), hangBound)
+	ctx, cancel := context.WithTimeout(t.Context(), waittest.HangBound)
 	defer cancel()
 	//nolint:gosec // G204: Windows PowerShell, running the line the test checks
 	cmd := exec.CommandContext(ctx, powershell, "-NoProfile", "-NonInteractive",
@@ -71,13 +71,9 @@ func runPowerShell(t *testing.T, command string) []string {
 	return strings.Fields(string(out))
 }
 
-// The line that ends a server from 0.1.0 goes by the port the server
-// listens on, and by its name: 0.1.0's open and serve run the binary the
-// user ran, often the one in the download's folder, not the one install put
-// in bin, and after install moves a running binary aside Windows still
-// reports the path it started from. Run as it is printed, with
-// Stop-Process standing in, it selects that server alone, wherever it runs
-// from, and says so when nothing of Loadline's listens there.
+// The line is run as it is printed, with Stop-Process standing in. After
+// install moves a running binary aside, Windows still reports the path it
+// started from.
 func TestOldServerInstruction_SelectsTheServerListeningOnThePort(t *testing.T) {
 	// inBin starts a server from a bin folder under a folder named name, and
 	// moves its binary aside as install does, with a copy run from there
@@ -90,7 +86,7 @@ func TestOldServerInstruction_SelectsTheServerListeningOnThePort(t *testing.T) {
 			// A virus scanner can hold the new binary for a moment. Install
 			// waits that out as well.
 			var err error
-			daemontest.WaitFor(t, "the running binary to be let go of", func() bool {
+			waittest.For(t, "the running binary to be let go of", func() bool {
 				err = os.Rename(exe, exe+".old")
 				return !fspermtest.IsSharingViolation(err)
 			})

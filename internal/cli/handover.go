@@ -53,13 +53,13 @@ type handoverOptions struct {
 
 // handOver hands the running server over to the server the hooks start: one
 // that runs the installed binary, on the configured port. Until it exits, a
-// server keeps the binary it started from and the port it listens on, and
-// while sessions keep it busy it never exits. So handOver asks the one
-// serverToStop names, if any, to stop. It waits until that server's process
-// is gone, and then starts the new one, but not from an elevated shell
-// (nextServer): were that left to a session's start, OpenTelemetry posts sent
-// in the gap would be lost. That server waits for the lock on the history,
-// which covers the old one's last writes.
+// server keeps the binary it started from and the port it listens on, and while
+// sessions keep it busy it never exits. So handOver asks the one serverToStop
+// names, if any, to stop. It waits until that server's process is gone, and
+// then starts the new one, but not from an elevated shell (nextServer): were
+// that left to a session's start, OpenTelemetry posts sent in the gap would be
+// lost. The new server waits for the lock on the history, which covers the old
+// one's last writes.
 //
 // A server that cannot be asked, as one from 0.1.0 cannot, gets the line that
 // ends it once; Loadline never ends a process itself. A server that does not
@@ -67,14 +67,14 @@ type handoverOptions struct {
 // new one could not start (cannotStart). What fails is returned, saying what to
 // run: the settings and the binary are in place by then. A demo that took the
 // port meanwhile is such a failure, as it leaves no server running. That a ctx
-// has ended before a server stopped is returned too: it cuts every question
-// to a server short, and one that runs then looks like none. stoppedOld
-// reports that the old server stopped answering, so that the binary it ran
-// is about to be let go of.
+// has ended before a server stopped is returned too: it cuts every question to
+// a server short, and one that runs then looks like none. stoppedOld reports
+// that the old server stopped answering, so that the binary it ran is about to
+// be let go of.
 //
-// A server whose process Windows will not let be watched counts as stopped
-// once it is silent: the new server's wait for the lock on the history
-// covers whatever it still writes.
+// A server whose process Windows will not let be watched counts as stopped once
+// it is silent: the new server's wait for the lock on the history covers
+// whatever it still writes.
 func handOver(ctx context.Context, out *console.Printer, o handoverOptions) (stoppedOld bool, err error) {
 	client := serverclient.Client{BaseURL: wire.BaseURL(o.port), Token: o.token, HealthTimeout: serverHealthTimeout}
 	// Asked before anything stops: once it has stopped, a server says nothing,

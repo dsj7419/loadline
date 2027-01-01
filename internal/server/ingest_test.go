@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
@@ -130,10 +131,9 @@ func TestIngest_HookAppliesAndKicks(t *testing.T) {
 	}
 }
 
-// The target reaches the state the dashboard reads, but never the log: no
-// record the server writes, at any level, carries it — not from applying a
-// prompt that holds it, and not from rejecting a forged one that does. The
-// target is never written to disk: not to the spool, the history or the log.
+// The target reaches the state the dashboard reads, but no record the server
+// logs, at any level, carries it: not from applying a prompt that holds it, and
+// not from rejecting a forged one that does.
 func TestIngest_TheTargetNeverReachesTheLog(t *testing.T) {
 	logs := &logRecorder{}
 	h := newHarness(t, withLog(logs))
@@ -187,9 +187,8 @@ func TestIngest_StatusAppliesAndNotesTheDir(t *testing.T) {
 	}
 }
 
-// A status line's rate limits are judged by the process it came from, which
-// its envelope names as a hook's does, and an envelope that names none leaves
-// it unknown.
+// A status line's rate limits are judged by the process it came from, which its
+// envelope names as a hook's does.
 func TestIngest_AStatusLineCarriesItsProcess(t *testing.T) {
 	withoutPID := envelopeWith(t, protocol.KindStatus, statusPayload, func(fields map[string]json.RawMessage) {
 		delete(fields, "pid")
@@ -374,15 +373,10 @@ func TestIngest_RejectsMalformedEnvelope(t *testing.T) {
 	}
 }
 
-type failingReader struct{}
-
-func (failingReader) Read([]byte) (int, error) { return 0, errors.New("connection reset") }
-
-// A hook or a tap stamps its event with its own clock before it posts it,
-// so an event dated more than 5 s ahead of the server's clock comes from
-// before a step back of the system clock, or from a broken one. It is taken
-// as happening now, so that it cannot date its session ahead of all that
-// follows.
+// A hook or a tap stamps its event with its own clock before it posts it, so an
+// event dated more than 5 s ahead of the server's clock comes from before a
+// step back of the system clock, or from a broken one. Left as it is, it would
+// date its session ahead of all that follows.
 func TestIngest_EventTimeAheadOfTheServerClockIsTakenAsNow(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -431,13 +425,22 @@ func TestIngest_EventTimeAheadOfTheServerClockIsTakenAsNow(t *testing.T) {
 	}
 }
 
+// Each body breaks off after all that its route needs, so only the failed read says that
+// it is not whole.
 func TestIngest_UnreadableBodyIsABadRequest(t *testing.T) {
-	h := newHarness(t)
-	r := hookRequest(nil)
-	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader([]byte(`{"v":1,`)), failingReader{}))
+	for name, r := range map[string]*http.Request{
+		"hook":   hookRequest(hookEnvelope(t, eventID(1))),
+		"status": statusRequest(statusEnvelope(t, eventID(1))),
+		"logs":   logsRequest(logsExport(apiRequestRecord("s1", "m", 1))),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			r.Body = io.NopCloser(io.MultiReader(r.Body, iotest.ErrReader(errors.New("connection reset"))))
 
-	assertJSONError(t, h.do(r), http.StatusBadRequest)
-	h.assertNothingApplied(t)
+			assertJSONError(t, h.do(r), http.StatusBadRequest)
+			h.assertNothingApplied(t)
+		})
+	}
 }
 
 func TestIngest_DuplicateEventIDAppliedOnce(t *testing.T) {

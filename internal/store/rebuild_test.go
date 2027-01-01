@@ -9,8 +9,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/dsj7419/loadline/internal/domain"
 )
 
 const storedName = "opal-ferry-at-dawn"
@@ -54,13 +58,19 @@ func namedHistory(t *testing.T, statements ...string) string {
 // filesWithName returns those of the database's files that hold storedName.
 func filesWithName(t *testing.T, path string) []string {
 	t.Helper()
+	return filesWith(t, path, storedName)
+}
+
+// filesWith returns those of the database's files that hold text.
+func filesWith(t *testing.T, path, text string) []string {
+	t.Helper()
 	var found []string
 	for _, name := range []string{path, path + "-wal", path + "-shm", path + "-journal"} {
 		data, err := os.ReadFile(name)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			t.Fatal(err)
 		}
-		if bytes.Contains(data, []byte(storedName)) {
+		if bytes.Contains(data, []byte(text)) {
 			found = append(found, filepath.Base(name))
 		}
 	}
@@ -77,8 +87,8 @@ func openHistory(t *testing.T, path string) *SQLite {
 	return s
 }
 
-// SQLite leaves a deleted or replaced row in the file until something else
-// needs the space. With enough sessions, that is where most old names lie, and
+// Versions 0.1.x left a deleted or replaced row in the file until something else
+// needed the space. With enough sessions, that is where most old names lie, and
 // dropping the column reaches none of them.
 func TestRebuild_LeavesNoSessionNameOnDisk(t *testing.T) {
 	for name, statements := range map[string][]string{
@@ -137,6 +147,42 @@ func rebuildCutShort(t *testing.T, s *SQLite, _ string) error {
 	stopped, stop := context.WithCancel(t.Context())
 	stop()
 	return s.Rebuild(stopped)
+}
+
+// Of two paths to one folder, the server keeps the account of the one it met
+// first.
+func TestSQLite_AccountsKeepTheOrderInWhichTheyWereFirstStored(t *testing.T) {
+	const account = `INSERT INTO accounts (dir, label, email, plan, org, auth) VALUES ('%s', '', '', '', '', 'subscription');`
+	s := openHistory(t, namedHistory(t, namedSessions(1, storedName), fmt.Sprintf(account, "c"), fmt.Sprintf(account, "b")))
+	store := func(dir domain.ConfigDir) {
+		t.Helper()
+		if err := s.UpsertAccount(t.Context(), domain.Account{Dir: dir, Email: "dev@example.com", Auth: domain.AuthSubscription}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertOrder := func(when string, want ...domain.ConfigDir) {
+		t.Helper()
+		var got []domain.ConfigDir
+		for _, a := range loadAll(t, s).Accounts {
+			got = append(got, a.Dir)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: accounts %v, want %v", when, got, want)
+		}
+	}
+
+	assertOrder("from an earlier version", "c", "b")
+	store("a")
+	store("c")
+	assertOrder("stored again", "c", "b", "a")
+	if err := s.Rebuild(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	assertOrder("rebuilt", "c", "b", "a")
+	if err := s.Prune(t.Context(), crashT0.Add(1000*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	assertOrder("pruned", "c", "b", "a")
 }
 
 // A rebuild that was cut short, or could not empty the log because another

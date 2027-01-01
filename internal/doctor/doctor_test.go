@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -34,6 +33,7 @@ import (
 	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/skiptest"
@@ -154,12 +154,7 @@ func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 		t.Fatal(err)
 	}
 
-	w.listener = httptest.NewUnstartedServer(nil)
-	addr, ok := w.listener.Listener.Addr().(*net.TCPAddr)
-	if !ok {
-		t.Fatalf("listener address %v is not TCP", w.listener.Listener.Addr())
-	}
-	w.port = addr.Port
+	w.listener, w.port = servertest.Unstarted(t)
 	served := server.Deps{State: w.state, Token: []byte(token), Port: w.port, Clock: w.clock.Now}
 	for _, e := range edit {
 		e(&served)
@@ -177,7 +172,6 @@ func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 		handler.ServeHTTP(rw, r)
 	})
 	w.listener.Start()
-	t.Cleanup(w.listener.Close)
 
 	w.install(w.settings, `{}`, claudeshell.Bash)
 	w.deps = doctor.Deps{
@@ -531,9 +525,6 @@ func TestDoctor_DetectsTheShellOfEachFile(t *testing.T) {
 	}
 }
 
-// Claude Code looks for git on PATH from each session's own working
-// directory, so a relative PATH entry can lead each session to a different
-// Git Bash, or to none, whatever install chose.
 func TestDoctor_WarnsOfARelativeGitOnPath(t *testing.T) {
 	const workDir = `D:\work`
 	relativeGit := func(entry string) string {
@@ -835,8 +826,6 @@ func TestDoctor_WarnsUnlessTheInstalledBinaryIsThisOne(t *testing.T) {
 	}
 }
 
-// The server of a loadline that is not the installed one may refuse to start,
-// and says then to run loadline install, as the binary's line does.
 func TestDoctor_AdvisesNoServeWhileAnotherBinaryIsInstalled(t *testing.T) {
 	const session = "the next Claude Code session starts it"
 	for name, tt := range map[string]struct {
@@ -907,9 +896,6 @@ func TestDoctor_StaleFeedsAreFineWithoutActiveSessions(t *testing.T) {
 	})
 }
 
-// Only a session that is starting, working or compacting sends events, so
-// only such a session makes a quiet feed a warning. One that waits for the
-// user may stay quiet for as long as the user is away.
 func TestDoctor_OnlyActiveSessionsMakeAQuietFeedStale(t *testing.T) {
 	stale := doctor.Check{Name: "hook feed", Status: doctor.Warn, Detail: "last seen 11m0s ago, while sessions are active"}
 	quiet := doctor.Check{Name: "hook feed", Status: doctor.OK, Detail: "no active sessions"}
@@ -954,10 +940,9 @@ func serving(version string) func(*server.Deps) {
 	return func(d *server.Deps) { d.Version = version }
 }
 
-// A server that an upgrade did not stop runs on from the binary it started
-// from. It works, so the doctor warns, and goes on to read its feeds. Install
-// hands it over when the lock's file records it as holding the history on
-// the configured port, however it got that port.
+// Such a server works, so the doctor goes on to read its feeds. When the lock's
+// file records it as holding the history, install hands it over however it got
+// the configured port.
 func TestDoctor_WarnsWhenTheServerRunsAnotherVersion(t *testing.T) {
 	for name, given := range map[string]bool{"on the port the config names": false, "given that port with serve --port": true} {
 		t.Run(name, func(t *testing.T) {
@@ -979,10 +964,10 @@ func TestDoctor_WarnsWhenTheServerRunsAnotherVersion(t *testing.T) {
 	}
 }
 
-// afterStop is what the doctor says happens once the user has stopped what
-// has the configured port, in the words of stop, for each holder of the
-// history: with none, a session starts the server, named starts. While one on another port holds
-// the history, none starts, and the doctor says what makes way.
+// afterStop is what the doctor says happens once the user has stopped what has
+// the configured port, in the words of stop, for each holder of the history:
+// with none, a session starts the server, named starts. While one on another
+// port holds the history, none starts, and the doctor says what makes way.
 func afterStop(stop, starts string) map[string]struct {
 	holder *serverlock.Holder
 	says   func(w *world) string
@@ -1039,10 +1024,9 @@ func TestDoctor_SaysWhenInstallLeavesAServerOfAnotherVersionRunning(t *testing.T
 	}
 }
 
-// Install hands over whatever server is on the configured port once it has
-// replaced the installed binary. Until it has, a session would only start the
-// old version again, so the doctor sends the user to install, not to stop. A
-// server of 0.1.0 cannot be asked to stop, so it promises no hand-over.
+// Until install has replaced the binary, a session would only start the old
+// version again. A server of 0.1.0 cannot be asked to stop, so the doctor
+// promises no hand-over.
 func TestDoctor_SendsTheUserToInstallWhenItWouldReplaceTheBinary(t *testing.T) {
 	for _, version := range []string{"0.1.0", "0.1.1\x1b[2K"} {
 		t.Run(serverclient.ShownVersion(version), func(t *testing.T) {
@@ -1151,8 +1135,6 @@ func TestDoctor_SaysThatAServerWithAnotherTokenIsLeftRunning(t *testing.T) {
 	}
 }
 
-// Without the token file, or a clear answer, the doctor cannot learn whether
-// the server takes the installation's token, and promises no hand-over.
 func TestDoctor_PromisesNoHandOverWithoutKnowingThatTheTokenIsTaken(t *testing.T) {
 	for name, edit := range map[string]func(t *testing.T, w *world){
 		"no token file": func(t *testing.T, w *world) {
@@ -1242,8 +1224,6 @@ func TestDoctor_ShowsAnOddVersionAsAnotherVersion(t *testing.T) {
 	}})
 }
 
-// No session shows up in a demo, and none can start the server while the
-// demo has its port.
 func TestDoctor_WarnsOfADemoOnTheConfiguredPort(t *testing.T) {
 	for _, version := range []string{"0.2.0", "0.1.9"} {
 		for name, tt := range afterStop("run loadline stop", "the server") {
@@ -1286,11 +1266,8 @@ func TestDoctor_ServerDownFailsButOtherChecksRun(t *testing.T) {
 	})
 }
 
-// One server at a time holds the data directory. While one on another port
-// does, neither a session nor loadline serve starts one on the configured
-// port, so the doctor names that one, and what makes way for the configured
-// port: install moves a server a port change left behind, and leaves alone
-// one started with serve --port.
+// Install moves a server that a port change left behind, and leaves alone one
+// started with serve --port.
 func TestDoctor_NamesTheHolderOfTheDataDirectoryOnAnotherPort(t *testing.T) {
 	const elsewhere = 4242
 	tests := []struct {
@@ -1340,8 +1317,6 @@ func TestDoctor_NamesTheHolderOfTheDataDirectoryOnAnotherPort(t *testing.T) {
 	}
 }
 
-// While another program answers on the configured port, no session starts a
-// server there and install moves none, so the doctor names that program.
 func TestDoctor_NamesAnotherProgramOnTheConfiguredPort(t *testing.T) {
 	const makeWay = ": stop that program or set another port in the config, then run loadline install again"
 	for name, tt := range map[string]struct {
@@ -1384,9 +1359,8 @@ func TestDoctor_NamesAnotherProgramOnTheConfiguredPort(t *testing.T) {
 	}
 }
 
-// When no port could be read from the config, Port is the default, and the
-// config may name another. The doctor calls it neither the configured port nor
-// one that no server can start on.
+// The doctor calls the default neither the configured port nor one that no
+// server can start on.
 func TestDoctor_CallsAGuessedPortTheDefault(t *testing.T) {
 	w := newWorld(t)
 	w.deps.ConfigBroken, w.deps.PortGuessed = true, true
@@ -1404,9 +1378,7 @@ func TestDoctor_CallsAGuessedPortTheDefault(t *testing.T) {
 	}})
 }
 
-// Neither the server nor install runs with a config that does not load, so the
-// doctor sends nobody to one. A server started with serve --port is still
-// loadline stop --port's to end.
+// A server started with serve --port is still loadline stop --port's to end.
 func TestDoctor_PromisesNoServerWhileTheConfigDoesNotLoad(t *testing.T) {
 	const untilThen = "no server starts until the config is put right"
 	moved := &serverlock.Holder{Port: 4242, PID: os.Getpid()}
@@ -1489,8 +1461,6 @@ func TestDoctor_PutsTheConfigBeforeARunningServer(t *testing.T) {
 	}
 }
 
-// The configured port's server answers, so the doctor has nothing to say of
-// who holds the data directory.
 func TestDoctor_NamesNoHolderWhileTheConfiguredPortsServerAnswers(t *testing.T) {
 	w := newWorld(t)
 	w.holder = &serverlock.Holder{Port: 4242, PID: os.Getpid(), PortGiven: true}
@@ -1503,8 +1473,7 @@ func TestDoctor_NamesNoHolderWhileTheConfiguredPortsServerAnswers(t *testing.T) 
 }
 
 // A data directory that lets others in may hold a record they wrote, and the
-// port it names would be one the user is told to send the token to. The
-// doctor doesn't ask who holds one that fails its check.
+// port it names would be one the user is told to send the token to.
 func TestDoctor_AsksForNoHolderOfADataDirectoryThatFailsItsCheck(t *testing.T) {
 	for name, fails := range map[string]func(w *world){
 		"it admits others": func(w *world) { w.problem = w.dataDir + " is not private; run loadline install" },
@@ -1532,8 +1501,6 @@ func TestDoctor_AsksForNoHolderOfADataDirectoryThatFailsItsCheck(t *testing.T) {
 	}
 }
 
-// Another program on the port is no Loadline server, so it must never see the
-// token.
 func TestDoctor_NeverSendsTheTokenToAnotherProgram(t *testing.T) {
 	w := newWorld(t)
 	var mu sync.Mutex
@@ -1560,8 +1527,6 @@ func TestDoctor_NeverSendsTheTokenToAnotherProgram(t *testing.T) {
 	}
 }
 
-// The data directory holds the token and the binary every hook runs, so
-// anyone else it admits can read the one and replace the other.
 func TestDoctor_DataDirThatAdmitsOthersFails(t *testing.T) {
 	w := newWorld(t)
 	w.problem = w.dataDir + ` is not private: its access list also admits BUILTIN\Users; run loadline install, ` +
@@ -1606,8 +1571,6 @@ func TestDoctor_DataDirThatCannotBeReadFails(t *testing.T) {
 	}
 }
 
-// install writes the token into the file a symlinked settings.json points
-// to, which may sit in a dotfiles repository that its owner publishes.
 func TestDoctor_SymlinkedSettingsWarn(t *testing.T) {
 	w := newWorld(t)
 	target := filepath.Join(t.TempDir(), "dotfiles", "settings.json")
@@ -1630,10 +1593,8 @@ func TestDoctor_SymlinkedSettingsWarn(t *testing.T) {
 	})
 }
 
-// The folders above the config folder hold the settings file as much as the
-// config folder does, all but those straight under the root of the volume:
-// they are the system's own layout, such as macOS's /var or Fedora
-// Silverblue's /home, which are links.
+// The /home of Fedora Silverblue is a link of the system's own, as macOS's /var
+// is.
 func TestAncestorsToCheck(t *testing.T) {
 	tests := []struct {
 		name string
@@ -1700,10 +1661,6 @@ func TestAncestorsToCheck(t *testing.T) {
 	}
 }
 
-// A folder further above the settings file, such as a home folder linked
-// into a dotfiles repository, puts the file, and the token install writes
-// into it, wherever the link leads, just as a linked config folder does. The
-// doctor names the nearest such link.
 func TestSymlinked_WarnsOfALinkFurtherAboveTheSettings(t *testing.T) {
 	tests := []struct {
 		name string
@@ -1777,9 +1734,6 @@ func TestSymlinked_WarnsOfALinkFurtherAboveTheSettings(t *testing.T) {
 	}
 }
 
-// A link at the settings file, or at the config folder that holds it, says
-// most closely where the token goes, so the doctor names that one, and not
-// a link further above.
 func TestSymlinked_StillWarnsFirstOfTheFileAndItsFolder(t *testing.T) {
 	t.Run("the file", func(t *testing.T) {
 		w := newWorld(t)
@@ -1833,10 +1787,7 @@ func TestSymlinked_StillWarnsFirstOfTheFileAndItsFolder(t *testing.T) {
 	})
 }
 
-// Windows has no path for what is on a volume without a drive letter, and
-// names a folder that a volume is mounted in by that folder's own path, as it
-// is spelled on disk. What the link holds is then all there is to say where
-// the token goes. A junction stands in for the linked file on Windows.
+// A junction stands in for the linked file on Windows.
 func TestSymlinked_NamesWhatALinkHoldsWhereWindowsHasNoOtherPath(t *testing.T) {
 	noDriveLetter := func(path string) (string, error) {
 		return "", fmt.Errorf("resolve %s: %w", path, fspath.ErrNoDriveLetter)

@@ -94,8 +94,6 @@ func TestDoctorConfig_UsesAGoodFileOrTheDefaultsWithoutOne(t *testing.T) {
 	}
 }
 
-// On the sealed platform's port the tests reach a server nothing runs, never a
-// developer's own.
 func TestDoctorConfig_StaysOffTheDefaultPort(t *testing.T) {
 	for name, file := range map[string]string{
 		"no file":                    filepath.Join(t.TempDir(), "config.json"),

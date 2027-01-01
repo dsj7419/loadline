@@ -43,8 +43,8 @@ func (r rotation) settle(ctx context.Context, stopped bool, oldTok, newTok []byt
 		case portNewToken:
 			return nil
 		case portEmpty:
-			// Nothing holds the port. A server rotate stopped is put back; where
-			// it stopped none, none is started, as before.
+			// Nothing holds the port. A server rotate stopped is put back;
+			// where it stopped none, none is started.
 			if !stopped {
 				return nil
 			}
@@ -126,15 +126,11 @@ func (r rotation) restart(ctx context.Context) {
 	}
 }
 
-// oldTokenError says a server on the port still answers the old token and
-// refuses the new one, so a dashboard signed in with the old token still opens.
 func (r rotation) oldTokenError() error {
 	return r.notCertainError(fmt.Sprintf("the server on port %d still answers the old token and refuses the new one, "+
 		"so a dashboard signed in with the old token still works", r.port))
 }
 
-// unclearError says a server on the port never said which token it takes, so a
-// dashboard signed in with the old one may still work.
 func (r rotation) unclearError() error {
 	return r.notCertainError(fmt.Sprintf("the server on port %d did not say which token it takes, "+
 		"so a dashboard signed in with the old one may still work", r.port))

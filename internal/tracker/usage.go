@@ -39,14 +39,13 @@ type UsageRow struct {
 	NoCreditSign bool
 }
 
-// began is when a credit estimate takes the row's calls to have begun: with
-// the earliest of them, so a row that holds a call under way as the account
-// reached its limit counts none of its calls as made on credits. It can thus
-// leave out one that began after the limit, but never counts one that began
-// before it. Where a span on credits ends, a row whose calls began on either
-// side of the end counts as made inside the span. A row with no start kept is
-// dated at the start of its minute, which may fall just before the span its
-// calls were made in, or inside one that they were not.
+// began is when a credit estimate takes the row's calls to have begun: with the
+// earliest of them. So a row with a call under way as the account reached its
+// limit counts none of its calls as made on credits, and a row whose calls
+// began on either side of the end of a span on credits counts as made inside
+// it. A row with no start kept is dated at the start of its minute, which may
+// fall just before the span its calls were made in, or inside one that they
+// were not.
 func (r UsageRow) began() time.Time {
 	if r.BeganAt.IsZero() {
 		return r.Minute

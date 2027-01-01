@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
@@ -64,8 +65,6 @@ func TestSecure_RefusesASymlinkAmongLoadlinesFiles(t *testing.T) {
 	}
 }
 
-// A symlink named like a file Loadline writes before it puts it in place is
-// no such file, and is refused like any link among Loadline's paths.
 func TestSecure_RefusesASymlinkNamedLikeAFileBeingWritten(t *testing.T) {
 	for _, name := range []string{".token-1234", configTemporary, configBackup} {
 		for kind, target := range map[string]string{"a folder": t.TempDir(), "a file": put(t, t.TempDir(), "theirs", "x")} {
@@ -89,7 +88,6 @@ func TestSecure_RefusesASymlinkNamedLikeAFileBeingWritten(t *testing.T) {
 	}
 }
 
-// Nor is a pipe a file that an edit of the config file wrote.
 func TestSecure_RefusesAPipeNamedLikeABackupOfTheConfigFile(t *testing.T) {
 	for _, name := range []string{configBackup, configTemporary} {
 		t.Run(name, func(t *testing.T) {
@@ -110,9 +108,8 @@ func TestSecure_RefusesAPipeNamedLikeABackupOfTheConfigFile(t *testing.T) {
 	}
 }
 
-// A data directory that is itself a symbolic link is refused, naming where
-// it leads: making it private would change the mode of the folder it leads
-// to, but Loadline's files would then be wherever the link points next.
+// Making it private would change the mode of the folder it leads to, but
+// Loadline's files would then be wherever the link points next.
 func TestSecure_RefusesADataDirectoryThatIsASymlink(t *testing.T) {
 	target := t.TempDir()
 	home := filepath.Join(t.TempDir(), "loadline")
@@ -127,8 +124,6 @@ func TestSecure_RefusesADataDirectoryThatIsASymlink(t *testing.T) {
 	}
 }
 
-// Doctor says why install would refuse to make a data directory that does
-// not exist yet, in the words install would use.
 func TestCheck_SaysWhyInstallWouldRefuseADataDirectoryNotMadeYet(t *testing.T) {
 	top := t.TempDir()
 	shared := filepath.Join(top, "shared")
@@ -175,7 +170,6 @@ func sharedFile(t *testing.T) (path string, unchanged func(*testing.T)) {
 	}
 }
 
-// A file of Loadline's with a second name elsewhere is refused like a link.
 func TestSecure_RefusesAFileOfLoadlinesWithAnotherName(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "loadline")
 	if err := os.MkdirAll(filepath.Join(home, "spool"), 0o700); err != nil {
@@ -197,14 +191,7 @@ func TestSecure_RefusesAFileOfLoadlinesWithAnotherName(t *testing.T) {
 	}
 }
 
-// A data directory whose mode keeps its owner out is taken back: doctor says
-// install can let the user back in, install's first check leaves it to
-// Secure, and Secure gives the owner every right on it again, judges it and
-// makes it private.
 func TestSecure_TakesBackADataDirectoryWithNoOwnerPermissions(t *testing.T) {
-	if os.Geteuid() == 0 {
-		skiptest.OutsideCI(t, "root may list any folder, whatever its mode")
-	}
 	home := filepath.Join(t.TempDir(), "loadline")
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
@@ -213,10 +200,7 @@ func TestSecure_TakesBackADataDirectoryWithNoOwnerPermissions(t *testing.T) {
 	if err := os.WriteFile(token, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(home, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(home, 0o700) })
+	fspermtest.LockOut(t, home)
 
 	want := home + " keeps you out, though you can let yourself back in; run loadline install, which does that and makes it private"
 	if got, err := datadir.Check(home, filepath.Dir(home)); err != nil || got != want {
@@ -241,9 +225,6 @@ func TestSecure_TakesBackADataDirectoryWithNoOwnerPermissions(t *testing.T) {
 	}
 }
 
-// Secure sets the mode of the data directory, never a file's, so it helps with
-// a file that the directory hides and not with one whose own mode keeps the
-// user out.
 func TestSecureLetsRead_SaysWhatSecureDoes(t *testing.T) {
 	if os.Geteuid() == 0 {
 		skiptest.OutsideCI(t, "no mode keeps root out")

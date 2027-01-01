@@ -13,9 +13,6 @@ import (
 	"github.com/dsj7419/loadline/internal/vartest"
 )
 
-// A put's file appears under its event's name only once it is whole: a drain
-// that runs while the put is still writing finds no event to deliver, and
-// nothing to set aside.
 func TestSpool_ADrainDuringAPutSeesNoEventYet(t *testing.T) {
 	s := Queue{Dir: filepath.Join(t.TempDir(), "spool")}
 	env := protocol.Envelope{

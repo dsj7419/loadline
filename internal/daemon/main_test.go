@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"testing"
-	"time"
 
 	"go.uber.org/goleak"
 
@@ -15,7 +14,7 @@ import (
 )
 
 // The run is sealed, so that a test that loses its stand-in for claude or its
-// port, as a mutant of the code under test can make it, reaches neither the
+// port, as a mistake in the code under test can make it, reaches neither the
 // user's claude nor the user's server. Every server a test starts must be gone,
 // goroutines and all, by the end of the run.
 func TestMain(m *testing.M) {
@@ -54,8 +53,3 @@ var sealedPlatform config.Platform
 const version = "0.2.0-test"
 
 var t0 = daemontest.T0
-
-// hangBound is how long a wait in these tests lasts before the run is taken to
-// have hung. It decides nothing: each wait ends as soon as what it waits for
-// holds.
-const hangBound = 30 * time.Second

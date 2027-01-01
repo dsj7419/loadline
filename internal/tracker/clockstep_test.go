@@ -1,14 +1,13 @@
 package tracker_test
 
 import (
-	"bytes"
 	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/outputtest"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
@@ -19,27 +18,9 @@ import (
 
 const hour = 3600
 
-// logBuffer collects what a tracker logs.
-type logBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *logBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *logBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-func newSteppingHarness(t *testing.T) (*harness, *logBuffer) {
+func newSteppingHarness(t *testing.T) (*harness, *outputtest.Buffer) {
 	t.Helper()
-	logs := &logBuffer{}
+	logs := &outputtest.Buffer{}
 	h := newHarness(t, tracker.Config{Alerts: defaultAlerts, Log: slog.New(slog.NewTextHandler(logs, nil))})
 	return h, logs
 }

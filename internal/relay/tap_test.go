@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -135,12 +137,11 @@ func (p *echoPipe) echo() string {
 	return p.got.String()
 }
 
-// echoCeiling bounds how long the echo may take here. It is no budget,
-// which BenchmarkRunTap_Echo measures, but a ceiling far above any loaded
-// machine's echo, some 150 times the 35 ms the slowest yet took on a shared
-// runner, and far below the 30 s post window. It catches an echo held up
-// for 5 s or more, such as one that waits out the post window; the order
-// of the echo and the requests catches shorter holds.
+// echoCeiling bounds how long the echo may take here. It is no budget, which
+// BenchmarkRunTap_Echo measures: it is far above any loaded machine's echo, and
+// far below the 30 s post window. It catches an echo held up for 5 s or more,
+// such as one that waits out the post window; the order of the echo and the
+// requests catches shorter holds.
 const echoCeiling = 5 * time.Second
 
 // The status line shows the echo, so it must not wait for the server: the
@@ -236,17 +237,14 @@ func TestRunTap_ForwardsNothingWhileTheEchoIsBlocked(t *testing.T) {
 	})
 }
 
-// The status line process does not linger on a server that does not answer:
-// the tap gives up on its post at its bound, and starts a server. The bound
-// here is the test's own, long enough for the post to reach the server on a
-// loaded machine; TestRunTap_CapsItsPostAt100ms pins the tap's.
+// The bound here is the test's own, long enough for the post to reach the
+// server on a loaded machine; TestRunTap_CapsItsPostAt100ms pins the tap's.
 //
 // The server times the wait, so the tap's work around it, which a loaded
-// machine can slow without bound, does not count. The whole tap takes at
-// least the wait and the server's start, which load can only lengthen, and
-// is otherwise timed only against a hang. The server's start, after the
-// post, is slow enough here to take the tap as a whole past the bound and
-// its margin.
+// machine can slow without bound, does not count. The whole tap takes at least
+// the wait and the server's start, which load can only lengthen, and is
+// otherwise timed only against a hang. The server's start, after the post, is
+// slow enough here to take the tap as a whole past the bound and its margin.
 func TestRunTap_GivesUpOnAHungServer(t *testing.T) {
 	const deadline = 400 * time.Millisecond
 	relay.SetTapSendTimeout(t, deadline)
@@ -287,8 +285,6 @@ func TestRunTap_GivesUpOnAHungServer(t *testing.T) {
 	deadlinetest.AssertHeldFor(t, "the post", held[0], deadline)
 }
 
-// The tap's post is capped at 100 ms: the status line's process lingers
-// no longer than that after its echo.
 func TestRunTap_CapsItsPostAt100ms(t *testing.T) {
 	if got := relay.TapSendTimeout(); got != 100*time.Millisecond {
 		t.Errorf("the tap's post is bounded by %v, want 100ms", got)
@@ -334,8 +330,7 @@ func TestRunTap_EnsureStampRateLimitsSpawn(t *testing.T) {
 	}
 }
 
-// A stamp from the future, left by a clock that has since stepped back,
-// must not hold off starting the server.
+// A clock that has since stepped back leaves one.
 func TestRunTap_StampFromTheFutureIsStale(t *testing.T) {
 	f := newFixture(t)
 	f.token()
@@ -367,12 +362,17 @@ func TestRunTap_NeverSpools(t *testing.T) {
 	}
 }
 
+// paddedInput is a status-line payload of a little over size bytes.
+func paddedInput(size int) string {
+	return `{"session_id":"s1","pad":"` + strings.Repeat("p", size) + `"}`
+}
+
 func TestRunTap_UnforwardableInputIsStillEchoed(t *testing.T) {
 	inputs := map[string]string{
 		"empty":      "",
 		"not JSON":   "status " + canary,
 		"no session": `{"model":{"display_name":"Opus 5.5"}}`,
-		"over 1 MiB": `{"session_id":"s1","pad":"` + strings.Repeat("p", 1<<20) + `"}`,
+		"over 1 MiB": paddedInput(1 << 20),
 	}
 	for name, input := range inputs {
 		t.Run(name, func(t *testing.T) {
@@ -383,6 +383,42 @@ func TestRunTap_UnforwardableInputIsStillEchoed(t *testing.T) {
 
 			if code != 0 || stdout != input {
 				t.Errorf("tap = %d with %d bytes out, want 0 and the %d byte input", code, len(stdout), len(input))
+			}
+			if posts := srv.received(); len(posts) != 0 {
+				t.Errorf("server received %d posts, want none", len(posts))
+			}
+			if started := f.spawns.started(); len(started) != 0 {
+				t.Errorf("started %v, want nothing", started)
+			}
+		})
+	}
+}
+
+// What came is a whole status, so only the failed read says that more was to come.
+func TestRunTap_DoesNotForwardAnInputThatBreaksOff(t *testing.T) {
+	short, long := statusInput(t), paddedInput(1<<20)
+	for name, tt := range map[string]struct {
+		mode          relay.TapMode
+		input, stdout string
+		code          int
+	}{
+		"echo":                           {input: short, stdout: short, code: 1},
+		"echo, over 1 MiB":               {input: long, stdout: long, code: 1},
+		"--print":                        {mode: relay.TapMode{Print: true}, input: short, stdout: "\n", code: 1},
+		"--run":                          {mode: relay.TapMode{Run: runCommand("", 0)}, input: short, stdout: runPrefix + short},
+		"--run, over 1 MiB":              {mode: relay.TapMode{Run: runCommand("", 0)}, input: long, stdout: runPrefix + long},
+		"--run, whose command fails too": {mode: relay.TapMode{Run: runCommand("", 3)}, input: short, stdout: runPrefix + short, code: 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			srv := f.serve()
+			in := io.MultiReader(strings.NewReader(tt.input), iotest.ErrReader(errors.New("read failed")))
+			var stdout bytes.Buffer
+
+			code := relay.RunTap(t.Context(), in, &stdout, f.env(), f.paths, f.cfg, tt.mode)
+
+			if code != tt.code || stdout.String() != tt.stdout {
+				t.Errorf("tap = %d, %.500q; want %d, %.500q", code, stdout.String(), tt.code, tt.stdout)
 			}
 			if posts := srv.received(); len(posts) != 0 {
 				t.Errorf("server received %d posts, want none", len(posts))
@@ -415,11 +451,7 @@ func TestRunTap_BrokenStdoutStillForwards(t *testing.T) {
 	}
 }
 
-// A pipe whose reader has gone, as a status-line command that never reads
-// its input leaves it, is no failure of the tap's: it exits 0, so that under
-// pipefail the command's own exit code still counts, and it still forwards.
-// The 0 is the behavior itself, not a looser check: the tap used to exit 1
-// here, and that 1 replaced the command's own exit code under pipefail. The
+// Under pipefail an exit code of the tap's own would replace the command's. The
 // echo and --print write to the output alike.
 func TestRunTap_ClosedStdoutPipe(t *testing.T) {
 	relay.SetTapSendTimeout(t, postWindow)
@@ -535,6 +567,43 @@ func TestRunTap_RunPipesStdinThroughTheCommand(t *testing.T) {
 	}
 }
 
+// A command without an exit code of its own counts as failed, and standard error says
+// what became of it. The input is more than a pipe holds while nobody reads it.
+func TestRunTap_RunReturnsWhatBecameOfTheCommand(t *testing.T) {
+	relay.SetTapSendTimeout(t, postWindow)
+	type run struct {
+		command string
+		noShell bool
+		code    int
+	}
+	runs := map[string]run{
+		"it reads no input": {command: "exit 0"},
+		"it does not start": {command: "exit 0", noShell: true, code: 1},
+	}
+	if runtime.GOOS != "windows" {
+		runs["a signal ends it"] = run{command: "kill -KILL $$", code: 1}
+	}
+	for name, tt := range runs {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			srv := f.serve()
+			if tt.noShell {
+				t.Setenv("PATH", "")
+			}
+			var stderr bytes.Buffer
+
+			code, _ := f.tap(paddedInput(1<<19), relay.TapMode{Run: tt.command, Stderr: &stderr})
+
+			if said := strings.HasPrefix(stderr.String(), "loadline tap: run the status line: "); code != tt.code || said != (tt.code != 0) {
+				t.Errorf("tap = %d, stderr %q; want %d, and the reason only for a failure", code, stderr.String(), tt.code)
+			}
+			if posts := srv.received(); len(posts) != 1 {
+				t.Errorf("server received %d posts, want 1", len(posts))
+			}
+		})
+	}
+}
+
 func tapThroughCLI(t *testing.T, input string, args ...string) (code int, stdout, stderr string, srv *ingestServer) {
 	t.Helper()
 	relay.SetTapSendTimeout(t, postWindow)
@@ -621,9 +690,7 @@ func (r failingReader) Read([]byte) (int, error) {
 	return 0, io.EOF
 }
 
-// Options the tap cannot read, as from an install by a newer version, must
-// never blank the status line: the tap passes its input through and forwards
-// it, as it does with no options, and then says on one line what was wrong.
+// An install by a newer version can have written them.
 func TestTap_BadOptionsStillPassTheInputThrough(t *testing.T) {
 	input := statusInput(t)
 	for _, args := range [][]string{

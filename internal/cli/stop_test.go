@@ -26,24 +26,8 @@ import (
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
-
-// hangBound is how long a wait in these tests lasts before the run is taken
-// to have hung. It decides nothing: each wait ends as soon as what it waits
-// for holds.
-const hangBound = 30 * time.Second
-
-func receiveWithin[T any](t *testing.T, ch <-chan T) T {
-	t.Helper()
-	select {
-	case v := <-ch:
-		return v
-	case <-time.After(hangBound):
-		t.Fatalf("nothing received within %v", hangBound)
-		var zero T
-		return zero
-	}
-}
 
 // stopHome points Loadline at a home of its own, and returns it.
 func stopHome(t *testing.T) string {
@@ -266,7 +250,7 @@ func TestRunStop_GivesABusyServerTwoSecondsToAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-	server := &http.Server{ReadHeaderTimeout: hangBound, Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	server := &http.Server{ReadHeaderTimeout: waittest.HangBound, Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		arrived := time.Now()
 		<-r.Context().Done()
 		select {
@@ -284,16 +268,9 @@ func TestRunStop_GivesABusyServerTwoSecondsToAnswer(t *testing.T) {
 	if want := fmt.Sprintf("No Loadline server is running on port %d.\n", port); got.code != 0 || got.stdout != want || got.stderr != "" {
 		t.Errorf("stop = %d, stdout %q, stderr %q; want 0 and %q", got.code, got.stdout, got.stderr, want)
 	}
-	select {
-	case d := <-held:
-		deadlinetest.AssertHeldFor(t, "stop's health check", d, 2*time.Second)
-	case <-time.After(hangBound):
-		t.Fatal("the server saw no health check end")
-	}
+	deadlinetest.AssertHeldFor(t, "stop's health check", waittest.Receive(t, "the health check to end", held), 2*time.Second)
 }
 
-// stop must not create the token: a server that starts later would take
-// that one, which no hook holds.
 func TestRunStop_NeverCreatesAToken(t *testing.T) {
 	assertNoToken := func(t *testing.T, home string) {
 		t.Helper()
@@ -377,9 +354,6 @@ func assertHomeHolds(t *testing.T, home, record string) {
 	}
 }
 
-// A server on another port that holds the data directory is the one a user
-// whose configured port is silent is after: no other can start while it
-// runs. Stop names it, and what stops it, and does no more than read.
 func TestRunStop_NamesTheServerThatHoldsTheDataDirectoryOnAnotherPort(t *testing.T) {
 	names := func(port, elsewhere int) string {
 		return fmt.Sprintf("No Loadline server is running on port %d.\n"+
@@ -448,13 +422,6 @@ func TestRunStop_NamesTheServerThatHoldsTheDataDirectoryOnAnotherPort(t *testing
 	}
 }
 
-// A server from 0.1.0 has no stop route, and a server Windows detached gets
-// no signal, so the instruction gives the line that ends it, and nothing
-// else, wherever it was started from: 0.1.0's open and serve run the binary
-// the user ran, not the one install put in bin. On Windows that is the
-// process listening on the port, when its name is Loadline's; elsewhere
-// every loadline serve of the user's, as the instruction says. Either line
-// says what it did.
 func TestOldServerInstruction(t *testing.T) {
 	t.Run("windows", func(t *testing.T) {
 		text := cli.OldServerInstruction("windows", 8289)
@@ -484,8 +451,6 @@ func TestOldServerInstruction(t *testing.T) {
 				t.Errorf("instruction %q lacks %q", text, want)
 			}
 		}
-		// Run as root, pkill would end every user's server: the line keeps
-		// to the processes of the user who runs it, as it says.
 		m := regexp.MustCompile(`pkill -u "\$\(id -u\)" -f '([^']*)'`).FindStringSubmatch(text)
 		if m == nil {
 			t.Fatalf("instruction %q, want a pkill line kept to the user's own processes", text)

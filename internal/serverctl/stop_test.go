@@ -18,6 +18,7 @@ import (
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverctl"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -46,11 +47,11 @@ func TestStopServer_Outcomes(t *testing.T) {
 	token := servertest.Token(1)
 	ask := func(t *testing.T, client serverclient.Client) (string, error) {
 		t.Helper()
-		return stopServer(t.Context(), client, serverctl.StopOptions{Wait: hangBound})
+		return stopServer(t.Context(), client, serverctl.StopOptions{Wait: waittest.HangBound})
 	}
 
 	t.Run("nothing answers", func(t *testing.T) {
-		client := serverclient.Client{BaseURL: wire.BaseURL(porttest.Free(t)), Token: token, HealthTimeout: hangBound}
+		client := serverclient.Client{BaseURL: wire.BaseURL(porttest.Free(t)), Token: token, HealthTimeout: waittest.HangBound}
 		if got, err := ask(t, client); got != "no server" || err != nil {
 			t.Errorf("StopServer = %s, %v; want no server", got, err)
 		}
@@ -128,11 +129,11 @@ func TestStopServer_Outcomes(t *testing.T) {
 		waitPollArmed(t, clock)
 		// The fake closes its listener on a goroutine of its own, which the
 		// clock does not wait for.
-		waitFor(t, "the fake to stop answering, with only its process left", func() bool { return !fake.Answers() })
+		waittest.For(t, "the fake to stop answering, with only its process left", func() bool { return !fake.Answers() })
 		fake.Process.End()
 		clock.Advance(serverctl.PollEvery)
 
-		if got := receiveWithin(t, done); got != "stopped" {
+		if got := waittest.Receive(t, "StopServer to return", done); got != "stopped" {
 			t.Errorf("StopServer once the process exited = %s, want stopped", got)
 		}
 	})
@@ -149,7 +150,7 @@ func TestStopServer_Outcomes(t *testing.T) {
 		waitPollArmed(t, clock)
 		clock.Advance(time.Minute)
 
-		if got := receiveWithin(t, done); got != "still running" {
+		if got := waittest.Receive(t, "StopServer to return", done); got != "still running" {
 			t.Errorf("StopServer = %s, want still running", got)
 		}
 	})
@@ -157,7 +158,7 @@ func TestStopServer_Outcomes(t *testing.T) {
 	t.Run("a server whose process cannot be watched", func(t *testing.T) {
 		fake := servertest.Start(t, servertest.Ours(token), func(f *servertest.Server) { f.KeepsProcess = true })
 
-		if got, err := stopServer(t.Context(), fake.Client(token), serverctl.StopOptions{Wait: hangBound, Watch: cannotWatch}); got != "unwatched" || err != nil {
+		if got, err := stopServer(t.Context(), fake.Client(token), serverctl.StopOptions{Wait: waittest.HangBound, Watch: cannotWatch}); got != "unwatched" || err != nil {
 			t.Errorf("StopServer = %s, %v; want unwatched", got, err)
 		}
 	})
@@ -197,7 +198,7 @@ func TestStopServer_Outcomes(t *testing.T) {
 		waitPollArmed(t, clock)
 		clock.Advance(time.Minute)
 
-		if got := receiveWithin(t, done); got != "still running" {
+		if got := waittest.Receive(t, "StopServer to return", done); got != "still running" {
 			t.Errorf("StopServer = %s, want still running", got)
 		}
 	})
@@ -207,7 +208,7 @@ func TestStopServer_Outcomes(t *testing.T) {
 // server is pending on clock, with all of it still to run.
 func waitPollArmed(t *testing.T, clock *clocktest.Clock) {
 	t.Helper()
-	waitFor(t, "the next check of the server", func() bool { return slices.Contains(clock.JustArmed(), serverctl.PollEvery) })
+	waittest.For(t, "the next check of the server", func() bool { return slices.Contains(clock.JustArmed(), serverctl.PollEvery) })
 }
 
 // The server here says that this test's own process is stopping, which runs on.

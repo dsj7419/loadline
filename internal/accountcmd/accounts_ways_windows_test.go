@@ -53,14 +53,14 @@ func TestAccountsRemove_SaysWhatItKnowsBesideAnAccountOnADriveThatIsAway(t *test
 			[]string{"claude-c"},
 			func(*accountsFixture) {},
 			cannot + answer,
-			holds + ", and nothing connects it with ~/.claude or another account in config.json any more. Delete it yourself if you no longer need it.\n",
+			holds + ". Deleting it now deletes no file of ~/.claude or another account in config.json. If their settings or a CLAUDE.md name a file in it, change that first. Delete it yourself if you no longer need it.\n",
 		},
 		{
 			"two of them",
 			[]string{"claude-c", "claude-d"},
 			func(*accountsFixture) {},
 			cannot + answer,
-			holds + ", and nothing connects it with ~/.claude or another account in config.json any more. Delete it yourself if you no longer need it.\n",
+			holds + ". Deleting it now deletes no file of ~/.claude or another account in config.json. If their settings or a CLAUDE.md name a file in it, change that first. Delete it yourself if you no longer need it.\n",
 		},
 		{
 			"beside a link into the folder",

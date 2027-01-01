@@ -27,13 +27,14 @@ import (
 // maxCount is the largest token count an INTEGER column holds.
 const maxCount int64 = math.MaxInt64
 
-// connOptions configure every connection: up to busyTimeout of waiting for
-// another connection's lock; the syncs that write-ahead logging needs to
-// survive a crash of the process, though a power cut may undo the last
-// commits; foreign keys enforced; and write transactions that take the
-// write lock as they begin, so that one never fails partway for want of it.
-// Write-ahead logging itself is a property of the file, which migrate sets.
-const connOptions = "?_txlock=immediate&_busy_timeout=5000&_foreign_keys=1&_synchronous=NORMAL"
+// connOptions configure every connection. It waits up to busyTimeout for
+// another's lock. It syncs as often as write-ahead logging needs to stay whole
+// through a power cut, though one may undo the last commits. It enforces
+// foreign keys. A write transaction takes the write lock as it begins, so that
+// none fails partway for want of it. What is deleted is overwritten, as it
+// would stay readable in the file otherwise; FAST, the cheaper form of that,
+// leaves the pages that a prune empties as they were.
+const connOptions = "?_txlock=immediate&_busy_timeout=5000&_foreign_keys=1&_synchronous=NORMAL&_pragma=secure_delete(ON)"
 
 const (
 	// busyTimeout is connOptions' _busy_timeout.
@@ -49,11 +50,10 @@ const useWALSQL = `PRAGMA journal_mode = WAL`
 
 // useWAL turns the database to write-ahead logging, so that a reader never
 // waits on the writer. The switch needs the database to itself and, unlike
-// SQLite's other locks, does not wait for it under the busy timeout: a
-// switch that finds another connection at the database, as one opening it
-// at the same moment is, is tried again until busyTimeout has passed. A
-// file system that cannot hold the log leaves the database in the mode it
-// had, which works as well, only with more waiting.
+// SQLite's other locks, does not wait for it under the busy timeout, so it is
+// tried again until busyTimeout has passed. A file system that cannot hold the
+// log leaves the database in the mode it had, which works as well, only with
+// more waiting.
 func useWAL(ctx context.Context, db *sql.DB) error {
 	deadline := time.Now().Add(busyTimeout)
 	for {
@@ -148,11 +148,10 @@ func (s *SQLite) Close() error {
 	return nil
 }
 
-// closeDB closes db once its one connection is free. When a transaction's
-// context ends, database/sql rolls it back on a goroutine of its own, which
-// may still be at it when the call that began the transaction has returned.
-// sql.DB.Close does not wait for that: it leaves the connection to be closed
-// later. closeDB waits whether ctx has ended or not.
+// closeDB closes db once its one connection is free, whether ctx has ended or
+// not. When a transaction's context ends, database/sql rolls it back on a
+// goroutine of its own, which can outlast the call that began it. sql.DB.Close
+// does not wait for that: it leaves the connection to be closed later.
 func closeDB(ctx context.Context, db *sql.DB) error {
 	// Without a connection there is nothing to wait for, and asking for one
 	// would make it. On a locked database that takes all of busyTimeout: the
@@ -386,8 +385,11 @@ const (
 		dir, label, email, plan, org, auth, probed_at,
 		five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at, limits_observed_at
 	FROM accounts `
-	accountSQL      = selectAccountsSQL + `WHERE dir = ?`
-	loadAccountsSQL = selectAccountsSQL + `ORDER BY dir`
+	accountSQL = selectAccountsSQL + `WHERE dir = ?`
+	// The order in which the accounts were first stored. A folder that several
+	// of them lead to belongs to the one that was met first, not to the first
+	// in the alphabet.
+	loadAccountsSQL = selectAccountsSQL + `ORDER BY rowid`
 
 	selectSessionsSQL = `SELECT
 		id, dir, kind, pid, project_dir, state, wait_reason, end_reason,
@@ -429,16 +431,17 @@ type Skipped struct {
 	Others int
 }
 
-// Load returns what a new run of the tracker needs: every account, the
-// sessions that have not ended or were seen at or after since, with their
-// last 50 state changes, every value base, and the samples and usage from
-// since on. Each window's samples begin with the one that stands for a span on
-// credits the earlier samples leave open at since, as Prune keeps it, so the
-// spans come back the same whether or not a prune came first. Usage comes in
-// the order its minutes were first written, the order the tracker sums it in.
+// Load returns what a new run of the tracker needs: every account and value
+// base, the sessions that have not ended or were seen at or after since, with
+// their last 50 state changes, and the samples and usage from since on. Each
+// window's samples begin with the one that Prune keeps for a span on credits
+// open at since, so the spans come back the same whether or not a prune came
+// first. Usage comes in the order its minutes were first written, in which the
+// tracker sums it.
+//
 // A row that cannot be read is left out and counted in skipped: it costs that
-// row alone, and UpsertAccount and UpsertSession do not write over it. A value
-// base is written over once its account's count changes again.
+// row alone. An account's or a session's is never written over; a value base's
+// is, once its account's count changes again.
 func (s *SQLite) Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped Skipped, err error) {
 	ended, err := textOf(domain.StateEnded)
 	if err != nil {
@@ -499,7 +502,6 @@ func (l *loader) each(ctx context.Context, skipped *int, what, query string, rea
 	return nil
 }
 
-// accounts returns the accounts query reads.
 func (l *loader) accounts(ctx context.Context, query string, args ...any) ([]domain.Account, error) {
 	var accounts []domain.Account
 	err := l.each(ctx, &l.skipped.Accounts, "accounts", query, func(rows *sql.Rows) error {
@@ -533,7 +535,6 @@ func windowOf(pct sql.NullFloat64, resetsAt sql.NullInt64) *domain.Window {
 	return &domain.Window{UsedPct: pct.Float64, ResetsAt: fromMillis(resetsAt)}
 }
 
-// sessions returns the sessions query reads.
 func (l *loader) sessions(ctx context.Context, query string, args ...any) ([]domain.Session, error) {
 	var sessions []domain.Session
 	err := l.each(ctx, &l.skipped.Sessions, "sessions", query, func(rows *sql.Rows) error {
@@ -621,20 +622,13 @@ func (l *loader) carried(ctx context.Context, cut int64) (map[domain.ConfigDir]d
 	carried := make(map[domain.ConfigDir]domain.WindowSamples)
 	for dir, w := range earlier {
 		var kept domain.WindowSamples
-		kept.FiveHour = append(kept.FiveHour, carriedBefore(w.FiveHour, cut)...)
-		kept.SevenDay = append(kept.SevenDay, carriedBefore(w.SevenDay, cut)...)
+		kept.FiveHour = append(kept.FiveHour, domain.ForgetOnCreditsBefore(w.FiveHour, instant(cut))...)
+		kept.SevenDay = append(kept.SevenDay, domain.ForgetOnCreditsBefore(w.SevenDay, instant(cut))...)
 		if len(kept.FiveHour) > 0 || len(kept.SevenDay) > 0 {
 			carried[dir] = kept
 		}
 	}
 	return carried, nil
-}
-
-// carriedBefore reduces one window's samples, all taken before cut and in
-// time order, to what the tracker keeps of them.
-func carriedBefore(samples []domain.Sample, cut int64) []domain.Sample {
-	// OnCreditsMarks mirrors the tracker's pruneWindow; it changes nothing here, as every row is before the cut.
-	return domain.ForgetOnCreditsBefore(domain.OnCreditsMarks(samples), instant(cut))
 }
 
 // samples returns the limit samples query reads, each window's in time order.
@@ -714,18 +708,34 @@ const (
 	pruneValueBasesSQL   = `DELETE FROM value_bases WHERE resets_at < ?`
 	// A session goes once it was neither seen nor ended since the cut; its
 	// state changes go with it. One that cannot be read goes too, as nothing
-	// else would ever delete it. If what it lacks is its last-seen time, it
-	// goes by the next best one.
-	pruneSessionsSQL = `DELETE FROM sessions WHERE max(coalesce(last_seen_at, state_at, started_at, 0), coalesce(ended_at, 0)) < ?`
+	// else would ever delete it.
+	pruneSessionsSQL = `DELETE FROM sessions WHERE ` + sessionUsedAtSQL + ` < ?`
+
+	// sessionUsedAtSQL is when a session was last seen or ended. For one that
+	// lacks its last-seen time it goes by the next best one.
+	sessionUsedAtSQL = `max(coalesce(last_seen_at, state_at, started_at, 0), coalesce(ended_at, 0))`
+
+	// The first parameter is the cut and the second the ended state. A session
+	// that has not ended counts however old it is, as Load returns it. A limit
+	// sample from before the cut does not, though Prune may keep it: at a limit
+	// with no known reset it would keep its account for good. A weekly limit
+	// counts by its reset, as with a retention shorter than a week its last
+	// reading can still stand.
+	unusedAccountsSQL = selectAccountsSQL + `WHERE dir NOT IN (
+		SELECT dir FROM accounts WHERE seven_day_resets_at >= ?1
+		UNION ALL SELECT dir FROM sessions WHERE state != ?2 OR ` + sessionUsedAtSQL + ` >= ?1
+		UNION ALL SELECT dir FROM usage_minutes WHERE minute >= ?1
+		UNION ALL SELECT dir FROM limit_samples WHERE at >= ?1
+		UNION ALL SELECT dir FROM value_bases WHERE resets_at >= ?1
+	)`
 )
 
-// Prune deletes what is older than before: limit samples, usage minutes and
-// state changes, the sessions last seen or ended before it, with their state
-// changes, and the value bases whose window reset before it. Accounts are
-// kept, and so is, for each window, the one sample that stands for a span on
-// credits still open at before, dated at the span's start: a span that began
-// before the retention still holds the calls made within it, and still dates
-// the account going on credits, after a restart.
+// Prune deletes what is older than before: samples, usage, state changes, the
+// sessions neither seen nor ended since, and the value bases whose window had
+// reset by then. Accounts are left to ForgetAccounts. Of each window's samples
+// it keeps one that stands for a span on credits still open at before, dated at
+// the span's start: after a restart, the span still holds the calls made in it
+// and dates the account going on credits.
 func (s *SQLite) Prune(ctx context.Context, before time.Time) error {
 	cut := before.UnixMilli()
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -747,6 +757,36 @@ func (s *SQLite) Prune(ctx context.Context, before time.Time) error {
 			}
 		}
 		return keepCarried(ctx, tx, carried)
+	})
+}
+
+// ForgetAccounts deletes each account of which nothing is kept from before on,
+// with its older samples and value base, out of which a restart would make it
+// again. A row that cannot be read stays, for a version that can. It is to run
+// before Load: a tracker records an account it holds only when that changes, so
+// one deleted meanwhile and then used again would lack its row.
+func (s *SQLite) ForgetAccounts(ctx context.Context, before time.Time) error {
+	ended, err := textOf(domain.StateEnded)
+	if err != nil {
+		return fmt.Errorf("forget accounts: %w", err)
+	}
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		unused, err := (&loader{tx: tx}).accounts(ctx, unusedAccountsSQL, before.UnixMilli(), ended)
+		if err != nil {
+			return fmt.Errorf("forget accounts: %w", err)
+		}
+		for _, a := range unused {
+			for _, query := range []string{
+				`DELETE FROM accounts WHERE dir = ?`,
+				`DELETE FROM limit_samples WHERE dir = ?`,
+				`DELETE FROM value_bases WHERE dir = ?`,
+			} {
+				if _, err := tx.ExecContext(ctx, query, a.Dir); err != nil {
+					return fmt.Errorf("forget account %s: %w", a.Dir, err)
+				}
+			}
+		}
+		return nil
 	})
 }
 

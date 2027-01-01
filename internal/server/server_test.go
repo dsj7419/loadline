@@ -12,7 +12,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -130,13 +129,6 @@ func (f *fakeSink) Subscribe() (<-chan tracker.View, func()) {
 			f.unsubscribed++
 		})
 	}
-}
-
-// taken reports whether every subscriber has taken the view it was given.
-func (f *fakeSink) taken() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return !slices.ContainsFunc(f.subscribers, func(ch chan tracker.View) bool { return len(ch) > 0 })
 }
 
 func (f *fakeSink) setView(v tracker.View) {

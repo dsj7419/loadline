@@ -292,8 +292,6 @@ func removeAsideAndSay(out *console.Printer, stdio console.IO, dataDir string) {
 	warnAside(stdio, err)
 }
 
-// sayAsideRemoved says which binaries earlier upgrades moved aside in
-// dataDir went.
 func sayAsideRemoved(out *console.Printer, dataDir string, removed []string) {
 	for _, path := range removed {
 		out.Printf("Removed %s, which an earlier upgrade replaced.\n", dataDirName(dataDir, path))
@@ -310,8 +308,6 @@ func noteAside(out *console.Printer, stdio console.IO, dataDir string) {
 	warnAside(stdio, err)
 }
 
-// warnAside reports, as a warning, what finding or removing those binaries
-// could not do.
 func warnAside(stdio console.IO, err error) {
 	if err != nil {
 		_, _ = fmt.Fprintf(stdio.Err, "loadline: warning: %v\n", err)
@@ -319,7 +315,7 @@ func warnAside(stdio console.IO, err error) {
 }
 
 // dataDirName is how path, in dataDir, is named to the user: from the data
-// directory, as the README names the binary's folder.
+// directory, as the documentation names the binary's folder.
 func dataDirName(dataDir, path string) string {
 	if name, err := filepath.Rel(dataDir, path); err == nil {
 		return name

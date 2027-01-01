@@ -37,25 +37,21 @@ var errMoreNames = errors.New("the file has more than one name")
 // budget sets how many there are, however slow each is.
 //
 // Windows refuses to open a file whose deletion is pending, until the last
-// handle on it closes, with "access denied": a spooled event for a moment
-// while a drain deletes it, an old log while a rotation replaces it, or the
-// history's write-ahead log while the server closes it. Once such a file is
-// gone, op fails with fs.ErrNotExist, and the caller leaves the file out. A
-// refusal that outlasts the budget is returned as it is, for the caller to
-// judge. The file is looked at again, which only a deletion still pending
-// refuses. One of Loadline's own files that is being deleted is then an
-// error, naming the file (ownRefusal), and a temporary name passed over
-// (temporaryRefusal). Either one that keeps the user out is refused in a
-// sentence that says what to do.
+// handle on it closes, with "access denied": a spooled event for a moment while
+// a drain deletes it, an old log while a rotation replaces it, or the history's
+// write-ahead log while the server closes it. Once such a file is gone, op
+// fails with fs.ErrNotExist, and the caller leaves the file out. A refusal that
+// outlasts the budget is returned as it is, for the caller to judge by another
+// look (refusalSentence, temporaryRefusal).
 //
 // A second name (errMoreNames) is returned only from an attempt that began
-// after an earlier one found it too, however long either took, so op runs
-// once more when the first that finds it ends after the budget. Here the
-// budget is the time that passes, which costs no file its chance: the token
-// has a second name for an instant alone, while another caller links it into
-// place, so only one attempt can find it: the next finds the token's
-// temporary name gone, or the token in place. A name elsewhere lasts, and
-// the next attempt finds it again.
+// after an earlier one found it too, however long either took, so op runs once
+// more when the first that finds it ends after the budget. Here the budget is
+// the time that passes, which costs no file its chance: the token has a second
+// name for an instant alone, while another caller links it into place, so only
+// one attempt can find it. The next finds the token's temporary name gone, or
+// the token in place. A name elsewhere lasts, and the next attempt finds it
+// again.
 func settle(op func() error) error {
 	return settleWithin(settleBudget, op)
 }

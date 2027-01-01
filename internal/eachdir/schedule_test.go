@@ -12,6 +12,7 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/eachdir"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
 
 const (
@@ -49,17 +50,6 @@ func (w *worker) work(_ context.Context, dir domain.ConfigDir) time.Duration {
 	return w.jobs[dir].again
 }
 
-// run runs s until the test ends, and waits for it to return.
-func run(t *testing.T, s *eachdir.Schedule) {
-	t.Helper()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		s.Run(t.Context())
-	}()
-	t.Cleanup(func() { <-done })
-}
-
 func (w *worker) assertBegan(t *testing.T, dir domain.ConfigDir, want ...time.Duration) {
 	t.Helper()
 	synctest.Wait()
@@ -73,7 +63,7 @@ func (w *worker) assertBegan(t *testing.T, dir domain.ConfigDir, want ...time.Du
 func TestSchedule_CountsTheWaitFromWhenTheWorkReturned(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, w := newSchedule(map[domain.ConfigDir]job{dirA: {takes: 2 * time.Second, again: 10 * time.Second}})
-		run(t, s)
+		waittest.Run(t, s.Run)
 
 		s.Add(dirA)
 		time.Sleep(30 * time.Second)
@@ -90,7 +80,7 @@ func TestSchedule_SlowWorkHoldsUpNoOtherDirAndIsNotDoubled(t *testing.T) {
 		})
 		s.Add(dirA)
 		s.Add(dirB)
-		run(t, s)
+		waittest.Run(t, s.Run)
 
 		time.Sleep(20 * time.Second)
 
@@ -102,7 +92,7 @@ func TestSchedule_SlowWorkHoldsUpNoOtherDirAndIsNotDoubled(t *testing.T) {
 func TestSchedule_AddOfADirItHasChangesNothing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, w := newSchedule(map[domain.ConfigDir]job{dirA: {again: 10 * time.Second}})
-		run(t, s)
+		waittest.Run(t, s.Run)
 
 		if !s.Add(dirA) {
 			t.Error("Add of a new dir reported false")
@@ -120,7 +110,7 @@ func TestSchedule_AddOfADirItHasChangesNothing(t *testing.T) {
 func TestSchedule_RemovedDirWaitsToBeAddedAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, w := newSchedule(map[domain.ConfigDir]job{dirA: {again: 10 * time.Second}})
-		run(t, s)
+		waittest.Run(t, s.Run)
 		s.Add(dirA)
 		time.Sleep(5 * time.Second)
 
@@ -138,7 +128,7 @@ func TestSchedule_RemovedDirWaitsToBeAddedAgain(t *testing.T) {
 func TestSchedule_RemovedWhileItsWorkRunsIsNotDueAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, w := newSchedule(map[domain.ConfigDir]job{dirA: {takes: 2 * time.Second, again: 10 * time.Second}})
-		run(t, s)
+		waittest.Run(t, s.Run)
 		s.Add(dirA)
 		time.Sleep(time.Second)
 
@@ -154,7 +144,7 @@ func TestSchedule_RemovedWhileItsWorkRunsIsNotDueAgain(t *testing.T) {
 func TestSchedule_RemovedAndAddedWhileItsWorkRunsIsDueOnceMoreAfterIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, w := newSchedule(map[domain.ConfigDir]job{dirA: {takes: 21 * time.Second, again: 10 * time.Second}})
-		run(t, s)
+		waittest.Run(t, s.Run)
 		s.Add(dirA)
 
 		for range 3 {
@@ -197,7 +187,7 @@ func TestSchedule_DueAfter(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s, w := newSchedule(map[domain.ConfigDir]job{dirA: {takes: takes, again: again}})
-				run(t, s)
+				waittest.Run(t, s.Run)
 				s.Add(dirA)
 				for _, at := range tt.calls {
 					time.AfterFunc(at, func() { s.DueAfter(dirA, pause) })
@@ -214,7 +204,7 @@ func TestSchedule_DueAfter(t *testing.T) {
 func TestSchedule_DueAfterAddsADir(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, w := newSchedule(map[domain.ConfigDir]job{dirA: {takes: 2 * time.Second, again: 10 * time.Second}})
-		run(t, s)
+		waittest.Run(t, s.Run)
 
 		s.DueAfter(dirA, time.Second)
 		if s.Add(dirA) {
@@ -285,7 +275,7 @@ func TestSchedule_WaitsOnWhenTheClockWasSetBack(t *testing.T) {
 		s, w := newSchedule(map[domain.ConfigDir]job{dirA: {again: 10 * time.Second}})
 		clock := clocktest.New(time.Now())
 		s.Clock, s.AfterFunc = clock.Now, clock.AfterFunc
-		run(t, s)
+		waittest.Run(t, s.Run)
 		s.Add(dirA)
 		w.assertBegan(t, dirA, 0)
 

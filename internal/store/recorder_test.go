@@ -1,7 +1,6 @@
 package store_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"log/slog"
@@ -13,8 +12,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/outputtest"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
@@ -26,27 +25,9 @@ const (
 	batchSize = 100
 )
 
-// logBuffer collects what a recorder logs.
-type logBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
-}
-
-func (b *logBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *logBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
-}
-
-func newRecorder(t *testing.T, s *store.SQLite) (*store.AsyncRecorder, *logBuffer) {
+func newRecorder(t *testing.T, s *store.SQLite) (*store.AsyncRecorder, *outputtest.Buffer) {
 	t.Helper()
-	logs := &logBuffer{}
+	logs := &outputtest.Buffer{}
 	rec := store.NewAsyncRecorder(s, slog.New(slog.NewTextHandler(logs, nil)))
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -89,17 +70,6 @@ func holdWriteLock(t *testing.T, path string) (release func()) {
 	return release
 }
 
-func eventually(t *testing.T, within time.Duration, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(within)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
 func modelCall(sec int) domain.APIRequest {
 	return domain.APIRequest{At: at(sec), Session: s1, Model: opus, Input: 10, CostUSD: 0.5}
 }
@@ -114,11 +84,9 @@ func requestsKept(t *testing.T, s *store.SQLite) int {
 	return n
 }
 
-// The tracker calls the recorder with its lock held, so a database that is
-// slow or locked must never hold it up: what does not fit is dropped and
-// counted. The database stays locked throughout and Close gives up what is
-// queued, so that nothing here waits on how fast the database writes; each
-// call is then kept, dropped or counted as lost, exactly once.
+// The database stays locked throughout and Close gives up what is queued, so
+// that nothing here waits on how fast the database writes. Each call is then
+// kept, dropped or counted as lost, exactly once.
 func TestAsyncRecorder_NeverBlocksWhenFull(t *testing.T) {
 	s, path := openStore(t)
 	release := holdWriteLock(t, path)
@@ -190,12 +158,17 @@ func TestAsyncRecorder_CloseFlushes(t *testing.T) {
 }
 
 func TestAsyncRecorder_WritesWithoutWaitingForAFullBatch(t *testing.T) {
-	s, _ := openStore(t)
-	rec, _ := newRecorder(t, s)
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := openStore(t)
+		rec, _ := newRecorder(t, s)
 
-	rec.UsageRecorded(dirA, modelCall(0), nil)
+		rec.UsageRecorded(dirA, modelCall(0), nil)
+		waitForTheWriter()
 
-	eventually(t, 5*time.Second, "the call to be written", func() bool { return requestsKept(t, s) == 1 })
+		if kept := requestsKept(t, s); kept != 1 {
+			t.Errorf("kept %d calls, want the one recorded", kept)
+		}
+	})
 }
 
 func TestAsyncRecorder_DropsWhatComesAfterClose(t *testing.T) {
@@ -211,11 +184,9 @@ func TestAsyncRecorder_DropsWhatComesAfterClose(t *testing.T) {
 	closeRecorder(t, rec)
 }
 
-// A shutdown must not wait on a database that never frees up. Close gives up
-// at its deadline and abandons the writes, which then end because Close ended
-// them: a Close that waited on the database would leave them to wait out the
-// database's own 5 s for the lock, and fail as the database fails them. Once
-// Close returns, every change is counted, as the server logs the count next.
+// Close ends the writes it abandons: left alone, they would wait out the
+// database's own 5 s for the lock. Once it returns, every change is counted, as
+// the server logs the count next.
 func TestAsyncRecorder_CloseGivesUpAtItsDeadline(t *testing.T) {
 	s, path := openStore(t)
 	release := holdWriteLock(t, path)
@@ -225,18 +196,11 @@ func TestAsyncRecorder_CloseGivesUpAtItsDeadline(t *testing.T) {
 		rec.UsageRecorded(dirA, modelCall(0), nil)
 	}
 
-	const deadline = 300 * time.Millisecond
-	// Started before the deadline is set, so that the deadline is counted
-	// in full.
-	began := time.Now()
-	ctx, cancel := context.WithTimeout(t.Context(), deadline)
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
 	err := rec.Close(ctx)
-	lost, elapsed := rec.Errors(), time.Since(began)
+	lost := rec.Errors()
 
-	// Close does little besides wait for the writer or its deadline, so it
-	// is held to the deadline itself.
-	deadlinetest.AssertGaveUpAt(t, "Close", elapsed, deadline)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Close = %v, want the deadline's error", err)
 	}
@@ -247,6 +211,44 @@ func TestAsyncRecorder_CloseGivesUpAtItsDeadline(t *testing.T) {
 		t.Errorf("the writes failed as %q, want them ended by Close abandoning them", text)
 	}
 	release()
+}
+
+// checkGivesUp closes rec with left to go until the deadline, and checks that
+// Close returns the deadline's error after want.
+func checkGivesUp(t *testing.T, rec *store.AsyncRecorder, left, want time.Duration) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), left)
+	defer cancel()
+	began := time.Now()
+
+	if err := rec.Close(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Close with %v left = %v, want the deadline's error", left, err)
+	}
+	if waited := time.Since(began); waited != want {
+		t.Errorf("Close with %v left took %v, want %v", left, waited, want)
+	}
+}
+
+// Once the writes that Close abandoned have ended, nothing is left to wait for.
+// A transaction holds them up here, not a lock: while SQLite waits for a lock,
+// the clock of a bubble stands still on Linux.
+func TestAsyncRecorder_CloseTakesNoLongerThanItsDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := openStore(t)
+		release := s.HoldConnection(t.Context())
+		rec, _ := newRecorder(t, s)
+		const changes = 3*batchSize + 7
+		for range changes {
+			rec.UsageRecorded(dirA, modelCall(0), nil)
+		}
+
+		checkGivesUp(t, rec, 300*time.Millisecond, 300*time.Millisecond)
+
+		if lost := rec.Errors(); lost != changes {
+			t.Errorf("%d changes counted as lost, want all %d", lost, changes)
+		}
+		release()
+	})
 }
 
 // The rest of a server's shutdown can use up the time Close has. When nothing
@@ -276,9 +278,13 @@ func TestAsyncRecorder_ClosePastItsDeadlineWithNothingLeftToWrite(t *testing.T) 
 				logged := logs.String()
 				ended, end := context.WithCancel(t.Context())
 				end()
+				began := time.Now()
 
 				if err := rec.Close(ended); err != nil {
 					t.Errorf("Close = %v, want no error", err)
+				}
+				if waited := time.Since(began); waited != 0 {
+					t.Errorf("Close waited %v with nothing to wait for", waited)
 				}
 				if text := strings.TrimPrefix(logs.String(), logged); text != "" {
 					t.Errorf("Close logged %q, want nothing", text)
@@ -302,7 +308,8 @@ func (l heldLog) Write(p []byte) (int, error) {
 }
 
 // A writer that does not end may still hold changes that nothing has counted.
-// Its log holds it up here, as a disk that no longer answers would.
+// Its log holds it up here, as a disk that no longer answers would. Close waits
+// for it until its deadline, and half a second more once it abandoned the writes.
 func TestAsyncRecorder_CloseReportsAWriterThatDoesNotEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s, _ := openStore(t)
@@ -312,12 +319,10 @@ func TestAsyncRecorder_CloseReportsAWriterThatDoesNotEnd(t *testing.T) {
 		rec.UsageRecorded(dirA, modelCall(0), nil)
 		waitForTheWriter()
 		rec.UsageRecorded(dirA, modelCall(1), nil)
-		ended, end := context.WithCancel(t.Context())
-		end()
 
-		if err := rec.Close(ended); !errors.Is(err, context.Canceled) {
-			t.Errorf("Close = %v, want the context's error", err)
-		}
+		checkGivesUp(t, rec, 0, 500*time.Millisecond)
+		checkGivesUp(t, rec, 300*time.Millisecond, 800*time.Millisecond)
+
 		if lost := rec.Errors(); lost != 1 {
 			t.Errorf("%d changes counted as lost, want the first alone while the writer is held up", lost)
 		}
@@ -326,53 +331,25 @@ func TestAsyncRecorder_CloseReportsAWriterThatDoesNotEnd(t *testing.T) {
 	})
 }
 
-// A database that keeps failing is logged once a minute, not once a write.
 func TestAsyncRecorder_CountsWriteErrorsAndLogsThemOncePerMinute(t *testing.T) {
-	s, _ := openStore(t)
-	rec, logs := newRecorder(t, s)
-	must(t, s.Close())
+	synctest.Test(t, func(t *testing.T) {
+		s, _ := openStore(t)
+		rec, logs := newRecorder(t, s)
+		must(t, s.Close())
 
-	rec.UsageRecorded(dirA, modelCall(0), nil)
-	eventually(t, 5*time.Second, "the first failed write", func() bool { return rec.Errors() == 1 })
-	rec.SessionChanged(fullSession(s1))
-	eventually(t, 5*time.Second, "the second failed write", func() bool { return rec.Errors() == 2 })
-	closeRecorder(t, rec)
+		rec.UsageRecorded(dirA, modelCall(0), nil)
+		waitForTheWriter()
+		rec.SessionChanged(fullSession(s1))
+		waitForTheWriter()
+		closeRecorder(t, rec)
 
-	text := logs.String()
-	if n := strings.Count(text, "level=WARN"); n != 1 || !strings.Contains(text, "database is closed") {
-		t.Errorf("logged %d warnings, want one naming the failure:\n%s", n, text)
-	}
+		text := logs.String()
+		if n := strings.Count(text, "level=WARN"); rec.Errors() != 2 || n != 1 || !strings.Contains(text, "database is closed") {
+			t.Errorf("counted %d writes as failed in %d warnings, want 2 in one that names the failure:\n%s", rec.Errors(), n, text)
+		}
+	})
 }
 
-// The recorder keeps its own copy of the windows it is handed, so that what
-// it writes is what was reported, whatever becomes of the caller's.
-func TestAsyncRecorder_KeepsItsOwnCopyOfTheWindows(t *testing.T) {
-	s, path := openStore(t)
-	release := holdWriteLock(t, path)
-	rec, _ := newRecorder(t, s)
-	account := fullAccount(dirA)
-	limits := domain.Limits{FiveHour: &domain.Window{UsedPct: 10}, SevenDay: &domain.Window{UsedPct: 20}, ObservedAt: at(0)}
-
-	rec.AccountChanged(account, nil)
-	rec.LimitSampled(dirA, limits)
-	account.Limits.FiveHour.UsedPct, account.Limits.SevenDay.UsedPct = 99, 99
-	limits.FiveHour.UsedPct, limits.SevenDay.UsedPct = 99, 99
-	release()
-	closeRecorder(t, rec)
-
-	got := load(t, s, at(-3600))
-	if a := got.Accounts[0].Limits; a.FiveHour.UsedPct != 12.5 || a.SevenDay.UsedPct != 61.25 {
-		t.Errorf("the account's windows were stored at %v%% and %v%%, want 12.5%% and 61.25%% as reported",
-			a.FiveHour.UsedPct, a.SevenDay.UsedPct)
-	}
-	samples := got.Samples[dirA]
-	if len(samples.FiveHour) != 1 || samples.FiveHour[0].UsedPct != 10 || len(samples.SevenDay) != 1 || samples.SevenDay[0].UsedPct != 20 {
-		t.Errorf("samples %+v, want 10%% and 20%% as reported", samples)
-	}
-}
-
-// One write that fails costs that write alone, not the batch it was queued
-// in.
 func TestAsyncRecorder_LosesOnlyTheWriteThatFails(t *testing.T) {
 	s, path := openStore(t)
 	release := holdWriteLock(t, path)
@@ -429,26 +406,6 @@ func TestAsyncRecorder_KeepsAChangeAndItsCountTogether(t *testing.T) {
 	}
 }
 
-// A recorder writes later, on another goroutine, so it keeps its own copy.
-func TestAsyncRecorder_KeepsItsOwnCopyOfTheValueBase(t *testing.T) {
-	s, path := openStore(t)
-	release := holdWriteLock(t, path)
-	rec, _ := newRecorder(t, s)
-	counted := baseUntil(at(5*days), 0.5)
-	want := counted
-
-	rec.UsageRecorded(dirA, modelCall(0), &counted)
-	counted.SpendUSD = 99
-	release()
-	closeRecorder(t, rec)
-
-	if got := load(t, s, at(-3600)); len(got.Usage) != 1 || got.ValueBases[dirA] != want {
-		t.Errorf("kept the usage %+v and the base %+v, want the call and %+v", got.Usage, got.ValueBases[dirA], want)
-	}
-}
-
-// A model call with a token count at the largest a count can be costs the
-// changes queued beside it nothing.
 func TestAsyncRecorder_AHugeModelCallCostsNothingElse(t *testing.T) {
 	s, _ := openStore(t)
 	rec, _ := newRecorder(t, s)

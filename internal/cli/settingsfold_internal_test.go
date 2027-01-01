@@ -10,11 +10,6 @@ import (
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
-// Two config dirs that reach one settings file edit it once. settingsFiles
-// compares where each settings.json resolves to after every link is followed,
-// so a folder reached under a second name, and a settings.json that is itself
-// a link to another account's file, share one entry, named as the first of
-// them reached it.
 func TestSettingsFiles_FoldsConfigDirsThatReachOneFile(t *testing.T) {
 	t.Run("a folder reached under a second name", func(t *testing.T) {
 		root := t.TempDir()
@@ -53,9 +48,7 @@ func TestSettingsFiles_FoldsConfigDirsThatReachOneFile(t *testing.T) {
 	})
 }
 
-// Hard-linked settings files are two files, not one reached twice: a rename
-// replaces one of the two names, and the other keeps its own data, so each is
-// edited. They are not folded.
+// A rename replaces one of the two names, and the other keeps its own data.
 func TestSettingsFiles_KeepsHardLinkedFilesApart(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	aSettings := filepath.Join(a, "settings.json")

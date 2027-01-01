@@ -50,9 +50,8 @@ func Private(dir string) error {
 	return PassDown(dir)
 }
 
-// DirPrivate reports whether dir has the access list Private gives it:
-// protected, so that nothing the folder above passes down applies, and
-// holding the entries of privateDescriptor and nothing else.
+// DirPrivate reports whether dir has the access list of privateDescriptor:
+// protected as that is, with its entries and nothing else.
 func DirPrivate(dir string) (bool, error) {
 	sd, err := privateDescriptor()
 	if err != nil {
@@ -90,8 +89,7 @@ func PassDown(dir string) error {
 	return nil
 }
 
-// hasList reports whether path has a protected access list that holds the
-// entries of want, in the same order, and nothing else.
+// hasList is isList for the access list of path.
 func hasList(path string, want *windows.ACL) (bool, error) {
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
@@ -221,8 +219,8 @@ func isPrivate(sd *windows.SECURITY_DESCRIPTOR, folder bool) (bool, error) {
 	return true, nil
 }
 
-// sameEntry reports whether have is the entry want, an allow entry, is: of
-// its kind, for its trustee, with its rights, passed down as it is.
+// sameEntry reports whether have gives what want, an allow entry, gives: the
+// same rights, to the same trustee, passed down alike.
 func sameEntry(have, want *windows.ACCESS_ALLOWED_ACE) bool {
 	return have.Header.AceType == want.Header.AceType && have.Header.AceFlags == want.Header.AceFlags &&
 		have.Mask == want.Mask && entrySID(have).Equals(entrySID(want))
@@ -318,7 +316,8 @@ func PrivateHere(dir string) error {
 	if err != nil {
 		return fmt.Errorf("make %s private: %w", dir, err)
 	}
-	// What its owner may always do, whatever its list says.
+	// These are rights that its owner has whatever its list says, unless an
+	// OWNER RIGHTS entry takes them.
 	handle, err := fspath.OpenItself(dir, windows.READ_CONTROL|windows.WRITE_DAC)
 	if err != nil {
 		return fmt.Errorf("make %s private: %w", dir, err)
@@ -359,27 +358,16 @@ func Exposure(path string) (string, error) {
 }
 
 // readAndList is every right a trustee may hold on a file or folder of
-// Loadline's without being able to write to it: the rights in
-// FILE_GENERIC_READ and FILE_GENERIC_EXECUTE, which read its data or list it,
-// read its attributes and extended attributes, traverse it, read its
-// permissions and synchronize on it. Any right beyond these is write access.
+// Loadline's without being able to write to it. Any right beyond these counts
+// as write access, so that none can be forgotten.
 const readAndList = windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE
 
 // OthersCouldWrite reports whether the access list of path lets anyone besides
-// the user, SYSTEM, Administrators or TrustedInstaller hold any right beyond
-// reading and listing it (readAndList): writing or appending to it, writing
-// its attributes or extended attributes, deleting it or what it holds,
-// changing its permissions or taking its ownership. It is defined by
-// exclusion, so no write right can be left off a list it checks against. A
-// path with no access list lets everyone do anything, which counts as write
-// access. An entry that only what path holds inherits gives path nothing, and
-// generic rights count as what they stand for on a file.
-//
-// Loadline makes a folder that others could write to anew rather than private
-// in place, so that a handle opened before keeps its rights to a folder that
-// is gone. A folder whose list only looks different but lets nobody else in,
-// as an old 0.1.0-style list does, grants others nothing here and is repaired
-// in place.
+// the user, SYSTEM, Administrators or TrustedInstaller hold any right on it
+// beyond reading and listing it (readAndList), such as to delete it or to
+// change its permissions. A path with no access list lets everyone do anything.
+// An entry that only what path holds inherits gives path nothing, and generic
+// rights count as what they stand for on a file.
 func OthersCouldWrite(path string) (bool, error) {
 	trusted, err := trustedWithInstaller()
 	if err != nil {
@@ -427,10 +415,8 @@ func emptiable(folder string) (string, error) {
 	return folder + " lets " + andList(others) + " change its permissions or owner, and with that delete or rename it, or what it holds", nil
 }
 
-// othersGranted names the trustees besides the user, SYSTEM and
-// Administrators that the access list of path gives any of mask on path
-// itself. An entry that only what path holds inherits gives path nothing,
-// and generic rights count as what they stand for on a file.
+// othersGranted names the trustees besides the user, SYSTEM and Administrators
+// that the access list of path gives any of mask on path itself.
 func othersGranted(path string, mask windows.ACCESS_MASK) ([]string, error) {
 	trusted, err := trustedSIDs()
 	if err != nil {
