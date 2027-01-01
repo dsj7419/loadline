@@ -34,7 +34,7 @@ const (
 // settle makes certain the port serves the new token, or holds nothing of
 // Loadline's, before rotate says every sign-in has ended. It returns nil when
 // certain, else the error to print: a server on the old token, one that never
-// said, or another installation's.
+// said, another installation's, or an interruption before it was certain.
 func (r rotation) settle(ctx context.Context, stopped bool, oldTok, newTok []byte) error {
 	newClient := serverclient.Client{BaseURL: wire.BaseURL(r.port), Token: newTok, HealthTimeout: serverHealthTimeout}
 	oldClient := serverclient.Client{BaseURL: wire.BaseURL(r.port), Token: oldTok, HealthTimeout: serverHealthTimeout}
@@ -53,6 +53,10 @@ func (r rotation) settle(ctx context.Context, stopped bool, oldTok, newTok []byt
 		case portOther:
 			return leftRunningError(r.port)
 		case portUnclear:
+			// An ended ctx cuts every question short, so a silent port tells nothing.
+			if ctx.Err() != nil {
+				return r.interruptedError(stopped)
+			}
 			return r.unclearError()
 		case portOldToken:
 			if stops >= maxRotateStops {
@@ -158,12 +162,28 @@ func (r rotation) unclearError() error {
 		"so a dashboard signed in with the old one may still work", r.port))
 }
 
+// interruptedError says that rotate was interrupted before it was certain of the
+// port, where a server may run or not. Where it had stopped one and started none
+// since, it says that instead: nothing else tells the user.
+func (r rotation) interruptedError(stopped bool) error {
+	cut := fmt.Sprintf("token rotate was interrupted before it was certain of port %d", r.port)
+	if stopped {
+		cut = fmt.Sprintf("token rotate stopped the server on port %d and was interrupted before it started one again", r.port)
+	}
+	return r.notCertainError(cut + ": if a server runs there now, a dashboard signed in with the old token may still work")
+}
+
 // notCertainError builds the message from opening: how to make the port safe by
 // hand, naming the process when the history's record does. It never advises
 // loadline stop, which sends the new token a server on the old one refuses, so
-// only ending the process and starting again replaces it.
+// only ending the process and starting again replaces it. In an elevated shell
+// it asks for a normal one, as the server that open starts keeps its rights.
 func (r rotation) notCertainError(opening string) error {
-	const tail = "then run loadline open to start the server on the new token"
+	tail := "then run loadline open"
+	if isElevated() {
+		tail += " from a normal shell"
+	}
+	tail += " to start the server on the new token"
 	if holder, runs := historyAt(r.paths.ServerLock).Recorded(); runs && holder.Port == r.port {
 		return fmt.Errorf("%s; end its process, %d, %s", opening, holder.PID, tail)
 	}
