@@ -79,6 +79,8 @@ All notable changes to Loadline are recorded here. The format follows
   they leave the history as it is and tell you to run `loadline install` first, and which version
   that installs. `loadline doctor` warns when the installed Loadline is another version than the one
   you run.
+- The README is shorter, and the details have pages of their own in `docs`. The release archives
+  hold these pages too, and SECURITY.md, CONTRIBUTING.md and CODE_OF_CONDUCT.md.
 - When a server does not take the installation's token, install says how to go on, and not only that
   it left the server running. If that server holds the data directory, as your own does when its token
   file was replaced while it ran, install names the process to end. (#33)
@@ -253,7 +255,7 @@ All notable changes to Loadline are recorded here. The format follows
   Claude Code started from PowerShell or cmd uses in more setups: with Git's `mingw64\bin` ahead of
   its `cmd` on the Windows `PATH`, in an MSYS2 shell started from Git Bash, from a git alias, and
   when `.bashrc` puts another git in front. Install could write a status line there that Claude Code
-  could not run. The README says which setups can still differ. (#92)
+  could not run. SECURITY.md says which setups can still differ. (#92)
 - With `--run` or `--run-b64`, `loadline tap` exits with your status-line command's code even when
   reading the status-line input fails. It used to exit with 1 then if the command had succeeded.
 - On Linux and macOS, `loadline stop` and `loadline install` count a server that has exited as
@@ -453,7 +455,7 @@ All notable changes to Loadline are recorded here. The format follows
 - Each release lists what its archives are built from, in an attested SBOM for each, as SPDX 2.3
   JSON: the Go modules in the binary, and, in a document of its own, the npm packages in the
   dashboard. The release also has a source archive, with an SBOM too. `gh attestation verify` checks
-  them, as the README shows. (#66)
+  them, as docs/how-it-works.md shows. (#66)
 
 ### Notes
 

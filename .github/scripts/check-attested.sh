@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks, before a release is published, that each archive in dist has an
-# attested SBOM of its own, asking as the README tells people to. Needs
+# attested SBOM of its own, asking as docs/how-it-works.md tells people to. Needs
 # GITHUB_REPOSITORY, and GH_TOKEN with the right to read attestations.
 set -euo pipefail
 

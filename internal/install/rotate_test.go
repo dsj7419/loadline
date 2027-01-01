@@ -9,7 +9,7 @@ import (
 )
 
 // tokenPrefix is what stands before the ingest token in the value of the
-// OpenTelemetry headers variable, as the README and the installed settings
+// OpenTelemetry headers variable, as the documentation and the installed settings
 // show it.
 const tokenPrefix = "x-loadline-token="
 

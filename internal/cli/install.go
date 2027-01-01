@@ -319,7 +319,7 @@ func warnAside(stdio console.IO, err error) {
 }
 
 // dataDirName is how path, in dataDir, is named to the user: from the data
-// directory, as the README names the binary's folder.
+// directory, as the documentation names the binary's folder.
 func dataDirName(dataDir, path string) string {
 	if name, err := filepath.Rel(dataDir, path); err == nil {
 		return name

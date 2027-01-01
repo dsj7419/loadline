@@ -17,7 +17,7 @@ import (
 
 // FuzzLoad reads a config file that holds arbitrary bytes. It gives a config
 // or an error, never both, and a config it gives keeps every bound the
-// README documents: the server can start from whatever Load accepts.
+// documentation gives: the server can start from whatever Load accepts.
 func FuzzLoad(f *testing.F) {
 	for _, seed := range loadSeeds {
 		f.Add([]byte(seed))

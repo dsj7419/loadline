@@ -105,10 +105,10 @@ jobs:
             ${{ steps.files.outputs.prefix }}_darwin_*.tar.gz
             ${{ steps.files.outputs.prefix }}_linux_*.tar.gz
           sbom-path: ${{ steps.files.outputs.prefix }}_dashboard.sbom.json
-      # The second command in the README takes any SBOM for the archive, so for
-      # an archive without a step of its own above it would take the
-      # dashboard's. This asks for the archive's own, by name. A new attestation
-      # may take a moment to be found.
+      # The second command in docs/how-it-works.md takes any SBOM for the
+      # archive, so for an archive without a step of its own above it would take
+      # the dashboard's. This asks for the archive's own, by name. A new
+      # attestation may take a moment to be found.
       - name: Check that every archive's own SBOM can be verified
         env:
           GH_TOKEN: ${{ github.token }}

@@ -46,6 +46,12 @@ archives:
       - { src: README.md, info: *docinfo }
       - { src: CHANGELOG.md, info: *docinfo }
       - { src: THIRD_PARTY_NOTICES.md, info: *docinfo }
+      # The README and these pages link to each other and to the picture.
+      - { src: CODE_OF_CONDUCT.md, info: *docinfo }
+      - { src: CONTRIBUTING.md, info: *docinfo }
+      - { src: SECURITY.md, info: *docinfo }
+      - { src: docs/*.md, info: *docinfo }
+      - { src: docs/img/dashboard.png, info: *docinfo }
 
 source:
   enabled: true
