@@ -190,6 +190,8 @@ All notable changes to Loadline are recorded here. The format follows
 - A subagent that Claude resumes counts as running again when Loadline had missed its first start or
   got it late. Such a one was taken to have stopped for good. A stop that arrives after the subagent
   was resumed no longer takes the resumed one off the count.
+- The subagents of a background session stay in its count when another process takes the session over,
+  as they run on there. The count used to begin again at none. (#294)
 - A session is shown under **Needs you** when Claude Code notifies you that an MCP server asks you
   to open a web address. Run `loadline install` again: it adds that notification to the
   `Notification` hook in your settings. If you have put a hook of your own into that group, add

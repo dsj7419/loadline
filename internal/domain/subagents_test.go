@@ -3,6 +3,7 @@ package domain_test
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/domain"
@@ -109,6 +110,96 @@ func TestApply_EndingForgetsTheSubagents(t *testing.T) {
 	}
 }
 
+// agent-view.md, "The supervisor process": "When a session's process stops or
+// restarts, the background shell commands and background subagents Claude started
+// in it carry over to its next process." A session moved to the background from a
+// terminal takes them along as well.
+func TestApply_SubagentsCarryOverToABackgroundSessionsNextProcess(t *testing.T) {
+	twoRun := []domain.Event{subagentHook(10, "SubagentStart", "agent-1"), subagentHook(11, "SubagentStart", "agent-2")}
+	inTerminal := applyAll(working(), twoRun...)
+	inBackground := applyAll(applyAll(working(), liveBackground(5, "working", "busy")), twoRun...)
+	end, resume := sessionEnd(20, "other"), hookFrom(newPID, sessionStart(21, "resume"))
+	listed := func(sec int) domain.Event { return pollFrom(newPID, liveBackground(sec, "working", "busy")) }
+	next := func(sec int, name, agent string) domain.Event {
+		return hookFrom(newPID, subagentHook(sec, name, agent))
+	}
+	for name, tc := range map[string]struct {
+		start  domain.Session
+		events []domain.Event
+		want   int
+	}{
+		"its process restarted":                          {inBackground, []domain.Event{end, resume, listed(22)}, 2},
+		"known from the list alone":                      {inBackground, []domain.Event{end, listed(22)}, 2},
+		"stopped, and started again":                     {inBackground, []domain.Event{background(20, "stopped"), resume, listed(22)}, 2},
+		"moved there from a terminal":                    {inTerminal, []domain.Event{end, resume, listed(22)}, 2},
+		"moved there, its old process the last to end":   {inTerminal, []domain.Event{hookFrom(newPID, sessionStart(19, "resume")), end, listed(22)}, 2},
+		"moved there, its old process listed once more":  {inTerminal, []domain.Event{end, poll(21, "idle"), hookFrom(newPID, sessionStart(22, "resume")), listed(23)}, 2},
+		"restarted twice between two lists":              {inBackground, []domain.Event{end, resume, hookFrom(newPID, sessionEnd(22, "other")), hookFrom(newPID+1, sessionStart(23, "resume")), pollFrom(newPID+1, liveBackground(24, "working", "busy"))}, 2},
+		"while it has no process":                        {inBackground, []domain.Event{end}, 0},
+		"going on, its next process still to come":       {inBackground, []domain.Event{end, background(21, "working")}, 0},
+		"resumed in a terminal":                          {inTerminal, []domain.Event{end, resume, pollFrom(newPID, poll(22, "busy"))}, 0},
+		"resumed in a terminal, and moved from there":    {inTerminal, []domain.Event{end, resume, pollFrom(newPID, poll(22, "busy")), listed(30)}, 0},
+		"one started again there, before the list":       {inBackground, []domain.Event{end, resume, next(22, "SubagentStart", "agent-1"), listed(23)}, 2},
+		"one started again there, after the list":        {inBackground, []domain.Event{end, resume, listed(22), next(23, "SubagentStart", "agent-1")}, 2},
+		"one stopped there, before the list":             {inBackground, []domain.Event{end, resume, next(22, "SubagentStop", "agent-1"), listed(23)}, 1},
+		"one stopped there, after the list":              {inBackground, []domain.Event{end, resume, listed(22), next(23, "SubagentStop", "agent-1")}, 1},
+		"one stopped before the end, and that came late": {inBackground, []domain.Event{end, subagentHook(19, "SubagentStop", "agent-1"), resume, listed(22)}, 1},
+		"one stopped between two restarts":               {inBackground, []domain.Event{end, resume, next(22, "SubagentStop", "agent-1"), hookFrom(newPID, sessionEnd(23, "other")), pollFrom(newPID+1, liveBackground(24, "working", "busy"))}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := applyAll(tc.start, tc.events...); got.Subagents != tc.want {
+				t.Errorf("Subagents = %d, want %d", got.Subagents, tc.want)
+			}
+		})
+	}
+}
+
+// A hook that the server was too slow for is spooled, so any can come in after
+// any other, and after a list.
+func TestApply_CarriedSubagentsCountTheSameInAnyOrder(t *testing.T) {
+	inBackground := applyAll(working(), liveBackground(5, "working", "busy"))
+	end, resume := sessionEnd(20, "other"), hookFrom(newPID, sessionStart(21, "resume"))
+	listed := pollFrom(newPID, liveBackground(25, "working", "busy"))
+	for name, tc := range map[string]struct {
+		events []domain.Event
+		want   int
+	}{
+		"one of two stopped before the end": {[]domain.Event{
+			subagentHook(10, "SubagentStart", "agent-1"), subagentHook(11, "SubagentStart", "agent-2"), subagentHook(12, "SubagentStop", "agent-2"),
+			end, resume, listed,
+		}, 1},
+		"stopped and started again before the end": {[]domain.Event{
+			subagentHook(10, "SubagentStart", "agent-1"), subagentHook(12, "SubagentStop", "agent-1"), subagentHook(15, "SubagentStart", "agent-1"),
+			end, resume, listed,
+		}, 1},
+		"one stopped and one started in the next process": {[]domain.Event{
+			subagentHook(10, "SubagentStart", "agent-1"), end, resume,
+			hookFrom(newPID, subagentHook(22, "SubagentStart", "agent-2")), hookFrom(newPID, subagentHook(23, "SubagentStop", "agent-1")), listed,
+		}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, order := range ordersOf(tc.events) {
+				if got := applyAll(inBackground, order...); got.Subagents != tc.want {
+					t.Fatalf("Subagents = %d, want %d, after %+v", got.Subagents, tc.want, order)
+				}
+			}
+		})
+	}
+}
+
+func ordersOf(events []domain.Event) [][]domain.Event {
+	if len(events) == 0 {
+		return [][]domain.Event{nil}
+	}
+	var orders [][]domain.Event
+	for i, first := range events {
+		for _, rest := range ordersOf(slices.Delete(slices.Clone(events), i, i+1)) {
+			orders = append(orders, append([]domain.Event{first}, rest...))
+		}
+	}
+	return orders
+}
+
 func TestApply_ASubagentRunsWhenItsNewestHookIsAStart(t *testing.T) {
 	start := func(sec int) domain.Event { return subagentHook(sec, "SubagentStart", "agent-1") }
 	stop := func(sec int) domain.Event { return subagentHook(sec, "SubagentStop", "agent-1") }
@@ -160,6 +251,7 @@ func TestSubagentIDs_SurviveARestore(t *testing.T) {
 	if want := (domain.SubagentIDs{
 		Running: []domain.SeenSubagent{{ID: "agent-1", At: at(10)}, {ID: "agent-2", At: at(11)}},
 		Stopped: []domain.SeenSubagent{{ID: "agent-3", At: at(12)}},
+		Carried: []domain.SeenSubagent{},
 	}); !reflect.DeepEqual(kept, want) {
 		t.Fatalf("SubagentIDs() = %+v, want %+v", kept, want)
 	}
@@ -181,6 +273,7 @@ func TestSubagentIDs_SurviveARestore(t *testing.T) {
 	if want := (domain.SubagentIDs{
 		Running: []domain.SeenSubagent{{ID: "agent-2", At: at(21)}, {ID: "agent-3", At: at(23)}},
 		Stopped: []domain.SeenSubagent{{ID: "agent-1", At: at(20)}},
+		Carried: []domain.SeenSubagent{},
 	}); !reflect.DeepEqual(restored.SubagentIDs(), want) {
 		t.Errorf("SubagentIDs() = %+v, want %+v: each of them once", restored.SubagentIDs(), want)
 	}

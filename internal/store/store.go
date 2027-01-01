@@ -97,6 +97,7 @@ func decodeMetrics(text string) (domain.Metrics, error) {
 type subagentsColumn struct {
 	Running []string             `json:"running"`
 	Stopped []string             `json:"stopped"`
+	Carried []string             `json:"carried,omitempty"`
 	At      map[string]time.Time `json:"at,omitempty"`
 }
 
@@ -112,7 +113,7 @@ func encodeSubagentIDs(ids domain.SubagentIDs) (string, error) {
 		}
 		return kept
 	}
-	c.Running, c.Stopped = keep(ids.Running), keep(ids.Stopped)
+	c.Running, c.Stopped, c.Carried = keep(ids.Running), keep(ids.Stopped), keep(ids.Carried)
 	data, err := json.Marshal(c)
 	if err != nil {
 		return "", fmt.Errorf("encode subagent IDs: %w", err)
@@ -132,7 +133,7 @@ func decodeSubagentIDs(text string) (domain.SubagentIDs, error) {
 		}
 		return subagents
 	}
-	return domain.SubagentIDs{Running: restore(c.Running), Stopped: restore(c.Stopped)}, nil
+	return domain.SubagentIDs{Running: restore(c.Running), Stopped: restore(c.Stopped), Carried: restore(c.Carried)}, nil
 }
 
 // textOf is the text form of an enumeration value.

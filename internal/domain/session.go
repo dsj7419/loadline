@@ -39,7 +39,9 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //     judged against the last state change alone.
 //   - On an ended session, an event at or before EndedAt changes nothing but
 //     LastSeenAt and LastActivityAt, and so does any later hook except the
-//     session's own SessionStart, which reopens it.
+//     session's own SessionStart, which reopens it. A subagent's start and stop
+//     are noted besides, whenever they are from, for the session's next
+//     process.
 //   - A poll reopens an ended session when it shows a live process other
 //     than the one the session ended in (any process, if it ended lost). A
 //     background session's own verdict applies after the end as well: it
@@ -108,7 +110,7 @@ var hookRules = map[string]hookRule{
 func applyHook(s Session, h Hook) Session {
 	s.LastSeenAt, s.LastActivityAt = latest(s.LastSeenAt, h.At), latest(s.LastActivityAt, h.At)
 	if s.State == StateEnded {
-		return reopenOnStart(s, h)
+		return reopenOnStart(s.countAfterEnd(h), h)
 	}
 	s = countSubagents(s, h)
 	if h.asks() {
@@ -384,7 +386,7 @@ func noteExit(s Session, p Poll) Session {
 		return s
 	}
 	if p.PID > 0 {
-		return s.settleExited(false)
+		return s.settleExited(false).startProcess()
 	}
 	if _, _, settled := backgroundVerdict(p); settled {
 		s = s.settleExited(p.Finished())
@@ -554,9 +556,9 @@ func applyStatus(s Session, st Status) Session {
 // StateNeedsYou, or another reason in it, is a new wait, unless a hook tells of
 // those: then that hook dates it.
 //
-// No subagent outlives its session, so its end clears them. The end is also the
-// one change of state that leaves the session without a process: any other is
-// taken to come from a live one, and a poll that knows better says so after.
+// The end is the one change of state that leaves the session without a process,
+// and so without a subagent that runs: any other is taken to come from a live
+// one, and a poll that knows better says so after.
 func moveTo(s Session, state State, reason string, at time.Time) Session {
 	before := s.WaitReason
 	s.WaitReason = reason
@@ -573,7 +575,8 @@ func moveTo(s Session, state State, reason string, at time.Time) Session {
 		s.EndedAt, s.EndReason, s.Lost = time.Time{}, "", false
 	}
 	if state == StateEnded {
-		s.EndedAt, s.Subagents, s.running, s.stopped = at, 0, seenSubagents{}, seenSubagents{}
+		s = s.endProcess()
+		s.EndedAt = at
 	}
 	switch {
 	case state == StateEnded, state != StateNeedsYou && at.Sub(s.listedAt) > pollGrace:
@@ -676,7 +679,7 @@ func (s Session) Shifted(d time.Duration) Session {
 		&s.WaitSince, &s.unclearUntil, &s.askedAt, &s.subagentAskedAt, &s.listedAt,
 	}
 	for i := range maxTrackedSubagents {
-		times = append(times, &s.running.seen[i].At, &s.stopped.seen[i].At)
+		times = append(times, &s.running.seen[i].At, &s.stopped.seen[i].At, &s.carried.seen[i].At)
 	}
 	for _, t := range times {
 		if !t.IsZero() {

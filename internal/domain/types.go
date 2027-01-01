@@ -226,10 +226,11 @@ type Session struct {
 	// Subagents is the number of subagents running.
 	Subagents int
 	// running and stopped are the subagents counted as running, and those
-	// that stopped. SubagentIDs and WithSubagentIDs carry them to and from a
-	// store.
-	running, stopped seenSubagents
-	Metrics          Metrics
+	// that stopped. carried are those that ran when the session's process ended,
+	// until a poll tells whether its next one runs them. SubagentIDs and
+	// WithSubagentIDs carry them all to and from a store.
+	running, stopped, carried seenSubagents
+	Metrics                   Metrics
 }
 
 // Transition records a session entering a state. The reducer doesn't keep

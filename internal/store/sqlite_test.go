@@ -124,7 +124,7 @@ func fullAccount(dir domain.ConfigDir) domain.Account {
 var notKept = []string{"Session.Name", "Session.LastActivityAt", "Session.Exited", "Session.Wait"}
 
 // fullSession is a session with every exported field set but those notKept
-// names, and running and stopped subagent IDs.
+// names, and subagent IDs of each kind.
 func fullSession(id domain.SessionID) domain.Session {
 	s := domain.Session{
 		ID: id, Dir: dirA, Kind: domain.KindBackground, PID: 4242,
@@ -141,6 +141,7 @@ func fullSession(id domain.SessionID) domain.Session {
 	return s.WithSubagentIDs(domain.SubagentIDs{
 		Running: []domain.SeenSubagent{{ID: "agent-1", At: at(-50)}, {ID: "agent-2", At: at(-40).Add(time.Nanosecond)}},
 		Stopped: []domain.SeenSubagent{{ID: "agent-9", At: at(-45)}},
+		Carried: []domain.SeenSubagent{{ID: "agent-5", At: at(-55)}},
 	})
 }
 
@@ -184,7 +185,7 @@ func TestSQLite_ReadsSubagentIDsWithoutTimes(t *testing.T) {
 
 	got := load(t, s, at(-3600)).Sessions
 
-	want := domain.SubagentIDs{Running: []domain.SeenSubagent{{ID: "agent-1"}}, Stopped: []domain.SeenSubagent{{ID: "agent-9"}}}
+	want := domain.SubagentIDs{Running: []domain.SeenSubagent{{ID: "agent-1"}}, Stopped: []domain.SeenSubagent{{ID: "agent-9"}}, Carried: []domain.SeenSubagent{}}
 	if len(got) != 1 || got[0].Subagents != 1 || !reflect.DeepEqual(got[0].SubagentIDs(), want) {
 		t.Fatalf("sessions %+v, want one with %+v", got, want)
 	}
