@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -81,6 +82,124 @@ func TestServe_KeepsTheHistoryForARetentionTooLongToCount(t *testing.T) {
 
 	if got := f.usageMinutes(history); len(got) != 1 {
 		t.Errorf("usage minutes %v after the startup prune, want the one kept", got)
+	}
+}
+
+// useAccount has a session of dir's account report pct of its weekly limit,
+// with no known reset, and end. It returns once the account's probe has said who
+// it is.
+func (f *serveFixture) useAccount(dir domain.ConfigDir, session string, pct int) {
+	f.t.Helper()
+	f.Hook(dir, session, "SessionStart")
+	f.Send(wire.StatusPath, f.Envelope(protocol.KindStatus, dir, f.Clock.Now(),
+		fmt.Sprintf(`{"session_id":%q,"rate_limits":{"seven_day":{"used_percentage":%d}}}`, session, pct)))
+	f.Hook(dir, session, "SessionEnd")
+	daemontest.WaitFor(f.t, "the account's probe", func() bool {
+		a, _ := daemontest.AccountByDir(f.Snapshot(), dir)
+		return a.Email != ""
+	})
+}
+
+func TestServe_ForgetsAnAccountOnceNothingElseOfItIsKept(t *testing.T) {
+	f := newServeFixture(t)
+	f.WriteConfig(`{"retentionDays": 2, "idleExitMinutes": 0, "accounts": [{"configDir": "~/.claude"}]}`)
+	old, work := f.Dir(".claude-old"), f.Dir(".claude-work")
+	f.MakeDirs(old, work)
+	r := f.Start()
+	f.useAccount(old, "s1", 100)
+	f.useAccount(work, "s2", 30)
+	r.Stop(t)
+
+	f.Clock.Advance(47 * time.Hour)
+	r = f.Start()
+	f.assertAccounts("within the retention", f.DefaultDir(), old, work)
+	f.useAccount(work, "s3", 40)
+	r.Stop(t)
+
+	f.Clock.Advance(2 * time.Hour)
+	calls := len(f.Claude.Calls())
+	// What is shown of an account now is what the history gave.
+	f.Claude.Answer = failing("locate claude: executable file not found")
+	r = f.Start()
+	f.assertAccounts("after the retention", f.DefaultDir(), work)
+	if a, _ := daemontest.AccountByDir(f.Snapshot(), work); a.Email != "dev@example.com" || a.Auth != domain.AuthSubscription || a.SevenDay == nil || a.SevenDay.UsedPct != 40 {
+		t.Errorf("the account used since is %+v, want all the history kept of it", a)
+	}
+	daemontest.WaitFor(t, "a poll of the account in use", func() bool {
+		return slices.Contains(f.Claude.Calls()[calls:], daemontest.Call{Dir: work, Command: daemontest.AgentsCommand})
+	})
+	r.Stop(t)
+	if asked := f.Claude.Calls()[calls:]; slices.ContainsFunc(asked, func(c daemontest.Call) bool { return c.Dir == old }) {
+		t.Errorf("claude was asked %v, want nothing of the forgotten account", asked)
+	}
+	kept, _, err := f.openHistory().Load(t.Context(), time.Time{})
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if slices.ContainsFunc(kept.Accounts, func(a domain.Account) bool { return a.Dir == old }) {
+		t.Errorf("the history keeps %+v, want nothing of %s", kept.Accounts, old)
+	}
+
+	f.Start()
+	f.Hook(old, "s4", "SessionStart")
+	f.assertAccounts("once used again", f.DefaultDir(), old, work)
+}
+
+func TestServe_ShowsAnAccountItCannotForget(t *testing.T) {
+	f := newServeFixture(t)
+	old := f.Dir(".claude-old")
+	f.MakeDirs(old)
+	history := f.openHistory()
+	daemon.Record(t, history, func(r tracker.Recorder) { r.AccountChanged(domain.Account{Dir: old, Email: "old@example.com"}, nil) })
+	if err := history.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.execHistory(`CREATE TRIGGER refuse BEFORE DELETE ON accounts BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+
+	f.Start()
+
+	if a, ok := daemontest.AccountByDir(f.Snapshot(), old); !ok || a.Email != "old@example.com" {
+		t.Errorf("the account is listed %t as %+v, want it as the history has it", ok, a)
+	}
+	if log := f.LogText(); strings.Count(log, `level=WARN msg="forgetting unused accounts failed"`) != 1 || strings.Count(log, "level=WARN") != 1 {
+		t.Errorf("the log does not say once, and nothing else, that it could not be forgotten:\n%s", log)
+	}
+}
+
+// Nothing writes the row of an account anew when it is used as before, so the
+// daily prune leaves it alone.
+func TestServe_AnAccountUsedAgainAfterTheRetentionKeepsWhoItIs(t *testing.T) {
+	f := newServeFixture(t)
+	f.WriteConfig(`{"retentionDays": 1, "idleExitMinutes": 0}`)
+	work := f.Dir(".claude-work")
+	f.MakeDirs(work)
+	r := f.Start()
+	f.useAccount(work, "s1", 30)
+	history := f.openHistory()
+	keepsS1 := func() bool {
+		kept, _, err := history.Load(t.Context(), time.Time{})
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		return slices.ContainsFunc(kept.Sessions, func(s domain.Session) bool { return s.ID == "s1" && s.State == domain.StateEnded })
+	}
+	daemontest.WaitFor(t, "the history to hold the session", keepsS1)
+	for range 2 {
+		f.WaitArmed(24 * time.Hour)
+		f.Clock.Advance(24 * time.Hour)
+	}
+	f.WaitArmed(24 * time.Hour)
+	if keepsS1() {
+		t.Fatal("the history holds the session from before the retention, want it pruned")
+	}
+	f.Hook(work, "s2", "SessionStart")
+	r.Stop(t)
+
+	f.Claude.Answer = failing("locate claude: executable file not found")
+	f.Start()
+
+	if a, _ := daemontest.AccountByDir(f.Snapshot(), work); a.Email != "dev@example.com" || a.Auth != domain.AuthSubscription {
+		t.Errorf("the account is %+v, want it signed in as before", a)
 	}
 }
 
@@ -190,7 +309,10 @@ func TestServe_RestoresAConfiguredAccount(t *testing.T) {
 	b := f.Dir(".claude-b")
 	f.WriteConfig(`{"accounts":[{"configDir":"~/.claude-b","label":"B"}]}`)
 	kept := domain.Account{Dir: b, Email: "b@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription}
-	daemon.Record(t, f.openHistory(), func(r tracker.Recorder) { r.AccountChanged(kept, nil) })
+	daemon.Record(t, f.openHistory(), func(r tracker.Recorder) {
+		r.AccountChanged(kept, nil)
+		r.SessionChanged(domain.NewSession("s1", b, t0.Add(-time.Hour)))
+	})
 	f.Start()
 
 	a, ok := daemontest.AccountByDir(f.Snapshot(), b)

@@ -235,3 +235,28 @@ func TestServe_AnAccountKeptUnderAnotherPathGivesWayToTheListedOne(t *testing.T)
 		t.Errorf("the account has used $%v, want the $0.25 from before", a.SpendMonthUSD)
 	}
 }
+
+func TestServe_AnUnusedPathToAFolderGivesWayToTheOneInUse(t *testing.T) {
+	skiptest.NotOn(t, "darwin", twoSignIns)
+	f := newServeFixture(t)
+	main, work := f.listAccounts(".claude")[0], f.Dir(".claude-work")
+	f.MakeDirs(work)
+	link := f.link(work)
+	history := f.openHistory()
+	daemon.Record(t, history, func(r tracker.Recorder) {
+		r.AccountChanged(domain.Account{Dir: link, Email: "link@example.com"}, nil)
+		r.AccountChanged(domain.Account{Dir: work, Email: "work@example.com"}, nil)
+		r.SessionChanged(domain.NewSession("s1", work, t0.Add(-time.Hour)))
+	})
+	if err := history.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	f.Start()
+
+	f.assertAccounts("from the history", main, work)
+	f.assertSessionOn("from the history", "s1", work)
+	if a, _ := daemontest.AccountByDir(f.Snapshot(), work); a.Email != "work@example.com" {
+		t.Errorf("the account is %+v, want it as it was kept under the path in use", a)
+	}
+}

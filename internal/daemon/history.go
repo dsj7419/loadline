@@ -24,6 +24,7 @@ const (
 type historyDB interface {
 	Load(ctx context.Context, since time.Time) (restored tracker.Restored, skipped store.Skipped, err error)
 	Prune(ctx context.Context, before time.Time) error
+	ForgetAccounts(ctx context.Context, before time.Time) error
 	Close() error
 }
 
@@ -95,19 +96,25 @@ func retentionOf(days int) time.Duration {
 
 // restore gives the tracker what the history kept from earlier runs, as far
 // back as the retention reaches, which covers every total the view shows, and
-// has the tracker record to the history from then on. It returns the history
-// the server goes on with. accountKey returns the key of an account's path.
+// has the tracker record to the history from then on. An account unused for
+// longer is deleted first, so that the tracker never learns of it. restore
+// returns the history the server goes on with. accountKey returns the key of an
+// account's path.
 //
 // That is nil when the history cannot be read, or the server is stopped
 // meanwhile. The tracker then takes each account and session it meets for
-// new, and would record it over what an earlier run kept. So nothing can
-// write to a history that was not read: only here does it get a recorder, and
-// one left unread is closed.
+// new, and would record it over what an earlier run kept. So nothing is
+// recorded to a history that was not read: only here does it get a recorder,
+// and one left unread is closed.
 func (h *history) restore(ctx context.Context, t *tracker.Tracker, accountKey func(domain.ConfigDir) domain.ConfigDir) *history {
 	if h == nil {
 		return nil
 	}
-	restored, skipped, err := h.db.Load(ctx, h.clock().Add(-h.retention))
+	since := h.clock().Add(-h.retention)
+	if err := h.db.ForgetAccounts(ctx, since); err != nil && ctx.Err() == nil {
+		h.failures.note("forgetting unused accounts failed", h.path, err)
+	}
+	restored, skipped, err := h.db.Load(ctx, since)
 	if err != nil {
 		if !causedByStop(ctx, err) {
 			warnHistoryOff(h.log, err)

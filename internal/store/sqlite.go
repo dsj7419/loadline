@@ -717,18 +717,35 @@ const (
 	pruneValueBasesSQL   = `DELETE FROM value_bases WHERE resets_at < ?`
 	// A session goes once it was neither seen nor ended since the cut; its
 	// state changes go with it. One that cannot be read goes too, as nothing
-	// else would ever delete it. If what it lacks is its last-seen time, it
-	// goes by the next best one.
-	pruneSessionsSQL = `DELETE FROM sessions WHERE max(coalesce(last_seen_at, state_at, started_at, 0), coalesce(ended_at, 0)) < ?`
+	// else would ever delete it.
+	pruneSessionsSQL = `DELETE FROM sessions WHERE ` + sessionUsedAtSQL + ` < ?`
+
+	// sessionUsedAtSQL is when a session was last seen or ended. For one that
+	// lacks its last-seen time it goes by the next best one.
+	sessionUsedAtSQL = `max(coalesce(last_seen_at, state_at, started_at, 0), coalesce(ended_at, 0))`
+
+	// The first parameter is the cut and the second the ended state. A session
+	// that has not ended counts however old it is, as Load returns it. A limit
+	// sample from before the cut does not, though Prune may keep it: at a limit
+	// with no known reset it would keep its account for good. A weekly limit
+	// counts by its reset, as with a retention shorter than a week its last
+	// reading can still stand.
+	unusedAccountsSQL = selectAccountsSQL + `WHERE dir NOT IN (
+		SELECT dir FROM accounts WHERE seven_day_resets_at >= ?1
+		UNION ALL SELECT dir FROM sessions WHERE state != ?2 OR ` + sessionUsedAtSQL + ` >= ?1
+		UNION ALL SELECT dir FROM usage_minutes WHERE minute >= ?1
+		UNION ALL SELECT dir FROM limit_samples WHERE at >= ?1
+		UNION ALL SELECT dir FROM value_bases WHERE resets_at >= ?1
+	)`
 )
 
 // Prune deletes what is older than before: limit samples, usage minutes and
 // state changes, the sessions last seen or ended before it, with their state
-// changes, and the value bases whose window reset before it. Accounts are
-// kept, and so is, for each window, the one sample that stands for a span on
-// credits still open at before, dated at the span's start: a span that began
-// before the retention still holds the calls made within it, and still dates
-// the account going on credits, after a restart.
+// changes, and the value bases whose window reset before it. Accounts are left
+// to ForgetAccounts. For each window the one sample is kept that stands for a
+// span on credits still open at before, dated at the span's start: a span that
+// began before the retention still holds the calls made within it, and still
+// dates the account going on credits, after a restart.
 func (s *SQLite) Prune(ctx context.Context, before time.Time) error {
 	cut := before.UnixMilli()
 	return inTx(ctx, s.db, func(tx *sql.Tx) error {
@@ -750,6 +767,36 @@ func (s *SQLite) Prune(ctx context.Context, before time.Time) error {
 			}
 		}
 		return keepCarried(ctx, tx, carried)
+	})
+}
+
+// ForgetAccounts deletes each account of which nothing is kept from before on,
+// with its older samples and value base, out of which a restart would make it
+// again. A row that cannot be read stays, for a version that can. It is to run
+// before Load: a tracker records an account it holds only when that changes, so
+// one deleted meanwhile and then used again would lack its row.
+func (s *SQLite) ForgetAccounts(ctx context.Context, before time.Time) error {
+	ended, err := textOf(domain.StateEnded)
+	if err != nil {
+		return fmt.Errorf("forget accounts: %w", err)
+	}
+	return inTx(ctx, s.db, func(tx *sql.Tx) error {
+		unused, err := (&loader{tx: tx}).accounts(ctx, unusedAccountsSQL, before.UnixMilli(), ended)
+		if err != nil {
+			return fmt.Errorf("forget accounts: %w", err)
+		}
+		for _, a := range unused {
+			for _, query := range []string{
+				`DELETE FROM accounts WHERE dir = ?`,
+				`DELETE FROM limit_samples WHERE dir = ?`,
+				`DELETE FROM value_bases WHERE dir = ?`,
+			} {
+				if _, err := tx.ExecContext(ctx, query, a.Dir); err != nil {
+					return fmt.Errorf("forget account %s: %w", a.Dir, err)
+				}
+			}
+		}
+		return nil
 	})
 }
 
