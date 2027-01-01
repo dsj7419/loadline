@@ -303,3 +303,36 @@ func TestInstall_RunAgainAfterAnInterruptFinishesTheUpgrade(t *testing.T) {
 		})
 	}
 }
+
+// The server that install started may answer a moment later.
+func TestInstall_InterruptedWhileTheNextServerStartsSaysThatItStarted(t *testing.T) {
+	_, dir, old := handOverHome(t)
+	ctx, interrupt := context.WithCancel(t.Context())
+	defer interrupt()
+	cli.SetServerSpawn(t, func(string, ...string) error {
+		interrupt()
+		return nil
+	})
+
+	got := runIn(ctx, "install", "--config-dir", dir, "--yes")
+
+	want := fmt.Sprintf("loadline: the binary and the settings are in place, the old server stopped and the new one was started on port %d, "+
+		"but install was interrupted before it answered; run loadline open, which starts a server if none runs\n", old.Port)
+	if got.code != 1 || got.stderr != want {
+		t.Errorf("install = %d, stderr %q\nwant 1 and %q", got.code, got.stderr, want)
+	}
+}
+
+// Whether the server stops all the same, install does not learn.
+func TestInstall_InterruptedWhileTheOldServerStopsSaysWhatToRun(t *testing.T) {
+	ctx, interrupt := context.WithCancel(t.Context())
+	defer interrupt()
+	_, dir, old := handOverHome(t, func(f *servertest.Server) { f.KeepsProcess, f.OnStop = true, interrupt })
+	noStarts(t)
+
+	got := runIn(ctx, "install", "--config-dir", dir, "--yes")
+
+	if want := interruptedBeforeHandOver(old.Port); got.code != 1 || got.stderr != want {
+		t.Errorf("install = %d, stderr %q\nwant 1 and %q", got.code, got.stderr, want)
+	}
+}

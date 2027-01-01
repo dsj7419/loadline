@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 
@@ -119,6 +120,8 @@ func (r rotation) restart(ctx context.Context) {
 	exe := filepath.FromSlash(selfinstall.Path(r.paths.DataDir))
 	_, answers, err := nextServer(ctx, r.client, r.port, isElevated(), serverctl.StartOptions{Exe: exe, Spawn: spawnServer})
 	switch {
+	case errors.Is(err, context.Canceled):
+		r.out.Printf("Started the server again, but token rotate was interrupted before it answered.\n")
 	case err != nil:
 		r.out.Printf("The server did not start again: %v; run loadline open.\n", err)
 	case !answers:

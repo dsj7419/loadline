@@ -63,7 +63,8 @@ All notable changes to Loadline are recorded here. The format follows
   Give it the same `--config-dir` flags you gave `loadline install`, so that every installation
   takes the new token. A session already running keeps sending the old token, so its token counts
   and cost are not recorded, until it restarts. If it cannot be sure that no server still takes the
-  old token, it says why and how to finish, and exits 1. (#63)
+  old token, it says why and how to finish, and exits 1. Ended with Ctrl+C, it says whether the token
+  has changed and what to run. (#63, #347)
 
 ### Changed
 
@@ -245,6 +246,9 @@ All notable changes to Loadline are recorded here. The format follows
   you answer then. Pressed after that, it stops before the next settings file, or before it replaces a
   running server, and ends with an error that says what is in place and what to run. Before, install
   went on, left the old server running and reported success. (#134)
+- Ctrl+C while `loadline install` replaces a running server now ends it with what is in place and what
+  to run. When the new server had been started already, install used to say that it did not start.
+  (#347)
 - On Windows, `loadline install` and `loadline uninstall` no longer fail at once with "Access is
   denied" when another program, such as an editor or a virus scanner, has `settings.json` open. They
   try for up to two seconds, or until you press Ctrl+C, and check before each try that the file has
