@@ -167,6 +167,11 @@ One prompt raises one alert, however many other tools finish while it is open. C
 say whether a tool that finished is the one you were asked about, so the session stays in **Needs
 you** until the next answer of `claude agents`, about a second later.
 
+When a usage limit resets while the computer sleeps for more than about 30 minutes, Claude Code
+doesn't go on by itself: it waits for Enter. The session then stands in **Needs you** and says so,
+until it goes on or its process ends. Claude Code doesn't say when you give up that wait with Esc, so
+it stands there until your next prompt.
+
 For some waits Claude Code runs no hook, such as a command's request for the network. A tool that
 finishes meanwhile starts the time again, so one such request can alert twice. So can a form that
 you begin to fill in and leave.
@@ -227,7 +232,7 @@ background and print nothing, so they don't hold up a session.
 `SessionStart`, `SessionEnd`, `UserPromptSubmit`, `Stop`, `StopFailure`, `PermissionRequest`,
 `PostToolUse`, `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact`, `PreToolUse` (only
 `AskUserQuestion`), and `Notification` (only `permission_prompt`, `elicitation_dialog`,
-`elicitation_url_dialog`, `agent_needs_input` and `idle_prompt`).
+`elicitation_url_dialog`, `agent_needs_input`, `idle_prompt` and `quota_auto_resume_stale`).
 
 ### Status line
 

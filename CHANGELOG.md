@@ -194,6 +194,11 @@ All notable changes to Loadline are recorded here. The format follows
   to open a web address. Run `loadline install` again: it adds that notification to the
   `Notification` hook in your settings. If you have put a hook of your own into that group, add
   `elicitation_url_dialog` to its `matcher` yourself.
+- When a usage limit resets while the computer sleeps for more than about 30 minutes, Claude Code waits
+  for Enter instead of going on. Such a session was shown as **Error**, without an alert. It now says
+  what it waits for, and alerts, until it goes on. Run `loadline install` again for that too. If you
+  have put a hook of your own into that group, add `quota_auto_resume_stale` to its `matcher`
+  yourself. (#291)
 - `loadline status` and `loadline doctor` print a name with a joined emoji, such as a family, or a
   Persian word as it is. They left out the joiners in it, U+200C and U+200D, which took the emoji
   apart and misspelled the word. (#133)

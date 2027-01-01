@@ -8,6 +8,7 @@ const (
 	NotificationElicitationURLDialog = "elicitation_url_dialog"
 	NotificationAgentNeedsInput      = "agent_needs_input"
 	NotificationIdlePrompt           = "idle_prompt"
+	NotificationQuotaAutoResumeStale = "quota_auto_resume_stale"
 )
 
 // ToolAskUserQuestion is the tool Claude asks the user a question with.
@@ -23,6 +24,7 @@ func NotificationTypes() []string {
 		NotificationElicitationURLDialog,
 		NotificationAgentNeedsInput,
 		NotificationIdlePrompt,
+		NotificationQuotaAutoResumeStale,
 	}
 }
 

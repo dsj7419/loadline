@@ -65,6 +65,10 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //     tells more: see Wait.
 //   - An error lasts until a new turn: Stop, idle_prompt and an idle poll
 //     leave it in place.
+//   - A wait for Enter lasts until the session goes on or another process runs
+//     it. No poll tells of that wait: an idle one leaves it in place. So no newer
+//     poll makes the session's own hooks about it stale, but for one that changed
+//     the state.
 //   - Stop and idle_prompt end a turn, and a background session's work can go
 //     on after it. One that works or waits does so until a poll tells more.
 func Apply(s Session, e Event) Session {
@@ -85,10 +89,10 @@ func Apply(s Session, e Event) Session {
 type hookRule func(Session, Hook) Session
 
 // hookRules gives each hook's effect on a live session. A hook with no rule
-// leaves the state alone: SessionStart, which Claude Code also fires in the
-// middle of a session's life, after a compaction or a resume; the subagent
-// hooks, which only count; and any hook added after this was written.
+// leaves the state alone: the subagent hooks, which only count, and any hook
+// added after this was written.
 var hookRules = map[string]hookRule{
+	"SessionStart":      onSessionStart,
 	"UserPromptSubmit":  enter(StateWorking, ""),
 	"PermissionRequest": onPermissionRequest,
 	"Notification":      onNotification,
@@ -142,6 +146,9 @@ func applyHook(s Session, h Hook) Session {
 // one knows better where the session stands, but a hook newer than the prompt
 // known can still tell that this prompt was answered, or be the next one.
 func applyOvertaken(s Session, h Hook) Session {
+	if rule, ok := hookRules[h.Name]; ok && s.entersOrLeavesWaitForEnter(h) {
+		return rule(s, h)
+	}
 	if h.AgentID != "" && h.asks() {
 		s.Wait = s.besideSubagent(h.At)
 	}
@@ -208,6 +215,16 @@ func enter(state State, reason string) hookRule {
 	return func(s Session, h Hook) Session { return moveTo(s, state, reason, h.At) }
 }
 
+// onSessionStart leaves the state to what comes next, as Claude Code fires the
+// hook in the middle of a session's life too. But it ends a wait for Enter, with
+// the process that waited: no poll would tell.
+func onSessionStart(s Session, h Hook) Session {
+	if s.waitsForEnter() {
+		return moveTo(s, StateStarting, "", h.At)
+	}
+	return s
+}
+
 func onPermissionRequest(s Session, h Hook) Session {
 	if h.isQuestion() {
 		return askUser(s, reasonInput, h)
@@ -235,6 +252,8 @@ func onNotification(s Session, h Hook) Session {
 		return notified(s, reasonInput, h.At)
 	case NotificationIdlePrompt:
 		return endTurn(s, h.At)
+	case NotificationQuotaAutoResumeStale:
+		return moveTo(s, StateNeedsYou, reasonLimitReset, h.At)
 	default:
 		return s
 	}
@@ -260,7 +279,7 @@ func onPreToolUse(s Session, h Hook) Session {
 // mayWaitBeside reports whether s may go on waiting once h, a tool of its own,
 // has finished. Only the next poll can tell, so there has to be one.
 func (s Session) mayWaitBeside(h Hook) bool {
-	if h.Name != "PostToolUse" || s.State != StateNeedsYou || h.At.Sub(s.listedAt) > pollGrace {
+	if h.Name != "PostToolUse" || s.State != StateNeedsYou || s.waitsForEnter() || h.At.Sub(s.listedAt) > pollGrace {
 		return false
 	}
 	return s.beside || !s.onQuestion() || !h.isQuestion()
@@ -403,6 +422,9 @@ func fillFromPoll(s Session, p Poll) Session {
 func pollState(s Session, p Poll) (state State, reason string, ok bool) {
 	if s.State == StateEnded {
 		return reopenState(s, p)
+	}
+	if s.waitsForEnter() && p.Kind == KindInteractive && p.Status == "idle" && !s.runsElsewhere(p.PID) {
+		return s.State, s.WaitReason, true
 	}
 	return reportedState(s.State, p)
 }

@@ -12,6 +12,11 @@ const (
 	reasonInput      = "input needed"
 )
 
+// reasonLimitReset is Loadline's own: no poll tells of a session that waits for
+// Enter since its usage limit has reset. It is also what marks that wait in the
+// history, so another wording ends those kept there.
+const reasonLimitReset = "usage limit reset, press Enter to continue"
+
 // Wait is what is known of the prompts that a session waits on.
 //
 // A prompt has no ID to match a finished tool by, and no hook tells that the
@@ -80,6 +85,20 @@ func (h Hook) asks() bool {
 
 // isQuestion reports whether h is about a tool that puts a question to the user.
 func (h Hook) isQuestion() bool { return slices.Contains(AskingTools(), h.ToolName) }
+
+// waitsForEnter reports whether s waits for Enter since its usage limit has reset.
+func (s Session) waitsForEnter() bool { return s.WaitReason == reasonLimitReset }
+
+// entersOrLeavesWaitForEnter reports whether h, no older than the state of s,
+// begins a wait for Enter in the process that runs s, or comes from s in one. In
+// a session whose process has gone, no late hook does either.
+func (s Session) entersOrLeavesWaitForEnter(h Hook) bool {
+	if s.Exited || h.AgentID != "" || h.At.Before(s.StateAt) {
+		return false
+	}
+	begins := h.Name == "Notification" && h.NotificationType == NotificationQuotaAutoResumeStale
+	return s.waitsForEnter() || begins && !s.runsElsewhere(h.PID)
+}
 
 // unnamed returns w naming no prompt.
 func (w Wait) unnamed() Wait {
