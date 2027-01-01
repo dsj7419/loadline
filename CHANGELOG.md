@@ -101,6 +101,9 @@ All notable changes to Loadline are recorded here. The format follows
   file was replaced while it ran, install names the process to end. (#33)
 - `loadline doctor` warns when a demo answers on the configured port, where it keeps the server from
   starting, and says how to stop it. It used to report the demo as the running server. (#33)
+- `loadline status` says so when what it shows is a demo's made-up accounts and sessions, and how to
+  end the demo. It used to show them as if they were yours. The note is on standard error, so the
+  table can still be piped.
 - `loadline doctor` says so when another program has the configured port, and what to do. It used to
   say that the next session starts the server there. (#33)
 - `loadline uninstall`, run with no `--config-dir`, now ends by noting that it reached only the

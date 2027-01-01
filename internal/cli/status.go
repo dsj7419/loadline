@@ -38,10 +38,10 @@ func runStatusCommand(ctx context.Context, args []string, stdio console.IO, plat
 }
 
 // RunStatus prints the accounts and sessions the running server sees, as a
-// table, and exits 1 with "loadline is not running" when nothing has the
-// configured port. When something has it but is no Loadline server, or does
-// not answer in time, or when it cannot tell, it exits 1 and says that
-// instead.
+// table, after a note when the server is a demo. It exits 1 with "loadline is
+// not running" when nothing has the configured port. When something has it but
+// is no Loadline server, or does not answer in time, or when it cannot tell,
+// it exits 1 and says that instead.
 func RunStatus(ctx context.Context, stdio console.IO, platform config.Platform) int {
 	paths, err := platform.Paths()
 	if err != nil {
@@ -82,6 +82,10 @@ func RunStatus(ctx context.Context, stdio console.IO, platform config.Platform) 
 	var view tracker.View
 	if err := json.Unmarshal(body, &view); err != nil {
 		return console.Fail(stdio, fmt.Errorf("read the server's snapshot: %w", err))
+	}
+	if found.Server.Demo {
+		// On stderr, so that what reads the table from stdout still gets that alone.
+		_, _ = io.WriteString(stdio.Err, demoNote(cfg.Port, "the accounts and sessions shown are made up"))
 	}
 	return console.PrintStdout(stdio, statusTable(view, time.Local))
 }

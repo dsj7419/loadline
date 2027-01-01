@@ -62,7 +62,8 @@ installed](how-it-works.md#upgrade-or-go-back) that could not read the history a
 loadline status
 ```
 
-Prints the accounts and the sessions that have not ended. It exits 1 when no server is running.
+Prints the accounts and the sessions that have not ended. It exits 1 when no server is running. When
+a demo has the port, a note on stderr says that what it shows is made up.
 
 ## doctor
 

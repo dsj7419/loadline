@@ -20,6 +20,7 @@ import (
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server/servertest"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -97,6 +98,34 @@ func TestStatus_PrintsLineSeparatorsAsSpaces(t *testing.T) {
 		"Main     -     -       copper lantern two  needs_you  -      -\n"
 	if got.code != 0 || got.stdout != want || got.stderr != "" {
 		t.Errorf("status = %d, stderr %q, stdout:\n%+q\nwant 0 and:\n%+q", got.code, got.stderr, got.stdout, want)
+	}
+}
+
+// The table of a demo looks like one of the user's own accounts. A script that
+// reads it from stdout gets nothing else there.
+func TestStatus_SaysThatADemoIsMadeUp(t *testing.T) {
+	port := porttest.Free(t)
+	serveHome(t, port)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan int, 1)
+	go func() {
+		done <- cli.RunServe(ctx, []string{"--demo", "--no-open"}, console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
+	}()
+	waitServing(t, "the demo to answer", serverclient.Client{BaseURL: wire.BaseURL(port)})
+
+	got := runStatus(t)
+	var terminal bytes.Buffer
+	cli.RunStatus(t.Context(), console.IO{In: strings.NewReader(""), Out: &terminal, Err: &terminal}, cli.SealedPlatform)
+	cancel()
+	waittest.Receive(t, "the demo to end", done)
+
+	want := fmt.Sprintf("Note: a demo has port %d, so the accounts and sessions shown are made up; run loadline stop to end it.\n", port)
+	if got.code != 0 || got.stderr != want || !strings.HasPrefix(got.stdout, "ACCOUNT ") {
+		t.Errorf("status = %d, stderr %q, stdout:\n%s\nwant 0, %q and the table", got.code, got.stderr, got.stdout, want)
+	}
+	if !strings.HasPrefix(terminal.String(), want+"ACCOUNT ") {
+		t.Errorf("a terminal shows:\n%s\nwant %q before the table", terminal.String(), want)
 	}
 }
 
