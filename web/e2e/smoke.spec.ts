@@ -177,8 +177,8 @@ async function noteWhenDialogOpens(page: Page): Promise<void> {
   });
 }
 
-// The dialog fades in, and axe must judge the colours it comes to rest at.
-// An endless animation never finishes, and a cancelled one has nothing left
+// The dialog fades in, and axe must judge the colors it comes to rest at.
+// An endless animation never finishes, and a canceled one has nothing left
 // to wait for.
 async function animationsFinished(element: Locator): Promise<void> {
   await element.evaluate(async (node) => {

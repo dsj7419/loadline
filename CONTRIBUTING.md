@@ -54,7 +54,7 @@ build.
 
 ## Tests
 
-- Write the failing test first, and test behaviour rather than implementation.
+- Write the failing test first, and test behavior rather than implementation.
 - Tests never touch your real Claude Code or Loadline files: they work under `t.TempDir()`, with
   `LOADLINE_HOME` pointing there, and listen on ports the system assigns.
 - A package whose tests can start `claude`, a server or a browser seals its run in `TestMain` with

@@ -178,7 +178,7 @@ func ListableOnceRegained(dir string) (bool, error) {
 // attributesReadable reports whether this process may read the attributes of
 // dir. NTFS lets whoever dir's own list gives that right read them, and
 // whoever may list the folder above, even when dir's own list denies them
-// that, which a judgement of that list alone does not see. An allow entry
+// that, which a judgment of that list alone does not see. An allow entry
 // added to the list takes neither away.
 func attributesReadable(dir string) (bool, error) {
 	handle, err := fspath.OpenItself(dir, windows.FILE_READ_ATTRIBUTES)

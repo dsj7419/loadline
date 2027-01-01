@@ -19,9 +19,9 @@
   --bad: #ff5468;
   --blue: #5aa9ff;
 
-  /* Models keep their colour wherever they appear. The hues are their own:
-     none is near the accent or the ok, warn and bad colours, so a model's
-     colour never reads as a status. */
+  /* Models keep their color wherever they appear. The hues are their own:
+     none is near the accent or the ok, warn and bad colors, so a model's
+     color never reads as a status. */
   --model-opus: #a78bfa;
   --model-sonnet: #22d3ee;
   --model-haiku: #f0abfc;

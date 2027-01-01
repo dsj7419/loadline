@@ -128,7 +128,7 @@ function WindowGauge({ label, window, ownerId, now, alertPct }: WindowGaugeProps
 
 // How fast a window is burning, as a multiple of the rate that would reach
 // 100% at reset. A screen reader hears the tooltip's words in place of the
-// figure and its × sign. The colour goes by the figure shown.
+// figure and its × sign. The color goes by the figure shown.
 function Pace({ pace }: { readonly pace: number }) {
   const rounded = roundPace(pace);
   const shown = formatPace(pace);
