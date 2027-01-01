@@ -386,8 +386,11 @@ const (
 		dir, label, email, plan, org, auth, probed_at,
 		five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at, limits_observed_at
 	FROM accounts `
-	accountSQL      = selectAccountsSQL + `WHERE dir = ?`
-	loadAccountsSQL = selectAccountsSQL + `ORDER BY dir`
+	accountSQL = selectAccountsSQL + `WHERE dir = ?`
+	// The order in which the accounts were first stored. A folder that several
+	// of them lead to belongs to the one that was met first, not to the first
+	// in the alphabet.
+	loadAccountsSQL = selectAccountsSQL + `ORDER BY rowid`
 
 	selectSessionsSQL = `SELECT
 		id, dir, kind, pid, project_dir, state, wait_reason, end_reason,

@@ -263,6 +263,11 @@ All notable changes to Loadline are recorded here. The format follows
 - An account whose `claude` is slow, or whose folder doesn't answer, no longer delays what the
   dashboard shows of the other accounts. Loadline used to wait for its answer before it asked any
   account again which sessions it has.
+- A config folder that sessions reach by two paths, by a link for instance, is one account on the
+  dashboard, unless `config.json` lists both. Each path used to have a card of its own, with the
+  folder's sessions now on one and now on the other. What was used under the other path until now is
+  on no account's card. Nothing changes on macOS, where each path can have a sign-in of its own.
+  (#208)
 - A session of an account whose folder can't be reached for a moment, such as on a network drive, is
   no longer shown as lost, and keeps its alert when it waits for you. Once there has been no sign of
   any of the account's open sessions for 24 hours, they are shown as lost. On Linux and macOS, the

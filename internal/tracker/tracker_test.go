@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -1409,6 +1410,75 @@ func TestTracker_RestoreRebuildsUsageSamplesAndTimelines(t *testing.T) {
 	}
 	if got := h.session(s1).Timeline; !slices.Equal(got, want) {
 		t.Errorf("timeline\n got %v\nwant %v", got, want)
+	}
+}
+
+func TestRestored_KeyBy(t *testing.T) {
+	kept := func(dirs ...domain.ConfigDir) tracker.Restored {
+		r := tracker.Restored{Samples: make(map[domain.ConfigDir]domain.WindowSamples), ValueBases: make(map[domain.ConfigDir]tracker.ValueBase)}
+		for _, dir := range dirs {
+			r.Accounts = append(r.Accounts, domain.Account{Dir: dir})
+			r.Samples[dir] = domain.WindowSamples{SevenDay: []domain.Sample{{At: at(0), UsedPct: 40}}}
+			r.ValueBases[dir] = tracker.ValueBase{SpendUSD: 0.25}
+		}
+		r.Usage = []tracker.UsageRow{{Dir: dirA, Session: s1, CostUSD: 1}, {Dir: dirB, Session: s2, CostUSD: 2}}
+		return r
+	}
+	// The store leaves out a row that it cannot read, as those of unread and
+	// unused here.
+	const unread, unused domain.ConfigDir = "/home/dev/.claude-unread", "/home/dev/.claude-unused"
+	got, want := kept(dirC, dirB, dirA), kept(dirC, dirB)
+	got.Samples[unused] = got.Samples[dirA]
+	got.Sessions = []domain.Session{{ID: s1, Dir: dirA}, {ID: s2, Dir: dirB}, {ID: s3, Dir: dirC}, {ID: "s4", Dir: unread}, {ID: "s5", Dir: unread}}
+	want.Sessions = []domain.Session{{ID: s1, Dir: dirB}, {ID: s2, Dir: dirB}, {ID: s3, Dir: dirC}, {ID: "s4", Dir: dirB}, {ID: "s5", Dir: dirB}}
+
+	var asked []domain.ConfigDir
+	got.KeyBy(func(dir domain.ConfigDir) domain.ConfigDir {
+		asked = append(asked, dir)
+		if dir == dirA || dir == unread || dir == unused {
+			return dirB
+		}
+		return dir
+	})
+
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("KeyBy\n got %+v\nwant %+v", got, want)
+	}
+	if order := []domain.ConfigDir{dirC, dirB, dirA, unread, unused}; !slices.Equal(asked, order) {
+		t.Errorf("asked for the keys of %v, want %v: each once, as it can take time, and the accounts' in their order", asked, order)
+	}
+}
+
+func TestTracker_MoveSessions(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	h.tr.Apply(hook(0, s1, "UserPromptSubmit"))
+	h.tr.RecordAPI(request(at(0), s1, "Opus 5.5", 0.2))
+	h.tr.Apply(sessionEnd(1, s2, "other"))
+	h.tr.Apply(onDir(hook(1, s3, "UserPromptSubmit"), dirB))
+	before, accounts, _, _ := h.rec.recorded()
+
+	h.tr.MoveSessions(dirA, dirC)
+
+	for id, want := range map[domain.SessionID]domain.ConfigDir{s1: dirC, s2: dirC, s3: dirB} {
+		if got := h.session(id).Dir; got != want {
+			t.Errorf("session %s is on %s, want %s", id, got, want)
+		}
+	}
+	for dir, want := range map[domain.ConfigDir]float64{dirA: 0.2, dirC: 0} {
+		if got := h.account(dir).SpendMonthUSD; !near(got, want) {
+			t.Errorf("%s has used $%v, want $%v", dir, got, want)
+		}
+	}
+	sessions, accountsAfter, _, _ := h.rec.recorded()
+	moved := make(map[domain.SessionID]domain.ConfigDir)
+	for _, s := range sessions[len(before):] {
+		moved[s.ID] = s.Dir
+	}
+	if want := (map[domain.SessionID]domain.ConfigDir{s1: dirC, s2: dirC}); !maps.Equal(moved, want) {
+		t.Errorf("sessions recorded %v, want %v", moved, want)
+	}
+	if added := accountsAfter[len(accounts):]; len(added) != 1 || added[0].Dir != dirC {
+		t.Errorf("accounts recorded %+v, want the new %s", added, dirC)
 	}
 }
 

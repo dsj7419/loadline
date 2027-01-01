@@ -54,6 +54,11 @@ type Deps struct {
 	// and must not block. Nil means nothing is called.
 	Kick  func()
 	OnDir func(domain.ConfigDir)
+	// AccountKey returns the config dir that State knows an account by, for the
+	// one that a hook or a status line names. It runs on the request's
+	// goroutine, and can take half a second when a folder doesn't answer. Nil
+	// leaves each as it is.
+	AccountKey func(domain.ConfigDir) domain.ConfigDir
 	// Stop is called for each accepted request to stop the server, on the
 	// request's goroutine, and must not block. Nil leaves the route out: a
 	// stop request is then refused as by a server from before it.
@@ -87,15 +92,16 @@ type Deps struct {
 // Server serves the ingest routes, the UI API and the UI. It is safe for
 // concurrent use.
 type Server struct {
-	state   StateSink
-	kick    func()
-	onDir   func(domain.ConfigDir)
-	stop    func()
-	token   []byte
-	version string
-	clock   func() time.Time
-	log     *slog.Logger
-	demo    bool
+	state      StateSink
+	kick       func()
+	onDir      func(domain.ConfigDir)
+	accountKey func(domain.ConfigDir) domain.ConfigDir
+	stop       func()
+	token      []byte
+	version    string
+	clock      func() time.Time
+	log        *slog.Logger
+	demo       bool
 	// ingestOpen is false while HoldIngest holds the ingest routes.
 	ingestOpen atomic.Bool
 
@@ -121,6 +127,7 @@ func New(d Deps) *Server {
 		state:              d.State,
 		kick:               d.Kick,
 		onDir:              d.OnDir,
+		accountKey:         d.AccountKey,
 		stop:               d.Stop,
 		token:              d.Token,
 		version:            d.Version,
@@ -142,6 +149,9 @@ func New(d Deps) *Server {
 	}
 	if s.onDir == nil {
 		s.onDir = func(domain.ConfigDir) {}
+	}
+	if s.accountKey == nil {
+		s.accountKey = func(dir domain.ConfigDir) domain.ConfigDir { return dir }
 	}
 	if s.clock == nil {
 		s.clock = time.Now

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fspath"
@@ -125,6 +126,18 @@ func SameConfigDir(a, b domain.ConfigDir) bool {
 	}
 	second, err := fspath.Follow(string(b))
 	return err == nil && first.ID == second.ID
+}
+
+// AccountFolder returns the identity of the folder that dir leads to. Paths with
+// the same one lead to one account. It isn't known for a folder that cannot be
+// looked at, nor on macOS: Claude Code's sign-in is in the Keychain there, under
+// the folder's path, so two paths to a folder can be two accounts.
+func AccountFolder(dir domain.ConfigDir) (id fspath.FileID, known bool) {
+	if runtime.GOOS == "darwin" {
+		return fspath.FileID{}, false
+	}
+	folder, err := fspath.Follow(string(dir))
+	return folder.ID, err == nil
 }
 
 // absConfigDir returns dir as AbsDir does, or <home>/.claude when dir is empty.

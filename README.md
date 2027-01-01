@@ -399,6 +399,10 @@ into each one:
 loadline install --config-dir ~/.claude --config-dir ~/.claude-work
 ```
 
+A directory that several paths lead to, by a link for instance, is one account. Loadline keys it by
+the path that `accounts` lists in the config file, else by `~/.claude`, else by the one it met first.
+On macOS each path is an account of its own, as Claude Code can have a sign-in for each there.
+
 A launcher that starts another account with `--settings ~/.claude/settings.json` already gives it the
 main account's wiring, and needs no install of its own.
 
