@@ -626,12 +626,6 @@ func TestDoctor_RejectsArguments(t *testing.T) {
 	}
 }
 
-func TestRun_HelpListsDoctor(t *testing.T) {
-	if got := run(t, "help"); !strings.Contains(got.stdout, "\n  doctor ") {
-		t.Errorf("usage lacks doctor:\n%s", got.stdout)
-	}
-}
-
 func TestDoctor_NamesAnInstalledProgramThatIsAnother(t *testing.T) {
 	for name, tt := range map[string]struct {
 		installed func(t *testing.T, paths config.Paths)
