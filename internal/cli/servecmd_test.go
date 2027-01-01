@@ -281,7 +281,7 @@ func TestServe_SaysThatLoadlineRunsWhenADemoHasThePort(t *testing.T) {
 	if want := cli.AlreadyServingNotice; code != 0 || stdout.String() != want || stderr.Len() != 0 {
 		t.Errorf("RunServe beside a demo = %d, stdout %q, stderr %q; want 0 and %q", code, stdout.String(), stderr.String(), want)
 	}
-	receiveWithin(t, demoDone)
+	waittest.Receive(t, "the demo to end", demoDone)
 }
 
 // loadline open opens the port in the config, so a --port that is not it makes
@@ -307,7 +307,7 @@ func TestServe_NamesThePortItWasGivenAlone(t *testing.T) {
 	if want := fmt.Sprintf("Loadline is already running on port %d.\n", port); code != 0 || stdout.String() != want || stderr.Len() != 0 {
 		t.Errorf("RunServe on the port given = %d, stdout %q, stderr %q; want 0 and %q", code, stdout.String(), stderr.String(), want)
 	}
-	receiveWithin(t, demoDone)
+	waittest.Receive(t, "the demo to end", demoDone)
 }
 
 // The server cannot know which release runs it, so RunServe says so: install
