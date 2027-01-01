@@ -224,8 +224,11 @@ func TestServe_LeavesAStartFailureOutOfADataDirectoryItCannotTrust(t *testing.T)
 		if err := os.WriteFile(filepath.Join(f.Paths.DataDir, "notes.txt"), []byte("mine"), 0o600); err != nil {
 			t.Fatalf("write notes: %v", err)
 		}
+		// Dropped events are noted in the log too.
+		o := f.Options()
+		o.DropWhileSecuring(3, nil)
 
-		if err := serveOnce(t, f.Options()); err == nil || !strings.Contains(err.Error(), "notes.txt") {
+		if err := serveOnce(t, o); err == nil || !strings.Contains(err.Error(), "notes.txt") {
 			t.Fatalf("Serve: %v, want the refusal", err)
 		}
 		if lines := logLines(t, f); lines != nil {

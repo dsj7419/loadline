@@ -12,6 +12,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/daemon"
+	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
@@ -110,6 +111,51 @@ func TestServe_DemoRefusesADataDirThatIsALink(t *testing.T) {
 
 	if err == nil || !strings.Contains(err.Error(), data+" is a link to "+target) {
 		t.Errorf("demo Serve: %v, want %s refused as a link", err, data)
+	}
+}
+
+// A session that starts beside a running server starts another one, which secures the
+// data directory and then gives way.
+func TestServe_NotesTheEventsItDroppedFromASpoolOthersCouldWriteTo(t *testing.T) {
+	f := newServeFixture(t)
+	f.Start()
+	if err := fsperm.MkdirAll(f.Paths.SpoolDir); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []string{"1-0000000a.json", "2-0000000b.json"} {
+		filetest.Write(t, filepath.Join(f.Paths.SpoolDir, event), []byte("{}"))
+	}
+	fspermtest.Permissive(t, f.Paths.SpoolDir)
+
+	if err := serveOnce(t, f.Options()); err != nil {
+		t.Fatalf("second Serve: %v, want nil", err)
+	}
+
+	want := `msg="the spool let other users of the computer write to it, so it was made anew and waiting hook events were dropped" dropped=2`
+	if notes := droppedNotes(t, f); len(notes) != 1 || !strings.Contains(notes[0], want) {
+		t.Errorf("the log notes %q, want one line with %s", notes, want)
+	}
+}
+
+// Securing passes over what it can't look into of a spool that was moved aside, which
+// the check before a start failure is logged then finds open to others.
+func TestServe_NotesTheEventsItDroppedThoughAMovedSpoolIsLeft(t *testing.T) {
+	f := newServeFixture(t)
+	aside := filepath.Join(f.Paths.DataDir, "spool.remaking-0123456789abcdef")
+	bad := filepath.Join(aside, "bad")
+	if err := fsperm.MkdirAll(bad); err != nil {
+		t.Fatal(err)
+	}
+	fspermtest.Permissive(t, bad)
+	fspermtest.HoldAsRenaming(t, bad)
+
+	f.Start(func(o *daemon.Options) { o.DropWhileSecuring(1, nil) }).Stop(t)
+
+	if problem, err := datadir.Check(f.Paths.DataDir, f.Options().Platform.TrustFrom); err != nil || !strings.HasPrefix(problem, bad) {
+		t.Fatalf("Check = %q, %v; want it to find %s open to others, or the test proves nothing", problem, err, bad)
+	}
+	if notes := droppedNotes(t, f); len(notes) != 1 {
+		t.Errorf("the log notes %q, want the dropped event once", notes)
 	}
 }
 

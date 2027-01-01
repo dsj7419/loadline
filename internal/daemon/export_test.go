@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/serverclient"
@@ -92,6 +93,15 @@ func (o *Options) FindPhysicalPathsWith(f func(path string) (string, error)) {
 // BeforeHistoryClose has the server run f as it shuts down, just before it
 // writes what the history still holds and closes it.
 func (o *Options) BeforeHistoryClose(f func()) { o.beforeHistoryClose = f }
+
+// DropWhileSecuring has the server find n events dropped from the spool once it has
+// secured the data directory, and fail at that with err when it is not nil.
+func (o *Options) DropWhileSecuring(n int, err error) {
+	o.secure = func(dir, trustFrom string) (int, error) {
+		_, secureErr := datadir.Secure(dir, trustFrom)
+		return n, errors.Join(secureErr, err)
+	}
+}
 
 // ServeOn has the server serve on what listen returns for its port.
 func (o *Options) ServeOn(listen func(ctx context.Context, port int) (net.Listener, error)) {
