@@ -301,6 +301,7 @@ func TestRunTap_EnsureStampRateLimitsSpawn(t *testing.T) {
 		spawns  int
 	}{
 		{advance: 0, spawns: 1},                // no stamp yet
+		{advance: 0, spawns: 1},                // stamped at this very time
 		{advance: 10 * time.Second, spawns: 1}, // stamped 10 s ago
 		{advance: 20 * time.Second, spawns: 1}, // stamped 30 s ago
 		{advance: time.Second, spawns: 2},      // stamped 31 s ago
@@ -504,6 +505,11 @@ func TestRunTap_PrintMode(t *testing.T) {
 			want:  "Opus 5.5\n",
 		},
 		{name: "only usage", input: `{"session_id":"s1","rate_limits":{"seven_day":{"used_percentage":12.4}}}`, want: "7d 12%\n"},
+		{
+			name:  "a context window not measured yet",
+			input: `{"session_id":"s1","model":{"display_name":"Opus 5.5"},"context_window":{"used_percentage":null}}`,
+			want:  "Opus 5.5\n",
+		},
 		{name: "nothing known", input: `{"session_id":"s1"}`, want: "\n"},
 		{name: "not JSON", input: "status " + canary, want: "\n"},
 	}

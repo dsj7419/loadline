@@ -819,6 +819,7 @@ func TestPlan_AcceptsAClaudeMdThatImportsTheMainAccounts(t *testing.T) {
 		"after a code block":                  "```sh\nmake test\n```\n" + line,
 		"after a code block, as on Windows":   "```sh\r\nmake test\r\n```\r\n@~/.claude/CLAUDE.md\r\n",
 		"after a code block in a list":        "- Run\n  ```sh\n  make test\n\n  ```\n\n" + line,
+		"after one in a numbered list":        "1. Run\n   ```sh\n   make test\n   ```\n\n" + line,
 		"after one with a longer end":         "~~~\nmake test\n~~~~~ \n" + line,
 		"after a line with code":              "Run `make` and `make test`.\n" + line,
 		"after a paragraph with one backtick": "The ` key.\n\n" + line,

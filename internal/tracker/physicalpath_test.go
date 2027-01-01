@@ -404,9 +404,11 @@ func TestTracker_ARunningSessionHasItsFolderLookedUpOnce(t *testing.T) {
 		compacted, ofSubagent := hook(4, s1, "SessionStart"), hook(5, s1, "SessionStart")
 		compacted.Source = "compact"
 		ofSubagent.Source, ofSubagent.AgentID = "startup", "a1"
+		openTwice := busyPoll(8, s1)
+		openTwice.PID = pidB
 		for _, e := range []domain.Event{
 			hook(2, s1, "UserPromptSubmit"), hook(3, s1, "PreCompact"), compacted, ofSubagent,
-			hook(6, s1, "Stop"), busyPoll(7, s1), inFolder(statusLine(8, s1), dirA, shortcut),
+			hook(6, s1, "Stop"), busyPoll(7, s1), openTwice, inFolder(statusLine(8, s1), dirA, shortcut),
 		} {
 			h.tr.Apply(e)
 		}

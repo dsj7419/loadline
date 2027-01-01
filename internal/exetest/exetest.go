@@ -79,12 +79,20 @@ func Play(parts map[string]func() (exitCode int)) {
 }
 
 // As returns what a process of the test binary needs in its environment to play
-// part and to end as another program would, at once and without a word. A program
-// that starts the process for the test, such as a shell, hands it on.
+// part, and to end as Quiet has it. A program that starts the process for the
+// test, such as a shell, hands it on.
 func As(t *testing.T, part string) []string {
 	t.Helper()
+	return append(Quiet(t), NextPart(part))
+}
+
+// Quiet returns what a process of the test binary needs in its environment to
+// end as another program would, at once and without a word. A test needs it for
+// a process that it gives an environment of its own.
+func Quiet(t *testing.T) []string {
+	t.Helper()
 	// hermetictest.Seal has GORACE say that a process exits at once.
-	env := []string{NextPart(part), "GORACE=" + os.Getenv("GORACE")}
+	env := []string{"GORACE=" + os.Getenv("GORACE")}
 	// Built for coverage, it would say on stderr that it has no folder for its
 	// counters. go test has one for the test, and counts all it finds there. A
 	// test binary that is run by hand has none.

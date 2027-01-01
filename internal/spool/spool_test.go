@@ -288,10 +288,48 @@ func TestSpool_EventFnCanNeverTakeIsMovedToBad(t *testing.T) {
 	}
 }
 
+// Such a file comes up again with every drain until bad can be made, and only
+// this error tells of it.
+func TestSpool_DrainSaysWhatItCannotMoveToBad(t *testing.T) {
+	for name, content := range map[string]string{
+		"no event":                   "{}",
+		"an event fn can never take": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSpool(t, 0)
+			put(t, s, envelopeAt(1, t0))
+			refused := names(t, s.Dir)[0]
+			if content != "" {
+				filetest.Write(t, filepath.Join(s.Dir, refused), []byte(content))
+			}
+			put(t, s, envelopeAt(2, t0.Add(time.Second)))
+			filetest.Write(t, filepath.Join(s.Dir, "bad"), nil)
+
+			n, err := s.Drain(func(env protocol.Envelope) error {
+				if env.ID == id(1) {
+					return spool.ErrUndeliverable
+				}
+				return nil
+			})
+
+			if n != 1 || err == nil || !strings.Contains(err.Error(), "create bad directory") {
+				t.Errorf("Drain = %d, %v; want the other event taken, and why there is no bad directory", n, err)
+			}
+			if files := names(t, s.Dir); !slices.Equal(files, []string{refused, "bad"}) {
+				t.Errorf("spool holds %v, want %s left where it was", files, refused)
+			}
+		})
+	}
+}
+
 func TestSpool_DrainIgnoresOtherFiles(t *testing.T) {
 	s := newSpool(t, 0)
 	put(t, s, envelopeAt(1, t0))
-	for _, name := range []string{".put-123.tmp", "notes.txt", "12-zz.json", "12-0000000a.json.tmp"} {
+	others := []string{
+		".put-123.tmp", "notes.txt", "12-0000000a.json.tmp",
+		"12-ab.json", "12-zz.json", "12-0000000g.json", "x-0000000a.json",
+	}
+	for _, name := range others {
 		if err := os.WriteFile(filepath.Join(s.Dir, name), []byte("x"), 0o600); err != nil {
 			t.Fatalf("write %s: %v", name, err)
 		}
@@ -300,8 +338,8 @@ func TestSpool_DrainIgnoresOtherFiles(t *testing.T) {
 	if got := drainIDs(t, s); !slices.Equal(got, []string{id(1)}) {
 		t.Errorf("drained %v, want only the spooled event", got)
 	}
-	if files := names(t, s.Dir); len(files) != 4 {
-		t.Errorf("spool holds %v, want the four foreign files left alone", files)
+	if files, want := names(t, s.Dir), slices.Sorted(slices.Values(others)); !slices.Equal(files, want) {
+		t.Errorf("spool holds %v, want the other files left alone: %v", files, want)
 	}
 }
 
