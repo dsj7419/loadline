@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/batchfile"
 )
 
 // A path with a drive and no root, or a root and no drive, is not absolute:
@@ -37,6 +39,23 @@ func TestLocate_AProgramBesideAFolderOfItsName(t *testing.T) {
 
 	if got, err := Locate(configured); got != configured || err != nil {
 		t.Errorf("Locate(%q) = %q, %v; want the path as it is", configured, got, err)
+	}
+}
+
+// A path that ends in .cmd is refused without a look at it, which can take long
+// when it is on a server: a look would find the folder here.
+func TestLocate_RefusesABatchFileThatCmdExeWouldMisread(t *testing.T) {
+	shim, folder := shimIn(t, t.TempDir(), "R&D"), filepath.Join(t.TempDir(), "claude.cmd")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", filepath.Dir(shim))
+	lookup{}.set(t)
+
+	for _, configured := range []string{"", shim, strings.TrimSuffix(shim, filepath.Ext(shim)), `\\?\` + folder} {
+		if got, err := Locate(configured); got != "" || !errors.Is(err, batchfile.ErrUnsafe) {
+			t.Errorf("Locate(%q) = %q, %v; want ErrUnsafe", configured, got, err)
+		}
 	}
 }
 
