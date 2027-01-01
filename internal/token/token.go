@@ -77,8 +77,7 @@ func Read(path string) ([]byte, error) {
 // to a temporary file beside path and renaming that over path so the old file
 // is never written through. On Windows a rename over a file a reader or
 // antivirus scanner holds open for a moment is retried for up to rotateBudget
-// (the errors filehold.Held names). A path that is not a regular file is
-// refused.
+// (filehold.Transient). A path that is not a regular file is refused.
 func Rotate(path string) ([]byte, error) {
 	clean := filepath.Clean(path)
 	info, err := os.Lstat(clean)
@@ -104,7 +103,7 @@ func Rotate(path string) ([]byte, error) {
 		_ = os.Remove(tempPath)
 	}()
 
-	err = filehold.WaitOut(time.Now().Add(rotateBudget), filehold.Held, func() error { return renameToken(tempPath, clean) })
+	err = filehold.WaitOut(time.Now().Add(rotateBudget), filehold.Transient, func() error { return renameToken(tempPath, clean) })
 	if err != nil {
 		return nil, fmt.Errorf("replace the token file: %w", err)
 	}

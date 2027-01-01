@@ -57,25 +57,3 @@ func TestTransient_TakesOnlyARefusalThatMayPass(t *testing.T) {
 		}
 	}
 }
-
-// To rename over a file that another program has open fails with access denied.
-// To rename that file itself fails with a sharing violation, unless the program
-// shares it for deletion.
-func TestHeld_TakesEveryRefusalThatComesFromAHold(t *testing.T) {
-	for name, tt := range map[string]struct {
-		err  error
-		want bool
-	}{
-		"sharing violation":        {&fs.PathError{Op: "rename", Path: "token", Err: windows.ERROR_SHARING_VIOLATION}, true},
-		"lock violation":           {&fs.PathError{Op: "rename", Path: "token", Err: windows.ERROR_LOCK_VIOLATION}, true},
-		"access denied":            {&fs.PathError{Op: "rename", Path: "token", Err: windows.ERROR_ACCESS_DENIED}, true},
-		"not found":                {&fs.PathError{Op: "rename", Path: "token", Err: windows.ERROR_FILE_NOT_FOUND}, false},
-		"invalid parameter":        {windows.ERROR_INVALID_PARAMETER, false},
-		"an error of another kind": {errors.New("sharing violation"), false},
-		"none":                     {nil, false},
-	} {
-		if got := filehold.Held(tt.err); got != tt.want {
-			t.Errorf("%s: Held(%v) = %t, want %t", name, tt.err, got, tt.want)
-		}
-	}
-}

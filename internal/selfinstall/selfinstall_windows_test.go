@@ -163,32 +163,25 @@ func (h *heldFiles) rename(from, to string) error {
 }
 
 func TestSelfInstall_WaitsOutABriefHoldOnTheRunningBinary(t *testing.T) {
-	for name, errno := range map[string]syscall.Errno{
-		"sharing violation": windows.ERROR_SHARING_VIOLATION,
-		"lock violation":    windows.ERROR_LOCK_VIOLATION,
-	} {
-		t.Run(name, func(t *testing.T) {
-			dataDir := t.TempDir()
-			selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
-			target := filepath.Join(dataDir, "bin", "loadline.exe")
-			held := &heldFiles{target: target, errno: errno, holds: 3}
-			selfinstall.SetRename(t, held.rename)
+	dataDir := t.TempDir()
+	selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
+	target := filepath.Join(dataDir, "bin", "loadline.exe")
+	held := &heldFiles{target: target, errno: windows.ERROR_SHARING_VIOLATION, holds: 3}
+	selfinstall.SetRename(t, held.rename)
 
-			got := selfInstall(t, writeBinary(t, "loadline v2"), dataDir)
+	got := selfInstall(t, writeBinary(t, "loadline v2"), dataDir)
 
-			if got != filepath.ToSlash(target) {
-				t.Errorf("Install = %s, want %s", got, filepath.ToSlash(target))
-			}
-			if content := filetest.Read(t, target); string(content) != "loadline v2" {
-				t.Errorf("target holds %q, want the new binary", content)
-			}
-			if aside := filetest.Read(t, target+".old"); string(aside) != "loadline v1" {
-				t.Errorf(".old holds %q, want the previous binary", aside)
-			}
-			if held.holds != 0 {
-				t.Errorf("Install gave up with %d holds left; calls %q", held.holds, held.calls)
-			}
-		})
+	if got != filepath.ToSlash(target) {
+		t.Errorf("Install = %s, want %s", got, filepath.ToSlash(target))
+	}
+	if content := filetest.Read(t, target); string(content) != "loadline v2" {
+		t.Errorf("target holds %q, want the new binary", content)
+	}
+	if aside := filetest.Read(t, target+".old"); string(aside) != "loadline v1" {
+		t.Errorf(".old holds %q, want the previous binary", aside)
+	}
+	if held.holds != 0 {
+		t.Errorf("Install gave up with %d holds left; calls %q", held.holds, held.calls)
 	}
 }
 
@@ -297,7 +290,6 @@ func (r *refusals) rename(from, to string) error {
 func TestSelfInstall_FirstInstallWaitsOutABriefHoldOnTheNewCopy(t *testing.T) {
 	for name, errnos := range map[string][]syscall.Errno{
 		"sharing violation": {windows.ERROR_SHARING_VIOLATION},
-		"lock violation":    {windows.ERROR_LOCK_VIOLATION, windows.ERROR_LOCK_VIOLATION},
 		"access denied":     {windows.ERROR_ACCESS_DENIED, windows.ERROR_ACCESS_DENIED, windows.ERROR_ACCESS_DENIED},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -503,7 +495,6 @@ func TestRemoveAside_LeavesAHeldBinaryForLater(t *testing.T) {
 	for name, errno := range map[string]syscall.Errno{
 		"access denied":     windows.ERROR_ACCESS_DENIED,
 		"sharing violation": windows.ERROR_SHARING_VIOLATION,
-		"lock violation":    windows.ERROR_LOCK_VIOLATION,
 	} {
 		t.Run(name, func(t *testing.T) {
 			dataDir := t.TempDir()

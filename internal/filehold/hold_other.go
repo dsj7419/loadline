@@ -2,13 +2,9 @@
 
 package filehold
 
-// Transient reports nothing here as a refusal that passes in a moment: a
-// file that is deleted or renamed goes from its name at once.
+// Transient reports nothing here: a file can be renamed, replaced and removed
+// while other processes have it open, and its name is free at once.
 func Transient(error) bool { return false }
 
-// Held reports nothing here: a rename over a file that another process has open
-// succeeds on these systems.
-func Held(error) bool { return false }
-
-// IsSharingViolation reports nothing here, for the reason that Held gives.
+// IsSharingViolation reports nothing here, for the reason that Transient gives.
 func IsSharingViolation(error) bool { return false }
