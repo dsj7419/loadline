@@ -517,7 +517,7 @@ func TestDoctor_SaysWhatInstallDoesWithAServerOfAnotherVersion(t *testing.T) {
 // instead of sending the user to an install that only then says so.
 func TestDoctor_NamesAnotherProgramOnTheNewPortAsInstallDoes(t *testing.T) {
 	_, dir, old, port := portChangeHome(t, ownerSettings)
-	serveOnPort(t, port, http.NotFound)
+	servertest.ServeOn(t, port, http.NotFound)
 	noStarts(t)
 
 	checked := run(t, "doctor", "--config-dir", dir)
@@ -542,7 +542,7 @@ func TestDoctor_SaysWhatEndsAServePortServerWhileThePortIsTaken(t *testing.T) {
 	for name, take := range map[string]func(t *testing.T, port int){
 		"by another program": func(t *testing.T, port int) {
 			t.Helper()
-			serveOnPort(t, port, http.NotFound)
+			servertest.ServeOn(t, port, http.NotFound)
 		},
 		"by another installation's server": func(t *testing.T, port int) {
 			t.Helper()
@@ -593,7 +593,7 @@ func TestDoctor_CallsAPortItGuessedTheDefault(t *testing.T) {
 	port := porttest.Free(t)
 	platform := cli.SealedPlatform
 	platform.Port = port
-	serveOnPort(t, port, http.NotFound)
+	servertest.ServeOn(t, port, http.NotFound)
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"port": 4242,}`), 0o600); err != nil {
 		t.Fatal(err)
 	}

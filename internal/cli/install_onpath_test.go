@@ -14,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/porttest"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 )
 
 // putLoadline puts an empty loadline, which nothing here runs, into folder.
@@ -146,7 +147,7 @@ func TestInstall_SaysNothingOfPATHWhenItInstallsNothing(t *testing.T) {
 func TestInstall_SaysHowToRunLoadlineThoughTheServerDidNotMove(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	home, dir, _, port := portChangeHome(t, ownerSettings)
-	serveOnPort(t, port, http.NotFound)
+	servertest.ServeOn(t, port, http.NotFound)
 	noStarts(t)
 
 	got := run(t, "install", "--config-dir", dir, "--yes")

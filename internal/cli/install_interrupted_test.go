@@ -116,7 +116,7 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhatToRun(t *testing.T) {
 					port = configured
 				}
 				if tt.taken {
-					serveOnPort(t, configured, http.NotFound)
+					servertest.ServeOn(t, configured, http.NotFound)
 				}
 			}
 			stdout := &interruptedAt{line: "Updated ", interrupt: interrupt}

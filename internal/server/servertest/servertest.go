@@ -1,7 +1,7 @@
 // Package servertest has a stand-in for a running Loadline server, for tests of
 // what finds one, asks it and stops it; package daemontest runs a real one. It
 // answers as the server's own handler does, or as a test tells it to, and its
-// test compares the two.
+// test compares the two. ServeOn puts another program on the server's port.
 //
 // A package whose tests use it calls exetest.Hold first thing in its TestMain:
 // each stand-in has a process, which its answer to a stop request names.
@@ -23,6 +23,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -122,6 +123,15 @@ func Start(t *testing.T, edit ...func(*Server)) *Server {
 	}
 	s.Serve(listener)
 	return s
+}
+
+// ServeOn answers what comes in at port with handler until the test ends.
+func ServeOn(t *testing.T, port int, handler http.HandlerFunc) {
+	t.Helper()
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: hangBound}
+	listener := porttest.Listen(t, port)
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
 }
 
 // Ours has a stand-in take token, the installation's own.

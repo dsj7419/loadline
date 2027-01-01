@@ -22,6 +22,7 @@ import (
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/loopback"
 	"github.com/dsj7419/loadline/internal/porttest"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
 )
 
@@ -65,25 +66,6 @@ func logLines(t *testing.T, f *serveFixture) []string {
 	return strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
 }
 
-// holdPort listens on a free loopback port with a server that is not
-// Loadline's, until the test ends, and returns the port.
-func holdPort(t *testing.T) int {
-	t.Helper()
-	l, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
-	other := &http.Server{
-		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = io.WriteString(w, `{"app":"something-else"}`)
-		}),
-		ReadHeaderTimeout: time.Second,
-	}
-	go func() { _ = other.Serve(l) }()
-	t.Cleanup(func() { _ = other.Close() })
-	return hermetictest.PortOf(t, l.Addr())
-}
-
 // A server that a hook or a status line started has a stderr that goes
 // nowhere, so why it could not start goes to its log as well: one line,
 // which never holds the token.
@@ -99,7 +81,9 @@ func TestServe_LogsWhyItCouldNotStart(t *testing.T) {
 		},
 		"a port another program holds": func(t *testing.T, f *serveFixture) string {
 			t.Helper()
-			f.Port = holdPort(t)
+			servertest.ServeOn(t, f.Port, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"app":"something-else"}`)
+			})
 			return fmt.Sprintf("port %d is in use by another program", f.Port)
 		},
 		"another version is installed": func(t *testing.T, f *serveFixture) string {
@@ -158,7 +142,10 @@ func TestRunServe_SaysWhyItDoesNotServe(t *testing.T) {
 		},
 		"a port another program holds": func(t *testing.T, paths config.Paths) string {
 			t.Helper()
-			port := holdPort(t)
+			port := porttest.Free(t)
+			servertest.ServeOn(t, port, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = io.WriteString(w, `{"app":"something-else"}`)
+			})
 			hermetictest.WriteConfig(t, paths.ConfigFile, `{}`, port)
 			return fmt.Sprintf("port %d is in use by another program", port)
 		},

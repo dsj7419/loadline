@@ -37,11 +37,7 @@ import (
 func fakeAt(t *testing.T, port int, edit ...func(*servertest.Server)) *servertest.Server {
 	t.Helper()
 	f := servertest.New(t, edit...)
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-	if err != nil {
-		t.Fatalf("listen on port %d: %v", port, err)
-	}
-	f.Serve(listener)
+	f.Serve(porttest.Listen(t, port))
 	return f
 }
 
@@ -844,7 +840,7 @@ func TestInstall_LeavesTheOldPortsServerWhileAnotherProgramHasTheNewPort(t *test
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, dir, old, port := portChangeHome(t, tc.settings)
-			serveOnPort(t, port, http.NotFound)
+			servertest.ServeOn(t, port, http.NotFound)
 			noStarts(t)
 
 			got := run(t, "install", "--config-dir", dir, "--yes")
@@ -1112,11 +1108,7 @@ func TestInstall_LeavesTheOldServerWhenAProgramOnTheNewPortHangsUpOrGreets(t *te
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, dir, old, port := portChangeHome(t, ownerSettings)
-			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-			if err != nil {
-				t.Fatalf("listen on the new port: %v", err)
-			}
-			ctx := take(t, listener)
+			ctx := take(t, porttest.Listen(t, port))
 			noStarts(t)
 
 			got := runIn(ctx, "install", "--config-dir", dir, "--yes")
@@ -1251,7 +1243,7 @@ func TestInstall_InterruptedWhileItAsksCallsNoServerSilent(t *testing.T) {
 	noStarts(t)
 	ctx, interrupt := context.WithCancel(t.Context())
 	defer interrupt()
-	serveOnPort(t, port, func(_ http.ResponseWriter, r *http.Request) {
+	servertest.ServeOn(t, port, func(_ http.ResponseWriter, r *http.Request) {
 		interrupt()
 		<-r.Context().Done()
 	})
@@ -1308,11 +1300,7 @@ func TestInstall_NamesAServerThatHoldsTheHistoryButDoesNotAnswer(t *testing.T) {
 			}
 			writeConfigPort(t, home, configured)
 			if tc.listens {
-				silent, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { _ = silent.Close() })
+				porttest.Listen(t, port)
 			}
 			holdLock(t, home, serverlock.Holder{Port: port, PID: os.Getpid()})
 			noStarts(t)
@@ -1359,7 +1347,7 @@ func TestInstall_NamesNoServerThatLetGoOfTheHistoryWhileItWasAsked(t *testing.T)
 					holdLock(t, home, *next)
 				}
 			}
-			serveOnPort(t, port, func(w http.ResponseWriter, _ *http.Request) {
+			servertest.ServeOn(t, port, func(w http.ResponseWriter, _ *http.Request) {
 				handOn()
 				w.WriteHeader(http.StatusServiceUnavailable)
 			})
@@ -1392,7 +1380,7 @@ func TestInstall_SaysNothingOfAnotherProgramOnThePortWithoutAServerToMove(t *tes
 					t.Fatalf("the first install: %s", got.stderr)
 				}
 			}
-			serveOnPort(t, port, http.NotFound)
+			servertest.ServeOn(t, port, http.NotFound)
 			noStarts(t)
 
 			got := run(t, "install", "--config-dir", dir, "--yes")
@@ -1409,11 +1397,7 @@ func TestInstall_SaysNothingOfAnotherProgramOnThePortWithoutAServerToMove(t *tes
 // moves the server as it does to a free port.
 func TestInstall_MovesTheServerWhileTheNewPortIsTakenButSilent(t *testing.T) {
 	_, dir, old, port := portChangeHome(t, ownerSettings)
-	silent, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-	if err != nil {
-		t.Fatalf("listen on the new port: %v", err)
-	}
-	t.Cleanup(func() { _ = silent.Close() })
+	silent := porttest.Listen(t, port)
 	cli.SetServerSpawn(t, func(string, ...string) error {
 		_ = silent.Close()
 		fakeAt(t, port, named("0.2.0-test"))
@@ -1507,11 +1491,7 @@ func TestInstall_SaysWhatToDoWhenTheHandOverFails(t *testing.T) {
 func TestInstall_SaysWhatMakesWayWhenAnotherProgramHasThePort(t *testing.T) {
 	silent := func(t *testing.T, port int) {
 		t.Helper()
-		listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-		if err != nil {
-			t.Fatalf("listen on port %d: %v", port, err)
-		}
-		t.Cleanup(func() { _ = listener.Close() })
+		porttest.Listen(t, port)
 	}
 	const (
 		open    = "run loadline open"
@@ -1528,11 +1508,7 @@ func TestInstall_SaysWhatMakesWayWhenAnotherProgramHasThePort(t *testing.T) {
 		{name: "a program that says nothing", before: silent, says: makeWay},
 		{name: "a program that hangs up, there since the old server stopped", spawned: func(t *testing.T, _ string, port int) {
 			t.Helper()
-			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			hangUp(t, listener)
+			hangUp(t, porttest.Listen(t, port))
 		}, says: makeWay},
 		{name: "a server that is slow to load the history", spawned: func(t *testing.T, home string, port int) {
 			t.Helper()
@@ -1542,7 +1518,7 @@ func TestInstall_SaysWhatMakesWayWhenAnotherProgramHasThePort(t *testing.T) {
 		{name: "a server that answers just too late", spawned: func(t *testing.T, _ string, port int) {
 			t.Helper()
 			var asked atomic.Bool
-			serveOnPort(t, port, func(w http.ResponseWriter, r *http.Request) {
+			servertest.ServeOn(t, port, func(w http.ResponseWriter, r *http.Request) {
 				// The first question, which install's wait for the server cuts
 				// short. On a busy computer that wait can be over before it
 				// asks, and then the first question is the one after it.
@@ -1625,13 +1601,7 @@ func TestInstall_LeavesAServerStartedWithServePortWhereItIs(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.taken {
-				listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.Port)))
-				if err != nil {
-					t.Fatalf("listen on the configured port: %v", err)
-				}
-				other := &http.Server{Handler: http.NotFoundHandler(), ReadHeaderTimeout: hangBound}
-				go func() { _ = other.Serve(listener) }()
-				t.Cleanup(func() { _ = other.Close() })
+				servertest.ServeOn(t, cfg.Port, http.NotFound)
 			}
 			if tc.rewrite {
 				writeSettings(t, dir, ownerSettings)

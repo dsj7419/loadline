@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/porttest"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -61,7 +62,7 @@ func TestRun_ACommandWithNoConfigUsesThePlatformsPort(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var asked atomic.Bool
 			port := porttest.Free(t)
-			serveOnPort(t, port, func(w http.ResponseWriter, _ *http.Request) {
+			servertest.ServeOn(t, port, func(w http.ResponseWriter, _ *http.Request) {
 				asked.Store(true)
 				w.WriteHeader(http.StatusOK)
 			})
