@@ -36,7 +36,7 @@ in `./loadline doctor`.
   again.
 - **"it is not valid JSON":** correct the `settings.json` that the message names.
 - **The data directory is refused:** the message names what is wrong with it and what to do.
-  [SECURITY.md](../SECURITY.md) lists the reasons.
+  [SECURITY.md](../SECURITY.md#the-data-directory) lists the reasons.
 
 ### loadline start runs nothing
 

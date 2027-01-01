@@ -5,28 +5,32 @@
 Please report vulnerabilities privately, through
 [GitHub security advisories](https://github.com/dsj7419/loadline/security/advisories/new), and not
 in a public issue. Include the Loadline version (`loadline version`), your operating system, and the
-steps that show the problem. You will get an acknowledgement, and updates until it is fixed.
+steps that show the problem. You will get an acknowledgment, and updates until it is fixed.
 
 Fixes go into the latest release only.
 
 ## Threat model
 
 Loadline runs on one computer, for the user who installed it. It holds metadata about that user's
-Claude Code sessions (account emails and plans, project paths, models, token counts, costs and
-states), the ingest token, and the edits it made to Claude Code's settings. It never holds prompts,
-responses, tool output, file contents or credentials. Two things that can say something about a
-prompt or a tool's input it holds in memory only, never on disk: a session's name, which Claude Code
-makes from your first prompt when you give none, and the short form of a waiting permission prompt,
-which [How it works](docs/how-it-works.md#what-a-hook-passes-on) describes.
+Claude Code sessions (account emails, organizations and plans, project paths, models, token counts,
+costs and states), the ingest token, and the edits it made to Claude Code's settings. It never holds
+prompts, responses, tool output or file contents, and credentials only in the two cases below. Two
+things that can say something about a prompt or a tool's input it holds in memory only, never on
+disk: a session's name, which Claude Code makes from your first prompt when you give none, and the
+short form of a waiting permission prompt, which [How it
+works](docs/how-it-works.md#what-a-hook-passes-on) describes. Claude Code hands each hook the whole
+event, a prompt's text included; the hook process drops all but the listed fields before it sends or
+stores anything.
 
-There is one exception. `loadline accounts add` takes the MCP servers, which can hold keys and
-tokens, out of the main account's `.claude.json`. Before and after it copies them, it also reads the
-new account's own `.claude.json`, to see which of them are there. It keeps nothing else of the two
-files and writes neither. It gives each server to `claude` on its standard input, and not as an
-argument or a variable, which other programs could see. It writes none of them to a file or a log,
-and shows only their names. `claude` keeps them in the new account's own `.claude.json`, and they
-stay there after `loadline accounts remove`: when you replace a key, replace it there too. With
-`--no-mcp`, Loadline reads neither file.
+**Credentials.** The backups of `settings.json` hold whatever that file held, an API key in `env`
+included: see "Backups of the settings" below. And `loadline accounts add` takes the MCP servers,
+which can hold keys and tokens, out of the main account's `.claude.json`. Before and after it copies
+them, it also reads the new account's own `.claude.json`, to see which of them are there. It keeps
+nothing else of the two files and writes neither. It gives each server to `claude` on its standard
+input, and not as an argument or a variable, which other programs could see. It writes none of them
+to a file or a log, and shows only their names. `claude` keeps them in the new account's own
+`.claude.json`, and they stay there after `loadline accounts remove`: when you replace a key,
+replace it there too. With `--no-mcp`, Loadline reads neither file.
 
 What it defends against:
 
@@ -39,150 +43,9 @@ What it defends against:
   and the dashboard runs under a content security policy that allows only its own files.
 - **DNS rebinding.** A page that points its own domain at `127.0.0.1` still sends its own name as the
   `Host`, which the server refuses.
-- **Other users on the same computer.** The token file is readable only by you. The data directory
-  that holds it, with the binary every hook runs, the spool and the history, admits only you: on
-  Windows Loadline creates it, and each folder it creates on the way to it, with an access list of
-  its own that admits only you, SYSTEM and Administrators and takes nothing from the folder above;
-  on macOS and Linux with mode 0700. It also holds `server.lock`, which the running server keeps
-  locked and in which it records only its port, its process ID and whether `serve --port` gave it
-  that port, nothing secret; a server that ends without clearing that record, as one that crashes
-  or is ended does, leaves it behind, so install and the server take it for the running server's
-  only while the lock is held. `loadline doctor` and `loadline stop`, which only read the file, go
-  by whether the recorded process still runs, to name that server and never to stop it. Install,
-  the server and the creation of the token make an
-  existing data directory private the same way, and refuse a data directory that is itself a
-  symbolic link or junction, naming where it leads, which is the folder to set `LOADLINE_HOME` to:
-  making the link private would leave that folder as open as it is. Install and the server also
-  put back what the data directory passes down on each of Loadline's own files and folders that
-  has anything else: access given to it explicitly, denials included, an access list of its own
-  but the private one, or other entries than the three the data directory passes down, each once,
-  which could keep you out of it. They do so before they read the token or the binary, so that
-  `loadline install` puts right a token or binary you are kept out of. Install, the server and the
-  creation of the token refuse a symbolic link or junction among them, which writing through would
-  follow elsewhere, a file with another name, a hard link, which making it private would change
-  wherever that name is too, one that belongs to anyone but you, SYSTEM, Administrators or
-  TrustedInstaller, since its owner may always change who can use it, and on Windows one whose
-  permissions you may not both read and change, as described below. The temporary name the token
-  was written under, left beside it in its folder when the process that made it was ended or a
-  scanner held the file, is no other name: install and the server remove it as far as they can,
-  and go on. A data directory whose own permissions keep you from listing it, or on macOS and
-  Linux from passing through it, is first let back into, where that widens nobody else's access,
-  whether or not you may list the folder that holds it:
-  on Windows, install, the server and the creation of the token add one entry to its list, for you
-  alone and for that folder alone, that lets you list it, after every entry it was given
-  explicitly, so after each denial given to it, and before what it inherits, so that, as any entry
-  given explicitly does, it outweighs for you a denial it inherits; on macOS and Linux they give
-  you every right on it again. It keeps that until it is made private, also when something in it
-  is refused then. Two of them doing so at once may leave that entry there twice, which lets in
-  nobody else either. When you still cannot list it, as when a denial given to it keeps you out,
-  which taking off would let in whoever else it keeps out, or when you may not change its
-  permissions, they put back the ones it had, on Windows the same entries in the same order, so
-  that it lets in whom it let in before, and refuse it, naming its owner and what an administrator
-  can do; `loadline doctor` says beforehand, changing nothing, which it will be.
-  When two of them both find you still kept out, the one that puts back what it read after the
-  other's change can leave that entry there, or on macOS and Linux your rights on it: that too
-  lets in you alone, after every denial given to it, and you still cannot list it. One you may
-  list but whose permissions you may not change cannot be made private, and is refused saying so.
-  The data directory, and each folder of Loadline's that keeps you out, is made private without
-  passing that on. Each file is put back as soon as it is judged, each folder once
-  everything it holds has been, even when something later is refused, and the data directory
-  passes its list down only when nothing is, so that nothing reaches a file elsewhere through a
-  hard link before it is refused. The files another Loadline process is still writing there under
-  a temporary name (`.token-…`, `.put-….tmp`, `.loadline-….tmp`, and the config file's
-  `.config.json.loadline-….tmp`) they judge where they are. They count each one's names first, and
-  refuse one with a name outside its own folder as they refuse any other hard link: the token has
-  its temporary name beside its own while it is linked into place, but no file Loadline writes has a
-  name elsewhere. The config file's they refuse with a second name anywhere, as Loadline renames
-  that file into place and never links it. One with no other name they refuse when it belongs to
-  anyone else, as they refuse Loadline's own files, and otherwise put back on it
-  what the data directory passes down if it has anything else, as one begun there before the data
-  directory was private has. They do so where it is, in every run, a refused one too, so that it
-  never waits for a list passed down; the process writing it goes on through the handle it holds.
-  One begun since has the private list, and they change nothing of it. A file that goes
-  meanwhile, or whose deletion is pending, they pass over at every step, `loadline doctor`
-  included, never failing on it. Windows refuses to let them read or change the permissions of a
-  file whose deletion is pending with the same "access denied" as one whose permissions keep you
-  out, as when it belongs to someone else or an OWNER RIGHTS entry takes your rights as its owner
-  away. So when such a refusal lasts, they look at the file again, asking only to read its
-  attributes, which the right to list its folder allows whatever the file's own permissions say,
-  and which only a pending deletion refuses. A temporary file they find there, and one whose
-  permissions they would put right but you may not change, install, the server and `loadline doctor`
-  refuse in the same words: "\<file> does not let you both read and change who may use it, so
-  Loadline cannot make sure it is private; it belongs to \<owner>: remove it, or have an
-  administrator remove it if you cannot, then run loadline install", or "its owner cannot be read"
-  when they may not read that either. Its folder is yours, so you may remove it, unless it is
-  read-only and its permissions also take away your right to change its attributes, which only an
-  administrator may then do. A temporary copy of the config file is the exception: since it may hold
-  your settings, which must not be lost, it is never offered for plain removal, but put right to be
-  read and then removed only if what it holds is not yours. They look again in the same way at a file
-  or folder of Loadline's own, such as the token, a spooled event or the installed binary. One whose
-  deletion is still pending is an error, as they never pass over Loadline's own. One that is there
-  they refuse in a sentence that starts the same, and leave its permissions as they are: they cannot
-  tell whose a file is when they may not read its owner, and could not put back permissions they may
-  not read. When its owner can be read, it is yours: the sentence says how an administrator puts the
-  permissions right, which keeps what the file holds, and that you can instead remove a spooled
-  event, which costs that one event, or the installed binary, which install puts back. When its
-  owner cannot be read, someone else may have put it there under one of Loadline's names, so the
-  sentence does not have you keep it, nor read it. The token, the installed binary and a spooled
-  event hold nothing of yours, so you remove the one named and install makes it again; removing it
-  works whatever its own list says, since its folder is yours. Everything else — the config file and
-  its copies, the history, the logs, the spool and bin as folders — may hold what is yours, which
-  removing would lose and which a move cannot reach, so instead you run loadline stop, close the
-  dashboard and rename the whole data directory aside, which keeps all it holds, and then run
-  loadline install, which makes a new one with an empty history, and with default settings if your
-  config file was in it. Stopping first is what lets the
-  rename through: while the server holds the history, or the dashboard its browser profile, the
-  rename is refused. Nothing from the renamed-aside folder is put back unless you know it is yours.
-  A file or folder of Loadline's own that keeps you out, but whose permissions you may read and
-  change, is no such case: they make it private. Save for the
-  config file's, a file with a second temporary name beside it in its folder, which no Loadline
-  process makes, they neither judge by its owner nor put right, and doctor does not report it: it
-  stays as it is, but for what the data directory passes down when it is first made private, which
-  leaves what was given to the file explicitly, and a data directory that is private already passes
-  nothing down again. The impact is low: no Loadline process writes into such a file, since each
-  writes to a new file that it creates under a name of its own, and never opens one that is there
-  already. A name they cannot judge, because its file goes or its deletion is pending, keeps the
-  data directory, and the folder that holds it, from passing a list down, which would reach that
-  file; the next run judges what is there then.
-  Since everything in the data directory is made private with it, `LOADLINE_HOME` must be a
-  folder of Loadline's own: install, the server and the creation of the token refuse one that
-  holds anything else, and change nothing in it. Only the files that Windows Explorer and the
-  macOS Finder leave in a folder (`desktop.ini`, `Thumbs.db`, `.DS_Store`) may be there too, and
-  they are made private and judged by their owner as Loadline's own files are.
-  A file in the data directory with the name Loadline gives a backup of the config file
-  (`config.json.loadline-20261121-093005.bak`, or with `-2` to `-100` after the time), or the config
-  file's temporary name, counts as Loadline's own by that name, whatever it holds. That is so in
-  every layout, though by default the config file itself is there only on macOS and under
-  `LOADLINE_HOME`. Such a file is made private, and a link, a hard link or someone else's file under
-  such a name is refused. A folder with such a name is refused as anything else is.
-  The dashboard's browser profile, `browser` in the data directory, which a Chromium app window
-  opens the dashboard in unless `browserProfile` is `default` or Snap keeps the browser out of that
-  folder, holds the `loadline_ui` cookie and whatever else the browser stores. Loadline creates it
-  private before the browser first launches: on Windows with an access list of its own, which the
-  data directory's list, passed down, does not reach, and on macOS and Linux with mode 0700. What
-  the browser writes there is its own, and Loadline changes nothing in the profile and reads no
-  file's content there: the browser gives files there access lists of its own on Windows, for its
-  network sandbox, and keeps symbolic links there on macOS and Linux, for its process lock. Only on
-  Windows, when Loadline offers to take back a data directory that an account this computer no
-  longer has owns, does it list what the profile holds and look at each entry's attributes, to tell
-  whether `takeown /r` may be offered (see "Folders owned by an old account or a group" below).
-  Install, the server and `loadline doctor` judge the folder itself, but never repair it as they do
-  Loadline's other files. A `browser` folder that is not private as Loadline makes it, since the
-  files in it may have inherited other users' access, they refuse: remove it, and Loadline makes it
-  again. One whose permissions keep even its owner out they refuse the same way, whoever owns it,
-  rather than take it over and keep what it holds: "remove it, or have an administrator remove it if
-  you cannot, and Loadline makes it again".
-  `loadline doctor` fails while the data directory or one of Loadline's files in it, one still
-  being written among them, lets anyone else in. If it did before, they may have read the token,
-  so change it as described below. On Windows, a data directory that already holds Loadline's files
-  is put right where it is rather than made anew, so a program that opened it before Loadline
-  secured it keeps that access until the computer restarts, which ends it. On macOS and Linux
-  install also takes group and other permissions off the settings files it edits, which hold the
-  token too, and off their backups.
-  A file that already holds Loadline's settings gives install no edit to make, so install leaves
-  its permissions as they are; `loadline doctor` reports one whose mode still lets others in and
-  gives the `chmod go-rwx` to run. On Windows those files rely on the permissions of the folder
-  they are in, which in your profile by default admits only you, administrators and the system.
+- **Other users on the same computer.** The token, the program that every hook runs, the events that
+  wait for a server and the history are in a folder that they cannot open. [The data
+  directory](#the-data-directory) says how it is kept that way, and where that ends.
 - **Other users and the folders above the data directory.** Whoever can delete or rename a folder
   above the data directory, or give themselves the right to, can put a folder of their own, and a
   binary of their own, at the path the hooks run. Install and the server judge each folder above
@@ -210,16 +73,17 @@ What it defends against:
   folder every user can modify, such as `D:\tools\loadline`, does not, so keep it in your user
   profile.
 - **Another account's credentials.** A hook runs with its Claude Code session's environment, which
-  holds that session's settings `env`: the ingest token in the OpenTelemetry headers, and any API key
-  or token you keep there. The server a hook starts, the browser the server opens and the `claude`
-  it runs for each account start without the variables of that session: every name that begins
-  with `ANTHROPIC_`, `CLAUDE_`, `CLAUDECODE` or `OTEL_` is removed, so one account's key never signs
-  in another account's `claude`. The one exception is `CLAUDE_CODE_GIT_BASH_PATH`, which holds no
-  credential and without which Claude Code on Windows cannot find a Git Bash installed somewhere
-  unusual. Each `claude` gets `CLAUDE_CONFIG_DIR` set for its own account. They keep the rest of
-  your environment, cloud-provider credentials such as `AWS_*`, `GOOGLE_*` and `AZURE_*` included,
-  which a Bedrock or Vertex account's own `claude` may need and which do nothing for an account
-  that does not choose that provider.
+  holds that session's settings `env`: the ingest token in the OpenTelemetry headers, and any API
+  key or token you keep there. The server a hook starts, the browser the server opens and the
+  `claude` it runs for each account start without the variables of that session: every name that
+  begins with `ANTHROPIC_`, `CLAUDE_`, `CLAUDECODE` or `OTEL_` is removed, so one account's key
+  never signs in another account's `claude`. The one exception is `CLAUDE_CODE_GIT_BASH_PATH`, which
+  holds no credential and without which Claude Code on Windows cannot find a Git Bash installed
+  somewhere unusual. Each `claude` gets `CLAUDE_CONFIG_DIR` for its own account, and the main
+  account's gets none. They keep the rest of your environment, cloud-provider credentials such as
+  `AWS_*`, `GOOGLE_*` and `AZURE_*` included, which a Bedrock or Vertex account's own `claude` may
+  need and which do nothing for an account that does not choose that provider. `loadline start` is
+  not covered by this: see "The environment of `loadline start`" below.
 - **Malformed input.** Ingest request bodies are size-capped and decoded strictly, and ingest is
   rate-limited. The hook handler drops every field outside a short allowlist before anything leaves
   its process.
@@ -235,16 +99,109 @@ What it defends against:
   remove` removes a link itself and never what it leads to, removes a launcher only if it runs the
   lines that Loadline writes, and deletes no folder.
 
+## The data directory
+
+It holds the token, the installed program, the waiting events, the history, the logs, the dashboard's
+browser profile and, on macOS or with `LOADLINE_HOME`, `config.json`. Install and the server check it
+each time they run, and so does a hook that has to make a missing token. `loadline doctor` checks it
+too, and changes nothing.
+
+### Who can open it
+
+- **Windows:** you, SYSTEM and Administrators. The folder has an access list of its own, takes
+  nothing from the folder above, and passes its list on to what is in it.
+- **macOS and Linux:** you, and root. The folder has mode 0700, which keeps everyone else from all
+  that is in it, whatever mode a file there has.
+
+Folders that Loadline has to make on the way to it are made the same way.
+
+### What Loadline puts right by itself
+
+- **A data directory that lets others in** is made private. On Windows, an empty folder that others
+  could write to is made anew instead. So is the one with the waiting events if others could write to
+  it, and those events are dropped, since a file's name doesn't show who wrote it; install, or the
+  server's log, says how many.
+- **A file or folder in it with permissions of its own,** on Windows, gets those of the data
+  directory. This also gives you back a token or a program that you were kept out of.
+- **A data directory that keeps you out** lets you in again, if you may change its permissions and
+  nobody else gets in by it.
+- **The settings files that install edits** hold the token too. On macOS and Linux, install takes
+  the rights of group and others off them and off their backups.
+
+Whoever was let in may have read the token. `loadline doctor` says so as long as they are: run
+`loadline install`, and then `loadline token rotate`. Once the folder is private again, nothing says
+so any more. If you know that others could open it, run `loadline token rotate` all the same.
+
+### What it refuses
+
+Install stops then, and a server doesn't start. The message names the file or folder.
+
+| What | What you do |
+| --- | --- |
+| The data directory is a link | Set `LOADLINE_HOME` to the folder that it leads to. |
+| It holds something that isn't Loadline's, other than what Windows Explorer and the macOS Finder leave in folders | Choose a folder for Loadline alone. |
+| It keeps you out, or you may not change who can open it | What the message says; [more below](#known-limitations). |
+| Something of Loadline's in it is a link, or has a second name (a hard link) | Remove it, or move it out of the folder if you need what it holds, and install again. |
+| Something of Loadline's belongs to anyone but you, SYSTEM, Administrators or TrustedInstaller; on macOS and Linux, to anyone but you or root | The same. If the owner is an account that no longer exists, [see below](#known-limitations). |
+| On Windows, you may not read or change the permissions of something of Loadline's | What the message says. It has you remove only what Loadline can make again, or a waiting event, which is lost then. If it has you rename the whole data directory, take nothing back from there unless you know that it is yours. |
+| A folder above it could be moved by others, or can't be judged; on Windows, a cloud service keeps it in sync, or its volume has no drive letter | Set `LOADLINE_HOME` to a folder in your user profile that isn't kept in sync. See "Other users and the folders above the data directory" above, and [Known limitations](#known-limitations). |
+| On Windows, a folder has to be made anew, and a program holds it open or it has files that aren't Loadline's | Close the program, or move the files out. |
+| The browser profile, `browser`, isn't private or isn't a folder | Remove it. Loadline makes a new one, and never repairs an old one. |
+
+### What this doesn't cover
+
+- **A program that already had it open.** Putting the folder right takes nothing away from a program
+  of another user that had opened it, or a file in it, before. After a restart of the computer there
+  is none.
+- **Names.** A file of yours that is named like one of Loadline's, or like a backup of
+  `config.json`, counts as Loadline's.
+- **Temporary files.** Some that were left behind stay as they are, and `loadline doctor` doesn't
+  report them. Loadline never writes into one that it finds. One that is being deleted is
+  passed over, and what has to wait for it is put right by the next run.
+- **Two runs at once** can leave your own access on a data directory that they refuse. It lets in
+  nobody but you.
+- **The files in the browser profile,** the dashboard's cookie among them. Loadline checks who can
+  open the folder, and neither changes nor reads what the browser keeps there.
+- **Settings files that install has no reason to edit** keep their permissions. On macOS and Linux,
+  `loadline doctor` reports one that others can read, and gives the `chmod` to run. On Windows
+  nothing checks them: they are as open as their folder, which in your profile by default admits
+  only you, SYSTEM and Administrators.
+- **Access lists on macOS.** One can let others in beside the mode. Loadline goes by owner and mode
+  there, and doesn't look at access lists.
+- **Folders that a cloud service keeps in sync** are recognized on Windows only, [with
+  limits](#known-limitations).
+
 ## Out of scope, and known limits
 
 - **Processes running as you, or as an administrator.** They can read the token, the settings and
   the history, and can do anything Loadline can. Loadline does not try to defend against them.
+- **What accounts share.** Accounts made with `loadline accounts add` have sign-ins of their own, and
+  no wall between them. They reach one set of skills, agents, commands, rules, plugins, transcripts,
+  prompt history and file history, through links, and run with one `settings.json`, hooks included.
+  Whatever can write these for one account writes them for all: a skill or plugin that a session on
+  one account adds or changes is there for the sessions of every other. A key or a cloud provider in
+  the shared `settings.json` signs every account in, which `accounts add` and `loadline doctor` warn
+  of. They don't warn of a credential in `ANTHROPIC_CUSTOM_HEADERS`, since its name doesn't tell
+  whether there is one. Give an account that must not share these a config folder that you set up
+  yourself.
+- **The environment of `loadline start`.** It starts the `claude` you asked for, with your terminal's
+  whole environment but for the few variables that choose the account. An API key or token that is set
+  in your shell therefore reaches Claude Code on whichever account it starts, as it does without
+  Loadline.
+- **Which `claude` and which `loadline` run.** `loadline start` runs the `claude` that `claudePath`
+  names, or the first on `PATH`, but none that it finds only through the current folder. Whoever can
+  change your `PATH`, or a folder on it, chooses what runs, as for any command. The function that
+  `loadline shell-init` prints names the `loadline` that printed it by its full path. Your shell runs
+  that function because you put the line into its profile; Loadline edits no profile.
+- **No code signature.** The release programs are not signed for Windows or macOS. What vouches for
+  them is the attestation of each archive, which
+  [How it works](docs/how-it-works.md#check-a-download) says how to check.
 - **Arguments of the `claude-NAME.cmd` launchers.** On Windows, cmd.exe reads the arguments of a
-  batch file a second time. So `claude-work a^&rest` runs `rest`, and where another program starts
-  the launcher, the name of a variable between percent signs in an argument is replaced by its
-  value. npm's `claude.cmd` has the same limit. Give such a text to `claude` on its standard input,
-  or type it in a session. The `claude-NAME` script for Git Bash, and the one on macOS and Linux,
-  pass every argument on as it is.
+  batch file a second time. So an `&` in an argument can start another command, and where another
+  program starts the launcher, the name of a variable between percent signs in an argument is
+  replaced by its value. npm's `claude.cmd` has the same limit. Give such a text to `claude` on its
+  standard input, or type it in a session. The `claude-NAME` script for Git Bash, and the one on
+  macOS and Linux, pass every argument on as it is.
 - **A process that takes Loadline's port first.** A local process that binds `127.0.0.1:<port>`
   before Loadline starts, such as one run by another user on a shared computer, receives what the
   hooks, status lines and OpenTelemetry exporter send: the ingest token and session metadata, never
@@ -296,7 +253,9 @@ What it defends against:
   running server the same way to hand it over to the binary it put in place. Run from an
   administrator's shell, or as root, it starts none in its place, so that neither the server nor
   the `claude` it runs keeps those rights.
-- **Backups of the settings.** Each backup holds the token the file held. Of the files beside a
+- **Backups of the settings.** Each backup is a copy of the whole file, so it holds the token and
+  whatever else was in it, such as an API key in `env`. Backups stay after an uninstall. When you take
+  a key out of `settings.json`, delete the backups that still hold it. Of the files beside a
   settings file that have the name of a backup of it (`settings.json.loadline-20261121-093005.bak`),
   install and uninstall keep three: the one they just made, if they made one, and the newest others
   by the time in the name. They go by the name alone, so a file of your own with such a name is
@@ -361,9 +320,8 @@ or is narrow.
     elevation for, one that belongs to another account, or one whose OWNER RIGHTS entry withholds
     that from its owner. Permissions that only leave out your right to list it, on a folder you may
     change, do not count, in whatever folder it is: install and the server let you back in.
-  - *Impact:* install, the server and `loadline doctor` refuse it, and leave its permissions exactly
-    as they were, but for the entry, or your rights, that two runs at once may leave, as described
-    above, which let in you alone.
+  - *Impact:* install, the server and `loadline doctor` refuse it, and leave its permissions as they
+    were, but for your own access, which two runs at once may leave there.
     - One that denies you the right to list it, on a folder you may change: "\<folder> keeps you out,
       and Loadline cannot let you back in without widening who else may use it; it belongs to
       \<owner>: you or an administrator can reset it with icacls "\<folder>" /reset, then run loadline
@@ -428,9 +386,9 @@ or is narrow.
     letter, such as one in your user profile.
 - **Folders owned by an old account or a group.**
   - *What it takes:* the data directory, one of Loadline's files, or a folder above the data
-    directory, that belongs to anyone but you, SYSTEM, Administrators or TrustedInstaller. One case
-    is the SID of an account that no longer exists, after a profile was migrated or restored.
-    Another is a domain group.
+    directory, that belongs to anyone but you, SYSTEM, Administrators or TrustedInstaller, or on
+    macOS and Linux to anyone but you or root. One case is the SID of an account that no longer
+    exists, after a profile was migrated or restored. Another is a domain group.
   - *Impact:* install, the server and `loadline doctor` refuse the data directory, naming the
     folder and its owner, since that owner can always change who may use it. On such a profile the
     default location can be refused too.
