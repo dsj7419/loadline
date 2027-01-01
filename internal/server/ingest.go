@@ -59,7 +59,7 @@ func (s *Server) ApplySpooledHook(env protocol.Envelope) error {
 	if refusal := checkEnvelope(env, protocol.KindHook); refusal != "" {
 		return errors.New(refusal)
 	}
-	hook, refusal := hookEvent(s.notAhead(env))
+	hook, refusal := hookEvent(s.admitted(env))
 	if refusal != "" {
 		return errors.New(refusal)
 	}
@@ -154,13 +154,13 @@ func (s *Server) readEnvelope(w http.ResponseWriter, r *http.Request, kind proto
 		s.reject(w, r, http.StatusBadRequest, refusal)
 		return protocol.Envelope{}, false
 	}
-	return s.notAhead(env), true
+	return s.admitted(env), true
 }
 
-// notAhead returns env dated now when it is dated more than maxClockAhead
-// after now. Dated ahead, the event would make all that its session observes
-// after it look stale.
-func (s *Server) notAhead(env protocol.Envelope) protocol.Envelope {
+// admitted returns env as the state takes it: dated now when it is dated more
+// than maxClockAhead after now. Dated ahead, the event would make all that its
+// session observes after it look stale.
+func (s *Server) admitted(env protocol.Envelope) protocol.Envelope {
 	if now := s.clock(); env.At.After(now.Add(maxClockAhead)) {
 		env.At = now
 	}
