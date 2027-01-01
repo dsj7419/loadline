@@ -688,6 +688,100 @@ func TestSecure_CountsTheDroppedEventsThoughItWaitsForTheNewSpool(t *testing.T) 
 	}
 }
 
+// An empty folder that is open can't be removed, and the other run can have it by the
+// time that it can.
+func TestMake_LeavesAnEmptyFolderToTheRunThatMakesItAnewFirst(t *testing.T) {
+	for name, tt := range map[string]struct {
+		in         string // the data directory, or the directory itself
+		made, used bool
+	}{
+		"the data directory, removed":    {},
+		"the data directory, made anew":  {made: true},
+		"the data directory, and in use": {made: true, used: true},
+		"bin, removed":                   {in: "bin"},
+		"bin, made anew":                 {in: "bin", made: true},
+		"bin, and in use":                {in: "bin", made: true, used: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "loadline")
+			folder := filepath.Join(dir, tt.in)
+			if err := fsperm.MkdirAll(folder); err != nil {
+				t.Fatal(err)
+			}
+			fspermtest.Permissive(t, folder)
+			open, err := os.Open(folder)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = open.Close() })
+			var next fspath.Entry
+			otherRun := func() {
+				_ = open.Close()
+				err := os.Remove(folder)
+				if err == nil && tt.made {
+					err = fsperm.MkdirAll(folder)
+				}
+				if err == nil && tt.made {
+					next, err = fspath.Inspect(folder)
+				}
+				if err != nil {
+					t.Error(err)
+				}
+				if tt.used {
+					writeAt(t, filepath.Join(folder, "token"))
+				}
+			}
+
+			deadlinetest.Waited(t, func() {
+				time.AfterFunc(settleBudget/2, otherRun)
+				err = Make(dir)
+			})
+
+			if err != nil {
+				t.Fatalf("Make(%s) = %v; want it to go on with what the other run left", dir, err)
+			}
+			if now, err := fspath.Inspect(folder); err != nil || tt.made && now.ID != next.ID {
+				t.Errorf("%s is %v, %v; want the folder that the other run made, %v", folder, now.ID, err, next.ID)
+			}
+			if private, err := fsperm.EntryPrivate(folder); err != nil || !private {
+				t.Errorf("%s is private: %t, %v; want it so", folder, private, err)
+			}
+			if held := filetest.Names(t, folder); slices.Contains(held, "token") != tt.used {
+				t.Errorf("%s holds %q; want the other run's token in it: %t", folder, held, tt.used)
+			}
+		})
+	}
+}
+
+// Windows refuses to list a folder that another run has just opened to remove it, as
+// one in use, and a folder that is being removed, with "access denied".
+func TestRemakeEmptyFolder_WaitsForARunThatIsRemovingIt(t *testing.T) {
+	for name, hold := range map[string]func(tb testing.TB, path string) (release func()){
+		"opened to be removed": fspermtest.HoldAsRenaming,
+		"being removed":        fspermtest.DeletePending,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "loadline")
+			if err := fsperm.MkdirAll(dir); err != nil {
+				t.Fatal(err)
+			}
+			fspermtest.Permissive(t, dir)
+			release := hold(t, dir)
+			var remade bool
+			var err error
+
+			deadlinetest.Waited(t, func() {
+				time.AfterFunc(settleBudget/2, release)
+				remade, err = remakeEmptyFolder(dir, dir)
+			})
+
+			if err != nil || !remade {
+				t.Errorf("remakeEmptyFolder = %t, %v; want it to make the folder once it can", remade, err)
+			}
+		})
+	}
+}
+
 // Two runs that open the spool at once can both move it, the second one out of the
 // folder that the first one moved it to. The events are for the second one then.
 func TestRemakeSpool_LeavesTheEventsToTheRunThatMovedItLast(t *testing.T) {

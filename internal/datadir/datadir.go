@@ -187,7 +187,7 @@ func makeReporting(dir string) (droppedSpoolEvents int, err error) {
 		// install may find, is made anew rather than private in place, so that
 		// a handle opened before leads to a folder that is gone. One that is
 		// already Loadline's has files in it and is repaired in place.
-		remade, err := remakeDirIfExposed(dir)
+		remade, err := remakeEmptyFolder(dir, dir)
 		if err != nil {
 			return 0, err
 		}
