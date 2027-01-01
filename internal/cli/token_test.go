@@ -510,78 +510,71 @@ func TestTokenRotate_RestartsTheServerWhenASettingsWriteFails(t *testing.T) {
 	}
 }
 
-// A session can start a server that takes the history in the moment between
-// rotate stopping the one on the configured port and rotate taking the lock.
-// Rotate stops that one too and tries again, and so changes the token.
+// A session can start a server that takes the history before rotate does: in the
+// moment after rotate has stopped the one on the configured port, or so shortly
+// before that it does not answer yet when rotate looks for one to stop. Rotate
+// stops that one too and tries again, and so changes the token.
 func TestTokenRotate_AServerThatTakesTheHistoryFirstIsStoppedAgain(t *testing.T) {
-	cli.SetElevated(t, false)
-	home := stopHome(t)
-	writeTokenFile(t, home)
-	dir := t.TempDir()
-	writeSettings(t, dir, headerSettings())
-	port := porttest.Free(t)
-	writeConfigPort(t, home, port)
+	for name, starts := range map[string]func(t *testing.T, home string, session *servertest.Server){
+		// The one before it has a process that outlasts its answers, so the
+		// session's server has the port and the history before rotate takes the
+		// lock.
+		"after rotate has stopped the one before it": func(t *testing.T, home string, session *servertest.Server) {
+			t.Helper()
+			fakeAt(t, session.Port, servertest.Ours([]byte(oldHeaderToken)), servertest.Late, func(f *servertest.Server) {
+				f.OnStop = func() { takeHistoryOnPortWhenFree(t, home, session) }
+			})
+		},
+		// A server takes the port, then the history, and answers only then.
+		"shortly before rotate looks": func(t *testing.T, home string, session *servertest.Server) {
+			t.Helper()
+			cli.SetServerHealthTimeout(t, 150*time.Millisecond)
+			cli.SetRotateLockWait(t, 20*time.Millisecond)
+			listener := porttest.Listen(t, session.Port)
+			holdHistoryUntilGone(t, home, session)
+			var acquires atomic.Int32
+			cli.AfterHistoryLock(t, func(error) {
+				if acquires.Add(1) == 2 {
+					session.Serve(listener)
+				}
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cli.SetElevated(t, false)
+			home := stopHome(t)
+			writeTokenFile(t, home)
+			dir := t.TempDir()
+			writeSettings(t, dir, headerSettings())
+			port := porttest.Free(t)
+			writeConfigPort(t, home, port)
+			session := servertest.New(t, servertest.Ours([]byte(oldHeaderToken)))
+			session.Port = port
+			starts(t, home, session)
+			started := recordStartsThatServe(t, home, port)
 
-	// The server on the configured port; its process outlasts its answers,
-	// so when it is asked to stop, a session's server takes the port
-	// and the history before rotate takes the lock.
-	session := servertest.New(t, servertest.Ours([]byte(oldHeaderToken)))
-	session.Port = port
-	fakeAt(t, port, servertest.Ours([]byte(oldHeaderToken)), servertest.Late, func(f *servertest.Server) {
-		f.OnStop = func() { takeHistoryOnPortWhenFree(t, home, session) }
-	})
-	starts := recordStartsThatServe(t, home, port)
+			got := run(t, "token", "rotate", "--config-dir", dir)
 
-	got := run(t, "token", "rotate", "--config-dir", dir)
-
-	if got.code != 0 || got.stderr != "" {
-		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
-	}
-	newTok := readTokenFile(t, home)
-	if newTok == oldHeaderToken || !is64Hex(newTok) {
-		t.Errorf("token file holds %q, want a new token", newTok)
-	}
-	if code := diagStatusOn(t, port, newTok); code != http.StatusOK {
-		t.Errorf("diag with the new token = %d, want 200", code)
-	}
-	if code := diagStatusOn(t, port, oldHeaderToken); code != http.StatusUnauthorized {
-		t.Errorf("diag with the old token = %d, want 401", code)
-	}
-	if len(starts.started()) != 1 {
-		t.Errorf("rotate started %d servers, want it to start one once the token changed", len(starts.started()))
-	}
-}
-
-// While rotate holds the history's lock to change the token, a hook can start
-// a server, as a session's does. It waits for the lock, then reads the new
-// token behind it, so it refuses the old token and takes the new.
-func TestTokenRotate_AServerAHookStartsMeanwhileTakesTheNewToken(t *testing.T) {
-	home, dir, fake := rotateHome(t)
-	// Rotate takes the lock twice: the step-3 check, which lets go at once,
-	// and then the lock it holds to change the token. On the second, a hook
-	// starts a real server, which waits for the lock rotate holds.
-	var acquires atomic.Int32
-	cli.AfterHistoryLock(t, func(err error) {
-		if err != nil || acquires.Add(1) != 2 {
-			return
-		}
-		runRealServeInBackground(t)
-	})
-	// Rotate's own start finds a server answering already, so it starts none;
-	// a start would be a no-op here all the same.
-	cli.SetServerSpawn(t, func(string, ...string) error { return nil })
-
-	got := run(t, "token", "rotate", "--config-dir", dir)
-
-	if got.code != 0 || got.stderr != "" {
-		t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
-	}
-	newTok := readTokenFile(t, home)
-	if code := diagStatusOn(t, fake.Port, newTok); code != http.StatusOK {
-		t.Errorf("diag with the new token = %d, want 200", code)
-	}
-	if code := diagStatusOn(t, fake.Port, oldHeaderToken); code != http.StatusUnauthorized {
-		t.Errorf("diag with the old token = %d, want 401", code)
+			if got.code != 0 || got.stderr != "" {
+				t.Fatalf("token rotate = %d, stderr %q; want 0 and nothing", got.code, got.stderr)
+			}
+			newTok := readTokenFile(t, home)
+			if newTok == oldHeaderToken || !is64Hex(newTok) {
+				t.Errorf("token file holds %q, want a new token", newTok)
+			}
+			if n := session.StopsAsked(); n != 1 {
+				t.Errorf("the session's server was asked to stop %d times, want once", n)
+			}
+			if n := len(started.started()); n != 1 {
+				t.Fatalf("rotate started %d servers, want it to start one once the token changed", n)
+			}
+			if code := diagStatusOn(t, port, newTok); code != http.StatusOK {
+				t.Errorf("diag with the new token = %d, want 200", code)
+			}
+			if code := diagStatusOn(t, port, oldHeaderToken); code != http.StatusUnauthorized {
+				t.Errorf("diag with the old token = %d, want 401", code)
+			}
+		})
 	}
 }
 
@@ -623,35 +616,42 @@ func TestTokenRotate_StartsNoServerWhenOneAlreadyAnswers(t *testing.T) {
 }
 
 // A session can start a server between rotate's look at the port and the start
-// of its own. Here another program answers that look, and the session's server
+// of its own. Here that look is answered by another program, or by nobody, as by
+// a server that has only just taken the port, and the session's server answers
 // whatever is asked next.
 func TestTokenRotate_TakesAServerThatASessionStartsRightAfterItsLook(t *testing.T) {
-	for shell, elevated := range map[string]bool{"a normal shell": false, "an elevated shell": true} {
-		t.Run(shell, func(t *testing.T) {
-			_, dir, fake := rotateHome(t)
-			cli.SetElevated(t, elevated)
-			noStarts(t)
-			var acquires, looks atomic.Int32
-			cli.AfterHistoryLock(t, func(err error) {
-				if err != nil || acquires.Add(1) != 2 {
-					return
-				}
-				servertest.ServeOn(t, fake.Port, func(w http.ResponseWriter, r *http.Request) {
-					if r.URL.Path == wire.HealthPath && looks.Add(1) == 1 {
-						http.NotFound(w, r)
+	for look, answer := range map[string]http.HandlerFunc{
+		"another program": http.NotFound,
+		"no answer":       func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
+	} {
+		for shell, elevated := range map[string]bool{"a normal shell": false, "an elevated shell": true} {
+			t.Run(look+", "+shell, func(t *testing.T) {
+				_, dir, fake := rotateHome(t)
+				cli.SetElevated(t, elevated)
+				noStarts(t)
+				var acquires, looks atomic.Int32
+				cli.AfterHistoryLock(t, func(err error) {
+					if err != nil || acquires.Add(1) != 2 {
 						return
 					}
-					_, _ = io.WriteString(w, `{"app":"loadline","version":"0.2.0-test"}`)
+					cli.SetServerHealthTimeout(t, 150*time.Millisecond)
+					servertest.ServeOn(t, fake.Port, func(w http.ResponseWriter, r *http.Request) {
+						if r.URL.Path == wire.HealthPath && looks.Add(1) == 1 {
+							answer(w, r)
+							return
+						}
+						_, _ = io.WriteString(w, `{"app":"loadline","version":"0.2.0-test"}`)
+					})
 				})
+
+				got := run(t, "token", "rotate", "--config-dir", dir)
+
+				const first = "Changed the ingest token. Every dashboard sign-in made with the old one has ended: run loadline open to sign in again.\n"
+				if got.code != 0 || got.stderr != "" || !strings.HasPrefix(got.stdout, first) {
+					t.Errorf("token rotate = %d, stderr %q, stdout:\n%s\nwant 0, nothing and stdout to begin %q", got.code, got.stderr, got.stdout, first)
+				}
 			})
-
-			got := run(t, "token", "rotate", "--config-dir", dir)
-
-			const first = "Changed the ingest token. Every dashboard sign-in made with the old one has ended: run loadline open to sign in again.\n"
-			if got.code != 0 || got.stderr != "" || !strings.HasPrefix(got.stdout, first) {
-				t.Errorf("token rotate = %d, stderr %q, stdout:\n%s\nwant 0, nothing and stdout to begin %q", got.code, got.stderr, got.stdout, first)
-			}
-		})
+		}
 	}
 }
 

@@ -8,12 +8,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/install"
+	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // A settings write that cannot remove the backup or the new text leaves files
@@ -115,5 +118,16 @@ func TestTokenRotate_OldTokenErrorWithARecordOnAnotherPort(t *testing.T) {
 	}
 	if strings.Contains(got, "end its process") {
 		t.Errorf("oldTokenError = %q, named a process recorded for another port", got)
+	}
+}
+
+// On a computer that is too busy, no connection comes about in time. That does
+// not show that the port is free: a server on the old token may have it.
+func TestTokenRotate_NoConnectionInTimeIsNoFreePort(t *testing.T) {
+	SetHandoverStartWait(t, 20*time.Millisecond)
+	client := serverclient.Client{BaseURL: wire.BaseURL(54321), HTTP: connectsNever(t), HealthTimeout: time.Millisecond}
+
+	if got := (rotation{}).look(t.Context(), client, client); got != portUnclear {
+		t.Errorf("look() = %d, want %d, unclear", got, portUnclear)
 	}
 }
