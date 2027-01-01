@@ -37,7 +37,7 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 	}
 	files, err := settingsFiles(dirs)
 	if err != nil {
-		return console.Fail(stdio, err)
+		return console.Fail(stdio, claudeDirAdvice(err))
 	}
 	home := configHome()
 	cfg, portGuessed, checks := doctorConfig(platform, paths, home)

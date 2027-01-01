@@ -277,9 +277,6 @@ func (f *holdingLoadline) requestsSeen() []string {
 	return slices.Clone(f.requests)
 }
 
-// The server cannot know which release runs it, so RunServe says so: install
-// and the doctor compare what the server answers with their own, and the log
-// names it.
 // A demo has the port as a server does, so a serve that finds one says that
 // Loadline runs already, and where the dashboard is.
 func TestServe_SaysThatLoadlineRunsWhenADemoHasThePort(t *testing.T) {
@@ -304,6 +301,35 @@ func TestServe_SaysThatLoadlineRunsWhenADemoHasThePort(t *testing.T) {
 	receiveWithin(t, demoDone)
 }
 
+// loadline open opens the port in the config, so a --port that is not it makes
+// the notice name the port and stop there: the dashboard line would lead to the
+// other port.
+func TestServe_NamesThePortItWasGivenAlone(t *testing.T) {
+	serveHome(t, porttest.Free(t))
+	port := porttest.Free(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	demoDone := make(chan int, 1)
+	go func() {
+		demoDone <- cli.RunServe(ctx, []string{"--demo", "--no-open", "--port", fmt.Sprint(port)},
+			console.IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}, cli.SealedPlatform)
+	}()
+	waitServing(t, "the demo on the port given", serverclient.Client{BaseURL: wire.BaseURL(port)})
+
+	var stdout, stderr bytes.Buffer
+	code := cli.RunServe(t.Context(), []string{"--no-open", "--port", fmt.Sprint(port)},
+		console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
+	cancel()
+
+	if want := fmt.Sprintf("Loadline is already running on port %d.\n", port); code != 0 || stdout.String() != want || stderr.Len() != 0 {
+		t.Errorf("RunServe on the port given = %d, stdout %q, stderr %q; want 0 and %q", code, stdout.String(), stderr.String(), want)
+	}
+	receiveWithin(t, demoDone)
+}
+
+// The server cannot know which release runs it, so RunServe says so: install
+// and the doctor compare what the server answers with their own, and the log
+// names it.
 func TestRunServe_TheServerSaysWhichReleaseItIs(t *testing.T) {
 	setVersion(t, "0.2.0-test")
 	port := porttest.Free(t)

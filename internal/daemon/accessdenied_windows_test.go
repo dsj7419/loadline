@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -31,9 +32,12 @@ func TestListenRefusal_AccessDeniedNamesThePortAndSuggestsAnother(t *testing.T) 
 		t.Run(fmt.Sprintf("demo %v", demoMode), func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 
-			served, refusal := listenRefusal(t.Context(), port, Options{Demo: demoMode}, accessDeniedListenError(port))
-			if refusal == nil || served {
-				t.Fatalf("listenRefusal = %t, %v; want the port refused, and no Loadline server on it", served, refusal)
+			refusal := listenRefusal(t.Context(), port, Options{Demo: demoMode}, accessDeniedListenError(port))
+			if errors.Is(refusal, ErrAlreadyServing) {
+				t.Fatalf("listenRefusal = %v; want the port refused, and no Loadline server on it", refusal)
+			}
+			if refusal == nil {
+				t.Fatal("listenRefusal = nil, want the port refused")
 			}
 			code := console.Fail(console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, refusal)
 

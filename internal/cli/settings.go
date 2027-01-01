@@ -77,11 +77,29 @@ func isFile(path string) bool {
 	return err == nil && !info.IsDir()
 }
 
+// missingClaudeDir is the error of a home that Claude Code has never run in: the
+// dir to read is the one it keeps, and running claude once is what makes it.
+type missingClaudeDir struct{ path string }
+
+func (e *missingClaudeDir) Error() string { return "config dir " + e.path + " does not exist" }
+
+// claudeDirAdvice adds what makes a missing ~/.claude, for install and doctor.
+// Uninstall and token rotate read the same folders, and someone who takes
+// Loadline out or changes its token needs no advice about running claude, so
+// they get the error as it is. So does a --config-dir that is not there: a typo
+// is more likely than an account.
+func claudeDirAdvice(err error) error {
+	var missing *missingClaudeDir
+	if errors.As(err, &missing) {
+		return fmt.Errorf("%w; run claude once, and it makes one", missing)
+	}
+	return err
+}
+
 // settingsFiles returns the settings.json in each config dir, or in ~/.claude
 // when none is given, once each however the dir is spelled. A leading ~/ is
 // the home folder, as in config.json, since not every shell expands it. Each
-// dir must exist: a missing one is more likely a typo than an account, but for
-// the one that Claude Code keeps, running claude once is what makes it.
+// dir must exist: a missing one is more likely a typo than an account.
 func settingsFiles(dirs []string) ([]string, error) {
 	home, homeErr := os.UserHomeDir()
 	// named says that the user gave the dirs, which a missing one may misspell.
@@ -107,10 +125,8 @@ func settingsFiles(dirs []string) ([]string, error) {
 		info, err := os.Stat(abs)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			// A missing ~/.claude is a home that Claude Code has not run in
-			// yet, and running it once is what makes the folder.
 			if !named {
-				return nil, fmt.Errorf("config dir %s does not exist; run claude once, and it makes one", abs)
+				return nil, &missingClaudeDir{path: abs}
 			}
 			return nil, fmt.Errorf("config dir %s does not exist", abs)
 		case err != nil:

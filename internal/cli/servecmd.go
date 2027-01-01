@@ -16,6 +16,10 @@ import (
 // and reads nothing of what it says.
 const alreadyServingNotice = "Loadline is already running. Run loadline open to open the dashboard.\n"
 
+// alreadyServingGivenPort ends the same serve after --port, which may be another
+// port than the one loadline open uses, so the notice stops at naming it.
+const alreadyServingGivenPort = "Loadline is already running on port %d.\n"
+
 // RunServe runs the server for this machine until ctx ends or no session
 // has been live for the configured idle time. Its flags are --port,
 // --no-open and --demo.
@@ -45,6 +49,9 @@ func RunServe(ctx context.Context, args []string, stdio console.IO, platform con
 	})
 	switch {
 	case errors.Is(err, daemon.ErrAlreadyServing):
+		if console.IsSet(flags, "port") {
+			return console.PrintStdout(stdio, fmt.Sprintf(alreadyServingGivenPort, *port))
+		}
 		return console.PrintStdout(stdio, alreadyServingNotice)
 	case err != nil:
 		return console.Fail(stdio, err)

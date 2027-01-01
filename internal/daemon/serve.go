@@ -193,12 +193,12 @@ func Serve(ctx context.Context, o Options) error {
 	}
 	listener, err := listen(ctx, port)
 	if err != nil {
-		served, refusal := listenRefusal(ctx, port, o, err)
+		refusal := listenRefusal(ctx, port, o, err)
+		if errors.Is(refusal, ErrAlreadyServing) {
+			return refusal
+		}
 		if refusal != nil {
 			return failToStart(refusal)
-		}
-		if served {
-			return ErrAlreadyServing
 		}
 		return nil
 	}
@@ -375,36 +375,34 @@ func secureServedDataDir(o Options) (relaxed, err error) {
 // has moved that server. Another program that says nothing looks the same, and
 // goes unnamed until then. One that answers is no spare, and is named. One
 // given its port, with serve --port, says that another program has it. A
-// demo is not one of them, and says why it cannot start.
-//
-// served tells that a Loadline server, or a demo, is what has the port, which
-// is no other program's, so that a caller with someone to tell can say so. A
-// spare whose server from before a port change holds the history elsewhere is
-// no served port: what has the port is a spare, or another program that says
-// nothing.
+// demo is not one of them, and says why it cannot start. ErrAlreadyServing says
+// that it is: a server or a demo has the port, and no other program's, so a
+// caller with someone to tell can say so. A spare whose server from before a
+// port change holds the history elsewhere is no served port: what has the port
+// is a spare, or another program that says nothing.
 //
 // What holds the port is given serverclient.PatientTimeout to answer: a
 // development server may take that long over its first page. A Loadline
 // server that runs answers at once, so this holds up no server that finds one
 // there.
-func listenRefusal(ctx context.Context, port int, o Options, err error) (served bool, refusal error) {
+func listenRefusal(ctx context.Context, port int, o Options, err error) error {
 	client := serverclient.Client{BaseURL: wire.BaseURL(port), HealthTimeout: cmp.Or(o.HealthTimeout, serverclient.PatientTimeout)}
 	// answered tells of client's health check below.
 	ctx, answered := serverclient.NoteAnswer(ctx)
 	history := serverctl.History{LockPath: o.Paths.ServerLock, Acquire: o.acquire}
 	switch {
 	case loopback.Denied(err):
-		return false, fmt.Errorf("port %d %s; pass --port to use another", port, loopback.DeniedReason)
+		return fmt.Errorf("port %d %s; pass --port to use another", port, loopback.DeniedReason)
 	case !loopback.InUse(err):
-		return false, fmt.Errorf("listen on port %d: %w", port, err)
+		return fmt.Errorf("listen on port %d: %w", port, err)
 	case o.Demo:
-		return false, fmt.Errorf("port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere", port)
+		return fmt.Errorf("port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere", port)
 	case client.Healthy(ctx), history.HeldFor(port): //nolint:contextcheck // it asks for the lock without waiting
-		return true, nil
+		return ErrAlreadyServing
 	case o.Port == 0 && !answered() && history.HeldSincePortChange(port): //nolint:contextcheck // it asks for the lock without waiting
-		return false, nil
+		return nil
 	default:
-		return false, fmt.Errorf("port %d is in use by another program", port)
+		return fmt.Errorf("port %d is in use by another program", port)
 	}
 }
 

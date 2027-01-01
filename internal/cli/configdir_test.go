@@ -48,3 +48,24 @@ func TestRun_TheDefaultConfigDirSaysToRunClaudeOnceWhenItIsMissing(t *testing.T)
 		})
 	}
 }
+
+// Uninstall and token rotate read the same folders, and neither gets that
+// advice: one takes Loadline out, the other changes its token, so a home
+// without the folder needs no word about running claude.
+func TestRun_TheMissingDefaultConfigDirAdviceIsForInstallAndDoctorOnly(t *testing.T) {
+	for _, command := range [][]string{{"uninstall", "--dry-run"}, {"token", "rotate"}} {
+		t.Run(strings.Join(command, " "), func(t *testing.T) {
+			loadlineHome(t)
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+
+			got := run(t, command...)
+
+			want := fmt.Sprintf("loadline: config dir %s does not exist\n", filepath.Join(home, ".claude"))
+			if got.code != 1 || !strings.EqualFold(got.stderr, want) {
+				t.Errorf("exit %d, stderr %q; want exit 1, stderr %q", got.code, got.stderr, want)
+			}
+		})
+	}
+}
