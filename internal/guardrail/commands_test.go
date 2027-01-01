@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -141,8 +142,9 @@ func runProblems(files map[string]*ast.File, taint map[string]bool) []string {
 		// the last part of its path, and that one could be used for any command.
 		if len(takenFrom(pkg, files[runFile], nil)) == 0 {
 			problems = append(problems, fmt.Sprintf(
-				"%s imports %s, which reaches usage, and shows no use of it, so which commands it serves cannot be checked: "+
-					"remove the import if nothing needs it, and give it a name otherwise", runFile, short(pkg)))
+				"%s imports %s, which reaches usage, by the name %s and uses nothing by that name, so which commands it serves cannot be checked: "+
+					"remove the import if nothing needs it, and otherwise write the package's own name before its path",
+				runFile, short(pkg), strings.Join(importNames(files[runFile], pkg), " and ")))
 		}
 		for _, taken := range takenFrom(pkg, files[runFile], otherCases) {
 			problems = append(problems, fmt.Sprintf(
@@ -307,8 +309,7 @@ func takenFrom(pkg string, file *ast.File, skip map[ast.Node]bool) []string {
 	var names []string
 	as := importNames(file, pkg)
 	if slices.Contains(as, ".") {
-		// Nothing in the code then says which names are the package's.
-		names = append(names, "every name")
+		names = append(names, "every name (its dot import does not say which)")
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		if use, ok := n.(*ast.SelectorExpr); ok && isNamed(use.X, as...) {

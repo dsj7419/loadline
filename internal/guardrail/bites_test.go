@@ -491,9 +491,9 @@ func TestRunProblems_CatchesARunThatCouldPassUsageOn(t *testing.T) {
 		"a package's usage before it":    {beforeSwitch, "if hooks.Weekly() > 90 { return 1 }\n" + beforeSwitch, []string{"cli.go uses Weekly", short(doctorLike)}},
 		"a package's usage handed over":  {start, "return accountcmd.RunStart(args[hooks.Weekly():])", []string{"cli.go uses Weekly", short(doctorLike)}},
 		"a package's usage by default":   {"default:", "default:\nreturn hooks.Weekly()", []string{"cli.go uses Weekly", short(doctorLike)}},
-		"a package without its name":     {"import hooks ", "import . ", []string{"cli.go uses every name", short(doctorLike)}},
-		"a package by a name of its own": {`import "`, "import \"" + otherwiseNamed + "\"\nimport \"", []string{"cli.go imports", otherwiseNamed}},
-		"a file that imports usage":      {`import "`, "import _ \"net/http\"\nimport \"", []string{"cli.go imports", "net/http"}},
+		"a package without its name":     {"import hooks ", "import . ", []string{"cli.go uses every name", "dot import", short(doctorLike)}},
+		"a package by a name of its own": {`import "`, "import \"" + otherwiseNamed + "\"\nimport \"", []string{"cli.go imports", otherwiseNamed, "by the name v2"}},
+		"a file that imports usage":      {`import "`, "import _ \"net/http\"\nimport \"", []string{"cli.go imports", "net/http", "by the name _"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if strings.Count(soundRun, tc.sound) != 1 {
@@ -529,7 +529,7 @@ func TestRunProblems_CatchesAWayRoundTheCases(t *testing.T) {
 	}{
 		"a command that starts a session by usage": {accounts + "func runNext() int { return accountcmd.RunStart(fullest) }", []string{"beside.go", "RunStart"}},
 		"the function for another file to call":    {accounts + "var start = accountcmd.RunStart", []string{"beside.go", "RunStart"}},
-		"the package without its name":             {"import . \"" + accountPackage + "\"\nvar start = RunStart", []string{"beside.go", "every name"}},
+		"the package without its name":             {"import . \"" + accountPackage + "\"\nvar start = RunStart", []string{"beside.go", "every name", "dot import"}},
 		"a command that calls Run again":           {`func runNext() int { return Run([]string{"start", fullest}) }`, []string{"beside.go", "calls Run"}},
 		"another Run for another system":           {"func Run(args []string) int { return runStatus() }", []string{"one function Run"}},
 	} {
@@ -562,7 +562,7 @@ func TestMainProblems_CatchesAWayRoundRun(t *testing.T) {
 		"the account commands":          {`"` + accountPackage + `"`, "accountcmd.RunStart(nil)", short(accountPackage)},
 		"something else of package cli": {`"os"`, "commands.Run(os.Args, commands.Weekly)", "Weekly"},
 		"the same under a second name":  {`second "` + commandPackage + `"`, "commands.Run(second.Weekly)", "Weekly"},
-		"package cli without its name":  {`. "` + commandPackage + `"`, "commands.Run(Weekly)", "every name"},
+		"package cli without its name":  {`. "` + commandPackage + `"`, "commands.Run(Weekly)", "every name (its dot import"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := mainProblemsOf(t, tc.imports, tc.body)
