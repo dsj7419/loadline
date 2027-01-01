@@ -119,8 +119,7 @@ func TestMake_RepairsInPlaceADataDirectoryAlreadyLoadlines(t *testing.T) {
 	}
 }
 
-func TestMake_RepairsInPlaceAnOldStyleListThatLetsNobodyElseIn(t *testing.T) {
-	// The private entries in another order let nobody else in.
+func TestMake_RepairsInPlaceThePrivateEntriesInAnotherOrder(t *testing.T) {
 	dir := filepath.Join(pathtest.PrivateTop(t), "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
 		t.Fatal(err)
