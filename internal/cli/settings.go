@@ -80,10 +80,13 @@ func isFile(path string) bool {
 // settingsFiles returns the settings.json in each config dir, or in ~/.claude
 // when none is given, once each however the dir is spelled. A leading ~/ is
 // the home folder, as in config.json, since not every shell expands it. Each
-// dir must exist: a missing one is more likely a typo than an account.
+// dir must exist: a missing one is more likely a typo than an account, but for
+// the one that Claude Code keeps, running claude once is what makes it.
 func settingsFiles(dirs []string) ([]string, error) {
 	home, homeErr := os.UserHomeDir()
-	if len(dirs) == 0 {
+	// named says that the user gave the dirs, which a missing one may misspell.
+	named := len(dirs) > 0
+	if !named {
 		if homeErr != nil {
 			return nil, fmt.Errorf("find the home directory: %w", homeErr)
 		}
@@ -104,6 +107,11 @@ func settingsFiles(dirs []string) ([]string, error) {
 		info, err := os.Stat(abs)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
+			// A missing ~/.claude is a home that Claude Code has not run in
+			// yet, and running it once is what makes the folder.
+			if !named {
+				return nil, fmt.Errorf("config dir %s does not exist; run claude once, and it makes one", abs)
+			}
 			return nil, fmt.Errorf("config dir %s does not exist", abs)
 		case err != nil:
 			return nil, fmt.Errorf("read config dir %s: %w", abs, err)

@@ -418,6 +418,14 @@ All notable changes to Loadline are recorded here. The format follows
 - On Windows, a computer that stalls for a moment while one of Loadline's files is being deleted no
   longer makes the server or `loadline install` refuse the data directory with "Access is denied".
   A stall used to count as time spent waiting for the file. (#147)
+- `loadline serve` says that Loadline is already running, and that `loadline open` opens the
+  dashboard, when a server or a demo has the port. It used to end without a word. A session's hook
+  starts the server the same way and reads nothing of what it says. (#372)
+- `loadline install` says that a demo has the port, so no server can start there until the demo
+  ends, and that `loadline stop` ends it. It used to leave it at "Already installed." (#372)
+- `loadline install` in a home that Claude Code has never run in says to run `claude` once, which
+  makes `~/.claude`, as `loadline accounts add` already did. So does `loadline doctor`. A missing
+  `--config-dir` gets no such advice: a typo is more likely than an account. (#372)
 
 ### Security
 

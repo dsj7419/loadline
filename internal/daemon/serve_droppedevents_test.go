@@ -53,7 +53,13 @@ func TestServe_NotesTheEventsItDroppedHoweverItEnds(t *testing.T) {
 
 			err := serveOnce(t, o)
 
-			if (err != nil) != tt.fails {
+			switch {
+			case errors.Is(err, daemon.ErrAlreadyServing):
+				// No failure: it left the port to the server that has it.
+				if tt.fails {
+					t.Errorf("Serve: %v; want it to fail", err)
+				}
+			case (err != nil) != tt.fails:
 				t.Errorf("Serve: %v; want it to fail: %t", err, tt.fails)
 			}
 			notes := droppedNotes(t, f)

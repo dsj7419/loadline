@@ -127,8 +127,8 @@ func TestServe_NotesTheEventsItDroppedFromASpoolOthersCouldWriteTo(t *testing.T)
 	}
 	fspermtest.Permissive(t, f.Paths.SpoolDir)
 
-	if err := serveOnce(t, f.Options()); err != nil {
-		t.Fatalf("second Serve: %v, want nil", err)
+	if err := serveOnce(t, f.Options()); !errors.Is(err, daemon.ErrAlreadyServing) {
+		t.Fatalf("second Serve: %v, want ErrAlreadyServing", err)
 	}
 
 	want := `msg="the spool let other users of the computer write to it, so it was made anew and waiting hook events were dropped" dropped=2`

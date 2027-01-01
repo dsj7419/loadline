@@ -26,3 +26,25 @@ func TestRun_ConfigDirWithATildeIsNamedInFullWhenItIsMissing(t *testing.T) {
 		})
 	}
 }
+
+// A home that Claude Code has never run in has no ~/.claude: it is missing, not
+// misspelled, so the command says what makes one, as accounts add does.
+func TestRun_TheDefaultConfigDirSaysToRunClaudeOnceWhenItIsMissing(t *testing.T) {
+	for _, command := range [][]string{{"install", "--dry-run"}, {"doctor"}} {
+		t.Run(strings.Join(command, " "), func(t *testing.T) {
+			loadlineHome(t)
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+
+			got := run(t, command...)
+
+			// The path of the folder Claude Code keeps is lower case on
+			// Windows, as config.ResolveConfigDir gives it.
+			want := fmt.Sprintf("loadline: config dir %s does not exist; run claude once, and it makes one\n", filepath.Join(home, ".claude"))
+			if got.code != 1 || !strings.EqualFold(got.stderr, want) {
+				t.Errorf("exit %d, stderr %q; want exit 1, stderr %q", got.code, got.stderr, want)
+			}
+		})
+	}
+}

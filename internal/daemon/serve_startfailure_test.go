@@ -237,13 +237,14 @@ func TestServe_LeavesAStartFailureOutOfADataDirectoryItCannotTrust(t *testing.T)
 	})
 }
 
-// A second server that finds a Loadline on the port has nothing to report.
+// A second server that finds a Loadline on the port says so, which is no
+// failure, and puts nothing in the log.
 func TestServe_LogsNothingWhenAnotherLoadlineServes(t *testing.T) {
 	f := newServeFixture(t)
 	f.Start()
 
-	if err := serveOnce(t, f.Options()); err != nil {
-		t.Fatalf("second Serve: %v, want nil", err)
+	if err := serveOnce(t, f.Options()); !errors.Is(err, daemon.ErrAlreadyServing) {
+		t.Fatalf("second Serve: %v, want ErrAlreadyServing", err)
 	}
 	for _, line := range logLines(t, f) {
 		if strings.Contains(line, startFailureMessage) {

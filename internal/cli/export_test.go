@@ -153,6 +153,10 @@ func HandoverStartWait() time.Duration { return handoverStartWait }
 // ServerStartWait bounds the wait for a server that open started to answer.
 const ServerStartWait = serverStartWait
 
+// AlreadyServingNotice is what serve says when it finds Loadline running
+// already.
+const AlreadyServingNotice = alreadyServingNotice
+
 // LocksUnsupported makes the data directory's file system take no lock from a
 // command, as some network shares do not, for the rest of the test. A server
 // the test runs has its own (Options.WithoutLocks, in package daemon).

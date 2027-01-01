@@ -144,15 +144,21 @@ type Options struct {
 	beforeHistoryClose func()
 }
 
+// ErrAlreadyServing says that another Loadline server, or a demo, already has
+// the port, so this one left it alone. It is no failure: binding the port is
+// what keeps to one server per machine. Serve returns it for a caller that says
+// so to whoever typed the command, as serve does.
+var ErrAlreadyServing = errors.New("another Loadline server already serves the port")
+
 // Serve runs the server until ctx ends, it is asked to stop or no session
 // has been live for the configured idle time, then shuts it down gracefully.
 // It returns why the server could not start, or why it could no longer serve,
-// and nil when another loadline already serves the port: binding the port is
-// what keeps to one server per machine. A server that has stopped answering
-// may still be writing the history, so once it has the port, a server waits
-// for that one to close it, up to serverlock.ReleaseWithin, before it opens
-// the history itself. It makes the data directory private to the user each
-// time it starts. It logs what it returns as well, as far as it can, and
+// and ErrAlreadyServing when another loadline already serves the port: binding
+// the port is what keeps to one server per machine. A server that has stopped
+// answering may still be writing the history, so once it has the port, a server
+// waits for that one to close it, up to serverlock.ReleaseWithin, before it
+// opens the history itself. It makes the data directory private to the user
+// each time it starts. It logs what it returns as well, as far as it can, and
 // whatever else the server has to say goes to its log alone.
 func Serve(ctx context.Context, o Options) error {
 	failToStart := func(err error) error {
@@ -187,8 +193,12 @@ func Serve(ctx context.Context, o Options) error {
 	}
 	listener, err := listen(ctx, port)
 	if err != nil {
-		if refusal := listenRefusal(ctx, port, o, err); refusal != nil {
+		served, refusal := listenRefusal(ctx, port, o, err)
+		if refusal != nil {
 			return failToStart(refusal)
+		}
+		if served {
+			return ErrAlreadyServing
 		}
 		return nil
 	}
@@ -353,42 +363,48 @@ func secureServedDataDir(o Options) (relaxed, err error) {
 	return datadir.Verify(dir, trustFrom), nil
 }
 
-// listenRefusal explains a listen that failed, or returns nil for a port
-// that a loadline already serves, which is no failure: two sessions that
-// start together each start a server, and the one that loses the race
-// leaves quietly. So does one that finds a server that holds the port and
-// the history's lock, but answers nothing, as it starts, stops or is too
-// busy to. And so does one that takes its port from the config, and finds
-// nothing answering there, while the server from before that port changed
-// holds the history: the port may be another such spare's, which answers
-// nothing while it waits for the history, and none starts until install has
-// moved that server. Another program that says nothing looks the same, and
+// listenRefusal says what came of a listen that failed: a refusal, in the words
+// that a command gives, or nothing about a port that a loadline already serves,
+// which is no failure: two sessions that start together each start a server, and
+// the one that loses the race leaves quietly. So does one that finds a server
+// that holds the port and the history's lock, but answers nothing, as it starts,
+// stops or is too busy to. And so does one that takes its port from the
+// config, and finds nothing answering there, while the server from before that
+// port changed holds the history: the port may be another such spare's, which
+// answers nothing while it waits for the history, and none starts until install
+// has moved that server. Another program that says nothing looks the same, and
 // goes unnamed until then. One that answers is no spare, and is named. One
 // given its port, with serve --port, says that another program has it. A
 // demo is not one of them, and says why it cannot start.
+//
+// served tells that a Loadline server, or a demo, is what has the port, which
+// is no other program's, so that a caller with someone to tell can say so. A
+// spare whose server from before a port change holds the history elsewhere is
+// no served port: what has the port is a spare, or another program that says
+// nothing.
 //
 // What holds the port is given serverclient.PatientTimeout to answer: a
 // development server may take that long over its first page. A Loadline
 // server that runs answers at once, so this holds up no server that finds one
 // there.
-func listenRefusal(ctx context.Context, port int, o Options, err error) error {
+func listenRefusal(ctx context.Context, port int, o Options, err error) (served bool, refusal error) {
 	client := serverclient.Client{BaseURL: wire.BaseURL(port), HealthTimeout: cmp.Or(o.HealthTimeout, serverclient.PatientTimeout)}
 	// answered tells of client's health check below.
 	ctx, answered := serverclient.NoteAnswer(ctx)
 	history := serverctl.History{LockPath: o.Paths.ServerLock, Acquire: o.acquire}
 	switch {
 	case loopback.Denied(err):
-		return fmt.Errorf("port %d %s; pass --port to use another", port, loopback.DeniedReason)
+		return false, fmt.Errorf("port %d %s; pass --port to use another", port, loopback.DeniedReason)
 	case !loopback.InUse(err):
-		return fmt.Errorf("listen on port %d: %w", port, err)
+		return false, fmt.Errorf("listen on port %d: %w", port, err)
 	case o.Demo:
-		return fmt.Errorf("port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere", port)
+		return false, fmt.Errorf("port %d is in use (a Loadline server may be running); pass --port to run the demo elsewhere", port)
 	case client.Healthy(ctx), history.HeldFor(port): //nolint:contextcheck // it asks for the lock without waiting
-		return nil
+		return true, nil
 	case o.Port == 0 && !answered() && history.HeldSincePortChange(port): //nolint:contextcheck // it asks for the lock without waiting
-		return nil
+		return false, nil
 	default:
-		return fmt.Errorf("port %d is in use by another program", port)
+		return false, fmt.Errorf("port %d is in use by another program", port)
 	}
 }
 
