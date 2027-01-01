@@ -1,5 +1,5 @@
 // Package porttest gives tests ports of the loopback address that nothing
-// listens on.
+// listens on, and has one taken by a listener that says nothing.
 //
 // A port that the system chose, closed again for the test to name, is free for
 // everybody: the system can give it to the next caller, in this process or in
@@ -50,6 +50,18 @@ func Free(tb testing.TB) int {
 
 // New is Free for a TestMain, which has no test to fail.
 func New() (int, error) { return given.take() }
+
+// Listen has port taken until the test ends. Whoever connects hears nothing
+// unless the test serves what it returns.
+func Listen(tb testing.TB, port int) net.Listener {
+	tb.Helper()
+	listener, err := loopback.Listen(tb.Context(), port)
+	if err != nil {
+		tb.Fatalf("listen on port %d: %v", port, err)
+	}
+	tb.Cleanup(func() { _ = listener.Close() })
+	return listener
+}
 
 // pool gives the ports of the blocks that it has claimed, each once. It claims
 // a block by listening on its first port, which the system ends with the

@@ -24,6 +24,8 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/porttest"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -389,7 +391,7 @@ func TestOpen_FailsWhenTheServerDoesNotAnswerWithin3s(t *testing.T) {
 // wait before each health answer, and starts none of its own.
 func (f *openFixture) answerHealthAfter(wait func(r *http.Request)) {
 	f.t.Helper()
-	serveOnPort(f.t, f.Port, func(w http.ResponseWriter, r *http.Request) {
+	servertest.ServeOn(f.t, f.Port, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
 			wait(r)
 			_, _ = io.WriteString(w, `{"app":"loadline"}`)
@@ -475,7 +477,7 @@ func TestOpen_StartsNothingWhileNothingAnswers(t *testing.T) {
 		want          func(port int) string
 	}{
 		"what has the port says nothing": {
-			take:          listenSilently,
+			take:          func(t *testing.T, port int) { t.Helper(); porttest.Listen(t, port) },
 			healthTimeout: pastAHooksWait,
 			want:          func(port int) string { return silentPort(port, pastAHooksWait+serverStartWait) },
 		},
@@ -512,7 +514,7 @@ func TestOpen_StartsNothingWhileNothingAnswers(t *testing.T) {
 
 func TestOpen_NamesAnotherProgramOnThePort(t *testing.T) {
 	f := newOpenFixture(t)
-	serveOnPort(t, f.Port, http.NotFound)
+	servertest.ServeOn(t, f.Port, http.NotFound)
 
 	got := runOpen(t.Context(), f.options(startsNone(t)))
 

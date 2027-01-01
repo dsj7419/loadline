@@ -19,6 +19,7 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -135,7 +136,7 @@ func statusHome(t *testing.T) int {
 func TestStatus_GivesASlowServerTimeToAnswer(t *testing.T) {
 	cli.SetServerHealthTimeout(t, hangBound)
 	port := statusHome(t)
-	serveOnPort(t, port, func(w http.ResponseWriter, r *http.Request) {
+	servertest.ServeOn(t, port, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
 			time.Sleep(pastAHooksWait)
 			_, _ = io.WriteString(w, `{"app":"loadline"}`)
@@ -159,7 +160,7 @@ func TestStatus_GivesASlowServerTimeToAnswer(t *testing.T) {
 func TestStatus_SaysWhenWhatHasThePortDoesNotAnswer(t *testing.T) {
 	cli.SetServerHealthTimeout(t, pastAHooksWait)
 	port := statusHome(t)
-	listenSilently(t, port)
+	porttest.Listen(t, port)
 
 	got := runStatus(t)
 
@@ -206,7 +207,7 @@ func TestStatus_NamesAnotherProgramOnThePort(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cli.SetServerHealthTimeout(t, hangBound)
 			port := statusHome(t)
-			serveOnPort(t, port, answer)
+			servertest.ServeOn(t, port, answer)
 
 			got := runStatus(t)
 
@@ -220,7 +221,7 @@ func TestStatus_NamesAnotherProgramOnThePort(t *testing.T) {
 // Ctrl+C while status waits is no word on the server.
 func TestStatus_SaysNothingOfAServerItDidNotWaitFor(t *testing.T) {
 	port := statusHome(t)
-	listenSilently(t, port)
+	porttest.Listen(t, port)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	var stdout, stderr bytes.Buffer
