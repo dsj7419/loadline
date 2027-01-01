@@ -322,10 +322,7 @@ func writeTemp(t *testing.T, s spool.Queue, name string, age time.Duration) {
 	}
 }
 
-// Claude Code kills the async hooks still running when a `claude -p` session
-// ends, which can leave a put's temporary file behind. A put's trim and a
-// drain each remove those over an hour old; a younger one may still be a
-// put under way.
+// A younger file may belong to a put that is still writing it.
 func TestSpool_OrphanedTemporaryFilesOverAnHourOldAreRemoved(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -363,7 +360,6 @@ func TestSpool_OrphanedTemporaryFilesOverAnHourOldAreRemoved(t *testing.T) {
 	}
 }
 
-// Many puts trim a spool full of orphans down to nothing but events.
 func TestSpool_OrphanedTemporaryFilesNeverAccumulate(t *testing.T) {
 	s := newSpool(t, 3)
 	put(t, s, envelopeAt(1, t0))

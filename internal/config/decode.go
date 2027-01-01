@@ -10,9 +10,8 @@ import (
 	"strings"
 )
 
-// configFile is what a config file may hold. Its lists are read apart from
-// the rest of Config, each as a whole. port shadows Config.Port so that parse
-// can tell a file that names no port from one that names port 0.
+// configFile is what a config file may hold. Its lists are read apart from the
+// rest of Config, each as a whole. port shadows Config.Port (see optionalPort).
 type configFile struct {
 	Config
 	Port     optionalPort `json:"port"`

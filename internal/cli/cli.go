@@ -32,11 +32,9 @@ Commands:
   help        Show this help
 `
 
-// Run executes the command named by args[0] and returns the process exit
-// code: 0 on success, 1 on failure and 2 for a usage error. That of start is
-// claude's, or one that says why claude did not run. Every command takes its
-// default port, the paths of Loadline's files and the folder that the check of
-// the data directory trusts from platform, which main fixes.
+// Run executes the command named by args[0] and returns the process exit code:
+// 0 on success, 1 on failure and 2 for a usage error. That of start is
+// claude's, or one that says why claude did not run.
 func Run(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	if len(args) == 0 {
 		_, _ = io.WriteString(stdio.Err, usage)

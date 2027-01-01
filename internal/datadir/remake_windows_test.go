@@ -92,10 +92,9 @@ func TestMake_RemakesAnEmptyBinAndSpoolOthersCouldWriteTo(t *testing.T) {
 }
 
 func TestMake_RepairsInPlaceADataDirectoryAlreadyLoadlines(t *testing.T) {
-	// A data directory that is already Loadline's holds its token, and may have
-	// gained other entries since. Others could write to it, but it is not
-	// empty, so it is put right where it is and loses nothing: a handle opened
-	// before could still reach it, which SECURITY.md says a restart ends.
+	// Others could write to it, but it is not empty, so it is put right where
+	// it is and loses nothing. A handle opened before could still reach it,
+	// until the computer restarts (SECURITY.md).
 	dir := filepath.Join(pathtest.PrivateTop(t), "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
 		t.Fatal(err)
@@ -121,9 +120,7 @@ func TestMake_RepairsInPlaceADataDirectoryAlreadyLoadlines(t *testing.T) {
 }
 
 func TestMake_RepairsInPlaceAnOldStyleListThatLetsNobodyElseIn(t *testing.T) {
-	// A list that only looks different but lets nobody else in, as 0.1.0 wrote
-	// (the private entries in another order), is put right in place and loses
-	// nothing: it is not remade, since nobody else could ever reach it.
+	// The private entries in another order let nobody else in.
 	dir := filepath.Join(pathtest.PrivateTop(t), "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
 		t.Fatal(err)
@@ -217,9 +214,7 @@ func TestSecure_RemakesASpoolOfOnlyEventsOthersCouldWriteTo(t *testing.T) {
 }
 
 func TestSecure_RefusesASpoolThatHoldsAFileWithAnotherName(t *testing.T) {
-	// A file in the spool that also has a name elsewhere — a hard link — can be
-	// the user's own, so the spool is refused and nothing is deleted, rather
-	// than made anew.
+	// A hard link can be a name of the user's own file.
 	top, dir, spool := exposedSpoolOfEvents(t)
 	elsewhere := filepath.Join(pathtest.PrivateTop(t), "notes.json")
 	writeFile(t, elsewhere)
@@ -245,10 +240,6 @@ func TestSecure_RefusesASpoolThatHoldsAFileWithAnotherName(t *testing.T) {
 	}
 }
 
-// The spool's bad folder holds events a drain set aside, and is one of
-// Loadline's own, so a spool that holds nothing but its event files and its
-// bad folder is still made anew, dropping the waiting events, and the bad
-// folder goes with it.
 func TestSecure_RemakesASpoolThatAlsoHoldsItsBadFolder(t *testing.T) {
 	top, dir, spool := exposedSpoolOfEvents(t)
 	bad := filepath.Join(spool, "bad")
@@ -332,9 +323,6 @@ func loadlineDir(t *testing.T) string {
 }
 
 func TestSecure_RefusesASpoolThatHoldsANonLoadlineFile(t *testing.T) {
-	// A file in an exposed spool whose name is not an event's, a put's
-	// temporary, or the bad folder can be the user's own, so the spool is
-	// refused, naming the file, and nothing is deleted — not made anew around it.
 	top, dir, spool := exposedSpoolOfEvents(t)
 	note := filepath.Join(spool, "notes.txt")
 	writeFile(t, note)
@@ -361,9 +349,6 @@ func TestSecure_RefusesASpoolThatHoldsANonLoadlineFile(t *testing.T) {
 }
 
 func TestSecure_RefusesASpoolWhoseBadFolderHoldsANonEvent(t *testing.T) {
-	// The bad folder holds only events a drain set aside, so a file in it with
-	// another name can be the user's own; the spool is refused, naming it, and
-	// nothing is deleted.
 	top, dir, spool := exposedSpoolOfEvents(t)
 	bad := filepath.Join(spool, "bad")
 	if err := fsperm.MkdirAll(bad); err != nil {
@@ -389,9 +374,7 @@ func TestSecure_RefusesASpoolWhoseBadFolderHoldsANonEvent(t *testing.T) {
 }
 
 func TestSecure_RemakesASpoolThatHoldsAPutTemporaryFile(t *testing.T) {
-	// A file a put is still writing (.put-*.tmp) is its writer's, dropped with
-	// the remake like the waiting events but not counted among them, so a spool
-	// that holds one beside its events is still made anew.
+	// The put's file is not counted among the events.
 	top, dir, spool := exposedSpoolOfEvents(t)
 	writeFile(t, filepath.Join(spool, ".put-0a1b2c3d.tmp"))
 	was := pathtest.FolderID(t, spool)
@@ -413,9 +396,7 @@ func TestSecure_RemakesASpoolThatHoldsAPutTemporaryFile(t *testing.T) {
 }
 
 func TestMake_RemovesALeftoverRemakingFolder(t *testing.T) {
-	// A remake that could not finish may leave a spool.remaking-<hex> folder.
-	// It is one of Loadline's own, so Make does not refuse the data directory
-	// for it; the next Make removes it under the spool's own rule.
+	// A remake that could not finish may leave this folder.
 	dir := loadlineDir(t)
 	aside := filepath.Join(dir, "spool.remaking-0123456789abcdef")
 	if err := fsperm.MkdirAll(aside); err != nil {
@@ -435,9 +416,6 @@ func TestMake_RemovesALeftoverRemakingFolder(t *testing.T) {
 }
 
 func TestMake_LeavesALeftoverRemakingFolderThatHoldsSomethingElse(t *testing.T) {
-	// Only an old handle could have planted a file in a leftover, so one holding
-	// a file that is not Loadline's is secured in place and left for the next
-	// Make; refusing over it would let that handle block startup.
 	dir := loadlineDir(t)
 	aside := filepath.Join(dir, "spool.remaking-0123456789abcdef")
 	if err := fsperm.MkdirAll(aside); err != nil {
@@ -458,9 +436,6 @@ func TestMake_LeavesALeftoverRemakingFolderThatHoldsSomethingElse(t *testing.T) 
 }
 
 func TestMake_RefusesAnExposedFolderTheUserCannotList(t *testing.T) {
-	// An exposed folder Loadline would make anew but cannot list is refused, with
-	// the advice to take it out of the data directory, rather than secured in
-	// place.
 	for name, file := range map[string]string{"spool": "1-0000000a.json", "bin": "loadline.exe"} {
 		t.Run(name, func(t *testing.T) {
 			dir := loadlineDir(t)
@@ -483,8 +458,6 @@ func TestMake_RefusesAnExposedFolderTheUserCannotList(t *testing.T) {
 }
 
 func TestMake_RemakesASpoolOnceWhatHeldItOpenIsClosed(t *testing.T) {
-	// The refusal for a folder inside the data directory says to close whatever
-	// holds it open, then run install again; doing so makes the spool anew.
 	top, dir, spool := exposedSpoolOfEvents(t)
 	wide, err := windows.UTF16PtrFromString(spool)
 	if err != nil {

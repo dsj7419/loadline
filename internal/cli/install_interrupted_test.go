@@ -81,9 +81,8 @@ func TestInstall_InterruptedAtThePromptChangesNothing(t *testing.T) {
 	}
 }
 
-// Every question to a server is cut short by then, which says nothing of
-// whether one runs. The port is the one of the server install would have
-// asked to stop, which one that was given its port is not.
+// The port is the one of the server install would have asked to stop, which one
+// that was given its port is not.
 func TestInstall_InterruptedBeforeTheHandOverSaysWhatToRun(t *testing.T) {
 	for name, tt := range map[string]struct {
 		moved, given, asked, taken bool
@@ -143,10 +142,6 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhatToRun(t *testing.T) {
 	}
 }
 
-// What keeps a new server from starting, or from being started here, holds
-// for the commands install names as well: without a home directory, the old
-// server would be gone and loadline open would start none, and from an
-// elevated shell it would start one that runs elevated.
 func TestInstall_InterruptedBeforeTheHandOverSaysWhenAndWhereToOpen(t *testing.T) {
 	const inPlace = "loadline: the binary and the settings are in place, but install was interrupted before it could hand the server over"
 	for name, tt := range map[string]struct {
@@ -187,8 +182,8 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhenAndWhereToOpen(t *testing.T
 	}
 }
 
-// The same holds for an install that stops before the settings and says what
-// to run about a server that the next run would not mention.
+// Install stops before the settings here, and says what to run about a server
+// that the next run would not mention.
 func TestInstall_InterruptedBeforeTheSettingsSaysWhenAndWhereToOpen(t *testing.T) {
 	for name, tt := range map[string]struct {
 		home     func(*testing.T) error
@@ -229,7 +224,6 @@ func TestInstall_InterruptedBeforeTheSettingsSaysWhenAndWhereToOpen(t *testing.T
 	}
 }
 
-// Run again, install may have nothing to write and still a server to move.
 func TestInstall_InterruptedWithNothingToInstallSaysWhatToRun(t *testing.T) {
 	cli.SetElevated(t, false)
 	home, dir := sandbox(t, ownerSettings)
@@ -253,11 +247,9 @@ func TestInstall_InterruptedWithNothingToInstallSaysWhatToRun(t *testing.T) {
 	}
 }
 
-// Install stops before the settings when Ctrl+C comes as the binary is in
-// place, and the old server goes on with the old binary. The next run finds no
-// binary to replace, so only its version says that the server is an old one.
-// Of one that has the same version, as after a build from source, that run
-// says nothing, and what the first said is enough to replace it.
+// Only its version tells the next run that the server is an old one. Of one
+// that has the same version, as after a build from source, that run says
+// nothing, and what the first said is enough to replace it.
 func TestInstall_RunAgainAfterAnInterruptFinishesTheUpgrade(t *testing.T) {
 	for name, tt := range map[string]struct {
 		version    string

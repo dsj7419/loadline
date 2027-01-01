@@ -17,9 +17,6 @@ import (
 // names: dir itself, or the file or folder in it that owner owns, which is
 // what taking back changes.
 func takeBackDataDir(owner fsperm.Owner, dir, reported string) string {
-	// No walk of the data directory for an owner that is offered nothing,
-	// or for a data directory outside the profile, which takeBack would
-	// offer nothing for with all it holds.
 	if !owner.Gone {
 		return ""
 	}
@@ -38,12 +35,10 @@ func takeBackDataDir(owner fsperm.Owner, dir, reported string) string {
 // the user's: what an account that may still exist owns, or what is outside
 // the profile, may be someone else's, which the user must not take.
 //
-// The command names path as the system resolves it (fspath.Resolved), every
-// link followed and each short name in full, which is where the profile is
-// asked about, and what takeown then takes, whatever link or short name the
-// path as given holds, and the offer calls it a folder or a file, as it is.
-// A path that cannot be resolved, placed or looked at is offered nothing,
-// and the report stands as it is.
+// The command names path as the system resolves it (fspath.Resolved). That is
+// where the profile is asked about, and what takeown then takes, whatever link
+// or short name path holds. A path that cannot be resolved, placed or looked at
+// is offered nothing, and the report stands as it is.
 func takeBack(owner fsperm.Owner, path string, recursive bool) string {
 	if !owner.Gone {
 		return ""
@@ -73,11 +68,9 @@ func takeBack(owner fsperm.Owner, path string, recursive bool) string {
 type taken uint8
 
 const (
-	// aFolder is a folder alone.
 	aFolder taken = iota
-	// aFolderAndAllItHolds is a folder and everything below it (/r).
+	// aFolderAndAllItHolds is for takeown /r.
 	aFolderAndAllItHolds
-	// aFile is a file.
 	aFile
 )
 
@@ -145,17 +138,15 @@ func (n fileNames) walk(folder string) bool {
 	return true
 }
 
-// takeBackAdvice ends the report of path, a folder that an account this
-// computer no longer has owns, or whose files it owns, or such a file
-// itself, with what takes back what, which the offer names a folder or a
-// file as it is: the command to paste into Command Prompt or PowerShell,
-// with the path in double quotes. A path that either would read as another
-// there, or a terminal would show otherwise than it is (fsperm.PasteUnsafe),
-// is given the tool's name instead, and no command that would act on
-// something other than what it seems to name. Only Windows tells that an
-// account is gone, so the offer is made on Windows alone; a shell of macOS
-// or Linux would need a backslash kept out of the command too, as the
-// advice for a folder Loadline cannot let its user back into does there
+// takeBackAdvice ends the report of path, a folder or a file that an account
+// this computer no longer has owns, or a folder whose files it owns, with the
+// command that takes it back. It is one to paste into Command Prompt or
+// PowerShell, with the path in double quotes. For a path that either would read
+// as another there, or a terminal would show otherwise than it is
+// (fsperm.PasteUnsafe), it gives no command, which could act on something else
+// than it seems to name, but the tool's name. Only Windows tells that an
+// account is gone, so the offer is made on Windows alone. A shell of macOS or
+// Linux would need a backslash kept out of the command too
 // (fsperm.ResetAdvice).
 func takeBackAdvice(path string, what taken) string {
 	noun := "folder"

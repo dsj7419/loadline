@@ -11,12 +11,12 @@ import (
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
 
-// The hook and tap start the server as "<executable> serve". In these tests
-// the executable is the test binary, which must then exit at once instead
-// of running the tests again.
+// The hook and tap start the server as "<executable> serve". In these tests the
+// executable is the test binary, which must then exit at once instead of
+// running the tests again.
 //
 // The run is sealed, as package hermetictest says, so that a test which loses
-// its port, as a mutant of the code under test can make it, does not reach the
+// its port, as a fault in the code under test can make it, does not reach the
 // user's server.
 func TestMain(m *testing.M) {
 	hermetictest.StandIn()

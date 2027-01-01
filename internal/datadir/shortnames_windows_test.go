@@ -46,7 +46,6 @@ func shortAlias(t *testing.T, parent string) (alias, long string) {
 	return alias, long
 }
 
-// A short name is no link: nothing about one is refused.
 func TestSecure_TakesADataDirectoryGivenThroughAShortName(t *testing.T) {
 	top := pathtest.PrivateTop(t)
 	alias, _ := shortAlias(t, top)
@@ -80,9 +79,6 @@ func TestVerify_FindsAFolderAboveGivenByItsShortName(t *testing.T) {
 	}
 }
 
-// A junction below a short name: the report gives the data directory as
-// configured, short name and all, and then, after "is really", where it is
-// on disk, with the long name the short one stands for.
 func TestSecure_ReportsWhereADataDirectoryGivenThroughAShortNameReallyIs(t *testing.T) {
 	top := pathtest.PrivateTop(t)
 	alias, long := shortAlias(t, top)
@@ -126,8 +122,6 @@ func TestSecure_ReportsWhereADataDirectoryGivenThroughAShortNameReallyIs(t *test
 	assertHeldRefusal(t, "Check", got, want)
 }
 
-// A link among Loadline's files below a short name is found, and named as
-// the data directory was given.
 func TestSecure_RefusesALinkInADataDirectoryGivenThroughAShortName(t *testing.T) {
 	top := pathtest.PrivateTop(t)
 	alias, _ := shortAlias(t, top)

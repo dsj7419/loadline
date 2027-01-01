@@ -52,8 +52,7 @@ func TestShellInit_UnknownShellIsAUsageError(t *testing.T) {
 	}
 }
 
-// The user adds the line to the profile. Loadline touches neither that nor
-// anything else, and needs none of its own files.
+// shell-init needs none of Loadline's own files either.
 func TestShellInit_WritesNothing(t *testing.T) {
 	f := newStartFixture(t)
 	f.sealShells()

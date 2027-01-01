@@ -27,9 +27,6 @@ func ownedByUID(t *testing.T, path string, uid uint32) {
 	t.Cleanup(func() { ownerOf = previous })
 }
 
-// The owner of a folder may always change its mode, and so let themselves
-// rename it, or what it holds. A data directory, or a folder above it, owned
-// by another account than the user's or root's is refused.
 func TestMovableAncestor_RefusesAFolderThatBelongsToAnotherAccount(t *testing.T) {
 	const stranger = 4242
 	for _, where := range []string{"the data directory", "the folder that holds it", "a folder further up"} {
@@ -68,9 +65,6 @@ func TestMovableAncestor_TakesFoldersRootOwns(t *testing.T) {
 	}
 }
 
-// No account reads as gone here: a user ID that the user database Loadline
-// reads, /etc/passwd, does not name may be an account of LDAP, SSSD or
-// systemd-homed that signs in all the same.
 func TestForeignOwner_NeverSaysAnAccountIsGone(t *testing.T) {
 	const unnamed = 4242424
 	dir := t.TempDir()
@@ -95,7 +89,6 @@ func TestCanChangeList_TellsTheOwnerAndRootFromOthers(t *testing.T) {
 	}
 }
 
-// OwnerName names root too, which ForeignOwner leaves out.
 func TestOwnerName_NamesRootToo(t *testing.T) {
 	dir := t.TempDir()
 	ownedByUID(t, dir, 0)
@@ -143,7 +136,6 @@ func checkAfterAnswers(t *testing.T, listable bool, err error) {
 	t.Cleanup(func() { canList = previous })
 }
 
-// modeOf returns the permission bits of path.
 func modeOf(t *testing.T, path string) fs.FileMode {
 	t.Helper()
 	info, err := os.Stat(path)

@@ -271,8 +271,6 @@ func TestRunStop_GivesABusyServerTwoSecondsToAnswer(t *testing.T) {
 	deadlinetest.AssertHeldFor(t, "stop's health check", waittest.Receive(t, "the health check to end", held), 2*time.Second)
 }
 
-// stop must not create the token: a server that starts later would take
-// that one, which no hook holds.
 func TestRunStop_NeverCreatesAToken(t *testing.T) {
 	assertNoToken := func(t *testing.T, home string) {
 		t.Helper()
@@ -356,9 +354,6 @@ func assertHomeHolds(t *testing.T, home, record string) {
 	}
 }
 
-// A server on another port that holds the data directory is the one a user
-// whose configured port is silent is after: no other can start while it
-// runs. Stop names it, and what stops it, and does no more than read.
 func TestRunStop_NamesTheServerThatHoldsTheDataDirectoryOnAnotherPort(t *testing.T) {
 	names := func(port, elsewhere int) string {
 		return fmt.Sprintf("No Loadline server is running on port %d.\n"+
@@ -427,13 +422,6 @@ func TestRunStop_NamesTheServerThatHoldsTheDataDirectoryOnAnotherPort(t *testing
 	}
 }
 
-// A server from 0.1.0 has no stop route, and a server Windows detached gets
-// no signal, so the instruction gives the line that ends it, and nothing
-// else, wherever it was started from: 0.1.0's open and serve run the binary
-// the user ran, not the one install put in bin. On Windows that is the
-// process listening on the port, when its name is Loadline's; elsewhere
-// every loadline serve of the user's, as the instruction says. Either line
-// says what it did.
 func TestOldServerInstruction(t *testing.T) {
 	t.Run("windows", func(t *testing.T) {
 		text := cli.OldServerInstruction("windows", 8289)
@@ -463,8 +451,6 @@ func TestOldServerInstruction(t *testing.T) {
 				t.Errorf("instruction %q lacks %q", text, want)
 			}
 		}
-		// Run as root, pkill would end every user's server: the line keeps
-		// to the processes of the user who runs it, as it says.
 		m := regexp.MustCompile(`pkill -u "\$\(id -u\)" -f '([^']*)'`).FindStringSubmatch(text)
 		if m == nil {
 			t.Fatalf("instruction %q, want a pkill line kept to the user's own processes", text)

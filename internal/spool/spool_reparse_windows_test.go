@@ -11,11 +11,8 @@ import (
 	"github.com/dsj7419/loadline/internal/spool"
 )
 
-// A spool directory that is a reparse point — a junction or a symbolic link —
-// is refused by both Put and Drain, so that neither writes, reads nor removes
-// through a link whatever opened the spool. This is the spool package's own
-// line of defense, below the one datadir.Make makes when it secures the data
-// directory.
+// This is the spool package's own line of defense, below the one datadir.Make
+// makes when it secures the data directory.
 func TestSpool_RefusesADirectoryThatIsAReparsePoint(t *testing.T) {
 	target := t.TempDir()
 	link := filepath.Join(t.TempDir(), "spool")

@@ -41,12 +41,8 @@ func platformOnPort(t *testing.T, port int) config.Platform {
 	}
 }
 
-// TestRun_ACommandWithNoConfigUsesThePlatformsPort checks that every command
-// that talks to the server reaches the port of the platform it was given when
-// no config file names one, and so never a port baked into the code. A plain
-// listener stands in for the server: it is not a Loadline server, so it has
-// only to be reached. open, meeting a program on the port that is not Loadline,
-// opens nothing and fails; that it reaches the port at all is what this pins.
+// A plain listener stands in for the server: it is not a Loadline server, so it
+// has only to be reached.
 func TestRun_ACommandWithNoConfigUsesThePlatformsPort(t *testing.T) {
 	for name, tc := range map[string]struct {
 		args         []string
@@ -82,17 +78,12 @@ func TestRun_ACommandWithNoConfigUsesThePlatformsPort(t *testing.T) {
 	}
 }
 
-// TestRunServe_WithNoConfiguredPortServesOnThePlatformsPort checks that serve,
-// given a config that names no port, binds the port the platform supplies and
-// never a port baked into the code. A port baked in would serve elsewhere, and
-// the server would not answer where the platform said.
 func TestRunServe_WithNoConfiguredPortServesOnThePlatformsPort(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("LOADLINE_HOME", home)
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("HOME", home)
-	// A config that names no port leaves the port to the platform. The
-	// claudePath need not exist, as serve never runs claude.
+	// The claude it names is not there, so the server runs none.
 	contents := fmt.Sprintf(`{"claudePath":%q}`, filepath.Join(home, "no-claude"))
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(contents), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)

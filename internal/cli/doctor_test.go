@@ -197,8 +197,6 @@ func assertDoctorNamesHolder(t *testing.T, given bool, want func(port, elsewhere
 	})
 }
 
-// Install leaves a server started with serve --port where it is, so the
-// doctor says what stops it.
 func TestDoctor_NamesAServePortServerThatHoldsTheDataDirectory(t *testing.T) {
 	assertDoctorNamesHolder(t, true, func(port, elsewhere int) string {
 		return fmt.Sprintf("no Loadline server answers at %s; the server on port %d, started with serve --port, holds the data directory, "+
@@ -206,8 +204,6 @@ func TestDoctor_NamesAServePortServerThatHoldsTheDataDirectory(t *testing.T) {
 	})
 }
 
-// Install moves a server that a port change in the config left on the old
-// port.
 func TestDoctor_NamesTheOldPortsServerAfterAPortChange(t *testing.T) {
 	assertDoctorNamesHolder(t, false, func(port, elsewhere int) string {
 		return fmt.Sprintf("no Loadline server answers at %s; the server on port %d, from before the port changed, holds the data directory: "+
@@ -272,8 +268,6 @@ func TestDoctor_NamesNoServerOnAnotherPortWithoutTheConfigsOwn(t *testing.T) {
 	}
 }
 
-// A fault elsewhere in the config hides neither its port nor the server that
-// keeps another from starting there.
 func TestDoctor_NamesTheServerInTheWayBesideAFaultInTheConfig(t *testing.T) {
 	home := stopHome(t)
 	noClaudeOnPath(t)
@@ -295,9 +289,6 @@ func TestDoctor_NamesTheServerInTheWayBesideAFaultInTheConfig(t *testing.T) {
 	}
 }
 
-// A project that names no account is a line of its own, which says what the
-// labels are and how the main account gets one, and the other checks still
-// run, on the port the config names.
 func TestDoctor_ReportsAProjectNamingNoAccount(t *testing.T) {
 	home := stopHome(t)
 	noClaudeOnPath(t)
@@ -358,8 +349,6 @@ func TestDoctor_WarnsOfTwoAccountsForOneFolder(t *testing.T) {
 	}
 }
 
-// A label with a joined emoji, or with a word that is spelled with a
-// zero-width non-joiner, is printed as it stands in the config.
 func TestDoctor_PrintsALabelWithJoinersAsItIs(t *testing.T) {
 	home := stopHome(t)
 	noClaudeOnPath(t)
@@ -380,9 +369,6 @@ func TestDoctor_PrintsALabelWithJoinersAsItIs(t *testing.T) {
 	}
 }
 
-// A folder's name can hold a line or a paragraph separator, at which some
-// terminals break the line, so each becomes a space, in the name of a check
-// as in what it found.
 func TestDoctor_PrintsLineSeparatorsInAFolderAsSpaces(t *testing.T) {
 	parent := t.TempDir()
 	home, configDir := filepath.Join(parent, "load\u2028line\u2029home"), filepath.Join(parent, "con\u2028fig\u2029dir")
@@ -514,9 +500,6 @@ func TestDoctor_SaysWhatInstallDoesWithAServerOfAnotherVersion(t *testing.T) {
 	}
 }
 
-// After a change of port, install moves no server to a port where another
-// program answers. The doctor names that program too, as install does,
-// instead of sending the user to an install that only then says so.
 func TestDoctor_NamesAnotherProgramOnTheNewPortAsInstallDoes(t *testing.T) {
 	_, dir, old, port := portChangeHome(t, ownerSettings)
 	servertest.ServeOn(t, port, http.NotFound)
@@ -587,8 +570,6 @@ func TestDoctor_SaysWhatEndsAServePortServerWhileThePortIsTaken(t *testing.T) {
 	}
 }
 
-// When no port can be read from the config, the doctor checks the default one.
-// That is not the configured one: the config may name another.
 func TestDoctor_CallsAPortItGuessedTheDefault(t *testing.T) {
 	home, dir := sandbox(t, ownerSettings)
 	noClaudeOnPath(t)

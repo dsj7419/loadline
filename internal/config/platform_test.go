@@ -30,8 +30,6 @@ func TestLoad_AConfigWithNoPortLeavesItToThePlatform(t *testing.T) {
 	}
 }
 
-// TestLoad_AnExplicitPortZeroIsStillAnError checks that a config that names
-// port 0 is refused, told apart from one that names no port at all.
 func TestLoad_AnExplicitPortZeroIsStillAnError(t *testing.T) {
 	if _, err := config.Load(writeConfig(t, `{"port":0}`), home); err == nil {
 		t.Error(`Load accepted {"port":0}, want it refused as outside 1024-65535`)
@@ -77,8 +75,6 @@ func TestPlatform_LoadFillsInAPortTheFileDoesNotName(t *testing.T) {
 	}
 }
 
-// A fault elsewhere in the file leaves it the port it names, where a server may
-// be running since before the fault. Of a port it names twice, neither counts.
 func TestPlatform_AConfigThatDoesNotLoad(t *testing.T) {
 	for name, tc := range map[string]struct {
 		path string

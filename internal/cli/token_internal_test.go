@@ -19,9 +19,6 @@ import (
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
-// A settings write that cannot remove the backup or the new text leaves files
-// that hold the new token. Rotate names each on stderr, with the advice to
-// delete them, and never prints the token value itself.
 func TestTokenRotate_NamesTheFilesAWriteLeftBehind(t *testing.T) {
 	dir := t.TempDir() // on Linux and macOS, a path under the OS temp directory, as on Windows
 	settings := filepath.Join(dir, "settings.json")
@@ -60,8 +57,6 @@ func TestTokenRotate_NamesTheFilesAWriteLeftBehind(t *testing.T) {
 	}
 }
 
-// When the history's record names the process of the server left on the old
-// token, the warning names it, so the user knows which to end.
 func TestTokenRotate_OldTokenErrorNamesTheRecordedProcess(t *testing.T) {
 	const port = 54321 // never contacted; only the lock's record is read
 	lockPath := filepath.Join(t.TempDir(), "server.lock")
@@ -84,8 +79,6 @@ func TestTokenRotate_OldTokenErrorNamesTheRecordedProcess(t *testing.T) {
 	}
 }
 
-// With no record of the process, the warning tells the user to end that
-// process without naming one it cannot know.
 func TestTokenRotate_OldTokenErrorWithoutARecord(t *testing.T) {
 	r := rotation{paths: config.Paths{ServerLock: filepath.Join(t.TempDir(), "server.lock")}, port: 54321}
 	got := r.oldTokenError().Error()
@@ -97,8 +90,6 @@ func TestTokenRotate_OldTokenErrorWithoutARecord(t *testing.T) {
 	}
 }
 
-// A record for a server on another port is not the one that answers rotate's
-// port, so the warning uses the generic form instead of naming that process.
 func TestTokenRotate_OldTokenErrorWithARecordOnAnotherPort(t *testing.T) {
 	const port = 54321 // rotate's port; never contacted
 	lockPath := filepath.Join(t.TempDir(), "server.lock")

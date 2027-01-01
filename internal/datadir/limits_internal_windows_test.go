@@ -56,12 +56,7 @@ func ownedAs(t *testing.T, owner func(string) (string, error)) {
 	t.Cleanup(func() { ownerName = previous })
 }
 
-// A data directory that keeps the user out, and whose list they may not
-// change, as one an elevated shell made, which Administrators own, is
-// refused, naming its owner and the tools an administrator can take it over
-// and give it to the user with. A folder that gives this process nothing may
-// not let it read its owner either, and the sentence then says so. Nothing is
-// changed.
+// Administrators own a data directory that an elevated shell made.
 func TestSecure_RefusesALockedDataDirectoryItCannotChange(t *testing.T) {
 	for name, tt := range map[string]struct {
 		owner func(string) (string, error)
@@ -135,9 +130,6 @@ func TestSecure_RefusesADataDirectoryItMayListButNotChange(t *testing.T) {
 	}
 }
 
-// A data directory that is private already needs no change, so one whose
-// list the user may not change, as one Administrators own, is taken as it
-// is.
 func TestSecure_TakesAPrivateDataDirectoryItMayNotChange(t *testing.T) {
 	top := t.TempDir()
 	if err := fsperm.Private(top); err != nil {
@@ -159,7 +151,6 @@ func TestSecure_TakesAPrivateDataDirectoryItMayNotChange(t *testing.T) {
 	}
 }
 
-// Loadline's own files that are private already need no change either.
 func TestSecure_TakesPrivateFilesOfLoadlinesItMayNotChange(t *testing.T) {
 	dir := home(t)
 	if err := Make(dir); err != nil {

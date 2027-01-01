@@ -66,10 +66,7 @@ func TestStart_CountsTheStartsThatLedToIt(t *testing.T) {
 		}
 	}
 
-	// The claude that start finds need not be the one that led to it: a server
-	// goes on with the claudePath that it began with. And Loadline quotes only
-	// the beginning of what its own calls of claude said, so nothing comes
-	// before the refusal.
+	// The claude that start finds need not be the one that led to it.
 	f.env["LOADLINE_STARTS"] = "10"
 	for _, spoil := range []func(){
 		func() {},

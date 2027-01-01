@@ -28,8 +28,6 @@ func withoutWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: windows.CREATE_NO_WINDOW}
 }
 
-// Through a loadline.cmd, cmd.exe would act on some characters of claude's
-// arguments, and ask whether to end the batch job at each Ctrl+C.
 func TestShellInit_BakesTheRealExecutableNotTheShim(t *testing.T) {
 	f := newStartFixture(t)
 	exe, err := os.Executable()

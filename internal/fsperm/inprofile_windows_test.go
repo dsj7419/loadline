@@ -1,10 +1,5 @@
 package fsperm
 
-// InProfile tells whether a folder is in the user's profile, the only place
-// Loadline offers to take back a folder that an account this computer no
-// longer has owns. It judges where each path really is, so that neither a
-// short 8.3 name nor a junction, leading either way, can mislead it.
-
 import (
 	"os"
 	"path/filepath"
@@ -98,10 +93,6 @@ func foldedFolders(t *testing.T, root string, pair [2]string) (first, second str
 	return first, second
 }
 
-// A folder beside the profile whose name differs from the profile's only in
-// letters that Unicode folds together, and NTFS keeps apart, is another
-// folder: neither it nor anything in it is in the profile, and it is not the
-// profile's folder.
 func TestInProfile_TellsTheProfileFromAFolderBesideItWhoseNameFoldsToItsName(t *testing.T) {
 	for name, pair := range foldedNames {
 		t.Run(name, func(t *testing.T) {
@@ -137,7 +128,6 @@ func otherCase(path string) string {
 	}, path)
 }
 
-// lowerDrive returns path with its drive letter in lower case.
 func lowerDrive(path string) string {
 	if len(path) > 1 && path[1] == ':' {
 		return strings.ToLower(path[:1]) + path[1:]
@@ -145,9 +135,6 @@ func lowerDrive(path string) string {
 	return path
 }
 
-// However the profile and the path are spelled, in another case, by a short
-// name, with dots or a separator at the end, or as an extended-length path,
-// they name the same folders, and a path in the profile is in it.
 func TestInProfile_TakesEverySpellingWindowsTakesForTheSameFolders(t *testing.T) {
 	root := t.TempDir()
 	profile := filepath.Join(root, "A Profile With A Long Name")
@@ -195,13 +182,9 @@ func TestInProfile_TakesEverySpellingWindowsTakesForTheSameFolders(t *testing.T)
 	}
 }
 
-// A file ID is the volume's serial number and the file's number on it. A
-// copy of a volume made sector for sector, as a disk cloned to a new one and
-// left attached is, has the same serial number and the same numbers, so the
-// copy of the profile's folder there has the profile's ID. It is another
-// folder all the same, at another path, and nothing in it is in the profile.
-// No such volume is at hand, so the look at a folder stands in for one: the
-// copy's folder answers with the ID of the profile's.
+// No volume copied sector for sector (within) is at hand, so the look at a
+// folder stands in for one: the copy's folder answers with the ID of the
+// profile's.
 func TestInProfile_TellsTheProfileFromItsCopyOnAClonedVolume(t *testing.T) {
 	root := t.TempDir()
 	profile := filepath.Join(root, "disk", "Users", "me")
@@ -260,7 +243,6 @@ func TestInProfile_TellsTheProfileFromAnotherFolderThatTookItsPath(t *testing.T)
 	}
 }
 
-// Without a stand-in, InProfile asks Windows where the user's profile is.
 func TestInProfile_AsksWindowsWhereTheProfileIs(t *testing.T) {
 	profile, err := windows.GetCurrentProcessToken().GetUserProfileDirectory()
 	if err != nil {

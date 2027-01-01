@@ -16,9 +16,8 @@ import (
 )
 
 // hookSendTimeout bounds the hook's post to the server. Hooks run
-// asynchronously, so this bounds only how long the hook process lives.
-// Tests that count posts without being about this bound lengthen it, so
-// that a loaded machine cannot make them miss one.
+// asynchronously, so this bounds only how long the hook process lives. Tests
+// lengthen it.
 var hookSendTimeout = 300 * time.Millisecond
 
 // sessionStart is the hook event that starts the server when none runs.
@@ -46,16 +45,16 @@ func RunHookCommand(ctx context.Context, args []string, stdio console.IO, platfo
 	return RunHook(ctx, stdio.In, env, paths, cfg)
 }
 
-// RunHook forwards the Claude Code hook event on in to the server and
-// returns 0, whatever happens. It writes nothing anywhere, since Claude Code
-// reads what a hook prints, and every failure is silent, since a hook must
-// not disturb the session it reports on.
+// RunHook forwards the Claude Code hook event on in to the server and returns
+// 0, whatever happens. It prints nothing, since Claude Code reads what a hook
+// prints, and every failure is silent, since a hook must not disturb the
+// session it reports on.
 //
 // Only the allowlisted fields of the event, protocol.HookInput, leave the
-// process. On SessionStart it starts the server if none answers. An event
-// the server does not take is spooled, under the event ID it was sent with,
-// for the server to drain later; one the server could never take, such as
-// an event without a session, is dropped.
+// process. On SessionStart it starts the server if none answers. An event the
+// server does not take is spooled, under the event ID it was sent with, for the
+// server to drain later; one the server could never take, such as an event
+// without a session, is dropped.
 func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg config.Config) int {
 	input, err := protocol.ReadClaudeHookInput(in)
 	if err != nil {
@@ -79,9 +78,8 @@ func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg
 	}
 
 	queue := spool.Queue{Dir: paths.SpoolDir, MaxFiles: spool.DefaultMaxFiles}
-	// A spooled copy carries no target: it goes to disk, and the target never
-	// does, so a spooled prompt shows its tool and no target. The copy is made
-	// only when there is something to spool, never on the send that succeeds.
+	// The copy is made only when there is something to spool, never on the send
+	// that succeeds.
 	spoolCopy := func() {
 		if spoolEnvelope, err := withoutTarget(envelope, input); err == nil {
 			_ = queue.Put(spoolEnvelope)
@@ -102,10 +100,10 @@ func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg
 	return console.ExitOK
 }
 
-// withoutTarget returns a copy of envelope, under the same ID and time, whose
-// payload carries no tool_target. The server keeps a target in memory only
-// while a prompt waits; a spooled event is drained later, so its copy carries
-// none, and the target reaches neither the spool nor the disk beneath it.
+// withoutTarget returns a copy of envelope for the spool, under the same ID and
+// time, whose payload carries no tool_target. The server keeps a target in
+// memory only while a prompt waits, and it must never reach the disk, so a
+// spooled prompt shows its tool and no target.
 func withoutTarget(envelope protocol.Envelope, input protocol.HookInput) (protocol.Envelope, error) {
 	input.ToolTarget = ""
 	payload, err := json.Marshal(input)

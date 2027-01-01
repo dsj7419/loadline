@@ -137,12 +137,11 @@ func (p *echoPipe) echo() string {
 	return p.got.String()
 }
 
-// echoCeiling bounds how long the echo may take here. It is no budget,
-// which BenchmarkRunTap_Echo measures, but a ceiling far above any loaded
-// machine's echo, some 150 times the 35 ms the slowest yet took on a shared
-// runner, and far below the 30 s post window. It catches an echo held up
-// for 5 s or more, such as one that waits out the post window; the order
-// of the echo and the requests catches shorter holds.
+// echoCeiling bounds how long the echo may take here. It is no budget, which
+// BenchmarkRunTap_Echo measures: it is far above any loaded machine's echo, and
+// far below the 30 s post window. It catches an echo held up for 5 s or more,
+// such as one that waits out the post window; the order of the echo and the
+// requests catches shorter holds.
 const echoCeiling = 5 * time.Second
 
 // The status line shows the echo, so it must not wait for the server: the
@@ -238,17 +237,14 @@ func TestRunTap_ForwardsNothingWhileTheEchoIsBlocked(t *testing.T) {
 	})
 }
 
-// The status line process does not linger on a server that does not answer:
-// the tap gives up on its post at its bound, and starts a server. The bound
-// here is the test's own, long enough for the post to reach the server on a
-// loaded machine; TestRunTap_CapsItsPostAt100ms pins the tap's.
+// The bound here is the test's own, long enough for the post to reach the
+// server on a loaded machine; TestRunTap_CapsItsPostAt100ms pins the tap's.
 //
 // The server times the wait, so the tap's work around it, which a loaded
-// machine can slow without bound, does not count. The whole tap takes at
-// least the wait and the server's start, which load can only lengthen, and
-// is otherwise timed only against a hang. The server's start, after the
-// post, is slow enough here to take the tap as a whole past the bound and
-// its margin.
+// machine can slow without bound, does not count. The whole tap takes at least
+// the wait and the server's start, which load can only lengthen, and is
+// otherwise timed only against a hang. The server's start, after the post, is
+// slow enough here to take the tap as a whole past the bound and its margin.
 func TestRunTap_GivesUpOnAHungServer(t *testing.T) {
 	const deadline = 400 * time.Millisecond
 	relay.SetTapSendTimeout(t, deadline)
@@ -289,8 +285,6 @@ func TestRunTap_GivesUpOnAHungServer(t *testing.T) {
 	deadlinetest.AssertHeldFor(t, "the post", held[0], deadline)
 }
 
-// The tap's post is capped at 100 ms: the status line's process lingers
-// no longer than that after its echo.
 func TestRunTap_CapsItsPostAt100ms(t *testing.T) {
 	if got := relay.TapSendTimeout(); got != 100*time.Millisecond {
 		t.Errorf("the tap's post is bounded by %v, want 100ms", got)
@@ -336,8 +330,7 @@ func TestRunTap_EnsureStampRateLimitsSpawn(t *testing.T) {
 	}
 }
 
-// A stamp from the future, left by a clock that has since stepped back,
-// must not hold off starting the server.
+// A clock that has since stepped back leaves one.
 func TestRunTap_StampFromTheFutureIsStale(t *testing.T) {
 	f := newFixture(t)
 	f.token()
@@ -458,11 +451,7 @@ func TestRunTap_BrokenStdoutStillForwards(t *testing.T) {
 	}
 }
 
-// A pipe whose reader has gone, as a status-line command that never reads
-// its input leaves it, is no failure of the tap's: it exits 0, so that under
-// pipefail the command's own exit code still counts, and it still forwards.
-// The 0 is the behavior itself, not a looser check: the tap used to exit 1
-// here, and that 1 replaced the command's own exit code under pipefail. The
+// Under pipefail an exit code of the tap's own would replace the command's. The
 // echo and --print write to the output alike.
 func TestRunTap_ClosedStdoutPipe(t *testing.T) {
 	relay.SetTapSendTimeout(t, postWindow)
@@ -701,9 +690,7 @@ func (r failingReader) Read([]byte) (int, error) {
 	return 0, io.EOF
 }
 
-// Options the tap cannot read, as from an install by a newer version, must
-// never blank the status line: the tap passes its input through and forwards
-// it, as it does with no options, and then says on one line what was wrong.
+// An install by a newer version can have written them.
 func TestTap_BadOptionsStillPassTheInputThrough(t *testing.T) {
 	input := statusInput(t)
 	for _, args := range [][]string{

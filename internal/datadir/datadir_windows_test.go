@@ -93,7 +93,6 @@ func TestSecure_MakesAnExistingDataDirectoryPrivate(t *testing.T) {
 	}
 }
 
-// Doctor says what install and the server would refuse, in the same words.
 func TestCheck_ReportsWhatSecureRefuses(t *testing.T) {
 	top := driveRoot(t)
 	tools := filepath.Join(top, "tools")
@@ -139,8 +138,6 @@ func TestCheck_APrivateDataDirectoryPasses(t *testing.T) {
 	}
 }
 
-// A missing data directory that install would make, below folders nobody
-// else can move aside, is an error.
 func TestCheck_AMissingDataDirectoryIsAnError(t *testing.T) {
 	top := pathtest.PrivateTop(t)
 
@@ -151,10 +148,6 @@ func TestCheck_AMissingDataDirectoryIsAnError(t *testing.T) {
 	}
 }
 
-// A server refuses a data directory below a folder others can move aside
-// before it makes anything there, so doctor finds none. It says why install
-// would refuse to make it, judging the folders above it that exist, in the
-// words install would use.
 func TestCheck_SaysWhyInstallWouldRefuseADataDirectoryNotMadeYet(t *testing.T) {
 	top := driveRoot(t)
 	tools := filepath.Join(top, "tools")
@@ -178,9 +171,8 @@ func TestCheck_SaysWhyInstallWouldRefuseADataDirectoryNotMadeYet(t *testing.T) {
 	}
 }
 
-// Only a data directory that is missing is judged as one install would make.
-// One that cannot be read for another reason, here a name Windows refuses,
-// is an error, below a folder others can move aside too.
+// A data directory that cannot be read, here for a name Windows refuses, is an
+// error, also below a folder that others can move aside.
 func TestCheck_ADataDirectoryItCannotReadIsNoneNotMadeYet(t *testing.T) {
 	top := driveRoot(t)
 	tools := filepath.Join(top, "tools")
@@ -205,9 +197,6 @@ func writeFile(t *testing.T, path string) {
 	}
 }
 
-// A data directory that was open before, or one whose files someone gave
-// access to: making the directory private keeps what a file was given
-// explicitly, so Secure takes it off Loadline's files.
 func TestSecure_RemovesExplicitEntriesFromLoadlinesFiles(t *testing.T) {
 	top := driveRoot(t)
 	home := filepath.Join(top, "loadline")
@@ -234,8 +223,6 @@ func TestSecure_RemovesExplicitEntriesFromLoadlinesFiles(t *testing.T) {
 	}
 }
 
-// Doctor reports a file of Loadline's that someone gave access to, which
-// making the directory private does not take away.
 func TestCheck_ReportsAFileOfLoadlinesOthersCanGetInto(t *testing.T) {
 	for _, name := range []string{"token", configBackup} {
 		t.Run(name, func(t *testing.T) {
@@ -316,11 +303,8 @@ func beganUnderTwoNames(t *testing.T, path string) {
 	}
 }
 
-// A file another Loadline process is writing under a temporary name is
-// that process's until it puts it in place. One begun in the private data
-// directory has the list its folder passes down, so nothing is to be taken
-// off it, and Secure and Make, which the creation of the token runs in
-// every caller at once, leave it as it is: its list, private with its
+// A file begun in the private data directory has the list its folder passes
+// down, so nothing is to be taken off it. Its list here, private with its
 // entries in another order, shows any rewrite.
 func TestSecure_LeavesAFileAnotherProcessIsWritingAlone(t *testing.T) {
 	for _, name := range inFlight {
@@ -347,9 +331,6 @@ func TestSecure_LeavesAFileAnotherProcessIsWritingAlone(t *testing.T) {
 	}
 }
 
-// One that brought another list with it, as a file begun before its folder
-// was private did, is put right where it is. Its writer, writing through the
-// handle it holds, goes on as before.
 func TestSecure_PutsRightAFileAnotherProcessIsWritingWithoutStoppingIt(t *testing.T) {
 	for _, name := range inFlight {
 		t.Run(filepath.Base(name), func(t *testing.T) {
@@ -382,11 +363,9 @@ func TestSecure_PutsRightAFileAnotherProcessIsWritingWithoutStoppingIt(t *testin
 	}
 }
 
-// One begun before its folder was private took what the folder passed down
-// then. With one name it is put right where it is. With a second name
-// beside it, which nothing puts right by itself, it is reached once Secure
-// has judged everything else, and the data directory passes its new list
-// down.
+// A file with a second name beside it is not put right where it is. What
+// reaches it is the list that the data directory passes down once Secure has
+// judged everything else.
 func TestSecure_PassesTheListDownToAFileBegunBeforeTheDirectoryWasPrivate(t *testing.T) {
 	dir, parent := openDataDir(t, pathtest.PrivateTop(t))
 	path := filepath.Join(dir, ".token-1234")
@@ -404,18 +383,13 @@ func TestSecure_PassesTheListDownToAFileBegunBeforeTheDirectoryWasPrivate(t *tes
 	}
 }
 
-// A data directory that is not private yet holds files other Loadline
-// processes began there, and in its folders, which took its list, one that
-// lets every signed-in user read them. A run refuses it: the installed
-// binary has a second name outside, in a bin that keeps the user out, so
-// that only Make, once it has made the data directory private and bin
-// listable, comes to that name, and the data directory passes nothing down.
-// Once the name outside is removed, the next run finds the data directory
-// private, and passes nothing down either. Each of those files is put right
-// where it is all the same: the token's in the data directory and the
-// binary's in a bin the refused run made private, which nothing passed
-// down reaches any more, and the spool's, whose folder the walk puts right
-// too.
+// The first run refuses the data directory: the installed binary has a second
+// name outside, in a bin that keeps the user out, so that only Make, once it
+// has made bin listable, comes to that name. It passes nothing down then. Once
+// the name outside is removed, the next run finds the data directory private,
+// and passes nothing down either. Each file that other processes began there,
+// when its list still let every signed-in user read them, is put right where it
+// is all the same.
 func TestSecure_RepairsATemporaryFileLeftFromBeforeARefusedRun(t *testing.T) {
 	top := pathtest.PrivateTop(t)
 	dir := filepath.Join(top, "loadline")
@@ -465,12 +439,9 @@ func TestSecure_RepairsATemporaryFileLeftFromBeforeARefusedRun(t *testing.T) {
 	}
 }
 
-// A file under a temporary name whose permissions Loadline may not change
-// is no file being deleted, which it passes over, though Windows refuses it
-// alike: its owner's own rights can be taken away by an OWNER RIGHTS entry,
-// to read its permissions or to change them. Install, its first check and
-// doctor refuse it in the same words, which say how to put it right, rather
-// than pass over a file that may let others read it.
+// Windows refuses such a file as it refuses one being deleted, which Loadline
+// passes over. An OWNER RIGHTS entry takes its owner's right to read its
+// permissions, or to change them.
 func TestSecure_RefusesATemporaryFileThatKeepsTheUserOut(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	for name, list := range map[string]string{
@@ -509,8 +480,6 @@ func TestSecure_RefusesATemporaryFileThatKeepsTheUserOut(t *testing.T) {
 	}
 }
 
-// Doctor has nothing to report of a file another process is writing in the
-// private data directory: it has the list its folder passes down.
 func TestCheck_PassesOverAFileAnotherProcessIsWriting(t *testing.T) {
 	for _, name := range inFlight {
 		t.Run(filepath.Base(name), func(t *testing.T) {
@@ -524,9 +493,6 @@ func TestCheck_PassesOverAFileAnotherProcessIsWriting(t *testing.T) {
 	}
 }
 
-// Doctor reports one that lets others in, as one that brought another list
-// with it does, as it reports any of Loadline's files, and install puts it
-// right.
 func TestCheck_ReportsATemporaryFileOthersCanRead(t *testing.T) {
 	for _, name := range inFlight {
 		t.Run(filepath.Base(name), func(t *testing.T) {
@@ -551,11 +517,6 @@ func TestCheck_ReportsATemporaryFileOthersCanRead(t *testing.T) {
 	}
 }
 
-// Windows refuses to open a file whose deletion is pending, as a token's
-// temporary file is a moment after another caller linked it into place,
-// with "access denied". What prepares or checks the directory waits that
-// out for another process's file, as for any of Loadline's, and then leaves
-// the file to its writer: none of them fails on one.
 func TestSecure_TakesADataDirectoryWhileAnotherProcessDeletesItsFile(t *testing.T) {
 	for _, name := range inFlight {
 		t.Run(filepath.Base(name), func(t *testing.T) {
@@ -581,22 +542,17 @@ func TestSecure_TakesADataDirectoryWhileAnotherProcessDeletesItsFile(t *testing.
 }
 
 // A temporary file whose deletion stays pending cannot be judged: its names
-// cannot be counted, and one of them may be elsewhere. Secure takes a data
-// directory that is not private yet, and makes it private, but passes no
-// list down to that file, neither the data directory's nor that of the
-// folder that holds it, whatever else the walk goes through after it. The
-// files other processes began beside it, and in the data directory itself,
-// before the data directory was private, are put right where they are when
-// they have one name; one with a second name beside it, which only a list
-// passed down reaches, keeps what it inherited then. The next run finds the
-// going file gone.
+// cannot be counted, and one of them may be elsewhere. Secure makes the data
+// directory private, but passes no list down to that file, neither the data
+// directory's nor that of the folder that holds it, whatever else the walk goes
+// through after it. The files other processes began there before are put right
+// where they are when they have one name. One with a second name beside it
+// keeps what it inherited then. The next run finds the going file gone.
 func TestSecure_LeavesATemporaryFileBeingDeleted(t *testing.T) {
 	for _, name := range inFlight {
 		if name == filepath.Join("spool", ".put-1234.tmp") {
-			// An exposed spool is made anew, dropping the files a put is
-			// writing, so a being-deleted one in it never reaches the
-			// judge-and-pass-down path this test covers at the data directory
-			// and bin. The exposed-spool states are tested in remake_windows_test.go.
+			// An exposed spool is made anew, and the files a put is writing are
+			// dropped with it (remake_windows_test.go).
 			continue
 		}
 		t.Run(filepath.Base(name), func(t *testing.T) {
@@ -656,9 +612,6 @@ func TestSecure_LeavesATemporaryFileBeingDeleted(t *testing.T) {
 	}
 }
 
-// A file of Loadline's whose deletion is pending, as a spooled event's is
-// while a drain deletes it once delivered, is refused for a moment: that
-// is waited out, and the file, once gone, left out.
 func TestSecure_LeavesOutAFileOfLoadlinesThatIsBeingDeleted(t *testing.T) {
 	for name, prepare := range map[string]func(home, top string) error{
 		"Secure": secured,
@@ -690,9 +643,6 @@ func TestSecure_LeavesOutAFileOfLoadlinesThatIsBeingDeleted(t *testing.T) {
 	}
 }
 
-// One of Loadline's own files refused for longer than any deletion takes is
-// no file to pass over, whatever refuses it: Secure and Check take the
-// refusal as it is, naming the file.
 func TestSecure_RefusesAFileOfLoadlinesItCannotOpen(t *testing.T) {
 	home, top := loadlineHome(t)
 	event := filepath.Join(home, "spool", "1-0000000a.json")
@@ -706,10 +656,8 @@ func TestSecure_RefusesAFileOfLoadlinesItCannotOpen(t *testing.T) {
 	}
 }
 
-// The folders Loadline makes in the data directory are private from the
-// start, with a list of their own, and Secure keeps them so: taking that
-// list off, only to have the data directory pass the same entries down,
-// would rewrite what every file in them inherited.
+// Taking their own list off these folders, only to have the data directory pass
+// the same entries down, would rewrite what every file in them inherited.
 func TestSecure_LeavesLoadlinesPrivateFoldersAsTheyAre(t *testing.T) {
 	top := driveRoot(t)
 	home := filepath.Join(top, "loadline")
@@ -733,8 +681,6 @@ func TestSecure_LeavesLoadlinesPrivateFoldersAsTheyAre(t *testing.T) {
 	}
 }
 
-// A file of Loadline's that still carries what a shared folder passed down
-// to it, as one moved in from there does, is made the user's alone.
 func TestSecure_TakesOthersOffAFileOfLoadlinesThatInheritedThem(t *testing.T) {
 	for _, name := range []string{"loadline.log", configBackup} {
 		t.Run(name, func(t *testing.T) {
@@ -753,10 +699,6 @@ func TestSecure_TakesOthersOffAFileOfLoadlinesThatInheritedThem(t *testing.T) {
 	}
 }
 
-// A bin that is a junction to a folder outside, as one left in a data
-// directory that was open before: making it private would set the list on
-// the junction, and the binary every hook runs would go into the folder it
-// points to.
 func TestSecure_RefusesALinkAmongLoadlinesFiles(t *testing.T) {
 	top := driveRoot(t)
 	home := filepath.Join(top, "loadline")
@@ -783,8 +725,6 @@ func TestSecure_RefusesALinkAmongLoadlinesFiles(t *testing.T) {
 	}
 }
 
-// A folder named like a file the system leaves, holding someone else's
-// files, is not made private with the data directory.
 func TestMake_LeavesASystemNamedFolderOfOtherFilesAlone(t *testing.T) {
 	top := driveRoot(t)
 	home := filepath.Join(top, "loadline")
@@ -802,8 +742,6 @@ func TestMake_LeavesASystemNamedFolderOfOtherFilesAlone(t *testing.T) {
 	}
 }
 
-// One that is a junction into another folder leads nothing Secure does
-// there.
 func TestSecure_DoesNotFollowASystemNamedJunction(t *testing.T) {
 	top := pathtest.PrivateTop(t)
 	home := filepath.Join(top, "loadline")
@@ -833,8 +771,6 @@ func TestSecure_DoesNotFollowASystemNamedJunction(t *testing.T) {
 	}
 }
 
-// Secure clears what keeps the user out of each of Loadline's files, so it
-// helps wherever in the directory the refusal comes from.
 func TestSecureLetsRead_SaysWhatSecureDoes(t *testing.T) {
 	const nobodyReads = "D:(D;;FR;;;WD)"
 	for name, lock := range map[string]func(t *testing.T, dir, path string){

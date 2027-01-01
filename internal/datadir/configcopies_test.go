@@ -14,7 +14,6 @@ import (
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
-// put writes content to the file name in home, and returns its path.
 func put(t *testing.T, home, name, content string) string {
 	t.Helper()
 	path := filepath.Join(home, name)
@@ -118,8 +117,6 @@ func TestSecure_AcceptsTheConfigFilesBackups(t *testing.T) {
 	}
 }
 
-// An edit of the config file makes files alone. A folder that has the name of
-// one is someone else's, and so is all it holds.
 func TestMake_RefusesAFolderNamedLikeABackupOfTheConfigFile(t *testing.T) {
 	for _, name := range []string{configBackup, configTemporary} {
 		t.Run(name, func(t *testing.T) {
@@ -135,8 +132,8 @@ func TestMake_RefusesAFolderNamedLikeABackupOfTheConfigFile(t *testing.T) {
 	}
 }
 
-// Nor does an edit make a socket. It is made by its name alone, in the current
-// folder, as no system takes a long path for one.
+// A socket is made by its name alone, in the current folder, as no system takes
+// a long path for one.
 func TestSecure_RefusesASocketNamedLikeABackupOfTheConfigFile(t *testing.T) {
 	for _, name := range []string{configBackup, configTemporary} {
 		t.Run(name, func(t *testing.T) {
@@ -157,11 +154,6 @@ func TestSecure_RefusesASocketNamedLikeABackupOfTheConfigFile(t *testing.T) {
 	}
 }
 
-// An edit of the config file never gives a file a second name, so one that has
-// two is not only what its name says, wherever the other name is. Nothing is
-// changed under either, and neither is removed, as the token's own temporary
-// name is. The refusal says to remove the name it gives, so that has to be the
-// copy's: without config.json the user's port and accounts would be gone.
 func TestMake_RefusesAConfigFilesBackupWithAnotherName(t *testing.T) {
 	for _, tt := range []struct {
 		name string

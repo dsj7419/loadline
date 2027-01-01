@@ -13,10 +13,9 @@ import (
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
-// macOS keeps an access control list beside a folder's mode, and a denial in
-// it keeps even the owner of a folder of mode 0700 from listing it. Giving
-// the owner every right cannot undo that: RegainList leaves the folder as it
-// was, and doctor's answer beforehand agrees.
+// macOS keeps an access control list beside a folder's mode, and a denial in it
+// keeps even the owner of a folder of mode 0700 from listing it. Giving the
+// owner every right cannot undo that.
 func TestRegainList_LeavesAFolderAnAccessControlListKeepsTheOwnerOutOf(t *testing.T) {
 	if os.Geteuid() == 0 {
 		skiptest.OutsideCI(t, "root may list any folder, whatever its access control list")

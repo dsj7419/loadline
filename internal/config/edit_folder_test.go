@@ -77,8 +77,6 @@ func TestEditAccounts_ErrorsSayThatTwoPathsAreOneFolder(t *testing.T) {
 		fmt.Sprintf(`"Work" is in use by projects[0] "~/work": accounts[0] "~/.claude-b", the same folder as %q`, key))
 }
 
-// The entry with the folder as it is given is the one that is meant, whatever
-// other entries lead there.
 func TestEditAccounts_TakeTheEntryWithTheSameKeyFirst(t *testing.T) {
 	top := t.TempDir()
 	folder, link := makeFolder(t, top, "folder"), filepath.Join(top, "link")
@@ -135,8 +133,6 @@ func TestEditAccounts_KnowAFolderThatIsGoneByItsKey(t *testing.T) {
 	}
 }
 
-// A caller that asks for the account first, for its label or its purpose, gets
-// the one that the edits then change.
 func TestConfig_AccountAt(t *testing.T) {
 	home, link := linkedFolder(t, ".claude-b")
 	fspermtest.LinkFolder(t, filepath.Join(home, ".claude-c"), makeFolder(t, home, "c"))

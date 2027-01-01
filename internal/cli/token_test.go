@@ -57,13 +57,11 @@ func writeTokenFile(t *testing.T, home string) {
 	}
 }
 
-// readTokenFile returns the ingest token in home.
 func readTokenFile(t *testing.T, home string) string {
 	t.Helper()
 	return string(filetest.Read(t, filepath.Join(home, "token")))
 }
 
-// is64Hex reports whether s is 64 hexadecimal digits, the form of a token.
 func is64Hex(s string) bool {
 	if len(s) != 64 {
 		return false
@@ -245,9 +243,6 @@ func assertNoTokenPrinted(t *testing.T, got result, home string) {
 	}
 }
 
-// Rotate stops the server, changes the token in the file and the settings, and
-// starts a server again on the new token, saying what it did without printing
-// either token.
 func TestTokenRotate_ChangesTheTokenAndTheSettingsAndRestartsTheServer(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	starts := recordStartsThatServe(t, home, fake.Port)
@@ -284,7 +279,6 @@ func TestTokenRotate_ChangesTheTokenAndTheSettingsAndRestartsTheServer(t *testin
 	assertNoTokenPrinted(t, got, home)
 }
 
-// Rotate names each settings file whose token it changed.
 func TestTokenRotate_NamesTheSettingsFilesItChanged(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	second := t.TempDir()
@@ -308,9 +302,6 @@ func TestTokenRotate_NamesTheSettingsFilesItChanged(t *testing.T) {
 	assertNoTokenPrinted(t, got, home)
 }
 
-// A live server that holds the data directory on another port keeps rotate
-// from taking the lock, so rotate changes nothing and does not stop the server
-// on the configured port.
 func TestTokenRotate_RefusesWhileAServerOnAnotherPortHoldsTheDataDirectory(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	elsewhere := porttest.Free(t)
@@ -343,8 +334,6 @@ func TestTokenRotate_RefusesWhileAServerOnAnotherPortHoldsTheDataDirectory(t *te
 	}
 }
 
-// Where the file system takes no lock, rotate goes on without one, as serve
-// does.
 func TestTokenRotate_ChangesTheTokenWhereNoLockCanBeTaken(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	cli.LocksUnsupported(t)
@@ -364,9 +353,6 @@ func TestTokenRotate_ChangesTheTokenWhereNoLockCanBeTaken(t *testing.T) {
 	}
 }
 
-// Rotate elevated stops the server that held the old token but starts no
-// server: one it started would run elevated for as long as it lived. It says
-// to run loadline open from a normal shell.
 func TestTokenRotate_StartsNoServerWhenElevated(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	cli.SetElevated(t, true)
@@ -388,7 +374,6 @@ func TestTokenRotate_StartsNoServerWhenElevated(t *testing.T) {
 	}
 }
 
-// When no server was running, rotate stops and starts none.
 func TestTokenRotate_StartsNoServerWhenNoneWasRunning(t *testing.T) {
 	cli.SetElevated(t, false)
 	// On Windows the folder above the data directory is open to others, so that
@@ -416,7 +401,7 @@ func TestTokenRotate_StartsNoServerWhenNoneWasRunning(t *testing.T) {
 	}
 }
 
-// Without a token there is nothing to change, and rotate makes no folder.
+// Rotate makes no folder either.
 func TestTokenRotate_WithoutATokenSaysToInstall(t *testing.T) {
 	cli.SetElevated(t, false)
 	home := stopHome(t)
@@ -434,7 +419,6 @@ func TestTokenRotate_WithoutATokenSaysToInstall(t *testing.T) {
 	}
 }
 
-// Rotate prints neither the old token nor the new one.
 func TestTokenRotate_NeverPrintsAToken(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	recordStartsThatServe(t, home, fake.Port)
@@ -447,8 +431,6 @@ func TestTokenRotate_NeverPrintsAToken(t *testing.T) {
 	assertNoTokenPrinted(t, got, home)
 }
 
-// A dashboard sign-in made with the old token no longer opens the server that
-// starts; one made with the new token does.
 func TestTokenRotate_EndsEverySignInMadeWithTheOldToken(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	startsRealServe(t)
@@ -466,8 +448,6 @@ func TestTokenRotate_EndsEverySignInMadeWithTheOldToken(t *testing.T) {
 	}
 }
 
-// A settings write that fails after the token changed names the file it could
-// not write and says to install, and starts the server again all the same.
 func TestTokenRotate_RestartsTheServerWhenASettingsWriteFails(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	starts := recordStartsThatServe(t, home, fake.Port)
@@ -560,9 +540,6 @@ func TestTokenRotate_AServerThatTakesTheHistoryFirstIsStoppedAgain(t *testing.T)
 	}
 }
 
-// When a server that waited for the lock is already answering on the
-// configured port by the time rotate would start one, and it takes the new
-// token, rotate starts none and the port takes the new token, not the old.
 func TestTokenRotate_StartsNoServerWhenOneAlreadyAnswers(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	port := fake.Port
@@ -637,8 +614,6 @@ func TestTokenRotate_TakesAServerThatASessionStartsRightAfterItsLook(t *testing.
 	}
 }
 
-// When the server it stopped cannot be started again, rotate says so and leaves
-// it to loadline open, the token already changed.
 func TestTokenRotate_SaysWhenTheServerDoesNotStartAgain(t *testing.T) {
 	home, dir, _ := rotateHome(t)
 	cli.SetServerSpawn(t, func(string, ...string) error { return fmt.Errorf("no server binary here") })
@@ -656,8 +631,6 @@ func TestTokenRotate_SaysWhenTheServerDoesNotStartAgain(t *testing.T) {
 	}
 }
 
-// A stop outcome that is neither a clean stop nor no server leaves the token
-// and the settings as they are and starts no server.
 func TestTokenRotate_AStopOutcomeThatIsNotCleanChangesNothing(t *testing.T) {
 	for name, tc := range map[string]struct {
 		edit        func(*servertest.Server)
@@ -712,9 +685,6 @@ func TestTokenRotate_AStopOutcomeThatIsNotCleanChangesNothing(t *testing.T) {
 	}
 }
 
-// When a session keeps starting a server that takes the history back before
-// rotate can take the lock, rotate gives up after a few tries and says so,
-// changing nothing.
 func TestTokenRotate_GivesUpWhenTheLockStaysHeld(t *testing.T) {
 	cli.SetElevated(t, false)
 	cli.SetRotateLockWait(t, 20*time.Millisecond)
@@ -744,9 +714,9 @@ func TestTokenRotate_GivesUpWhenTheLockStaysHeld(t *testing.T) {
 	if got.code != 1 || got.stderr != want {
 		t.Errorf("token rotate = %d, stderr %q; want 1 and %q", got.code, got.stderr, want)
 	}
-	// The step-3 holder check, then maxRotateStops tries that each take the lock
-	// once and check the holder once: 1 + 3*2 attempts before it gives up. More
-	// would mean it tried past its budget.
+	// The look at the holder before the stop, then maxRotateStops tries that
+	// each take the lock once and look at the holder once: 1 + 3*2 attempts
+	// before it gives up. More would mean it tried past its budget.
 	if n := attempts.Load(); n != 7 {
 		t.Errorf("rotate made %d lock attempts, want 7", n)
 	}
@@ -758,10 +728,7 @@ func TestTokenRotate_GivesUpWhenTheLockStaysHeld(t *testing.T) {
 	}
 }
 
-// Once the token has changed, rotate goes through every settings file: it puts
-// the new token into the one it can and names the one it cannot, with the
-// reason and how to finish, and exits non-zero. Each case breaks the first of
-// two files and leaves the second healthy.
+// Each case breaks the first of two files and leaves the second healthy.
 func TestTokenRotate_ChangesWhatItCanAndReportsTheRest(t *testing.T) {
 	for name, tc := range map[string]struct {
 		breakFirst func(t *testing.T, dir string)
@@ -874,8 +841,6 @@ func stderrLineNaming(stderr, substr string) string {
 	return ""
 }
 
-// Even when stdout cannot be written, rotate still prints to stderr the files
-// it left behind, so the user learns what to finish.
 func TestTokenRotate_PrintsLeftBehindFilesWhenStdoutFails(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	recordStartsThatServe(t, home, fake.Port)
@@ -903,10 +868,6 @@ func TestTokenRotate_PrintsLeftBehindFilesWhenStdoutFails(t *testing.T) {
 	}
 }
 
-// The old token is read again under the lock for the swap, so a rotate that
-// another changed the token under does not call its settings foreign. Here a
-// change lands between rotate's first read and the lock, and rotate still
-// matches and rewrites the header.
 func TestTokenRotate_SwapReadsTheTokenUnderTheLock(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	recordStartsThatServe(t, home, fake.Port)
@@ -942,9 +903,6 @@ func TestTokenRotate_SwapReadsTheTokenUnderTheLock(t *testing.T) {
 	}
 }
 
-// When the token could not be changed and the stopped server does not start
-// again either, rotate's sentence is neutral: it never claims the token
-// changed.
 func TestTokenRotate_NeutralSentenceWhenNothingChangedAndNoRestart(t *testing.T) {
 	cli.SetElevated(t, false)
 	cli.SetRotateLockWait(t, 20*time.Millisecond)
@@ -1044,8 +1002,6 @@ func TestTokenRotate_LeavesAServerOnThePortWhenTheTokenCannotChange(t *testing.T
 	}
 }
 
-// A stop that rotate cannot make leaves the token and the settings as they are
-// and starts no server.
 func TestTokenRotate_AStopItCannotMakeChangesNothing(t *testing.T) {
 	for name, edit := range map[string]func(*servertest.Server){
 		"cannot be asked":        servertest.Earlier(http.StatusMethodNotAllowed),
@@ -1082,9 +1038,7 @@ func TestTokenRotate_AStopItCannotMakeChangesNothing(t *testing.T) {
 
 // With no lock to serialize them, a session can start a server that reads the
 // old token in the window between rotate stopping the one it found and the
-// token changing. Rotate makes certain the port takes the new token: it stops
-// that server with the old token and starts the installed one, which reads the
-// new token. A dashboard signed in with the old token no longer opens.
+// token changing.
 func TestTokenRotate_ReplacesAServerOnTheOldTokenWithoutALock(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	port := fake.Port
@@ -1121,10 +1075,9 @@ func TestTokenRotate_ReplacesAServerOnTheOldTokenWithoutALock(t *testing.T) {
 	}
 }
 
-// An installed binary from before rotate changed the token behind a lock — one
-// that reads the token before it waits for the lock — can hold the configured
-// port on the old token after rotate stops the server it found. Rotate stops it
-// with the old token and starts the installed server, which reads the new one.
+// A server of 0.1.1 reads the token before it waits for the lock, so after
+// rotate has stopped the one it found, another can have the configured port on
+// the old token.
 func TestTokenRotate_ReplacesAServerThatReadTheOldTokenBeforeTheLock(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	port := fake.Port
@@ -1161,9 +1114,7 @@ func TestTokenRotate_ReplacesAServerThatReadTheOldTokenBeforeTheLock(t *testing.
 }
 
 // The server rotate starts may not be the one that answers: a server that
-// waited for the lock can take the port first, on the old token. Rotate checks
-// the token again after it starts a server, stops that old-token server, and
-// starts again, so the port ends on the new token.
+// waited for the lock can take the port first, on the old token.
 func TestTokenRotate_ChecksTheTokenAgainAfterItStartsAServer(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	port := fake.Port
@@ -1195,10 +1146,6 @@ func TestTokenRotate_ChecksTheTokenAgainAfterItStartsAServer(t *testing.T) {
 	}
 }
 
-// When a server on the old token holds the port and cannot be stopped, rotate
-// does not claim every sign-in has ended. It says on stderr that the port still
-// takes the old token and how to clear it, and exits non-zero. It never advises
-// loadline stop there: stop sends the new token, which that server refuses.
 func TestTokenRotate_DoesNotClaimSuccessWhenAnOldTokenServerStays(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	port := fake.Port
@@ -1234,8 +1181,6 @@ func TestTokenRotate_DoesNotClaimSuccessWhenAnOldTokenServerStays(t *testing.T) 
 	}
 }
 
-// A server on the port that refuses both the old and the new token belongs to
-// another installation. Rotate leaves it, says so, and exits non-zero.
 func TestTokenRotate_ReportsAServerThatRefusesBothTokens(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	port := fake.Port
@@ -1262,9 +1207,6 @@ func TestTokenRotate_ReportsAServerThatRefusesBothTokens(t *testing.T) {
 	}
 }
 
-// When a session keeps starting a server that takes the old token, faster than
-// rotate can replace it, rotate stops trying after a few rounds. It says the
-// port still takes the old token rather than claim every sign-in has ended.
 func TestTokenRotate_GivesUpWhenAServerKeepsTakingTheOldToken(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	port := fake.Port
@@ -1297,9 +1239,8 @@ func TestTokenRotate_GivesUpWhenAServerKeepsTakingTheOldToken(t *testing.T) {
 	}
 }
 
-// An elevated shell cannot start a server, but it still stops one left on the
-// old token, so that no dashboard signed in with the old one keeps working; it
-// says the server was not started and to run loadline open from a normal shell.
+// Rotate still stops that server, so that no dashboard signed in with the old
+// token keeps working.
 func TestTokenRotate_ElevatedStopsAServerLeftOnTheOldToken(t *testing.T) {
 	_, dir, fake := rotateHome(t)
 	port := fake.Port
@@ -1334,9 +1275,7 @@ func TestTokenRotate_ElevatedStopsAServerLeftOnTheOldToken(t *testing.T) {
 	}
 }
 
-// A server that answers but gives no clear word on the token — a 500 from its
-// diagnostics — is not taken for one that serves the new token. Rotate does not
-// claim success: it says so with the unclear opening, and exits non-zero.
+// The server answers the request for its diagnostics with a 500.
 func TestTokenRotate_DoesNotClaimSuccessWhenTheAnswerIsUnclear(t *testing.T) {
 	home, dir, fake := rotateHome(t)
 	port := fake.Port
@@ -1371,8 +1310,7 @@ func TestTokenRotate_DoesNotClaimSuccessWhenTheAnswerIsUnclear(t *testing.T) {
 }
 
 // Something that takes the connection and says nothing holds the port, as a
-// server waiting for the lock with the old token already read does. After the
-// wait it is not counted as nothing: rotate gives the unclear opening, exit 1.
+// server waiting for the lock with the old token already read does.
 func TestTokenRotate_DoesNotClaimSuccessWhenSomethingSilentHasThePort(t *testing.T) {
 	cli.SetHandoverStartWait(t, 300*time.Millisecond)
 	cli.SetServerHealthTimeout(t, 150*time.Millisecond)
@@ -1402,9 +1340,6 @@ func TestTokenRotate_DoesNotClaimSuccessWhenSomethingSilentHasThePort(t *testing
 	}
 }
 
-// Ctrl+C ends rotate's look at the port too. A server that has not answered by
-// then may still do so, or none may run, so rotate blames none. Where it has
-// stopped one, only this sentence says that none was started again.
 func TestTokenRotate_InterruptedWhileItLooksAtThePort(t *testing.T) {
 	const stopped = "token rotate stopped the server on port %d and was interrupted before it started one again"
 	for name, tc := range map[string]struct {
@@ -1446,9 +1381,6 @@ func TestTokenRotate_InterruptedWhileItLooksAtThePort(t *testing.T) {
 	}
 }
 
-// A start that fails does not settle the matter: rotate looks again, and when a
-// server a session keeps on the old token holds the port, it says so and exits
-// non-zero rather than claim success.
 func TestTokenRotate_DoesNotClaimSuccessWhenAStartFailsAndAnOldServerRemains(t *testing.T) {
 	_, dir, fake := rotateHome(t)
 	port := fake.Port
@@ -1474,10 +1406,8 @@ func TestTokenRotate_DoesNotClaimSuccessWhenAStartFailsAndAnOldServerRemains(t *
 	}
 }
 
-// A stop that cannot watch the process to confirm it exited is not the old
-// token still answering: rotate looks again, finds the port free, starts the
-// installed server on the new token, and reports success. No server runs at the
-// start here, so the stop that cannot be watched is the one in settle.
+// No server runs at the start here, so the stop that cannot be watched is the
+// one in settle.
 func TestTokenRotate_LooksAgainWhenTheOldServerCannotBeWatched(t *testing.T) {
 	cli.SetElevated(t, false)
 	home := stopHome(t)

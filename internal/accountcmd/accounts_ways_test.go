@@ -311,7 +311,6 @@ func TestAccountsRemove_SaysNothingOfLinksToFiles(t *testing.T) {
 	}
 }
 
-// Another account can be set up on this one's links, by hand.
 func TestAccountsRemove_WarnsOfAnotherAccountThatGoesThroughThisOne(t *testing.T) {
 	f := usedAccount(t)
 	for _, name := range accountsetup.SharedDirs {

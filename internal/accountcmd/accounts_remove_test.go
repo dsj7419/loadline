@@ -223,7 +223,6 @@ func TestAccountsRemove_RefusesWhileProjectsNameIt(t *testing.T) {
 	f.wantTree(before)
 }
 
-// While the config names the account, the next run finds what is left of it.
 func TestAccountsRemove_ConfigEntryGoesLast(t *testing.T) {
 	stopped := errors.New("stopped here")
 	count := strings.Count(newAccountsFixture(t).removalSteps(), "\n")
@@ -392,7 +391,6 @@ func TestAccountsRemove_NeverThroughALinkToAnotherAccount(t *testing.T) {
 	}
 }
 
-// The launchers go also when claude is not there any more.
 func TestAccountsRemove_WithoutClaude(t *testing.T) {
 	f := usedAccount(t)
 	if err := os.Remove(f.claude()); err != nil {

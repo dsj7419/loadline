@@ -26,7 +26,8 @@ func RunShellInit(args []string, stdio console.IO) int {
 	}
 
 	// The path of this program, and not the name it was called by: that can be
-	// a loadline.cmd, and cmd.exe would act on some of claude's arguments.
+	// a loadline.cmd, and cmd.exe would act on some of claude's arguments, and
+	// ask whether to end the batch job at each Ctrl+C.
 	exe, err := os.Executable()
 	if err != nil {
 		return console.Fail(stdio, fmt.Errorf("find the path of loadline: %w", err))

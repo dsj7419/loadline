@@ -156,11 +156,9 @@ func MovableAncestor(dir, top string) (Movable, error) {
 		}
 	}
 	found, err := movableChain(held, heldTop)
-	// dir stays as the user gave it, so that they know it, as does any
-	// folder above it found by dir's own names. held, and the folder found
-	// among those that really hold dir, are as the system resolved them,
-	// which is the truth on disk: every link followed and, on Windows, each
-	// name in its long form, whatever short 8.3 name dir gave.
+	// dir stays as the user gave it, so that they know it. held is the truth on
+	// disk: every link followed and, on Windows, each short 8.3 name in its
+	// long form.
 	really := dir + " is really " + held
 	switch {
 	case err != nil:

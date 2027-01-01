@@ -7,12 +7,8 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
-// A path is unsafe to paste into a command when a shell an administrator may
-// paste it into reads part of it as something other than itself, even
-// inside quotes, or a terminal shows it otherwise than it is: then a command
-// that names it could act on another path than the one it seems to. Each
-// caller adds what its own shells read besides. The characters are given by
-// their code points, so that none of them hides in this file.
+// The characters are given by their code points, so that none of them hides in
+// this file.
 func TestPasteUnsafe_TellsAPathAShellOrATerminalWouldTurnIntoAnother(t *testing.T) {
 	holding := func(r rune) string { return "/srv/a" + string(r) + "b/loadline" }
 	for name, r := range map[string]rune{

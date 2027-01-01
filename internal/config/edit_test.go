@@ -201,7 +201,6 @@ func TestAddAccount_AppendsKeepingLayout(t *testing.T) {
 	}
 }
 
-// What a new entry holds, and what it leaves out.
 func TestAddAccount_WritesWhatIsGiven(t *testing.T) {
 	for name, tt := range map[string]struct {
 		account config.AccountSetting
@@ -289,10 +288,7 @@ func TestAddAccount_EditsAKeyInTheLetterCaseItHas(t *testing.T) {
 	}
 }
 
-// A key given twice is refused also where Load reads the file: an edit could
-// change the one that doesn't count. That holds for any key of the file, and
-// for an edit that would change nothing. Of two spellings, the error says which
-// one counts, so that nobody deletes that one.
+// Any key of the file counts, and so does an edit that would change nothing.
 func TestEditAccounts_RefusesAKeyGivenTwice(t *testing.T) {
 	const entry = `{"configDir":"~/.claude-b","label":"B","purpose":"Client <work> & more"}`
 	const last = ": Loadline goes by the last one"
@@ -439,8 +435,6 @@ func TestAddAccount_RefusesAnInvalidResult(t *testing.T) {
 	}
 }
 
-// JSON holds no other text. An entry with a replacement character in its folder
-// would name another folder.
 func TestAddAccount_RefusesTextThatIsNotUTF8(t *testing.T) {
 	for want, account := range map[string]config.AccountSetting{
 		`configDir "~/.claude-B\xfcro" is not valid UTF-8`: {ConfigDir: "~/.claude-B\xfcro", Label: "B"},
@@ -528,8 +522,6 @@ func TestAddAccount_LabelsAnEntryWithoutOne(t *testing.T) {
 	}
 }
 
-// The bytes come back as they are when there is nothing to change, and no
-// purpose in the call leaves the one that is there.
 func TestAddAccount_Idempotent(t *testing.T) {
 	const contents = "{ \"accounts\" : [ {\"purpose\": \"Clients\",\"label\":\"Bu\u0072o\",\"configDir\":\"~/.claude-b\" } ] }\r\n"
 	for name, account := range map[string]config.AccountSetting{
@@ -620,8 +612,6 @@ func TestRemoveAccount_RefusesWhileProjectsNameIt(t *testing.T) {
 	}
 }
 
-// The check knows the config that has to come out, whatever goes wrong on the
-// way there.
 func TestCheckEdit(t *testing.T) {
 	const entries = `{"configDir":"~/.claude","label":"Main"},{"configDir":"~/.claude-c","label":"C","credits":[{"usd":5,"addedAt":"2026-11-21T12:00:00-08:00"}]}`
 	const work = `"projects":[{"path":"~/work","account":"C"}]`

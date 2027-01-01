@@ -80,8 +80,6 @@ func TestSecure_RefusesAFolderThatHoldsOtherThings(t *testing.T) {
 	}
 }
 
-// What the system leaves in a folder its user has looked at does not make
-// the folder anyone else's.
 func TestSecure_TakesAFolderWithTheSystemsOwnFiles(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "loadline")
 	for _, name := range []string{"token", ".DS_Store", "desktop.ini", "Thumbs.db"} {
@@ -99,8 +97,6 @@ func TestSecure_TakesAFolderWithTheSystemsOwnFiles(t *testing.T) {
 	}
 }
 
-// The creation of the token prepares its folder without judging the folders
-// above it, and refuses one that is not Loadline's just the same.
 func TestMake_RefusesAFolderThatHoldsOtherThings(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "tools")
 	if err := os.MkdirAll(filepath.Join(home, "shared"), 0o700); err != nil {
@@ -114,9 +110,6 @@ func TestMake_RefusesAFolderThatHoldsOtherThings(t *testing.T) {
 	}
 }
 
-// What the system leaves in a folder is a file. A folder or a link by one of
-// those names is someone else's, and the data directory that holds it is
-// not Loadline's own.
 func TestMake_RefusesAFolderNamedLikeTheSystemsOwnFiles(t *testing.T) {
 	for _, name := range []string{".DS_Store", "desktop.ini", "Thumbs.db"} {
 		t.Run(name, func(t *testing.T) {
@@ -134,9 +127,6 @@ func TestMake_RefusesAFolderNamedLikeTheSystemsOwnFiles(t *testing.T) {
 	}
 }
 
-// The token has two names while another caller puts it in place, and keeps them
-// when that caller ends before it removes the temporary one. Make removes that
-// name rather than take the token for a file that also lives elsewhere.
 func TestMake_RemovesTheTokensTemporaryNameBesideIt(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "loadline")
 	token := filepath.Join(home, "token")
@@ -160,10 +150,7 @@ func TestMake_RemovesTheTokensTemporaryNameBesideIt(t *testing.T) {
 	}
 }
 
-// Only the file's own temporary name in its own folder stands beside it. A
-// name elsewhere is refused even with such a name there too, and so is a
-// temporary name in another folder, which no writer of the token makes. The
-// walk refuses the first of the file's names it comes to: a temporary name
+// The walk refuses the first of the file's names it comes to: a temporary name
 // comes before the token in its folder, and the spool before the token.
 func TestMake_StillRefusesAnotherNameBesideTheTokensTemporaryOne(t *testing.T) {
 	for _, tt := range []struct {
@@ -237,12 +224,6 @@ func newHome(t *testing.T) (home, top string) {
 	return home, top
 }
 
-// A file elsewhere, linked into the data directory under one of the names
-// Loadline writes a file under before it puts it in place, is that file:
-// making its folder private, or passing the data directory's list down to
-// it, would change who may use it there. Each step that takes the data
-// directory refuses it as it refuses any other file of Loadline's with a
-// name elsewhere, and the file there stays as it is.
 func TestMake_RefusesAHardLinkUnderATemporaryName(t *testing.T) {
 	for _, name := range []string{".token-1", filepath.Join("spool", ".put-1.tmp"), filepath.Join("bin", ".loadline-1.tmp")} {
 		t.Run(filepath.Base(name), func(t *testing.T) {
@@ -267,11 +248,6 @@ func TestMake_RefusesAHardLinkUnderATemporaryName(t *testing.T) {
 	}
 }
 
-// While a caller links the token into place, and after, when it was ended
-// before it removed the temporary name, the token has two names side by side
-// in the data directory: its own and the temporary one it was written
-// under. That temporary name is the token's, no file elsewhere, and each
-// step takes the data directory.
 func TestMake_LeavesATokenBeingLinkedIntoPlace(t *testing.T) {
 	home, top := newHome(t)
 	token := filepath.Join(home, "token")

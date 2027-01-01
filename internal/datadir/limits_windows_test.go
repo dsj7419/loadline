@@ -91,10 +91,6 @@ func takenBack(dir string) string {
 	return dir + " keeps you out, though you can let yourself back in; run loadline install, which does that and makes it private"
 }
 
-// A data directory whose own list keeps its owner from listing it is taken
-// back: install checks it first, changing nothing, and then lets the user
-// back in, judges it and makes it private. The creation of the token, which
-// makes the directory without judging the folders above it, does the same.
 func TestSecure_TakesBackADataDirectoryThatKeepsItsOwnerOut(t *testing.T) {
 	for name, list := range map[string]string{
 		"a list that gives nothing": "D:P",
@@ -134,9 +130,6 @@ func TestSecure_TakesBackADataDirectoryThatKeepsItsOwnerOut(t *testing.T) {
 	}
 }
 
-// A denial keeps the user from listing it whatever is added after it, and
-// taking it off would let in everyone else it keeps out, so the data
-// directory is refused, and its list is left exactly as it was.
 func TestSecure_RefusesADataDirectoryADenyEntryKeepsLocked(t *testing.T) {
 	dir, top := lockedDataDir(t, fspermtest.DenyListing(t))
 	before := fspermtest.Descriptor(t, dir)
@@ -191,11 +184,9 @@ func TestSecure_AdvisesRotatingTheTokenWhenAResetWouldWidenAccess(t *testing.T) 
 	}
 }
 
-// An OWNER RIGHTS entry says what a folder's owner may do instead of reading
-// and changing its list, as the owner otherwise always may: this one lets
-// them read and list it, and no more. The data directory does not keep them
-// out, but making it private takes changing its list, so Loadline refuses
-// it, says why and what to do, and leaves its list as it was.
+// This OWNER RIGHTS entry lets the owner read and list the data directory, and
+// no more. That does not keep them out, but making it private takes changing
+// its list.
 func TestSecure_SaysWhatToDoWhenOwnerRightsAreWithheld(t *testing.T) {
 	dir, top := lockedDataDir(t, "D:P(A;;0x1200a9;;;OW)")
 	before := fspermtest.Descriptor(t, dir)
@@ -208,11 +199,8 @@ func TestSecure_SaysWhatToDoWhenOwnerRightsAreWithheld(t *testing.T) {
 	}
 }
 
-// A denial keeps the user out of the data directory, and an OWNER RIGHTS
-// entry leaves them no way to change the list and take it off. In their
-// profile the advice is the two commands that take it over and reset it,
-// which clears the denial; renaming it or LOADLINE_HOME need no administrator.
-// The list is left as it was.
+// A denial keeps the user out of the data directory, and an OWNER RIGHTS entry
+// leaves them no way to change the list and take it off.
 func TestSecure_RefusesADataDirectoryADenialLocksAndItsOwnerCannotChange(t *testing.T) {
 	dir, top := lockedDataDir(t, "D:P(D;;CC;;;WD)(A;;0x1200a9;;;OW)")
 	removedAtTheEnd(t, dir, "token")
@@ -225,10 +213,6 @@ func TestSecure_RefusesADataDirectoryADenialLocksAndItsOwnerCannotChange(t *test
 	}
 }
 
-// A data directory the user may only modify, with a file in it they may not
-// change either, is refused at the directory, with the directory's advice and
-// the LOADLINE_HOME offer, not one file at a time: what keeps the whole
-// directory from being made private is said of the directory.
 func TestSecure_RefusesAModifyOnlyDataDirectoryAtTheDirectory(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	top := pathtest.PrivateTop(t)
@@ -262,10 +246,6 @@ func cannotMakePrivate(t *testing.T, dir string) string {
 		takeOverOffer(pasteTakeOver(dir))
 }
 
-// Doctor says, changing nothing, whether install can let the user back into
-// a data directory that keeps them out, and install's own first check
-// agrees: it leaves one it can let them back into to Secure, and refuses
-// the rest with doctor's sentence.
 func TestCheck_SaysWhetherInstallCanTakeBackALockedDataDirectory(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	for name, tt := range map[string]struct {
@@ -305,10 +285,8 @@ func TestCheck_SaysWhetherInstallCanTakeBackALockedDataDirectory(t *testing.T) {
 }
 
 // A denial of reading the data directory's attributes, and nothing else, does
-// not keep the user out once they are let back in: the folder above, which
-// they may list, gives them those attributes. Install's first check and
-// doctor say so, changing nothing, and Secure then makes the directory
-// private.
+// not keep the user out once they are let back in: the folder above, which they
+// may list, gives them those attributes.
 func TestVerifyAndSecure_AgreeOnADenialOfReadAttributesAlone(t *testing.T) {
 	dir, top := lockedDataDir(t, "D:P(D;;LO;;;WD)")
 	before := fspermtest.Descriptor(t, dir)
@@ -331,10 +309,8 @@ func TestVerifyAndSecure_AgreeOnADenialOfReadAttributesAlone(t *testing.T) {
 	}
 }
 
-// Secure lets the user back in before it judges what the data directory
-// holds, and something there can still be refused then. The directory keeps
-// its list as it was, with the one entry for the user that lets them list
-// it, and nothing else: doctor then reports what Secure refused.
+// Secure lets the user back in before it judges what the data directory holds,
+// and something there can still be refused then.
 func TestSecure_KeepsOnlyTheUsersEntryWhenItRefusesADataDirectoryItLetThemInto(t *testing.T) {
 	dir, top := lockedDataDir(t, "D:P", "notes.txt")
 	userSID, err := windows.StringToSid(fspermtest.UserSID(t))

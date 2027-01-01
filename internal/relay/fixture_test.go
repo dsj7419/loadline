@@ -123,7 +123,6 @@ func (f *fixture) env() relay.Env {
 	}
 }
 
-// wantConfigDir is the config dir every envelope of the fixture names.
 func (f *fixture) wantConfigDir() string {
 	return string(config.ResolveConfigDir(f.vars["CLAUDE_CONFIG_DIR"], f.home))
 }
@@ -292,8 +291,6 @@ func (s *ingestServer) arrive(path string) int {
 	return len(s.arrivals) - 1
 }
 
-// gaveUp notes that the client of the held arrival at index i gave up on
-// it.
 func (s *ingestServer) gaveUp(i int) {
 	now := time.Now()
 	s.mu.Lock()
@@ -301,7 +298,6 @@ func (s *ingestServer) gaveUp(i int) {
 	s.arrivals[i].gaveUp = now
 }
 
-// finish notes that the server has finished with the arrival at index i.
 func (s *ingestServer) finish(i int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -328,7 +324,6 @@ func (s *ingestServer) heldFor(path string) []time.Duration {
 	return held
 }
 
-// arrived returns every request that has reached the server so far.
 func (s *ingestServer) arrived() []arrival {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -345,7 +340,6 @@ func (s *ingestServer) record(path string, raw []byte) int {
 	return len(s.posts) - 1
 }
 
-// answered notes that the held post at index i is being answered.
 func (s *ingestServer) answered(i int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

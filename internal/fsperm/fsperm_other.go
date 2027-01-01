@@ -16,7 +16,6 @@ import (
 	"github.com/dsj7419/loadline/internal/shellquote"
 )
 
-// privateDirMode lets only the user list, enter and change a directory.
 const privateDirMode fs.FileMode = 0o700
 
 // Private gives dir mode 0700. The files Loadline writes there are created
@@ -167,15 +166,14 @@ func CanChangeList(dir string) (bool, error) {
 }
 
 // RegainList lets this process list dir, a folder whose mode keeps its owner
-// out, by giving the owner every right on it (mode|0700), which widens
-// nobody else's access, and reports whether it changed the mode. A folder it
-// can list already is left as it is. When dir still cannot be listed then,
-// as when an access control list beside the mode denies it, RegainList puts
-// the mode back and returns ErrStillLocked, as it does for a folder whose mode
-// this process may not change (CanChangeList). Two processes that run it on
-// dir at once, and both find it still kept out, may leave the owner's
-// rights on it: the one that put back the mode it read after the other
-// changed it. That lets in nobody else.
+// out, by giving the owner every right on it (mode|0700), which widens nobody
+// else's access, and reports whether it changed the mode. A folder it can list
+// already is left as it is. When dir still cannot be listed then, as when an
+// access control list beside the mode denies it, RegainList puts the mode back
+// and returns ErrStillLocked, as it does for a folder whose mode this process
+// may not change (CanChangeList). Two processes that run it on dir at once may
+// leave the owner's rights on it, when one puts back the mode that it read
+// after the other's change. That lets in nobody else.
 func RegainList(dir string) (bool, error) {
 	listable, err := canList(dir)
 	if err != nil || listable {
@@ -251,16 +249,13 @@ func passable(dir string) error {
 // could be taken for.
 var plainName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 
-// ResetAdvice says what an administrator can do to dir, a folder that keeps
-// the user out and whose mode Loadline cannot change: give it to the user,
-// who may change its mode then. Only the folder itself changes owner:
-// Loadline judges the owner of each of its files once it may list them, and
-// another account's files are not the user's to take. It gives the command
-// to paste, unless the path holds what a shell, or one of another system an
-// administrator may paste it into, reads as something else (PasteUnsafe), or
-// a backslash, which fish reads as an escape even inside single quotes: it
-// names the tool and what to change then. The user is named by account, or by
-// number when the name is not a plain one.
+// ResetAdvice says what an administrator can do to dir, a folder that keeps the
+// user out and whose mode Loadline cannot change: give it to the user, who may
+// change its mode then. Only the folder itself changes owner: Loadline judges
+// the owner of each of its files once it may list them, and another account's
+// files are not the user's to take. For a path that a shell could read as
+// another (PasteUnsafe), as fish does with a backslash even inside single
+// quotes, it gives no command, but the tool's name.
 func ResetAdvice(dir string) string {
 	if PasteUnsafe(dir) || strings.Contains(dir, `\`) {
 		return "give " + dir + " to you with chown"
@@ -303,7 +298,6 @@ func EntryPrivate(string) (bool, error) { return true, nil }
 func EntryExposure(string) (string, error) { return "", nil }
 
 // OthersCouldWrite always reports false here. Private gives a directory mode
-// 0700, which admits nobody else and takes effect at once, so Loadline makes
-// an existing directory private in place rather than anew, as it has always
-// done on these systems.
+// 0700, which admits nobody else and takes effect at once, so Loadline makes an
+// existing directory private in place rather than anew.
 func OthersCouldWrite(string) (bool, error) { return false, nil }

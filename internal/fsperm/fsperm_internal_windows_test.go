@@ -18,7 +18,7 @@ import (
 )
 
 // An access list can hold generic rights, which Windows turns into what they
-// stand for on a file. The folder checks must count them the same.
+// stand for on a file.
 func TestFileRights_CountsGenericRightsAsWhatTheyStandFor(t *testing.T) {
 	tests := []struct {
 		name string
@@ -61,10 +61,6 @@ func ownedBySID(t *testing.T, path string, sid *windows.SID) {
 	t.Cleanup(func() { ownerOf = previous })
 }
 
-// The owner of a folder may always change its permissions, and so give
-// themselves the right to delete or rename it, or what it holds. A data
-// directory, or a folder above it, owned by anyone but the user, SYSTEM,
-// Administrators or TrustedInstaller is refused.
 func TestMovableAncestor_RefusesAFolderThatBelongsToSomeoneElse(t *testing.T) {
 	users := fspermtest.WellKnown(t, windows.WinAuthenticatedUserSid)
 	for _, where := range []string{"the data directory", "the folder that holds it", "a folder further up"} {
@@ -215,12 +211,7 @@ func sidOf(t *testing.T, text string) *windows.SID {
 }
 
 // After a profile was moved or restored, its folders can keep as their owner
-// the SID of an account this computer no longer has. ForeignOwner says an
-// owner is gone only when that is sure. This computer names its own accounts
-// itself, and never gives a new one an old one's RID, so a SID of its own
-// account domain, plus one RID, that it cannot name is gone. One of another
-// domain may be an account whose domain controller does not answer right
-// now, and an account it can name may still sign in.
+// the SID of an account this computer no longer has.
 func TestForeignOwner_TellsAnAccountThisComputerNoLongerHas(t *testing.T) {
 	domain, err := machineDomain()
 	if err != nil {
@@ -258,11 +249,7 @@ func lookUpAs(t *testing.T, lookup func(*windows.SID) (account, domain string, u
 	t.Cleanup(func() { lookupAccount = previous })
 }
 
-// The answers no computer at hand gives on cue. An account Windows says was
-// deleted is gone, of whichever domain, and named by its SID when Windows
-// gives it no name. One of this computer's own that it cannot look up for
-// another reason than that no account answers to it, or any whose
-// computer's own account domain cannot be told, may still exist.
+// No computer at hand gives these answers on cue.
 func TestForeignOwner_SaysAnAccountIsGoneOnlyWhenWindowsIsSure(t *testing.T) {
 	domain, err := machineDomain()
 	if err != nil {
@@ -311,9 +298,6 @@ func TestForeignOwner_SaysAnAccountIsGoneOnlyWhenWindowsIsSure(t *testing.T) {
 	}
 }
 
-// An account of this computer's own is its account domain's SID with one
-// RID after it, and nothing else: not one more, nor a SID whose parts only
-// start the same.
 func TestAccountOfThisComputer_IsItsDomainPlusOneRID(t *testing.T) {
 	previous := machineDomain
 	machineDomain = func() (*windows.SID, error) { return windows.StringToSid("S-1-5-21-1-2-3") }
@@ -363,9 +347,6 @@ func TestMovableAncestor_TakesTheOwnersThatMayTakeAnyFolderAnyway(t *testing.T) 
 	}
 }
 
-// A folder found among those that really hold the directory, through a
-// junction, is named as the system resolves it, as is its owner, and the
-// report says where the directory really is.
 func TestMovableAncestor_NamesAFolderThatReallyHoldsTheDirectory(t *testing.T) {
 	top := t.TempDir()
 	if err := Private(top); err != nil {
@@ -414,9 +395,8 @@ func TestMovableAncestor_NamesAFolderThatReallyHoldsTheDirectory(t *testing.T) {
 }
 
 // A junction whose name differs from the folder it leads to only in letters
-// that Unicode folds together, and NTFS keeps apart, leads into another
-// folder all the same: the folders that really hold the directory are judged
-// too, and the one that lets others in is found.
+// that Unicode folds together, and NTFS keeps apart, leads into another folder
+// all the same.
 func TestMovableAncestor_JudgesTheFoldersThatReallyHoldTheDirectoryWhenTheirNameFoldsToTheLinks(t *testing.T) {
 	for name, pair := range foldedNames {
 		t.Run(name, func(t *testing.T) {
@@ -482,7 +462,6 @@ func TestOwnerName_NamesTheOwnersLoadlineTrustsToo(t *testing.T) {
 	}
 }
 
-// The folder the walk is told to trust is not judged, its owner included.
 func TestMovableAncestor_DoesNotJudgeTheOwnerOfTheFolderItTrusts(t *testing.T) {
 	top := t.TempDir()
 	if err := Private(top); err != nil {
@@ -496,10 +475,6 @@ func TestMovableAncestor_DoesNotJudgeTheOwnerOfTheFolderItTrusts(t *testing.T) {
 	}
 }
 
-// Some RAM disks, container mounts and network redirectors get no drive
-// letter. The folders that really hold a data directory there cannot be
-// found by a name Loadline judges, so it is refused, in words that say why
-// and where to put it instead.
 func TestMovableAncestor_SaysWhenTheVolumeHasNoDriveLetter(t *testing.T) {
 	previous := resolve
 	resolve = func(path string) (string, error) {
@@ -519,11 +494,10 @@ func TestMovableAncestor_SaysWhenTheVolumeHasNoDriveLetter(t *testing.T) {
 }
 
 // The owner tests replace ownerOf, so the real reader runs elsewhere only on
-// what the test's own account owns. These read real owners that are not it:
-// the Windows folder is TrustedInstaller's, the folder of the user profiles
-// SYSTEM's, and a file of the test's whose group is set apart from its
-// owner reads as the test's account's still (as Administrators' when the
-// test runs elevated).
+// what the test's own account owns. This reads real owners: the Windows folder
+// is TrustedInstaller's and the folder of the user profiles SYSTEM's. A file of
+// the test's whose group is set apart from its owner still reads as its
+// account's, or as Administrators' when the test runs elevated.
 func TestOwnerOf_ReadsTheRealOwner(t *testing.T) {
 	trustedInstaller, err := windows.StringToSid(trustedInstallerSID)
 	if err != nil {

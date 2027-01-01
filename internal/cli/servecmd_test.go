@@ -363,8 +363,6 @@ func TestRunServe_DemoAndPortFlags(t *testing.T) {
 	}
 }
 
-// Whoever runs loadline serve in a terminal reads there why it does not
-// serve, in one line, and the exit code says that it failed.
 func TestRunServe_SaysWhyItDoesNotServe(t *testing.T) {
 	for name, setUp := range map[string]func(t *testing.T, paths config.Paths) (reason string){
 		"a config that does not load": func(t *testing.T, paths config.Paths) string {

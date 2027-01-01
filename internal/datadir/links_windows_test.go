@@ -122,7 +122,6 @@ func TestMake_RefusesAJunctionNamedLikeAFileBeingWritten(t *testing.T) {
 	}
 }
 
-// Doctor reports it as it reports any link among Loadline's paths.
 func TestCheck_ReportsAJunctionNamedLikeAFileBeingWritten(t *testing.T) {
 	home, top := loadlineHome(t)
 	project, _ := elsewhere(t, top)
@@ -216,8 +215,6 @@ func linkedHome(t *testing.T) (top, home, target string) {
 	return top, home, target
 }
 
-// The same folder, named itself, is a data directory like any other, and is
-// made private.
 func TestSecure_MakesTheFolderALinkLeadsToPrivateWhenNamedItself(t *testing.T) {
 	top, _, target := linkedHome(t)
 
@@ -230,10 +227,6 @@ func TestSecure_MakesTheFolderALinkLeadsToPrivateWhenNamedItself(t *testing.T) {
 	}
 }
 
-// A data directory that is itself a link is made private as the link, while
-// the folder it leads to, which holds the token and the binary, keeps what
-// it had. Install, the server and the creation of the token refuse it,
-// saying where it leads, and doctor reports it.
 func TestSecure_RefusesADataDirectoryThatIsALink(t *testing.T) {
 	top, home, target := linkedHome(t)
 	before := fspermtest.AccessList(t, target)
@@ -279,9 +272,6 @@ func refusedAsALink(t *testing.T, home, top string, plain bool) {
 	}
 }
 
-// However the data directory's path is written, with a separator at its
-// end, a dot, another case or the \\?\ prefix, it names the same link,
-// which is refused, and nothing is written where it leads.
 func TestSecure_RefusesALinkedDataDirectoryHoweverItIsWritten(t *testing.T) {
 	top, home, target := linkedHome(t)
 	before := fspermtest.AccessList(t, target)
@@ -303,8 +293,6 @@ func TestSecure_RefusesALinkedDataDirectoryHoweverItIsWritten(t *testing.T) {
 	}
 }
 
-// A link to a link: each is refused in turn, and the folder at the end,
-// named itself, is taken and made private.
 func TestSecure_RefusesALinkToALink(t *testing.T) {
 	top, home, target := linkedHome(t)
 	second := filepath.Join(filepath.Dir(home), "second")
@@ -320,8 +308,6 @@ func TestSecure_RefusesALinkToALink(t *testing.T) {
 	}
 }
 
-// A link that leads nowhere is still a link: nothing is made through it or
-// in its place.
 func TestSecure_RefusesALinkedDataDirectoryThatLeadsNowhere(t *testing.T) {
 	top, home, target := linkedHome(t)
 	if err := os.Remove(target); err != nil {
@@ -343,10 +329,8 @@ func TestSecure_RefusesALinkedDataDirectoryThatLeadsNowhere(t *testing.T) {
 	}
 }
 
-// A file of Loadline's with a second name, a hard link to a file elsewhere,
-// is that file: making it private would take it from those who share it
-// there. It is refused like a link, whether the folder it is in can be
-// listed at first or only once Secure has put that folder's list right.
+// Where it is locked, the folder that holds the file can be listed only once
+// Secure has put its list right.
 func TestSecure_LeavesAFileOutsideTheDataDirectoryAsItIs(t *testing.T) {
 	for _, locked := range []bool{false, true} {
 		name := "in a spool that can be listed"
@@ -388,11 +372,9 @@ func TestSecure_LeavesAFileOutsideTheDataDirectoryAsItIs(t *testing.T) {
 	}
 }
 
-// A data directory that is not private yet holds a spool whose list keeps the
-// user out but takes what the directory passes down. Had the directory's new
-// list been passed down at once, it would have let the user into the spool,
-// and been passed on to the file with a second name hidden there, before the
-// walk could see it. Secure passes it down only once the walk is through.
+// The spool's list keeps the user out but takes what the data directory passes
+// down. Passed down at once, the directory's new list would reach the file with
+// a second name hidden there before the walk could see it.
 func TestSecure_LeavesAFileOutsideAsItIsWhenTheDataDirectoryIsNotPrivateYet(t *testing.T) {
 	top := pathtest.PrivateTop(t)
 	_, doc := elsewhere(t, top)
@@ -434,10 +416,8 @@ func TestSecure_LeavesAFileOutsideAsItIsWhenTheDataDirectoryIsNotPrivateYet(t *t
 	}
 }
 
-// A file's own leftover temporary name beside it excuses no other name. In a
-// spool that keeps the user out, a spooled event has both, its temporary
-// name and a name elsewhere: Secure comes to the temporary name first, and
-// refuses it for the name elsewhere, which keeps its list.
+// The spool keeps the user out. An event in it has its temporary name beside it
+// and a name elsewhere, and Secure comes to the temporary name first.
 func TestSecure_RefusesANameElsewhereHiddenBesideALeftoverTemporaryName(t *testing.T) {
 	home, top := loadlineHome(t)
 	_, doc := elsewhere(t, top)
@@ -462,13 +442,8 @@ func TestSecure_RefusesANameElsewhereHiddenBesideALeftoverTemporaryName(t *testi
 	}
 }
 
-// A refused Secure still puts right each of Loadline's files and folders
-// that the walk judged before it came to what it refused: a file as soon as
-// it is judged, since its list reaches nothing else, another process's file
-// with one name among them, and a folder once the walk has been through
-// what it holds, which its list reaches. The data directory passes nothing
-// down, so a file another process began there before it was private, with a
-// second name beside it, keeps what it had. Nothing outside changes.
+// The data directory passes nothing down then, so a file another process began
+// there before it was private, with a second name beside it, keeps what it had.
 func TestSecure_RepairsWhatItHasJudgedEvenWhenItRefuses(t *testing.T) {
 	top := pathtest.PrivateTop(t)
 	_, doc := elsewhere(t, top)
@@ -523,11 +498,9 @@ func TestSecure_RepairsWhatItHasJudgedEvenWhenItRefuses(t *testing.T) {
 	}
 }
 
-// A junction hidden in a folder that keeps the user out, and that keeps them
-// out itself: locking the spool passed its list down to the junction. Doctor
-// reports the spool; Secure makes the spool listable, finds the junction
-// and refuses it, changing nothing where it leads; doctor then reports the
-// junction.
+// Locking the spool passed its list down to the junction. Doctor cannot look
+// into the spool, so it reports the junction only once Secure has made the
+// spool listable.
 func TestSecure_RefusesAJunctionHiddenInAFolderThatKeepsTheUserOut(t *testing.T) {
 	home, top := loadlineHome(t)
 	project, doc := elsewhere(t, top)

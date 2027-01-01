@@ -20,7 +20,7 @@ import (
 )
 
 // The run is sealed, as package hermetictest says, so that a test which loses
-// its fake claude or its port, as a mutant of the code under test can make it,
+// its fake claude or its port, as a fault in the code under test can make it,
 // reaches neither the user's claude nor the user's server.
 //
 // The tests of loadline start do run a claude, a stand-in that reports what it

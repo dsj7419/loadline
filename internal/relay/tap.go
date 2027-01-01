@@ -40,10 +40,9 @@ const (
 	ensureStampName = "ensure.stamp"
 )
 
-// tapSendTimeout bounds the tap's post to the server. The status line
-// already has its output by then; this bounds how long the tap process
-// lingers after it. Tests that count posts without being about this bound
-// lengthen it, so that a loaded machine cannot make them miss one.
+// tapSendTimeout bounds the tap's post to the server. The status line already
+// has its output by then; this bounds how long the tap process lingers after
+// it. Tests lengthen it.
 var tapSendTimeout = 100 * time.Millisecond
 
 const tapUsage = `Usage: loadline tap [--print | --run <command> | --run-b64 <command>]

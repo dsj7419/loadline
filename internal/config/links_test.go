@@ -37,8 +37,6 @@ func brokenLink(t *testing.T, link string) {
 	}
 }
 
-// The user has a config there. Without its account map, Claude Code would run
-// in the wrong account, and nothing would say so.
 func TestLoad_ABrokenLinkIsNotAMissingFile(t *testing.T) {
 	for name, tt := range map[string]struct{ link, path string }{
 		"the file":            {link: "config.json", path: "config.json"},
@@ -146,8 +144,6 @@ func assertAssignedBy(t *testing.T, projects *projectmap.Map, dir, want string) 
 	}
 }
 
-// Claude Code, and a shell opened there, know a folder in such a home directory
-// by its real path.
 func TestConfig_ProjectMapOfAHomeThatIsALink(t *testing.T) {
 	linked, physical := linkedHome(t)
 	top := filepath.Dir(linked)
@@ -174,8 +170,6 @@ func TestConfig_ProjectMapOfAHomeThatIsALink(t *testing.T) {
 	}
 }
 
-// If the system cannot say where the home directory leads to, a pattern works
-// as without a link.
 func TestConfig_ProjectMapWithoutTheRealHome(t *testing.T) {
 	// The path that comes with the error must not count.
 	config.SetFinalPath(t, func(string) (string, error) {
