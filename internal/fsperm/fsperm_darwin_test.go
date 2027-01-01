@@ -52,3 +52,22 @@ func TestRegainList_LeavesAFolderAnAccessControlListKeepsTheOwnerOutOf(t *testin
 		t.Errorf("after RegainList, the folder is %v, %v; want mode 0700 as it was", info, err)
 	}
 }
+
+// Who is in a group macOS keeps in a directory service, and every account there
+// has the same first group.
+func TestMovableAncestor_RefusesAFolderWhoseGroupCanWrite(t *testing.T) {
+	top := t.TempDir()
+	shared := filepath.Join(top, "shared")
+	if err := os.Mkdir(shared, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(shared, 0o770); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := fsperm.MovableAncestor(filepath.Join(shared, "loadline"), top)
+
+	if want := shared + " lets group rename the folders in it (mode 0770, without the sticky bit)"; err != nil || got.Problem != want {
+		t.Errorf("MovableAncestor = %+v, %v; want %q", got, err, want)
+	}
+}

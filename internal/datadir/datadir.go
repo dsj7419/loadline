@@ -34,9 +34,9 @@ var movableAncestor = fsperm.MovableAncestor
 var inProfile = fsperm.InProfile
 
 // movableAdvice ends the report of a folder above the data directory that
-// someone else could move aside.
+// someone else could move aside, before how to stop that (fsperm.CloseAdvice).
 const movableAdvice = ", and with it replace the binary every hook runs; " +
-	"set LOADLINE_HOME to a folder in your user profile, or take that right away"
+	"set LOADLINE_HOME to a folder in your user profile, or "
 
 // Secure prepares dir to hold Loadline's files, as install and the server
 // do each time they run. It first lets the user back into a dir whose own
@@ -670,5 +670,5 @@ func movable(dir, top string) (string, error) {
 	if abs, err := filepath.Abs(dir); err == nil && found.Folder == abs {
 		offer = takeBackDataDir(found.Owner, found.Folder, found.Folder)
 	}
-	return found.Problem + movableAdvice + offer, nil
+	return found.Problem + movableAdvice + fsperm.CloseAdvice(found) + offer, nil
 }
