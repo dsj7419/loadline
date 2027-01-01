@@ -184,16 +184,6 @@ func TestRun_Help(t *testing.T) {
 	}
 }
 
-func TestRun_HelpListsServeStatusAndStart(t *testing.T) {
-	got := run(t, "help")
-
-	for _, command := range []string{"\n  serve ", "\n  status ", "\n  start ", "\n  shell-init ", "\n  token "} {
-		if !strings.Contains(got.stdout, command) {
-			t.Errorf("usage %q does not list %q", got.stdout, strings.TrimSpace(command))
-		}
-	}
-}
-
 func TestRun_DispatchesServeAndStatus(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("LOADLINE_HOME", home)
@@ -310,6 +300,7 @@ func TestRun_HelpListsTheCommandsInAColumnOfTheirOwn(t *testing.T) {
 	_, list, _ := strings.Cut(run(t, "help").stdout, "Commands:\n")
 	inColumn := regexp.MustCompile(`^  (\S+ {2,})\S`)
 	widths := map[int]bool{}
+	var listed []string
 	for line := range strings.Lines(list) {
 		command := inColumn.FindStringSubmatch(line)
 		if command == nil {
@@ -317,6 +308,11 @@ func TestRun_HelpListsTheCommandsInAColumnOfTheirOwn(t *testing.T) {
 			continue
 		}
 		widths[len(command[1])] = true
+		listed = append(listed, strings.TrimSpace(command[1]))
+	}
+	const want = "start serve status open stop hook tap install uninstall token doctor accounts shell-init version help"
+	if got := strings.Join(listed, " "); got != want {
+		t.Errorf("help lists %q, want %q", got, want)
 	}
 	if len(widths) != 1 {
 		t.Errorf("the descriptions do not begin in one column:\n%s", list)
@@ -341,15 +337,5 @@ func TestRun_StdoutWriteFailure(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "broken pipe") {
 		t.Errorf("stderr = %q, want it to report the write error", stderr.String())
-	}
-}
-
-func TestRun_HelpListsHookAndTap(t *testing.T) {
-	got := run(t, "help")
-
-	for _, command := range []string{"hook", "tap"} {
-		if !strings.Contains(got.stdout, "  "+command+" ") {
-			t.Errorf("help %q does not list %s", got.stdout, command)
-		}
 	}
 }

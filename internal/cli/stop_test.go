@@ -531,9 +531,3 @@ func TestOldServerInstruction(t *testing.T) {
 		}
 	})
 }
-
-func TestRun_HelpListsStop(t *testing.T) {
-	if got := run(t, "help"); !strings.Contains(got.stdout, "\n  stop ") {
-		t.Errorf("usage %q does not list stop", got.stdout)
-	}
-}

@@ -583,12 +583,6 @@ func TestRun_OpenTakesNoArguments(t *testing.T) {
 	}
 }
 
-func TestRun_HelpListsOpen(t *testing.T) {
-	if got := run(t, "help"); !strings.Contains(got.stdout, "\n  open ") {
-		t.Errorf("usage %q does not list open", got.stdout)
-	}
-}
-
 // open starts the server detached, where nobody reads what it says, so it says
 // itself why none starts.
 func TestOpen_SaysThatTheServerWaitsForTheInstall(t *testing.T) {

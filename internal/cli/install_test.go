@@ -694,16 +694,6 @@ func TestUninstall_OutputWriteErrorIsReportedOnce(t *testing.T) {
 	}
 }
 
-func TestRun_HelpListsInstallAndUninstall(t *testing.T) {
-	got := run(t, "help")
-
-	for _, command := range []string{"install", "uninstall"} {
-		if !strings.Contains(got.stdout, command) {
-			t.Errorf("usage lacks %s:\n%s", command, got.stdout)
-		}
-	}
-}
-
 // LOADLINE_HOME is the data directory itself, which install makes private
 // with all it holds, so it must be a folder of Loadline's own.
 func TestInstall_RefusesALoadlineHomeThatHoldsOtherThings(t *testing.T) {
