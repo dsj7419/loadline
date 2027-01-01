@@ -7,7 +7,7 @@ folders belong to it, and `loadline start` runs Claude Code on the right one.
 
 It is one program that runs only on your computer, and it keeps no prompts, responses or code.
 
-![The Loadline dashboard, showing demo data: three accounts, six sessions and four alerts. Main is at 100% of its weekly limit, reached at a pace of ×1.4, and works on usage credits](docs/img/dashboard.png)
+![Part of the Loadline dashboard, showing demo data: three accounts, one session that needs you and two at work. Main is at 100% of its weekly limit, reached at a pace of ×1.4, and works on usage credits](docs/img/dashboard.png)
 
 ## Look at it first
 

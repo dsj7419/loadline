@@ -6,10 +6,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/tracker"
 )
 
 // readmeCaption is the README's description of its screenshot of the demo.
-var readmeCaption = regexp.MustCompile(`showing demo data: (\w+) accounts, (\w+) sessions and (\w+) alerts\. ` +
+var readmeCaption = regexp.MustCompile(`showing demo data: (\w+) accounts, (\w+) session that needs you and (\w+) at work\. ` +
 	`Main is at (\d+)% of its weekly limit, reached at a pace of ×(\d+\.\d), and works on usage credits`)
 
 // The README's hero image is a screenshot of `serve --demo`, and its alt text
@@ -35,8 +38,8 @@ func TestREADME_DescribesTheDemo(t *testing.T) {
 		served     int
 	}{
 		{"accounts", m[1], len(v.Accounts)},
-		{"sessions", m[2], len(v.Sessions)},
-		{"alerts", m[3], len(v.Alerts)},
+		{"sessions that need you", m[2], sessionsIn(v, domain.StateNeedsYou)},
+		{"sessions at work", m[3], sessionsIn(v, domain.StateWorking) + sessionsIn(v, domain.StateCompacting)},
 	} {
 		if numbers[c.said] != c.served {
 			t.Errorf("the README says %s %s; the demo serves %d", c.said, c.what, c.served)
@@ -51,4 +54,14 @@ func TestREADME_DescribesTheDemo(t *testing.T) {
 	if !main.Credits.Active {
 		t.Errorf("the README has Main on usage credits; the demo's credits are %+v", main.Credits)
 	}
+}
+
+func sessionsIn(v tracker.View, state domain.State) int {
+	n := 0
+	for _, s := range v.Sessions {
+		if s.State == state {
+			n++
+		}
+	}
+	return n
 }
