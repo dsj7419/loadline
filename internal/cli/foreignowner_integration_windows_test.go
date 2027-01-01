@@ -10,6 +10,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
@@ -112,7 +113,7 @@ func homeOwnedBy(t *testing.T, owner *windows.SID) string {
 	t.Helper()
 	home := filepath.Join(t.TempDir(), "home")
 	writeAll(t, map[string]string{
-		filepath.Join(home, "config.json"): fmt.Sprintf(`{"port":%d,"claudePath":%q}`, freePort(t), filepath.Join(home, "no-claude")),
+		filepath.Join(home, "config.json"): fmt.Sprintf(`{"port":%d,"claudePath":%q}`, porttest.Free(t), filepath.Join(home, "no-claude")),
 	})
 	giveTo(t, home, owner)
 	t.Setenv("LOADLINE_HOME", home)

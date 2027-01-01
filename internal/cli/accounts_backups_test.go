@@ -14,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/wire"
 )
@@ -31,7 +32,7 @@ func threeAccountsAdded(t *testing.T) (mainFolder, loadlineHome string, port int
 		t.Fatal(err)
 	}
 	writeSettings(t, mainFolder, `{"model": "opus"}`)
-	loadlineHome, port = stopHome(t), freePort(t)
+	loadlineHome, port = stopHome(t), porttest.Free(t)
 	hermetictest.WriteConfig(t, filepath.Join(loadlineHome, "config.json"),
 		fmt.Sprintf(`{"claudePath": %q, "accounts": [{"configDir": "~/.claude", "label": "Main"}]}`, writeClaude(t, "2.1.330 (Claude Code)")), port)
 

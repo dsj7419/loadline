@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/token"
 )
@@ -41,7 +42,7 @@ func TestInstall_TakesGroupAndOthersOffTheDataDir(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "loadline")
 	openDir(t, home)
 	t.Setenv("LOADLINE_HOME", home)
-	writeConfigPort(t, home, freePort(t))
+	writeConfigPort(t, home, porttest.Free(t))
 
 	if got := run(t, "install", "--config-dir", t.TempDir(), "--yes"); got.code != 0 {
 		t.Fatalf("install = %d, stderr %q", got.code, got.stderr)
@@ -105,16 +106,16 @@ func TestInstall_RepairsADataDirThatKeepsTheConfigFromTheUser(t *testing.T) {
 
 func TestServe_TakesGroupAndOthersOffTheDataDir(t *testing.T) {
 	f := newServeFixture(t)
-	data := f.paths.DataDir
+	data := f.Paths.DataDir
 	openDir(t, data)
-	if _, err := token.Ensure(f.paths.TokenFile); err != nil {
+	if _, err := token.Ensure(f.Paths.TokenFile); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(data, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	f.start()
+	f.Start()
 
 	assertMode0700(t, data)
 }
@@ -127,7 +128,7 @@ func sharedHome(t *testing.T) string {
 	home := filepath.Join(t.TempDir(), "loadline")
 	openDir(t, home)
 	t.Setenv("LOADLINE_HOME", home)
-	writeConfigPort(t, home, freePort(t))
+	writeConfigPort(t, home, porttest.Free(t))
 	return home
 }
 
@@ -135,7 +136,7 @@ func TestDoctor_FailsWhileTheDataDirAdmitsOthers(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "loadline")
 	openDir(t, home)
 	t.Setenv("LOADLINE_HOME", home)
-	contents := fmt.Sprintf(`{"port":%d,"claudePath":%q}`, freePort(t), filepath.Join(home, "no-claude"))
+	contents := fmt.Sprintf(`{"port":%d,"claudePath":%q}`, porttest.Free(t), filepath.Join(home, "no-claude"))
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +164,7 @@ func TestInstall_RefusesAFolderOthersCanWriteWithoutTheStickyBit(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("LOADLINE_HOME", home)
-	writeConfigPort(t, home, freePort(t))
+	writeConfigPort(t, home, porttest.Free(t))
 
 	got := run(t, "install", "--config-dir", t.TempDir(), "--yes")
 

@@ -19,6 +19,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 )
 
@@ -97,7 +98,7 @@ func TestInstall_RefusesAConfigTheNewServerCannotLoad(t *testing.T) {
 // Making the data directory private is a change too.
 func TestInstall_LeavesTheDataDirAsItIsWithARefusedConfig(t *testing.T) {
 	home := sharedHome(t)
-	writeAllFiles(t, map[string]string{filepath.Join(home, "config.json"): refusedConfig(freePort(t))})
+	writeAllFiles(t, map[string]string{filepath.Join(home, "config.json"): refusedConfig(porttest.Free(t))})
 
 	if got := run(t, "install", "--config-dir", t.TempDir(), "--yes"); got.code != 1 || !strings.HasSuffix(got.stderr, refusedLabel+"\n") {
 		t.Fatalf("install = %d, stderr %q; want 1 and the label refused", got.code, got.stderr)
@@ -143,13 +144,13 @@ func TestInstall_RefusesAConfigThatBreaksDuringThePrompt(t *testing.T) {
 func TestInstall_RefusesAPortThatChangesDuringThePrompt(t *testing.T) {
 	for name, flags := range map[string][]string{
 		"install":        nil,
-		"install --port": {"--port", strconv.Itoa(freePort(t))},
+		"install --port": {"--port", strconv.Itoa(porttest.Free(t))},
 	} {
 		t.Run(name, func(t *testing.T) {
 			home, dir, old := handOverHome(t)
 			holdHistoryUntilGone(t, home, old)
 			noStarts(t)
-			path, next := filepath.Join(home, "config.json"), freePort(t)
+			path, next := filepath.Join(home, "config.json"), porttest.Free(t)
 			want := contentsBelow(t, home, dir)
 			want[path] = fmt.Sprintf(`{"port":%d}`, next)
 			var stdout, stderr bytes.Buffer
@@ -237,7 +238,7 @@ func TestInstall_LeavesTheServerWhenThereIsNoHomeDirectory(t *testing.T) {
 			holdHistoryUntilGone(t, home, old)
 			noStarts(t)
 			if tt.moved {
-				writeConfigPort(t, home, freePort(t))
+				writeConfigPort(t, home, porttest.Free(t))
 			}
 			missing := tt.home(t)
 
@@ -312,7 +313,7 @@ func TestInstall_PortFlagWinsOverTheConfigInTheSettingsOnly(t *testing.T) {
 		return nil
 	})
 
-	port := strconv.Itoa(freePort(t))
+	port := strconv.Itoa(porttest.Free(t))
 
 	got := run(t, "install", "--config-dir", dir, "--yes", "--port", port)
 

@@ -17,6 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 type result struct {
@@ -65,7 +66,7 @@ func loadlineHome(t *testing.T) config.Paths {
 	if err != nil {
 		t.Fatalf("find the paths in LOADLINE_HOME: %v", err)
 	}
-	hermetictest.WriteConfig(t, paths.ConfigFile, `{}`, freePort(t))
+	hermetictest.WriteConfig(t, paths.ConfigFile, `{}`, porttest.Free(t))
 	return paths
 }
 
@@ -100,7 +101,7 @@ func dataDirApart(t *testing.T, parent string) string {
 	if err := os.MkdirAll(filepath.Dir(paths.ConfigFile), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	hermetictest.WriteConfig(t, paths.ConfigFile, `{}`, freePort(t))
+	hermetictest.WriteConfig(t, paths.ConfigFile, `{}`, porttest.Free(t))
 	return dataDir
 }
 
@@ -196,7 +197,7 @@ func TestRun_HelpListsServeStatusAndStart(t *testing.T) {
 func TestRun_DispatchesServeAndStatus(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("LOADLINE_HOME", home)
-	contents := fmt.Sprintf(`{"port":%d}`, freePort(t))
+	contents := fmt.Sprintf(`{"port":%d}`, porttest.Free(t))
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(contents), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}

@@ -13,11 +13,13 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -41,23 +43,23 @@ func writeClaude(t *testing.T, output string) string {
 
 func TestDoctor_PassesEveryCheckOnceInstalled(t *testing.T) {
 	t.Setenv("LOADLINE_HOME", t.TempDir())
-	f := newServeFixture(t)
+	f := daemontest.New(t, cli.SealedPlatform, cli.Version)
 	paths, err := config.DefaultPaths()
 	if err != nil {
 		t.Fatalf("DefaultPaths: %v", err)
 	}
-	f.paths = paths
-	f.writeConfig(fmt.Sprintf(`{"port":%d,"claudePath":%q}`, f.port, writeClaude(t, "2.1.330 (Claude Code)")))
+	f.Paths = paths
+	f.WriteConfig(fmt.Sprintf(`{"port":%d,"claudePath":%q}`, f.Port, writeClaude(t, "2.1.330 (Claude Code)")))
 	// Behind by an hour, the server's clock makes what it hears as it starts
 	// too old to count, so that no feed's age depends on the real time.
-	f.clock = clocktest.New(time.Now().Add(-time.Hour))
+	f.Clock = clocktest.New(time.Now().Add(-time.Hour))
 	dir := t.TempDir()
 	// Installed before the server starts: install hands a server it finds
 	// over to the binary it puts in place.
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
 		t.Fatalf("install = %d, stderr %q", got.code, got.stderr)
 	}
-	f.start()
+	f.Start()
 
 	got := run(t, "doctor", "--config-dir", dir)
 
@@ -67,7 +69,7 @@ func TestDoctor_PassesEveryCheckOnceInstalled(t *testing.T) {
 		"✔ token: " + paths.TokenFile + "\n" +
 		"✔ settings " + filepath.Join(dir, "settings.json") + ": wired\n" +
 		"✔ binary: " + filepath.FromSlash(selfinstall.Path(paths.DataDir)) + "\n" +
-		"✔ server: running at " + wire.BaseURL(f.port) + "\n" +
+		"✔ server: running at " + wire.BaseURL(f.Port) + "\n" +
 		"✔ hook feed: no active sessions\n" +
 		"✔ status line feed: no active sessions\n" +
 		"✔ OpenTelemetry feed: no active sessions\n" +
@@ -80,7 +82,7 @@ func TestDoctor_PassesEveryCheckOnceInstalled(t *testing.T) {
 func TestDoctor_FailsBeforeInstallAndChangesNothing(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("LOADLINE_HOME", home)
-	port := freePort(t)
+	port := porttest.Free(t)
 	contents := fmt.Sprintf(`{"port":%d,"claudePath":%q}`, port, filepath.Join(home, "no-claude"))
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
@@ -124,7 +126,7 @@ func TestDoctor_FailsBeforeInstallAndChangesNothing(t *testing.T) {
 // listens on, and the port it names.
 func silentHome(t *testing.T) (home string, port int) {
 	t.Helper()
-	home, port = stopHome(t), freePort(t)
+	home, port = stopHome(t), porttest.Free(t)
 	writeConfigPort(t, home, port)
 	if err := fsperm.Private(home); err != nil {
 		t.Fatal(err)
@@ -168,7 +170,7 @@ func assertDoctorNamesHolder(t *testing.T, given bool, want func(port, elsewhere
 
 	t.Run("while it runs", func(t *testing.T) {
 		home, port := silentHome(t)
-		elsewhere := freePort(t)
+		elsewhere := porttest.Free(t)
 		record := leaveRecord(t, filepath.Join(home, "server.lock"), serverlock.Holder{Port: elsewhere, PID: os.Getpid(), PortGiven: given})
 
 		got := run(t, "doctor", "--config-dir", t.TempDir())
@@ -182,7 +184,7 @@ func assertDoctorNamesHolder(t *testing.T, given bool, want func(port, elsewhere
 	t.Run("once its process has exited", func(t *testing.T) {
 		home, port := silentHome(t)
 		record := leaveRecord(t, filepath.Join(home, "server.lock"),
-			serverlock.Holder{Port: freePort(t), PID: goneProcess(t), PortGiven: given})
+			serverlock.Holder{Port: porttest.Free(t), PID: goneProcess(t), PortGiven: given})
 
 		got := run(t, "doctor", "--config-dir", t.TempDir())
 
@@ -221,7 +223,7 @@ func TestDoctor_ReadsNoLockInADataDirectoryThatAdmitsOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(home, "server.lock")
-	record := leaveRecord(t, path, serverlock.Holder{Port: freePort(t), PID: os.Getpid(), PortGiven: true})
+	record := leaveRecord(t, path, serverlock.Holder{Port: porttest.Free(t), PID: os.Getpid(), PortGiven: true})
 	// Long past, so that any write shows.
 	if err := os.Chtimes(path, t0, t0); err != nil {
 		t.Fatal(err)
@@ -258,7 +260,7 @@ func TestDoctor_NamesNoServerOnAnotherPortWithoutTheConfigsOwn(t *testing.T) {
 	if err := fsperm.Private(home); err != nil {
 		t.Fatal(err)
 	}
-	leaveRecord(t, filepath.Join(home, "server.lock"), serverlock.Holder{Port: freePort(t), PID: os.Getpid()})
+	leaveRecord(t, filepath.Join(home, "server.lock"), serverlock.Holder{Port: porttest.Free(t), PID: os.Getpid()})
 
 	got := run(t, "doctor", "--config-dir", t.TempDir())
 
@@ -273,7 +275,7 @@ func TestDoctor_NamesNoServerOnAnotherPortWithoutTheConfigsOwn(t *testing.T) {
 func TestDoctor_NamesTheServerInTheWayBesideAFaultInTheConfig(t *testing.T) {
 	home := stopHome(t)
 	noClaudeOnPath(t)
-	port, elsewhere := freePort(t), freePort(t)
+	port, elsewhere := porttest.Free(t), porttest.Free(t)
 	if err := os.WriteFile(filepath.Join(home, "config.json"), fmt.Appendf(nil, `{"port":%d,"theme":"dark"}`, port), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +299,7 @@ func TestDoctor_NamesTheServerInTheWayBesideAFaultInTheConfig(t *testing.T) {
 func TestDoctor_ReportsAProjectNamingNoAccount(t *testing.T) {
 	home := stopHome(t)
 	noClaudeOnPath(t)
-	port := freePort(t)
+	port := porttest.Free(t)
 	contents := fmt.Sprintf(`{"port":%d,"accounts":[{"configDir":%q,"label":"Main"}],"projects":[{"path":%q,"account":"Nope"}]}`,
 		port, filepath.Join(home, ".claude"), filepath.Join(home, "work"))
 	path := filepath.Join(home, "config.json")
@@ -388,7 +390,7 @@ func TestDoctor_PrintsLineSeparatorsInAFolderAsSpaces(t *testing.T) {
 		}
 	}
 	t.Setenv("LOADLINE_HOME", home)
-	writeConfigPort(t, home, freePort(t))
+	writeConfigPort(t, home, porttest.Free(t))
 	if err := fsperm.Private(home); err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +413,7 @@ func TestDoctor_NamesTheInvisibleCharacterInALabel(t *testing.T) {
 	home := stopHome(t)
 	noClaudeOnPath(t)
 	path := filepath.Join(home, "config.json")
-	port := freePort(t)
+	port := porttest.Free(t)
 	if err := os.WriteFile(path, []byte(refusedConfig(port)), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -556,7 +558,7 @@ func TestDoctor_SaysWhatEndsAServePortServerWhileThePortIsTaken(t *testing.T) {
 			}
 			chosen := servertest.Start(t, servertest.Ours(installToken(t, home)), named("0.2.0-test"))
 			holdHistoryGivenPort(t, home, chosen)
-			port := freePort(t)
+			port := porttest.Free(t)
 			writeConfigPort(t, home, port)
 			take(t, port)
 			noStarts(t)
@@ -572,7 +574,7 @@ func TestDoctor_SaysWhatEndsAServePortServerWhileThePortIsTaken(t *testing.T) {
 					t.Errorf("the doctor's line on the server:\n%s\nlacks %q", line, want)
 				}
 			}
-			writeConfigPort(t, home, freePort(t))
+			writeConfigPort(t, home, porttest.Free(t))
 			if got := run(t, "stop", "--port", strconv.Itoa(chosen.Port)); got.code != 0 {
 				t.Errorf("stop = %d, stderr %q", got.code, got.stderr)
 			}
@@ -588,7 +590,7 @@ func TestDoctor_SaysWhatEndsAServePortServerWhileThePortIsTaken(t *testing.T) {
 func TestDoctor_CallsAPortItGuessedTheDefault(t *testing.T) {
 	home, dir := sandbox(t, ownerSettings)
 	noClaudeOnPath(t)
-	port := freePort(t)
+	port := porttest.Free(t)
 	platform := cli.SealedPlatform
 	platform.Port = port
 	serveOnPort(t, port, http.NotFound)

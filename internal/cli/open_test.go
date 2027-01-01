@@ -20,19 +20,22 @@ import (
 
 	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // serverStartWait is how long open waits for a server it started to answer.
 const serverStartWait = 3 * time.Second
 
-// openFixture is a loadline open run against the server of a serveFixture,
+// openFixture is a loadline open run against the server of a machine,
 // both with the files Loadline keeps in LOADLINE_HOME, configured for a
 // Chromium-family browser, given by its path, in an app window.
 type openFixture struct {
-	*serveFixture
+	*daemontest.Machine
+	t      *testing.T
 	opens  *browserOpens
 	spawns *spawner
 	// browser is the path of the configured browser. A browser given by its
@@ -43,12 +46,13 @@ type openFixture struct {
 func newOpenFixture(t *testing.T) *openFixture {
 	t.Helper()
 	f := &openFixture{
-		serveFixture: newServeFixture(t),
-		opens:        &browserOpens{},
-		spawns:       &spawner{},
-		browser:      filepath.Join(t.TempDir(), "Chromium", "chrome.exe"),
+		Machine: daemontest.New(t, cli.SealedPlatform, cli.Version),
+		t:       t,
+		opens:   &browserOpens{},
+		spawns:  &spawner{},
+		browser: filepath.Join(t.TempDir(), "Chromium", "chrome.exe"),
 	}
-	f.paths = loadlineHome(t)
+	f.Paths = loadlineHome(t)
 	f.configureBrowser(f.browser, "")
 	return f
 }
@@ -57,19 +61,19 @@ func newOpenFixture(t *testing.T) *openFixture {
 // dashboard in browser, in an app window, with the keys in more besides.
 func (f *openFixture) configureBrowser(program, more string) {
 	f.t.Helper()
-	f.writeConfig(fmt.Sprintf(`{"port":%d,"browser":%q,"appWindow":true%s}`, f.port, program, more))
+	f.WriteConfig(fmt.Sprintf(`{"port":%d,"browser":%q,"appWindow":true%s}`, f.Port, program, more))
 }
 
 // inOwnProfile is the configured browser, opening the dashboard in its own
 // profile.
 func (f *openFixture) inOwnProfile() browser.Browser {
-	return browser.Browser{Pref: f.browser, AppWindow: true, ProfileDir: f.paths.BrowserProfileDir}
+	return browser.Browser{Pref: f.browser, AppWindow: true, ProfileDir: f.Paths.BrowserProfileDir}
 }
 
 func (f *openFixture) options(spawn func(string, ...string) error) cli.OpenOptions {
 	return cli.OpenOptions{
-		Paths:    f.paths,
-		Home:     f.home,
+		Paths:    f.Paths,
+		Home:     f.Home,
 		Platform: cli.SealedPlatform,
 		Exe:      testExe,
 		Spawn: func(exe string, args ...string) error {
@@ -101,7 +105,7 @@ func (f *openFixture) assertOpenedSignedIn(t *testing.T, want browser.Browser) {
 	if len(urls) != 1 {
 		t.Fatalf("opened %q, want the dashboard opened once", urls)
 	}
-	if !strings.HasPrefix(urls[0], f.url("/login?code=")) {
+	if !strings.HasPrefix(urls[0], wire.BaseURL(f.Port)+"/login?code=") {
 		t.Fatalf("opened %q, want the server's login URL", urls[0])
 	}
 	if browsers[0] != want {
@@ -113,7 +117,7 @@ func (f *openFixture) assertOpenedSignedIn(t *testing.T, want browser.Browser) {
 func TestOpen_StartsServerWhenDown(t *testing.T) {
 	f := newOpenFixture(t)
 	start := func(string, ...string) error {
-		f.start()
+		f.Start()
 		return nil
 	}
 
@@ -131,7 +135,7 @@ func TestOpen_StartsServerWhenDown(t *testing.T) {
 
 func TestOpen_UsesTheRunningServer(t *testing.T) {
 	f := newOpenFixture(t)
-	f.start()
+	f.Start()
 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
 
@@ -146,7 +150,7 @@ func TestOpen_UsesTheRunningServer(t *testing.T) {
 
 func TestOpen_OpensTheDashboardInItsOwnProfile(t *testing.T) {
 	f := newOpenFixture(t)
-	f.start()
+	f.Start()
 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
 
@@ -161,7 +165,7 @@ func TestOpen_OpensTheDashboardInItsOwnProfile(t *testing.T) {
 func TestOpen_UsesTheDefaultProfileWhenTheConfigSaysSo(t *testing.T) {
 	f := newOpenFixture(t)
 	f.configureBrowser(f.browser, `,"browserProfile":"default"`)
-	f.start()
+	f.Start()
 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
 
@@ -169,7 +173,7 @@ func TestOpen_UsesTheDefaultProfileWhenTheConfigSaysSo(t *testing.T) {
 		t.Fatalf("open = %d, stderr %q; want 0", got.code, got.stderr)
 	}
 	f.assertOpenedSignedIn(t, browser.Browser{Pref: f.browser, AppWindow: true})
-	assertNoProfile(t, f.paths.BrowserProfileDir)
+	assertNoProfile(t, f.Paths.BrowserProfileDir)
 }
 
 // Firefox has no app window, so it opens the dashboard in the profile it
@@ -184,7 +188,7 @@ func TestOpen_MakesNoProfileForFirefox(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newOpenFixture(t)
 			f.configureBrowser(program, "")
-			f.start()
+			f.Start()
 
 			got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
 
@@ -192,7 +196,7 @@ func TestOpen_MakesNoProfileForFirefox(t *testing.T) {
 				t.Fatalf("open = %d, stderr %q; want 0", got.code, got.stderr)
 			}
 			f.assertOpenedSignedIn(t, browser.Browser{Pref: program, AppWindow: true})
-			assertNoProfile(t, f.paths.BrowserProfileDir)
+			assertNoProfile(t, f.Paths.BrowserProfileDir)
 		})
 	}
 }
@@ -202,12 +206,12 @@ func TestOpen_MakesNoProfileForFirefox(t *testing.T) {
 // its own, and open says once why.
 func TestOpen_FallsBackToTheDefaultProfileWhenTheProfileIsRefused(t *testing.T) {
 	f := newOpenFixture(t)
-	f.start()
-	plantProfileNotMadePrivate(t, f.paths.BrowserProfileDir)
+	f.Start()
+	plantProfileNotMadePrivate(t, f.Paths.BrowserProfileDir)
 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
 
-	assertWarnedOnce(t, got, f.paths.BrowserProfileDir+" is not private, so the dashboard's browser profile there cannot be trusted")
+	assertWarnedOnce(t, got, f.Paths.BrowserProfileDir+" is not private, so the dashboard's browser profile there cannot be trusted")
 	f.assertOpenedSignedIn(t, browser.Browser{Pref: f.browser, AppWindow: true})
 }
 
@@ -216,16 +220,16 @@ func TestOpen_FallsBackToTheDefaultProfileWhenTheProfileIsRefused(t *testing.T) 
 // profile, even where the profile would pass by itself.
 func TestOpen_FallsBackToTheDefaultProfileWhenTheDataDirectoryIsRefused(t *testing.T) {
 	f := newOpenFixture(t)
-	f.start()
-	if err := os.WriteFile(filepath.Join(f.paths.DataDir, "notes.txt"), nil, 0o600); err != nil {
+	f.Start()
+	if err := os.WriteFile(filepath.Join(f.Paths.DataDir, "notes.txt"), nil, 0o600); err != nil {
 		t.Fatalf("plant a file that is not Loadline's: %v", err)
 	}
 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
 
-	assertWarnedOnce(t, got, f.paths.DataDir+" holds notes.txt, which is not Loadline's")
+	assertWarnedOnce(t, got, f.Paths.DataDir+" holds notes.txt, which is not Loadline's")
 	f.assertOpenedSignedIn(t, browser.Browser{Pref: f.browser, AppWindow: true})
-	assertNoProfile(t, f.paths.BrowserProfileDir)
+	assertNoProfile(t, f.Paths.BrowserProfileDir)
 }
 
 // assertWarnedOnce checks that open succeeded, and said in one line that
@@ -315,7 +319,7 @@ func TestOpen_OpensNothingForALoginCodeNotOfLoadlinesForm(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newOpenFixture(t)
 			port := answerAsLoadline(t, code)
-			hermetictest.WriteConfig(t, f.paths.ConfigFile, fmt.Sprintf(`{"browser":%q,"appWindow":true}`, f.browser), port)
+			hermetictest.WriteConfig(t, f.Paths.ConfigFile, fmt.Sprintf(`{"browser":%q,"appWindow":true}`, f.browser), port)
 
 			got := runOpen(t.Context(), f.options(func(string, ...string) error {
 				t.Error("open started a server while one answered on the port")
@@ -340,7 +344,7 @@ func TestOpen_TakesALoginCodeOfLoadlinesForm(t *testing.T) {
 	const code = "0123456789abcdef0123456789abcdef"
 	f := newOpenFixture(t)
 	port := answerAsLoadline(t, code)
-	hermetictest.WriteConfig(t, f.paths.ConfigFile, fmt.Sprintf(`{"browser":%q,"appWindow":true}`, f.browser), port)
+	hermetictest.WriteConfig(t, f.Paths.ConfigFile, fmt.Sprintf(`{"browser":%q,"appWindow":true}`, f.browser), port)
 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error {
 		t.Error("open started a server while one answered on the port")
@@ -359,12 +363,12 @@ func TestOpen_TakesALoginCodeOfLoadlinesForm(t *testing.T) {
 func TestOpen_FailsWhenTheServerDoesNotAnswerWithin3s(t *testing.T) {
 	f := newOpenFixture(t)
 	o := f.options(func(string, ...string) error { return nil })
-	o.After = f.clock.AfterFunc
+	o.After = f.Clock.AfterFunc
 	done := make(chan openResult, 1)
 	go func() { done <- runOpen(t.Context(), o) }()
 
-	f.waitArmed(serverStartWait)
-	f.clock.Advance(serverStartWait)
+	f.WaitArmed(serverStartWait)
+	f.Clock.Advance(serverStartWait)
 
 	var got openResult
 	select {
@@ -372,7 +376,7 @@ func TestOpen_FailsWhenTheServerDoesNotAnswerWithin3s(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("open went on waiting after its 3 s")
 	}
-	if got.code != 1 || !strings.Contains(got.stderr, fmt.Sprintf("port %d", f.port)) || !strings.Contains(got.stderr, "3s") ||
+	if got.code != 1 || !strings.Contains(got.stderr, fmt.Sprintf("port %d", f.Port)) || !strings.Contains(got.stderr, "3s") ||
 		strings.Count(got.stderr, "run loadline serve to see why") != 1 {
 		t.Errorf("open = %d, stderr %q; want 1, the port and wait named, and what to run", got.code, got.stderr)
 	}
@@ -385,7 +389,7 @@ func TestOpen_FailsWhenTheServerDoesNotAnswerWithin3s(t *testing.T) {
 // wait before each health answer, and starts none of its own.
 func (f *openFixture) answerHealthAfter(wait func(r *http.Request)) {
 	f.t.Helper()
-	serveOnPort(f.t, f.port, func(w http.ResponseWriter, r *http.Request) {
+	serveOnPort(f.t, f.Port, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
 			wait(r)
 			_, _ = io.WriteString(w, `{"app":"loadline"}`)
@@ -426,7 +430,7 @@ func TestOpen_GivesTheServerItStartedTimeToAnswer(t *testing.T) {
 		f.answerHealthAfter(func(*http.Request) { time.Sleep(pastAHooksWait) })
 		return nil
 	})
-	o.After = f.clock.AfterFunc
+	o.After = f.Clock.AfterFunc
 
 	got := runOpen(t.Context(), o)
 
@@ -447,7 +451,7 @@ func TestOpen_WaitsForAServerThatDoesNotAnswerYet(t *testing.T) {
 		}
 	})
 	o := f.options(startsNone(t))
-	o.After = f.clock.AfterFunc
+	o.After = f.Clock.AfterFunc
 	done := make(chan openResult, 1)
 	go func() { done <- runOpen(t.Context(), o) }()
 
@@ -484,18 +488,18 @@ func TestOpen_StartsNothingWhileNothingAnswers(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cli.SetServerHealthTimeout(t, tt.healthTimeout)
 			f := newOpenFixture(t)
-			tt.take(t, f.port)
+			tt.take(t, f.Port)
 			o := f.options(startsNone(t))
-			o.After = f.clock.AfterFunc
+			o.After = f.Clock.AfterFunc
 			done := make(chan openResult, 1)
 			go func() { done <- runOpen(t.Context(), o) }()
 
-			f.waitArmed(serverStartWait)
-			f.clock.Advance(serverStartWait)
+			f.WaitArmed(serverStartWait)
+			f.Clock.Advance(serverStartWait)
 
 			select {
 			case got := <-done:
-				want := "loadline: " + tt.want(f.port) + "\n"
+				want := "loadline: " + tt.want(f.Port) + "\n"
 				if got.code != 1 || got.stderr != want || f.opens.count() != 0 {
 					t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, %q and none", got.code, got.stderr, f.opens.count(), want)
 				}
@@ -508,11 +512,11 @@ func TestOpen_StartsNothingWhileNothingAnswers(t *testing.T) {
 
 func TestOpen_NamesAnotherProgramOnThePort(t *testing.T) {
 	f := newOpenFixture(t)
-	serveOnPort(t, f.port, http.NotFound)
+	serveOnPort(t, f.Port, http.NotFound)
 
 	got := runOpen(t.Context(), f.options(startsNone(t)))
 
-	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.port); got.code != 1 || got.stderr != want {
+	if want := fmt.Sprintf("loadline: port %d is in use by another program\n", f.Port); got.code != 1 || got.stderr != want {
 		t.Errorf("open = %d, stderr %q; want 1 and %q", got.code, got.stderr, want)
 	}
 }
@@ -545,7 +549,7 @@ func TestOpen_FailsWhenTheServerCannotStart(t *testing.T) {
 
 func TestOpen_ReportsABrowserThatFails(t *testing.T) {
 	f := newOpenFixture(t)
-	f.start()
+	f.Start()
 	f.opens.fail = errors.New(`browser "opera" is not known`)
 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
@@ -557,7 +561,7 @@ func TestOpen_ReportsABrowserThatFails(t *testing.T) {
 
 func TestOpen_RefusesAnInvalidConfig(t *testing.T) {
 	f := newOpenFixture(t)
-	f.writeBrokenConfig(`{"browser":" "}`)
+	writeAllFiles(t, map[string]string{f.Paths.ConfigFile: `{"browser":" "}`})
 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error {
 		t.Error("open started a server with an invalid config")

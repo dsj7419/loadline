@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/sessionenv"
 	"github.com/dsj7419/loadline/internal/skiptest"
@@ -90,7 +91,7 @@ func TestUpgrade_InstallHandsARunningServerOverToTheNewBinary(t *testing.T) {
 	s.check(t, s.installed())
 	old := s.start(t, s.installed(), "serve", "--no-open")
 	t.Cleanup(func() { s.stopServer(t) })
-	eventually(t, "the old server to answer", func() bool { return s.version() == oldVersion })
+	daemontest.WaitFor(t, "the old server to answer", func() bool { return s.version() == oldVersion })
 
 	// 4. Subagents start, each one's hook run from bin as Claude Code runs
 	// it: before the install, while it runs and once it has.
@@ -121,7 +122,7 @@ func TestUpgrade_InstallHandsARunningServerOverToTheNewBinary(t *testing.T) {
 	if code := old.exitCode(t); code != 0 {
 		t.Errorf("the old server exited %d, want 0", code)
 	}
-	eventually(t, "the new server to answer", func() bool { return s.version() == newVersion })
+	daemontest.WaitFor(t, "the new server to answer", func() bool { return s.version() == newVersion })
 	if runtime.GOOS == "windows" {
 		if aside, _ := filepath.Glob(s.installed() + ".old*"); len(aside) != 0 {
 			t.Errorf("the binaries the upgrade moved aside are still there: %q", aside)
@@ -131,7 +132,7 @@ func TestUpgrade_InstallHandsARunningServerOverToTheNewBinary(t *testing.T) {
 		t.Errorf("the second install changed the settings:\n%s\nwas:\n%s", after, settings)
 	}
 	var counted int
-	eventually(t, fmt.Sprintf("the session to count the %d subagents that started", sent), func() bool {
+	daemontest.WaitFor(t, fmt.Sprintf("the session to count the %d subagents that started", sent), func() bool {
 		counted = s.subagents(t)
 		return counted == sent
 	})
@@ -441,7 +442,7 @@ func (h *hookSender) send(agent string) error {
 // await waits until n hooks have run.
 func (h *hookSender) await(t *testing.T, n int) {
 	t.Helper()
-	eventually(t, fmt.Sprintf("%d hooks to run", n), func() bool {
+	daemontest.WaitFor(t, fmt.Sprintf("%d hooks to run", n), func() bool {
 		select {
 		case <-h.done:
 			if h.err != nil {

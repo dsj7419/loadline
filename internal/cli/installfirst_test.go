@@ -12,9 +12,11 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/store"
 )
@@ -133,18 +135,18 @@ func TestServe_WaitsForTheInstallWhereTheInstalledVersionMayNotReadItsHistory(t 
 	for name, tt := range installFirstRows {
 		t.Run(name, func(t *testing.T) {
 			f := newServeFixture(t)
-			want, before := prepare(t, f.paths, tt.installed, tt.history, tt.says)
+			want, before := prepare(t, f.Paths, tt.installed, tt.history, tt.says)
 
-			serves, err := serveUntilListening(t.Context(), f.options())
+			serves, err := serveUntilListening(t.Context(), f.Options())
 
 			if want != "" {
 				if serves || !says(err, want) {
 					t.Errorf("Serve listened: %t, and returned %v; want no server and %q", serves, err, want)
 				}
-				if historyFiles(t, f.paths) != before {
+				if historyFiles(t, f.Paths) != before {
 					t.Error("the server that did not start changed the history")
 				}
-				if _, err := os.Lstat(f.paths.TokenFile); !errors.Is(err, fs.ErrNotExist) {
+				if _, err := os.Lstat(f.Paths.TokenFile); !errors.Is(err, fs.ErrNotExist) {
 					t.Errorf("the server that did not start left a token (%v)", err)
 				}
 				return
@@ -152,7 +154,7 @@ func TestServe_WaitsForTheInstallWhereTheInstalledVersionMayNotReadItsHistory(t 
 			if !serves || err != nil {
 				t.Errorf("Serve listened: %t, and returned %v; want a server", serves, err)
 			}
-			if !store.SchemaStays(t.Context(), f.paths.DBFile) {
+			if !store.SchemaStays(t.Context(), f.Paths.DBFile) {
 				t.Error("the server left a history of an earlier version, or none")
 			}
 		})
@@ -195,10 +197,10 @@ func TestOpen_SaysThatTheServerWaitsForTheInstall(t *testing.T) {
 	for name, tt := range installFirstRows {
 		t.Run(name, func(t *testing.T) {
 			f := newOpenFixture(t)
-			want, before := prepare(t, f.paths, tt.installed, tt.history, tt.says)
+			want, before := prepare(t, f.Paths, tt.installed, tt.history, tt.says)
 
 			got := runOpen(t.Context(), f.options(func(string, ...string) error {
-				f.start()
+				f.Start()
 				return nil
 			}))
 
@@ -214,7 +216,7 @@ func TestOpen_SaysThatTheServerWaitsForTheInstall(t *testing.T) {
 			if urls, _ := f.opens.opened(); len(f.spawns.started()) != 0 || len(urls) != 0 {
 				t.Errorf("open started %q and opened %q, want neither", f.spawns.started(), urls)
 			}
-			if historyFiles(t, f.paths) != before {
+			if historyFiles(t, f.Paths) != before {
 				t.Error("open changed the history")
 			}
 		})
@@ -235,21 +237,21 @@ func TestOpen_LeavesALockedDataDirectoryToTheServer(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newOpenFixture(t)
-			f.paths = newServeFixture(t).paths // whose config is apart from the data directory
+			f.Paths = daemontest.New(t, cli.SealedPlatform, cli.Version).Paths // whose config is apart from the data directory
 			f.configureBrowser(f.browser, "")
-			if err := os.MkdirAll(filepath.Join(f.paths.DataDir, "bin"), 0o700); err != nil {
+			if err := os.MkdirAll(filepath.Join(f.Paths.DataDir, "bin"), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			_, before := prepare(t, f.paths, tt.installed, tt.history, nil)
-			lockOutOfAll(t, f.paths)
+			_, before := prepare(t, f.Paths, tt.installed, tt.history, nil)
+			lockOutOfAll(t, f.Paths)
 			o := f.options(func(string, ...string) error {
 				if tt.refused {
-					if err := serveOnce(t, f.serveFixture.options()); !says(err, anotherInstalled) {
+					if err := serveOnce(t, f.Options()); !says(err, anotherInstalled) {
 						t.Errorf("Serve: %v, want %q", err, anotherInstalled)
 					}
 					return nil
 				}
-				f.start()
+				f.Start()
 				return nil
 			})
 
@@ -258,16 +260,16 @@ func TestOpen_LeavesALockedDataDirectoryToTheServer(t *testing.T) {
 			want := openResult{}
 			if tt.refused {
 				want = openResult{code: 1, stderr: fmt.Sprintf(
-					"loadline: the server started on port %d did not answer within %v; run loadline serve to see why\n", f.port, serverStartWait)}
+					"loadline: the server started on port %d did not answer within %v; run loadline serve to see why\n", f.Port, serverStartWait)}
 			}
 			if got != want {
 				t.Errorf("open = %+v, want %+v", got, want)
 			}
 			if tt.refused {
-				if err := serveOnce(t, f.serveFixture.options()); !says(err, anotherInstalled) {
+				if err := serveOnce(t, f.Options()); !says(err, anotherInstalled) {
 					t.Errorf("loadline serve then says %v, want %q", err, anotherInstalled)
 				}
-				if historyFiles(t, f.paths) != before {
+				if historyFiles(t, f.Paths) != before {
 					t.Error("the server that open started changed the history")
 				}
 			}
@@ -278,8 +280,8 @@ func TestOpen_LeavesALockedDataDirectoryToTheServer(t *testing.T) {
 // A server that runs already is as good as it was.
 func TestOpen_OpensARunningServersDashboardThoughAnotherVersionIsInstalled(t *testing.T) {
 	f := newOpenFixture(t)
-	f.start()
-	installAnother(t, f.paths)
+	f.Start()
+	installAnother(t, f.Paths)
 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
 
@@ -291,14 +293,14 @@ func TestOpen_OpensARunningServersDashboardThoughAnotherVersionIsInstalled(t *te
 
 func TestServe_NeitherOfTwoServersChangesTheHistoryOfAnotherVersion(t *testing.T) {
 	f := newServeFixture(t)
-	putOldHistory(t, f.paths)
-	installAnother(t, f.paths)
-	before := historyFiles(t, f.paths)
-	second := f.options()
-	second.Port = freePort(t)
+	putOldHistory(t, f.Paths)
+	installAnother(t, f.Paths)
+	before := historyFiles(t, f.Paths)
+	second := f.Options()
+	second.Port = porttest.Free(t)
 
 	returned := make(chan error, 2)
-	for _, o := range []cli.ServeOptions{f.options(), second} {
+	for _, o := range []cli.ServeOptions{f.Options(), second} {
 		// On the real clock, as one of the two waits for the other's lock.
 		o.Clock, o.Ticker = nil, nil
 		go func() { returned <- serveOnce(t, o) }()
@@ -309,7 +311,7 @@ func TestServe_NeitherOfTwoServersChangesTheHistoryOfAnotherVersion(t *testing.T
 			t.Errorf("Serve: %v, want %q", err, anotherInstalled)
 		}
 	}
-	if historyFiles(t, f.paths) != before {
+	if historyFiles(t, f.Paths) != before {
 		t.Error("the servers changed the history")
 	}
 }
@@ -317,13 +319,13 @@ func TestServe_NeitherOfTwoServersChangesTheHistoryOfAnotherVersion(t *testing.T
 // A demo keeps no history.
 func TestServe_ADemoStartsThoughAnotherVersionIsInstalled(t *testing.T) {
 	f := newServeFixture(t)
-	putOldHistory(t, f.paths)
-	installAnother(t, f.paths)
-	before := historyFiles(t, f.paths)
+	putOldHistory(t, f.Paths)
+	installAnother(t, f.Paths)
+	before := historyFiles(t, f.Paths)
 
-	f.start(func(o *cli.ServeOptions) { o.Demo = true })
+	f.Start(func(o *cli.ServeOptions) { o.Demo = true })
 
-	if historyFiles(t, f.paths) != before {
+	if historyFiles(t, f.Paths) != before {
 		t.Error("the demo changed the history")
 	}
 }
@@ -342,7 +344,7 @@ func TestDoctor_NamesAnInstalledProgramThatIsAnother(t *testing.T) {
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			serveHome(t, freePort(t))
+			serveHome(t, porttest.Free(t))
 			paths, err := config.DefaultPaths()
 			if err != nil {
 				t.Fatal(err)

@@ -22,6 +22,7 @@ import (
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
@@ -90,7 +91,7 @@ func TestRunStop_ExitCodes(t *testing.T) {
 
 	t.Run("--port names another than the configured one", func(t *testing.T) {
 		home := stopHome(t)
-		writeConfigPort(t, home, freePort(t))
+		writeConfigPort(t, home, porttest.Free(t))
 		fake := servertest.Start(t, servertest.Ours(installToken(t, home)))
 
 		if got := run(t, "stop", "--port", fmt.Sprint(fake.Port)); got.code != 0 || fake.StopsAsked() != 1 {
@@ -99,7 +100,7 @@ func TestRunStop_ExitCodes(t *testing.T) {
 	})
 
 	t.Run("nothing answers", func(t *testing.T) {
-		port := freePort(t)
+		port := porttest.Free(t)
 		writeConfigPort(t, stopHome(t), port)
 
 		got := run(t, "stop")
@@ -189,7 +190,7 @@ func TestRunStop_ExitCodes(t *testing.T) {
 		"an unknown flag":   {"stop", "--force"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			writeConfigPort(t, stopHome(t), freePort(t))
+			writeConfigPort(t, stopHome(t), porttest.Free(t))
 
 			if got := run(t, args...); got.code != 2 || got.stdout != "" || !strings.Contains(got.stderr, "loadline stop") {
 				t.Errorf("%q = %d, stdout %q, stderr %q; want 2 and stop's usage", args, got.code, got.stdout, got.stderr)
@@ -306,7 +307,7 @@ func TestRunStop_NeverCreatesAToken(t *testing.T) {
 
 	t.Run("nothing answers", func(t *testing.T) {
 		home := stopHome(t)
-		writeConfigPort(t, home, freePort(t))
+		writeConfigPort(t, home, porttest.Free(t))
 
 		if got := run(t, "stop"); got.code != 0 {
 			t.Errorf("stop = %d, stderr %q; want 0", got.code, got.stderr)
@@ -433,7 +434,7 @@ func TestRunStop_NamesTheServerThatHoldsTheDataDirectoryOnAnotherPort(t *testing
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := stopHome(t)
-			port, elsewhere := freePort(t), freePort(t)
+			port, elsewhere := porttest.Free(t), porttest.Free(t)
 			writeConfigPort(t, home, port)
 			record := leaveRecord(t, filepath.Join(home, "server.lock"), tc.holder(t, port, elsewhere))
 

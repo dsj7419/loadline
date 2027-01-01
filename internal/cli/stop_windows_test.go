@@ -15,8 +15,10 @@ import (
 	"unicode/utf16"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 // powerShellLine returns the line of the instruction that PowerShell is to
@@ -88,7 +90,7 @@ func TestOldServerInstruction_SelectsTheServerListeningOnThePort(t *testing.T) {
 			// A virus scanner can hold the new binary for a moment. Install
 			// waits that out as well.
 			var err error
-			waitWithin(t, hangBound, "the running binary to be let go of", func() bool {
+			daemontest.WaitFor(t, "the running binary to be let go of", func() bool {
 				err = os.Rename(exe, exe+".old")
 				return !fspermtest.IsSharingViolation(err)
 			})
@@ -111,7 +113,7 @@ func TestOldServerInstruction_SelectsTheServerListeningOnThePort(t *testing.T) {
 	}
 	for name, start := range rows {
 		t.Run(name, func(t *testing.T) {
-			port := freePort(t)
+			port := porttest.Free(t)
 			server := start(t, port)
 
 			line := powerShellLine(t, cli.OldServerInstruction("windows", port))
@@ -126,7 +128,7 @@ func TestOldServerInstruction_SelectsTheServerListeningOnThePort(t *testing.T) {
 	// The port's listener is not Loadline's: nothing is ended, and the line
 	// says so.
 	t.Run("another program on the port", func(t *testing.T) {
-		port := freePort(t)
+		port := porttest.Free(t)
 		exetest.Serve(t, filepath.Join(t.TempDir(), "bin", "other.exe"), port)
 
 		line := powerShellLine(t, cli.OldServerInstruction("windows", port))

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"unsafe"
 
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/exetest"
 )
 
@@ -66,7 +67,7 @@ func TestExited_AChildThatNothingHasWaitedForHas(t *testing.T) {
 		_ = child.Wait()
 	})
 
-	waitWithin(t, hangBound, "the child to read as exited", func() bool { return exited(t, child.Process.Pid) })
+	daemontest.WaitFor(t, "the child to read as exited", func() bool { return exited(t, child.Process.Pid) })
 
 	// The kill does nothing to a child that has exited, and Wait fails for one
 	// that something else has waited for.

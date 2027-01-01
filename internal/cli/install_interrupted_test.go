@@ -16,6 +16,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 )
 
@@ -109,7 +110,7 @@ func TestInstall_InterruptedBeforeTheHandOverSaysWhatToRun(t *testing.T) {
 			}
 			noStarts(t)
 			if tt.moved {
-				configured := freePort(t)
+				configured := porttest.Free(t)
 				writeConfigPort(t, home, configured)
 				if tt.given {
 					port = configured
@@ -236,7 +237,7 @@ func TestInstall_InterruptedWithNothingToInstallSaysWhatToRun(t *testing.T) {
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
 		t.Fatalf("install = %d, stderr %q", got.code, got.stderr)
 	}
-	port := freePort(t)
+	port := porttest.Free(t)
 	writeConfigPort(t, home, port)
 	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
 		t.Fatalf("install = %d, stderr %q", got.code, got.stderr)

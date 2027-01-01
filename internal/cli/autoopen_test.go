@@ -15,6 +15,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/browser"
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 )
 
 // openDelay is how long a starting server gives an open dashboard to
@@ -66,20 +67,20 @@ func opening(opens *browserOpens, bootedAt time.Time) func(*cli.ServeOptions) {
 // dashboard, and lets that time pass.
 func (f *serveFixture) passOpenDelay() {
 	f.t.Helper()
-	f.waitArmed(openDelay)
-	f.clock.Advance(openDelay)
+	f.WaitArmed(openDelay)
+	f.Clock.Advance(openDelay)
 }
 
 func (f *serveFixture) waitLog(want string) {
 	f.t.Helper()
-	waitFor(f.t, "the log to say "+want, func() bool { return strings.Contains(f.logText(), want) })
+	daemontest.WaitFor(f.t, "the log to say "+want, func() bool { return strings.Contains(f.LogText(), want) })
 }
 
-func (f *serveFixture) stampPath() string { return filepath.Join(f.paths.DataDir, "opened.stamp") }
+func (f *serveFixture) stampPath() string { return filepath.Join(f.Paths.DataDir, "opened.stamp") }
 
 func (f *serveFixture) writeStamp(bootedAt time.Time) {
 	f.t.Helper()
-	if err := os.MkdirAll(f.paths.DataDir, 0o700); err != nil {
+	if err := os.MkdirAll(f.Paths.DataDir, 0o700); err != nil {
 		f.t.Fatal(err)
 	}
 	if err := os.WriteFile(f.stampPath(), []byte(strconv.FormatInt(bootedAt.Unix(), 10)+"\n"), 0o600); err != nil {
@@ -131,7 +132,7 @@ func TestServe_AutoOpenSkippedWhenClientReconnects(t *testing.T) {
 	t.Run("a dashboard reconnects within 3 s", func(t *testing.T) {
 		f := newServeFixture(t)
 		opens := &browserOpens{}
-		f.start(opening(opens, boot))
+		f.Start(opening(opens, boot))
 		stream := f.get("/api/events")
 		defer func() { _ = stream.Body.Close() }()
 		if line, err := bufio.NewReader(stream.Body).ReadString('\n'); err != nil || line != "event: server\n" {
@@ -150,25 +151,25 @@ func TestServe_AutoOpenSkippedWhenClientReconnects(t *testing.T) {
 		f := newServeFixture(t)
 		program := f.chromiumAppWindow()
 		opens := &browserOpens{}
-		r := f.start(opening(opens, boot))
+		r := f.Start(opening(opens, boot))
 
 		f.passOpenDelay()
 
-		waitFor(t, "the dashboard to open", func() bool { return opens.count() > 0 })
+		daemontest.WaitFor(t, "the dashboard to open", func() bool { return opens.count() > 0 })
 		urls, browsers := opens.opened()
 		if !strings.HasPrefix(urls[0], f.url("/login?code=")) {
 			t.Fatalf("the server opened %q, want its login URL", urls[0])
 		}
 		signIn(t, urls[0])
-		if want := (browser.Browser{Pref: program, AppWindow: true, ProfileDir: f.paths.BrowserProfileDir}); browsers[0] != want {
+		if want := (browser.Browser{Pref: program, AppWindow: true, ProfileDir: f.Paths.BrowserProfileDir}); browsers[0] != want {
 			t.Errorf("the server opened %+v, want the configured %+v", browsers[0], want)
 		}
-		r.stop(t)
+		r.Stop(t)
 		if n := opens.count(); n != 1 {
 			t.Errorf("the server opened the dashboard %d times, want once", n)
 		}
 		code := strings.TrimPrefix(urls[0], f.url("/login?code="))
-		if log := f.logText(); !strings.Contains(log, `msg="dashboard opened"`) || strings.Contains(log, code) {
+		if log := f.LogText(); !strings.Contains(log, `msg="dashboard opened"`) || strings.Contains(log, code) {
 			t.Errorf("the log should note the open and never hold its login code:\n%s", log)
 		}
 	})
@@ -181,7 +182,7 @@ func TestServe_AutoOpenSkippedWhenClientReconnects(t *testing.T) {
 func (f *serveFixture) chromiumAppWindow() string {
 	f.t.Helper()
 	program := filepath.Join(f.t.TempDir(), "Chromium", "chrome.exe")
-	f.writeConfig(fmt.Sprintf(`{"browser":%q,"appWindow":true}`, program))
+	f.WriteConfig(fmt.Sprintf(`{"browser":%q,"appWindow":true}`, program))
 	return program
 }
 
@@ -189,17 +190,17 @@ func TestServe_AutoOpenUsesTheDashboardProfile(t *testing.T) {
 	f := newServeFixture(t)
 	program := f.chromiumAppWindow()
 	opens := &browserOpens{}
-	r := f.start(opening(opens, boot))
+	r := f.Start(opening(opens, boot))
 
 	f.passOpenDelay()
 
-	waitFor(t, "the dashboard to open", func() bool { return opens.count() > 0 })
-	r.stop(t)
+	daemontest.WaitFor(t, "the dashboard to open", func() bool { return opens.count() > 0 })
+	r.Stop(t)
 	_, browsers := opens.opened()
-	if want := (browser.Browser{Pref: program, AppWindow: true, ProfileDir: f.paths.BrowserProfileDir}); browsers[0] != want {
+	if want := (browser.Browser{Pref: program, AppWindow: true, ProfileDir: f.Paths.BrowserProfileDir}); browsers[0] != want {
 		t.Errorf("the server opened %+v, want %+v", browsers[0], want)
 	}
-	assertPrivateProfile(t, f.paths.BrowserProfileDir)
+	assertPrivateProfile(t, f.Paths.BrowserProfileDir)
 }
 
 // The profile is made as the dashboard opens, so a server that opens none,
@@ -208,9 +209,9 @@ func TestServe_NoOpenMakesNoProfile(t *testing.T) {
 	f := newServeFixture(t)
 	f.chromiumAppWindow()
 
-	f.start().stop(t)
+	f.Start().Stop(t)
 
-	assertNoProfile(t, f.paths.BrowserProfileDir)
+	assertNoProfile(t, f.Paths.BrowserProfileDir)
 }
 
 // A profile that the server cannot use by the time it opens the dashboard
@@ -220,65 +221,65 @@ func TestServe_AutoOpenFallsBackToTheDefaultProfileWhenTheProfileIsRefused(t *te
 	f := newServeFixture(t)
 	program := f.chromiumAppWindow()
 	opens := &browserOpens{}
-	r := f.start(opening(opens, boot))
+	r := f.Start(opening(opens, boot))
 	// Once the server has started, which refuses such a profile, and before
 	// it opens the dashboard.
-	plantProfileNotMadePrivate(t, f.paths.BrowserProfileDir)
+	plantProfileNotMadePrivate(t, f.Paths.BrowserProfileDir)
 
 	f.passOpenDelay()
 
-	waitFor(t, "the dashboard to open", func() bool { return opens.count() > 0 })
-	r.stop(t)
+	daemontest.WaitFor(t, "the dashboard to open", func() bool { return opens.count() > 0 })
+	r.Stop(t)
 	_, browsers := opens.opened()
 	if want := (browser.Browser{Pref: program, AppWindow: true}); browsers[0] != want {
 		t.Errorf("the server opened %+v, want %+v", browsers[0], want)
 	}
 	const refusal = "is not private, so the dashboard's browser profile there cannot be trusted"
 	warnings := 0
-	for line := range strings.Lines(f.logText()) {
+	for line := range strings.Lines(f.LogText()) {
 		if strings.Contains(line, "level=WARN") && strings.Contains(line, "default profile") && strings.Contains(line, refusal) {
 			warnings++
 		}
 	}
-	if warnings != 1 || strings.Count(f.logText(), refusal) != 1 {
-		t.Errorf("log:\n%s\nwant one warning that the dashboard opens in the default profile because the profile %s", f.logText(), refusal)
+	if warnings != 1 || strings.Count(f.LogText(), refusal) != 1 {
+		t.Errorf("log:\n%s\nwant one warning that the dashboard opens in the default profile because the profile %s", f.LogText(), refusal)
 	}
 }
 
 func TestServe_OpensOncePerBoot(t *testing.T) {
 	f := newServeFixture(t)
 	opens := &browserOpens{}
-	first := f.start(opening(opens, boot))
+	first := f.Start(opening(opens, boot))
 	f.passOpenDelay()
-	waitFor(t, "the first start to open the dashboard", func() bool { return opens.count() == 1 })
-	first.stop(t)
+	daemontest.WaitFor(t, "the first start to open the dashboard", func() bool { return opens.count() == 1 })
+	first.Stop(t)
 	if got, want := f.stamp(), strconv.FormatInt(boot.Unix(), 10)+"\n"; got != want {
 		t.Errorf("stamp = %q, want the boot time %q", got, want)
 	}
 
 	// The same boot, as a boot time derived from the uptime may read it.
-	second := f.start(opening(opens, boot.Add(30*time.Second)))
+	second := f.Start(opening(opens, boot.Add(30*time.Second)))
 	f.passOpenDelay()
 	f.waitLog(`msg="dashboard not opened" reason="opened earlier this boot"`)
-	second.stop(t)
+	second.Stop(t)
 	if n := opens.count(); n != 1 {
 		t.Errorf("a second start in the same boot opened the dashboard; opens = %d, want 1", n)
 	}
 
-	f.start(opening(opens, boot.Add(24*time.Hour)))
+	f.Start(opening(opens, boot.Add(24*time.Hour)))
 	f.passOpenDelay()
-	waitFor(t, "the first start after a reboot to open the dashboard", func() bool { return opens.count() == 2 })
+	daemontest.WaitFor(t, "the first start after a reboot to open the dashboard", func() bool { return opens.count() == 2 })
 }
 
 func TestServe_AFailedOpenLeavesNoStamp(t *testing.T) {
 	f := newServeFixture(t)
 	opens := &browserOpens{fail: errors.New("no browser here")}
-	r := f.start(opening(opens, boot))
+	r := f.Start(opening(opens, boot))
 
 	f.passOpenDelay()
 
 	f.waitLog(`msg="open the dashboard failed" err="no browser here"`)
-	r.stop(t)
+	r.Stop(t)
 	if got := f.stamp(); got != "" {
 		t.Errorf("stamp = %q after a failed open, want none, so that the next start tries again", got)
 	}
@@ -288,14 +289,14 @@ func TestServe_OpensWhenTheBootTimeIsUnknown(t *testing.T) {
 	f := newServeFixture(t)
 	f.writeStamp(boot)
 	opens := &browserOpens{}
-	r := f.start(opening(opens, boot), func(o *cli.ServeOptions) {
+	r := f.Start(opening(opens, boot), func(o *cli.ServeOptions) {
 		o.BootTime = func() (time.Time, error) { return time.Time{}, errors.New("no uptime") }
 	})
 
 	f.passOpenDelay()
 
-	waitFor(t, "the dashboard to open", func() bool { return opens.count() == 1 })
-	r.stop(t)
+	daemontest.WaitFor(t, "the dashboard to open", func() bool { return opens.count() == 1 })
+	r.Stop(t)
 	if got, want := f.stamp(), strconv.FormatInt(boot.Unix(), 10)+"\n"; got != want {
 		t.Errorf("stamp = %q, want it left as it was, %q", got, want)
 	}
@@ -307,14 +308,14 @@ func TestServe_DemoOpensAndLeavesTheStampAlone(t *testing.T) {
 	opens := &browserOpens{}
 	// The same boot: a demo that went by the stamp would not open, and one
 	// that wrote it would record this reading.
-	r := f.start(opening(opens, boot.Add(30*time.Second)), func(o *cli.ServeOptions) { o.Demo = true })
+	r := f.Start(opening(opens, boot.Add(30*time.Second)), func(o *cli.ServeOptions) { o.Demo = true })
 
 	f.passOpenDelay()
 
-	waitFor(t, "the demo to open", func() bool { return opens.count() == 1 })
+	daemontest.WaitFor(t, "the demo to open", func() bool { return opens.count() == 1 })
 	urls, _ := opens.opened()
 	signIn(t, urls[0])
-	r.stop(t)
+	r.Stop(t)
 	if got, want := f.stamp(), strconv.FormatInt(boot.Unix(), 10)+"\n"; got != want {
 		t.Errorf("stamp = %q after the demo opened, want the real server's %q", got, want)
 	}

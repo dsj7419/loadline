@@ -6,11 +6,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"go.uber.org/goleak"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
@@ -78,7 +78,7 @@ func loadlineOnPath(root string) error {
 // parts are what a process of this test binary can play for exetest.As.
 var parts = map[string]func() (exitCode int){}
 
-var t0 = time.Date(2026, time.November, 21, 18, 0, 0, 0, time.UTC)
+var t0 = daemontest.T0
 
 // spawner records the processes the command under test starts.
 type spawner struct {

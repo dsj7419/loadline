@@ -35,6 +35,8 @@ var mayReachUsage = map[string]bool{
 	program:                      true,
 	module + "internal/accounts": true,
 	commandPackage:               true,
+	// It shows a test what a real server shows, and nothing but tests leads to it.
+	testServer:                   true,
 	module + "internal/doctor":   true,
 	module + "internal/otlp":     true,
 	module + "internal/poll":     true,
@@ -210,12 +212,12 @@ func importProblems(deps map[string][]string, allow map[string]bool) []string {
 }
 
 // callerProblems reports each package that leads to accountPackage, other than
-// cli and the program. Many of them may reach usage, and could hand some to the
-// command they call.
+// cli, the program and testServer. Many of them may reach usage, and could hand
+// some to the command they call. A package that imports testServer is reported.
 func callerProblems(deps map[string][]string) []string {
 	var problems []string
 	for _, pkg := range slices.Sorted(maps.Keys(deps)) {
-		if pkg != commandPackage && pkg != program && slices.Contains(deps[pkg], accountPackage) {
+		if pkg != commandPackage && pkg != program && pkg != testServer && slices.Contains(deps[pkg], accountPackage) {
 			problems = append(problems, fmt.Sprintf(
 				"%s may not lead to the commands that start or set up an account, which only package cli may call: %s", short(pkg), chain(deps, pkg, accountPackage)))
 		}

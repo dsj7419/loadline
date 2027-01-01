@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/config"
 )
 
@@ -49,13 +50,13 @@ func serveWhereLoadlineHomePoints(t *testing.T) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := newServeFixture(t)
-	f.paths = paths
+	f := daemontest.New(t, cli.SealedPlatform, cli.Version)
+	f.Paths = paths
 	// Bounded, so that a server that wrongly starts gives way to the check.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	return cli.Serve(ctx, f.options())
+	return cli.Serve(ctx, f.Options())
 }
 
 // dataDirectoryLine returns doctor's line about the data directory, with its

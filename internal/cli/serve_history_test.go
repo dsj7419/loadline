@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/protocol"
-	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/tracker"
 	"github.com/dsj7419/loadline/internal/wire"
@@ -25,7 +25,7 @@ import (
 // another reader of it would.
 func (f *serveFixture) openHistory() *store.SQLite {
 	f.t.Helper()
-	s, err := store.Open(f.t.Context(), f.paths.DBFile)
+	s, err := store.Open(f.t.Context(), f.Paths.DBFile)
 	if err != nil {
 		f.t.Fatalf("open the history: %v", err)
 	}
@@ -49,34 +49,34 @@ func (f *serveFixture) usageMinutes(s *store.SQLite) []time.Time {
 
 func TestServe_PrunesTheHistoryAtStartupAndDaily(t *testing.T) {
 	f := newServeFixture(t)
-	f.writeConfig(`{"retentionDays": 1, "idleExitMinutes": 0}`)
+	f.WriteConfig(`{"retentionDays": 1, "idleExitMinutes": 0}`)
 	history := f.openHistory()
 	for _, age := range []time.Duration{25 * time.Hour, 23 * time.Hour} {
 		call := domain.APIRequest{At: t0.Add(-age), Session: "s1", Model: "claude-opus-5-5", CostUSD: 1}
-		cli.Record(t, history, func(r tracker.Recorder) { r.UsageRecorded(f.defaultDir(), call, nil) })
+		cli.Record(t, history, func(r tracker.Recorder) { r.UsageRecorded(f.DefaultDir(), call, nil) })
 	}
 
-	f.start()
-	waitFor(t, "the startup prune", func() bool {
+	f.Start()
+	daemontest.WaitFor(t, "the startup prune", func() bool {
 		minutes := f.usageMinutes(history)
 		return len(minutes) == 1 && minutes[0].Equal(t0.Add(-23*time.Hour))
 	})
-	f.waitArmed(24 * time.Hour)
-	f.clock.Advance(24 * time.Hour)
-	waitFor(t, "the next day's prune", func() bool { return len(f.usageMinutes(history)) == 0 })
+	f.WaitArmed(24 * time.Hour)
+	f.Clock.Advance(24 * time.Hour)
+	daemontest.WaitFor(t, "the next day's prune", func() bool { return len(f.usageMinutes(history)) == 0 })
 }
 
 // A retention longer than a time.Duration can count, some 292 years, keeps
 // everything rather than wrapping around into a cut in the future.
 func TestServe_KeepsTheHistoryForARetentionTooLongToCount(t *testing.T) {
 	f := newServeFixture(t)
-	f.writeConfig(`{"retentionDays": 106752, "idleExitMinutes": 0}`)
+	f.WriteConfig(`{"retentionDays": 106752, "idleExitMinutes": 0}`)
 	history := f.openHistory()
 	call := domain.APIRequest{At: t0.Add(-25 * time.Hour), Session: "s1", Model: "claude-opus-5-5", CostUSD: 1}
-	cli.Record(t, history, func(r tracker.Recorder) { r.UsageRecorded(f.defaultDir(), call, nil) })
+	cli.Record(t, history, func(r tracker.Recorder) { r.UsageRecorded(f.DefaultDir(), call, nil) })
 
-	f.start()
-	f.waitArmed(24 * time.Hour)
+	f.Start()
+	f.WaitArmed(24 * time.Hour)
 
 	if got := f.usageMinutes(history); len(got) != 1 {
 		t.Errorf("usage minutes %v after the startup prune, want the one kept", got)
@@ -86,10 +86,10 @@ func TestServe_KeepsTheHistoryForARetentionTooLongToCount(t *testing.T) {
 // A database the server cannot use costs the history, never the dashboard.
 func TestServe_RunsWithoutHistoryWhenTheDatabaseIsNewer(t *testing.T) {
 	f := newServeFixture(t)
-	if err := os.MkdirAll(f.paths.DataDir, 0o700); err != nil {
+	if err := os.MkdirAll(f.Paths.DataDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	newer, err := sql.Open("sqlite", f.paths.DBFile)
+	newer, err := sql.Open("sqlite", f.Paths.DBFile)
 	if err != nil {
 		t.Fatalf("open the database: %v", err)
 	}
@@ -98,14 +98,14 @@ func TestServe_RunsWithoutHistoryWhenTheDatabaseIsNewer(t *testing.T) {
 		t.Fatalf("set user_version: %v", err)
 	}
 
-	r := f.start()
-	f.hook(f.defaultDir(), "s1", "SessionStart")
-	if _, ok := sessionByID(f.snapshot(), "s1"); !ok {
+	r := f.Start()
+	f.Hook(f.DefaultDir(), "s1", "SessionStart")
+	if _, ok := daemontest.SessionByID(f.Snapshot(), "s1"); !ok {
 		t.Error("the dashboard does not show the session")
 	}
-	r.stop(t)
+	r.Stop(t)
 
-	if log := f.logText(); !strings.Contains(log, "history is off") || !strings.Contains(log, "newer loadline") {
+	if log := f.LogText(); !strings.Contains(log, "history is off") || !strings.Contains(log, "newer loadline") {
 		t.Errorf("the log does not say the history is off for a newer database:\n%s", log)
 	}
 	var version, objects int
@@ -139,13 +139,13 @@ func stopBeforeHistory(t *testing.T, o *cli.ServeOptions) context.Context {
 // would send the user looking for a fault.
 func TestServe_StoppedBeforeItOpensTheHistoryWarnsOfNothing(t *testing.T) {
 	f := newServeFixture(t)
-	o := f.options()
+	o := f.Options()
 	ctx := stopBeforeHistory(t, &o)
 	err := cli.Serve(ctx, o)
 	if err != nil {
 		t.Errorf("Serve: %v, want nil", err)
 	}
-	log := f.logText()
+	log := f.LogText()
 	if strings.Contains(log, "level=WARN") || strings.Contains(log, "level=ERROR") {
 		t.Errorf("the stopped server logged a problem:\n%s", log)
 	}
@@ -158,14 +158,14 @@ func TestServe_StoppedBeforeItOpensTheHistoryWarnsOfNothing(t *testing.T) {
 // look into, even when the server is stopped at the same moment.
 func TestServe_StoppedAsItsDatabaseCannotBeOpenedStillWarns(t *testing.T) {
 	f := newServeFixture(t)
-	f.paths.DBFile += "?"
-	o := f.options()
+	f.Paths.DBFile += "?"
+	o := f.Options()
 	ctx := stopBeforeHistory(t, &o)
 	err := cli.Serve(ctx, o)
 	if err != nil {
 		t.Errorf("Serve: %v, want nil", err)
 	}
-	if log := f.logText(); !strings.Contains(log, "history is off") || !strings.Contains(log, "the path holds a '?'") {
+	if log := f.LogText(); !strings.Contains(log, "history is off") || !strings.Contains(log, "the path holds a '?'") {
 		t.Errorf("the log does not say the history is off for a path it cannot use:\n%s", log)
 	}
 }
@@ -173,11 +173,11 @@ func TestServe_StoppedAsItsDatabaseCannotBeOpenedStillWarns(t *testing.T) {
 // The demo's made-up machine is never kept.
 func TestServe_DemoKeepsNoHistory(t *testing.T) {
 	f := newServeFixture(t)
-	r := f.start(func(o *cli.ServeOptions) { o.Demo = true })
-	f.snapshot()
-	r.stop(t)
+	r := f.Start(func(o *cli.ServeOptions) { o.Demo = true })
+	f.Snapshot()
+	r.Stop(t)
 
-	if _, err := os.Stat(f.paths.DBFile); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(f.Paths.DBFile); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("the demo left a history database (%v), want none", err)
 	}
 }
@@ -186,13 +186,13 @@ func TestServe_DemoKeepsNoHistory(t *testing.T) {
 // missing, shows what an earlier run kept of it.
 func TestServe_RestoresAConfiguredAccount(t *testing.T) {
 	f := newServeFixture(t)
-	b := f.dir(".claude-b")
-	f.writeConfig(`{"accounts":[{"configDir":"~/.claude-b","label":"B"}]}`)
+	b := f.Dir(".claude-b")
+	f.WriteConfig(`{"accounts":[{"configDir":"~/.claude-b","label":"B"}]}`)
 	kept := domain.Account{Dir: b, Email: "b@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription}
 	cli.Record(t, f.openHistory(), func(r tracker.Recorder) { r.AccountChanged(kept, nil) })
-	f.start()
+	f.Start()
 
-	a, ok := accountByDir(f.snapshot(), b)
+	a, ok := daemontest.AccountByDir(f.Snapshot(), b)
 	if !ok || a.Label != "B" || a.Email != kept.Email || a.Plan != kept.Plan || a.Auth != kept.Auth {
 		t.Errorf("account %s listed %t as %+v, want B with what the history kept", b, ok, a)
 	}
@@ -203,10 +203,10 @@ func TestServe_RestoresAroundARowItCannotRead(t *testing.T) {
 	f := newServeFixture(t)
 	history := f.openHistory()
 	for _, id := range []domain.SessionID{"kept", "damaged"} {
-		s := domain.NewSession(id, f.defaultDir(), t0.Add(-time.Minute))
+		s := domain.NewSession(id, f.DefaultDir(), t0.Add(-time.Minute))
 		cli.Record(t, history, func(r tracker.Recorder) { r.SessionChanged(s) })
 	}
-	raw, err := sql.Open("sqlite", f.paths.DBFile)
+	raw, err := sql.Open("sqlite", f.Paths.DBFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,13 +215,13 @@ func TestServe_RestoresAroundARowItCannotRead(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := f.start()
-	v := f.snapshot()
-	if _, ok := sessionByID(v, "kept"); !ok || len(v.Sessions) != 1 {
+	r := f.Start()
+	v := f.Snapshot()
+	if _, ok := daemontest.SessionByID(v, "kept"); !ok || len(v.Sessions) != 1 {
 		t.Errorf("sessions %v, want the readable one restored", v.Sessions)
 	}
-	r.stop(t)
-	if log := f.logText(); strings.Count(log, "history rows skipped") != 1 || !strings.Contains(log, "accounts=0 sessions=1 others=0") {
+	r.Stop(t)
+	if log := f.LogText(); strings.Count(log, "history rows skipped") != 1 || !strings.Contains(log, "accounts=0 sessions=1 others=0") {
 		t.Errorf("the log does not say once that one session was skipped:\n%s", log)
 	}
 }
@@ -230,7 +230,7 @@ func TestServe_RestoresAroundARowItCannotRead(t *testing.T) {
 // would.
 func (f *serveFixture) execHistory(statements string) {
 	f.t.Helper()
-	db, err := sql.Open("sqlite", f.paths.DBFile)
+	db, err := sql.Open("sqlite", f.Paths.DBFile)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -246,7 +246,7 @@ func (f *serveFixture) execHistory(statements string) {
 // before the retention, and what its value per percent is counted from.
 func (f *serveFixture) keepAccountAndSession() {
 	f.t.Helper()
-	dir := f.defaultDir()
+	dir := f.DefaultDir()
 	history := f.openHistory()
 	if err := history.Rebuild(f.t.Context()); err != nil {
 		f.t.Fatalf("rebuild the history, as a run does: %v", err)
@@ -278,33 +278,32 @@ func (f *serveFixture) keepAccountAndSession() {
 // would no longer fit its row.
 func TestServe_KeepsTheRowsItCannotRead(t *testing.T) {
 	f := newServeFixture(t)
-	f.writeConfig(`{"idleExitMinutes": 0, "accounts": [{"configDir": "~/.claude", "label": "Main"}]}`)
-	dir := f.defaultDir()
+	f.WriteConfig(`{"idleExitMinutes": 0, "accounts": [{"configDir": "~/.claude", "label": "Main"}]}`)
+	dir := f.DefaultDir()
 	f.keepAccountAndSession()
 	f.execHistory(`UPDATE accounts SET auth = 'passkey'; UPDATE sessions SET kind = 'remote'`)
-	before := cli.EveryRow(t, f.paths.DBFile)
-	f.claude.setAgents(dir, `[{"sessionId":"s1","kind":"interactive","pid":4242,"status":"busy","cwd":"/work"}]`)
+	before := cli.EveryRow(t, f.Paths.DBFile)
+	f.Claude.SetAgents(dir, `[{"sessionId":"s1","kind":"interactive","pid":4242,"status":"busy","cwd":"/work"}]`)
 
-	r := f.start()
-	client := serverclient.Client{BaseURL: wire.BaseURL(f.port), Token: f.token()}
-	f.waitArmed(24 * time.Hour)
-	f.hook(dir, "s1", "Stop")
-	f.send(wire.StatusPath, f.envelope(protocol.KindStatus, dir, t0, `{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"rate_limits":{"seven_day":{"used_percentage":50}}}`))
-	cli.SendCall(t, client, "s1", t0)
+	r := f.Start()
+	f.WaitArmed(24 * time.Hour)
+	f.Hook(dir, "s1", "Stop")
+	f.Send(wire.StatusPath, f.Envelope(protocol.KindStatus, dir, t0, `{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"rate_limits":{"seven_day":{"used_percentage":50}}}`))
+	cli.SendCall(t, f.Client(), "s1", t0)
 	var account tracker.AccountView
-	waitFor(t, "the account's probe", func() bool {
-		account, _ = accountByDir(f.snapshot(), dir)
+	daemontest.WaitFor(t, "the account's probe", func() bool {
+		account, _ = daemontest.AccountByDir(f.Snapshot(), dir)
 		return account.Email == "dev@example.com"
 	})
-	session, ok := sessionByID(f.snapshot(), "s1")
+	session, ok := daemontest.SessionByID(f.Snapshot(), "s1")
 	if !ok || session.Model != "Opus 5.5" || session.Subagents != 0 || account.Label != "Main" || account.Plan == "Max 20x" || account.SevenDay == nil {
 		t.Errorf("the dashboard shows %+v and %+v, want the account and s1 as this run knows them", account, session)
 	}
-	f.clock.Advance(24 * time.Hour)
-	f.waitArmed(24 * time.Hour)
-	r.stop(t)
+	f.Clock.Advance(24 * time.Hour)
+	f.WaitArmed(24 * time.Hour)
+	r.Stop(t)
 
-	after := cli.EveryRow(t, f.paths.DBFile)
+	after := cli.EveryRow(t, f.Paths.DBFile)
 	for _, table := range []string{"accounts", "sessions", "state_changes"} {
 		if !reflect.DeepEqual(after[table], before[table]) {
 			t.Errorf("%s hold\n%v\nafter the run, want them as they were:\n%v", table, after[table], before[table])
@@ -324,7 +323,7 @@ func TestServe_KeepsTheRowsItCannotRead(t *testing.T) {
 	if n := len(wasBase) - 1; !reflect.DeepEqual(isBase[:n], wasBase[:n]) || reflect.DeepEqual(isBase[n], wasBase[n]) {
 		t.Errorf("the value base is\n%v\nafter the run, want the reading of\n%v\nwith more to count", isBase, wasBase)
 	}
-	log := f.logText()
+	log := f.LogText()
 	if strings.Count(log, "level=WARN") != 1 || strings.Contains(log, "level=ERROR") ||
 		!strings.Contains(log, `msg="history rows skipped: this version cannot read them; it leaves those of accounts and sessions as they are, and a newer loadline may be able to read them" accounts=1 sessions=1 others=0`) {
 		t.Errorf("the log does not say, as its one problem, that an account and a session were left out and are kept:\n%s", log)
@@ -332,15 +331,15 @@ func TestServe_KeepsTheRowsItCannotRead(t *testing.T) {
 
 	// claude answers nothing now, so what the next server shows is what the
 	// history gave it.
-	f.claude.fail = errors.New("locate claude: executable file not found")
+	f.Claude.Answer = failing("locate claude: executable file not found")
 	f.execHistory(`UPDATE accounts SET auth = 'subscription'; UPDATE sessions SET kind = 'interactive'`)
-	f.start()
+	f.Start()
 
-	account, _ = accountByDir(f.snapshot(), dir)
+	account, _ = daemontest.AccountByDir(f.Snapshot(), dir)
 	if account.Email != "kept@example.com" || account.Plan != "Max 20x" || account.Auth != domain.AuthSubscription {
 		t.Errorf("a server that can read the account shows %+v, want what its row held", account)
 	}
-	session, ok = sessionByID(f.snapshot(), "s1")
+	session, ok = daemontest.SessionByID(f.Snapshot(), "s1")
 	timeline := []tracker.TransitionView{{At: t0.Add(-time.Hour), State: domain.StateWorking}}
 	if !ok || session.Subagents != 2 || !session.StartedAt.Equal(t0.Add(-2*time.Hour)) || !session.StateAt.Equal(t0.Add(-time.Hour)) ||
 		session.State != domain.StateWorking || !reflect.DeepEqual(session.Timeline, timeline) {
@@ -352,7 +351,7 @@ func TestServe_KeepsTheRowsItCannotRead(t *testing.T) {
 // days ago in the default dir, its context nearly full.
 func (f *serveFixture) keepOldFailure() domain.Session {
 	f.t.Helper()
-	s := domain.NewSession("old", f.defaultDir(), t0.Add(-49*time.Hour))
+	s := domain.NewSession("old", f.DefaultDir(), t0.Add(-49*time.Hour))
 	s.Kind, s.PID, s.State, s.StateAt, s.LastSeenAt = domain.KindBackground, 4242, domain.StateError, t0.Add(-48*time.Hour), t0.Add(-48*time.Hour)
 	s.Metrics = domain.Metrics{ContextPct: 90, CostUSD: 3}
 	history := f.openHistory()
@@ -368,31 +367,31 @@ func (f *serveFixture) keepOldFailure() domain.Session {
 func TestServe_ShowsAnOldFailureOnceItsProcessIsListed(t *testing.T) {
 	f := newServeFixture(t)
 	old := f.keepOldFailure()
-	f.claude.setAgents(f.defaultDir(), fmt.Sprintf(
+	f.Claude.SetAgents(f.DefaultDir(), fmt.Sprintf(
 		`[{"sessionId":"old","kind":"background","pid":4242,"state":"failed","status":"idle","cwd":"/x","startedAt":%d}]`, old.StartedAt.UnixMilli()))
-	f.start()
+	f.Start()
 
-	waitFor(t, "the old failure shown", func() bool {
-		_, ok := sessionByID(f.snapshot(), old.ID)
+	daemontest.WaitFor(t, "the old failure shown", func() bool {
+		_, ok := daemontest.SessionByID(f.Snapshot(), old.ID)
 		return ok
 	})
-	if got, _ := sessionByID(f.snapshot(), old.ID); !got.StateAt.Equal(old.StateAt) || got.ContextPct != 90 || got.CostUSD != 3 || got.PID != 4242 {
+	if got, _ := daemontest.SessionByID(f.Snapshot(), old.ID); !got.StateAt.Equal(old.StateAt) || got.ContextPct != 90 || got.CostUSD != 3 || got.PID != 4242 {
 		t.Errorf("shown as %+v, want it failed since %s in process 4242, at 90%% and $3", got, old.StateAt)
 	}
 }
 
 func TestServe_AnOldFailureNoPollSettlesKeepsNoServerUp(t *testing.T) {
 	f := newServeFixture(t)
-	f.writeConfig(`{"idleExitMinutes":1}`)
+	f.WriteConfig(`{"idleExitMinutes":1}`)
 	old := f.keepOldFailure()
-	f.claude.fail = errors.New("claude does not answer")
-	r := f.start()
-	waitFor(t, "a poll", func() bool { return f.claude.callsFor(f.defaultDir(), agentsCommand) > 0 })
-	if got := f.snapshot().Sessions; len(got) != 0 {
+	f.Claude.Answer = failing("claude does not answer")
+	r := f.Start()
+	daemontest.WaitFor(t, "a poll", func() bool { return f.callsFor(f.DefaultDir(), daemontest.AgentsCommand) > 0 })
+	if got := f.Snapshot().Sessions; len(got) != 0 {
 		t.Errorf("sessions %+v, want none", got)
 	}
 
-	advanceUntilExit(t, f.clock, r, 5*time.Minute)
+	advanceUntilExit(t, f.Clock, r, 5*time.Minute)
 
 	restored, _, err := f.openHistory().Load(t.Context(), time.Time{})
 	if err != nil {

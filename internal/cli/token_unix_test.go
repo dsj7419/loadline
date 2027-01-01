@@ -18,6 +18,7 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/filetest"
+	"github.com/dsj7419/loadline/internal/porttest"
 )
 
 // asCutShort is the part of a loadline that the system lets write no file beyond
@@ -53,7 +54,7 @@ func init() {
 // the user.
 func TestTokenRotate_AWriteCutShortGivesTheSystemsAnswerAlone(t *testing.T) {
 	home, dir := stopHome(t), t.TempDir()
-	writeConfigPort(t, home, freePort(t))
+	writeConfigPort(t, home, porttest.Free(t))
 	writeTokenFile(t, home)
 	settings := headerSettings() + strings.Repeat("\n", shortFile)
 	writeSettings(t, dir, settings)

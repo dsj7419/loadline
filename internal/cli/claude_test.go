@@ -9,8 +9,10 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
@@ -114,22 +116,22 @@ func TestServe_LogsWhyItRefusesAClaude(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.skipElsewhere(t)
 			f := newServeFixture(t)
-			f.writeConfig(fmt.Sprintf(`{"claudePath":%q}`, tt.claudePath))
+			f.WriteConfig(fmt.Sprintf(`{"claudePath":%q}`, tt.claudePath))
 			claude := tt.place(t)
 
-			r := f.start(func(o *cli.ServeOptions) { o.Runner = nil })
+			r := f.Start(func(o *cli.ServeOptions) { o.Runner = nil })
 			f.waitLog(`msg="poll failed"`)
 			f.waitLog(`msg="probe failed"`)
-			f.hook(f.defaultDir(), "s1", "SessionStart")
+			f.Hook(f.DefaultDir(), "s1", "SessionStart")
 
-			if _, ok := sessionByID(f.snapshot(), domain.SessionID("s1")); !ok {
+			if _, ok := daemontest.SessionByID(f.Snapshot(), domain.SessionID("s1")); !ok {
 				t.Error("the dashboard does not show the session a hook reported")
 			}
-			r.stop(t)
+			r.Stop(t)
 			// The log quotes the text as Go does, after what the server was
 			// about to do.
 			logged := ": " + strconv.Quote(tt.want(claude))[1:]
-			for line := range strings.Lines(f.logText()) {
+			for line := range strings.Lines(f.LogText()) {
 				if strings.Contains(line, " failed\"") && !strings.Contains(line, logged) {
 					t.Errorf("the log says\n%swant it to hold\n%s", line, logged)
 				}
@@ -144,7 +146,7 @@ func TestDoctor_SaysWhyItRefusesAClaude(t *testing.T) {
 			tt.skipElsewhere(t)
 			home := t.TempDir()
 			t.Setenv("LOADLINE_HOME", home)
-			contents := fmt.Sprintf(`{"port":%d,"claudePath":%q}`, freePort(t), tt.claudePath)
+			contents := fmt.Sprintf(`{"port":%d,"claudePath":%q}`, porttest.Free(t), tt.claudePath)
 			if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(contents), 0o600); err != nil {
 				t.Fatal(err)
 			}
