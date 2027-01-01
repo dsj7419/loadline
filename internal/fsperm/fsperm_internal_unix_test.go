@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -75,6 +76,67 @@ func TestForeignOwner_NeverSaysAnAccountIsGone(t *testing.T) {
 	if want := (Owner{Name: "the account with user ID 4242424"}); err != nil || got != want {
 		t.Errorf("ForeignOwner of a folder user ID %d owns = %+v, %v; want %+v", unnamed, got, err, want)
 	}
+}
+
+func TestCloseAdvice_GivesTheCommandThatMakesTheFolderPass(t *testing.T) {
+	top := t.TempDir()
+	folder := filepath.Join(top, "ann's tools")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(folder, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(folder, "loadline")
+	found, err := MovableAncestor(dir, top)
+	if err != nil || found.Folder != folder {
+		t.Fatalf("MovableAncestor = %+v, %v; want %s refused, or the test proves nothing", found, err, folder)
+	}
+
+	command, given := strings.CutPrefix(CloseAdvice(found), "take that right away with ")
+
+	if want := "chmod go-w '" + top + `/ann'\''s tools'`; !given || command != want {
+		t.Fatalf("CloseAdvice = %q; want it to give %q", CloseAdvice(found), want)
+	}
+	//nolint:gosec // G204: the command names the test's own temporary folder
+	if out, err := exec.CommandContext(t.Context(), "sh", "-c", command).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v %s", command, err, out)
+	}
+	if got, err := MovableAncestor(dir, top); err != nil || got != (Movable{}) {
+		t.Errorf("after %s, MovableAncestor = %+v, %v; want none", command, got, err)
+	}
+}
+
+func TestCloseAdvice_GivesNoCommandThatWouldNotHelp(t *testing.T) {
+	top := t.TempDir()
+	roots := filepath.Join(top, "root's")
+	ownedByUID(t, roots, 0)
+	for name, found := range map[string]Movable{
+		"another account owns the folder": {Folder: top, Owner: Owner{Name: "bob"}},
+		"the folder is gone":              {Folder: filepath.Join(top, "gone")},
+		"the path has a variable in it":   {Folder: ownFolder(t, top, "$work")},
+		"the path has a backslash in it":  {Folder: ownFolder(t, top, `back\slash`)},
+	} {
+		if got, want := CloseAdvice(found), "take that right away"; got != want {
+			t.Errorf("%s: CloseAdvice = %q, want %q", name, got, want)
+		}
+	}
+	if os.Geteuid() == 0 {
+		skiptest.OutsideCI(t, "root may change the mode of its own folders")
+	}
+	if got, want := CloseAdvice(Movable{Folder: roots}), "take that right away"; got != want {
+		t.Errorf("root owns the folder: CloseAdvice = %q, want %q", got, want)
+	}
+}
+
+// ownFolder makes a folder of this name in top and returns it.
+func ownFolder(t *testing.T, top, name string) string {
+	t.Helper()
+	folder := filepath.Join(top, name)
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return folder
 }
 
 // Only a folder's owner, or root, may change its mode.

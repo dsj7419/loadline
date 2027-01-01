@@ -55,7 +55,11 @@ What it defends against:
     permissions) or WRITE_OWNER (take ownership), or one below the volume root that grants them
     DELETE, by an allow entry of any kind. One for OWNER RIGHTS or CREATOR OWNER names nobody besides
     an owner, who is judged as said below;
-  - on macOS and Linux, a folder above it that group or others can write to without the sticky bit;
+  - on macOS and Linux, a folder above it that group or others can write to without the sticky bit.
+    On Linux, one that only its group can write to passes when nobody but you is in that group, as
+    on Ubuntu, which gives each account a group of its own and lets it write to each folder the
+    account makes. `/etc/passwd` and `/etc/group` say who is in it. Where they don't, or the folder
+    has an access list (ACL) or may have one that Loadline cannot see, it is refused;
   - everywhere, a folder above it, or the data directory itself, that belongs to anyone else: on
     Windows anyone but you, SYSTEM, Administrators or TrustedInstaller, on macOS and Linux anyone
     but you or root.
@@ -384,6 +388,19 @@ or is narrow.
     such as one in your user profile". This fails closed.
   - *Mitigation:* use the default, or set `LOADLINE_HOME` to a folder on a disk with a drive
     letter, such as one in your user profile.
+- **Members of your group that Loadline cannot see.**
+  - *What it takes:* on Linux, a folder above the data directory that your own group can write to,
+    and somebody else who has the group's rights, or can take them, without `/etc/passwd` and
+    `/etc/group` showing it. Examples are an account from a directory service, such as LDAP, an
+    administrator of the group (`gpasswd -A`), anyone who knows a password set for the group, and a
+    program that still runs from when its account was in the group.
+  - *Impact:* Loadline takes the folder for one that only you can write to, though the other account
+    could move the data directory aside. It looks when the server starts and when you run a command
+    such as `loadline install` or `loadline doctor`, so it sees an account that joins the group
+    later only then. The other way round, when your own account or group comes from a directory
+    service, Loadline refuses the folder, even if nobody but you is in the group. This fails closed.
+  - *Mitigation:* take that right from the group, with `chmod g-w ~/.local ~/.local/state` for the
+    default location. When Loadline refuses a folder of yours, its message gives the command.
 - **Folders owned by an old account or a group.**
   - *What it takes:* the data directory, one of Loadline's files, or a folder above the data
     directory, that belongs to anyone but you, SYSTEM, Administrators or TrustedInstaller, or on

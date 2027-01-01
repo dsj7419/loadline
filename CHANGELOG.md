@@ -363,6 +363,14 @@ All notable changes to Loadline are recorded here. The format follows
   below a folder that lets its owner in through an OWNER RIGHTS entry, as one that Python's
   `tempfile.mkdtemp` made does, and doctor no longer reports a data directory with such an entry as
   not private. They judge who owns each folder as before. (#204)
+- On Ubuntu, `loadline install`, the server and `loadline doctor` take the default folder. They used
+  to refuse it once `~/.local` was there, as Claude Code's installer makes it: Ubuntu lets the group
+  of your account write to each folder you make. On Linux, such a folder now passes when nobody but
+  you is in that group. (#400)
+- On macOS and Linux, when a folder of yours is refused because others can write to it, the message
+  gives the command that takes that right away, such as `chmod go-w '/srv/tools'`. On Linux, it also
+  says when the folder has an access list (ACL), which can let others write. It used to name only the
+  group. (#400)
 - On Windows, a data directory that Loadline cannot let you back into keeps its permissions exactly
   as they were. Some that an older program wrote came back with entries marked as inherited, or cut
   off from the folder above. (#90)

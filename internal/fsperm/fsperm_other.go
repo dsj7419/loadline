@@ -78,25 +78,27 @@ func movable(string) (string, error) { return "", nil }
 // emptiable says who besides the user may rename the folders that folder
 // holds: group or others, when they may write to it and it lacks the sticky
 // bit, which would leave each folder to its owner. It returns "" when nobody
-// may.
+// may, as when only the group may and nobody but the user is in it.
 func emptiable(folder string) (string, error) {
 	info, err := os.Stat(folder)
 	if err != nil {
 		return "", fmt.Errorf("read the mode of %s: %w", folder, err)
 	}
 	mode := info.Mode()
-	if mode&fs.ModeSticky != 0 {
+	shared := mode & 0o022
+	if mode&fs.ModeSticky != 0 || shared == 0 {
+		return "", nil
+	}
+	group, onlyUser := groupWriters(folder, info)
+	if shared == 0o020 && onlyUser {
 		return "", nil
 	}
 	var who []string
 	if mode&0o020 != 0 {
-		who = append(who, "group")
+		who = append(who, group)
 	}
 	if mode&0o002 != 0 {
 		who = append(who, "others")
-	}
-	if len(who) == 0 {
-		return "", nil
 	}
 	return fmt.Sprintf("%s lets %s rename the folders in it (mode %#o, without the sticky bit)", folder, andList(who), mode.Perm()), nil
 }
@@ -245,6 +247,12 @@ func passable(dir string) error {
 	return err
 }
 
+// unsafeToPaste is PasteUnsafe for the shells used here: fish reads a backslash
+// even inside single quotes.
+func unsafeToPaste(path string) bool {
+	return PasteUnsafe(path) || strings.Contains(path, `\`)
+}
+
 // plainName matches an account name a shell reads as itself, which no option
 // could be taken for.
 var plainName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
@@ -254,10 +262,9 @@ var plainName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]*$`)
 // change its mode then. Only the folder itself changes owner: Loadline judges
 // the owner of each of its files once it may list them, and another account's
 // files are not the user's to take. For a path that a shell could read as
-// another (PasteUnsafe), as fish does with a backslash even inside single
-// quotes, it gives no command, but the tool's name.
+// another (unsafeToPaste) it gives no command, but the tool's name.
 func ResetAdvice(dir string) string {
-	if PasteUnsafe(dir) || strings.Contains(dir, `\`) {
+	if unsafeToPaste(dir) {
 		return "give " + dir + " to you with chown"
 	}
 	id := strconv.Itoa(os.Geteuid())
@@ -265,6 +272,19 @@ func ResetAdvice(dir string) string {
 		id = account.Username
 	}
 	return "give it to you with sudo chown " + id + " " + shellquote.POSIX(dir)
+}
+
+// CloseAdvice says how to keep others from moving what found holds, a folder that
+// MovableAncestor found. It gives the command where that helps: on a folder of the
+// user's own, which is refused for its mode and not its owner, and whose path every
+// shell reads as it is (unsafeToPaste).
+func CloseAdvice(found Movable) string {
+	const advice = "take that right away"
+	changeable, err := CanChangeList(found.Folder)
+	if err != nil || !changeable || found.Owner != (Owner{}) || unsafeToPaste(found.Folder) {
+		return advice
+	}
+	return advice + " with chmod go-w " + shellquote.POSIX(found.Folder)
 }
 
 // TakeOverAdvice is ResetAdvice here: who owns a folder may change its mode,

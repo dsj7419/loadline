@@ -197,6 +197,41 @@ jobs:
         # Whatever came of the tests, once the step that makes it has run.
         if: always() && runner.os != 'Windows' && steps.foreign-folder.outcome != 'skipped'
         run: sudo rm -rf "$RUNNER_TEMP/loadline-it"
+      - name: Install as a new account, on Ubuntu
+        # Ubuntu gives each account a group of its own, which may write to every
+        # folder the account makes, and Loadline has to take its default folder
+        # there all the same. The Go tests can't show that: they trust the
+        # folders above their temporary one. So a new account does here what a
+        # new user does.
+        #
+        # GitHub's runner differs from plain Ubuntu in two ways. An access list
+        # on /home lets the runner's account write to what is made there, which
+        # install refuses, so the new account's home is in /srv. And
+        # /etc/environment gives every account the runner's XDG_CONFIG_HOME,
+        # which the new one may not read. The step fails when the account's
+        # folders are not as on plain Ubuntu: it would then prove nothing. It
+        # doesn't ask for doctor's exit code, since Claude Code isn't there.
+        if: runner.os == 'Linux'
+        run: |
+          sudo useradd --create-home --home-dir /srv/loadline-new --shell /bin/bash loadline-new
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/loadline" ./cmd/loadline
+          sudo install "$RUNNER_TEMP/loadline" /srv/loadline-new/loadline
+          sudo su - loadline-new -c '
+            set -eux
+            unset XDG_CONFIG_HOME
+            mkdir -p .local/state .claude
+            made="$(stat -c "%a %U:%G" .local/state) $(python3 -c "import os, sys; print(os.listxattr(sys.argv[1]))" .local/state)"
+            if [ "$made" != "775 loadline-new:loadline-new []" ]; then
+              echo "::error::~/.local/state is $made. On plain Ubuntu it has mode 775, the group of its account and no access list."
+              exit 1
+            fi
+            ./loadline install --yes
+            ./loadline serve --no-open &
+            curl --silent --show-error --fail --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8289/healthz
+            ./loadline doctor | tee doctor.txt
+            grep -Fx "✔ data directory: $HOME/.local/state/loadline" doctor.txt
+            ./loadline stop
+          '
       - name: Test the full generated cases and the real tap under every shell
         # Under the race detector these tests run a reduced set of cases, or
         # one shell, to stay inside CI time; without it they run every case

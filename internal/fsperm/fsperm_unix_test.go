@@ -123,7 +123,6 @@ func TestMovableAncestor_NamesAFolderOthersCanWriteWithoutTheStickyBit(t *testin
 		want string
 	}{
 		{mode: 0o777, want: shared + " lets group and others rename the folders in it (mode 0777, without the sticky bit)"},
-		{mode: 0o770, want: shared + " lets group rename the folders in it (mode 0770, without the sticky bit)"},
 		{mode: 0o703, want: shared + " lets others rename the folders in it (mode 0703, without the sticky bit)"},
 		{mode: 0o777 | fs.ModeSticky, want: ""},
 		{mode: 0o755, want: ""},

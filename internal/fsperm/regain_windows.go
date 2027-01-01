@@ -419,6 +419,10 @@ func ResetAdvice(dir string) string {
 	return `reset it with icacls "` + dir + `" /reset`
 }
 
+// CloseAdvice gives no command here: what takes a right away from one account
+// depends on the access list that grants it.
+func CloseAdvice(Movable) string { return "take that right away" }
+
 // ResetWouldWiden reports whether the reset ResetAdvice gives could let others
 // into dir: it takes what the folder above passes down, and that folder lets
 // in someone besides the user, SYSTEM and Administrators.

@@ -27,8 +27,11 @@ func TestSecure_RefusesAFolderOthersCanWriteWithoutTheStickyBit(t *testing.T) {
 
 	err := secured(filepath.Join(shared, "loadline"), top)
 
-	if err == nil || !strings.Contains(err.Error(), shared+" lets group and others rename the folders in it") {
-		t.Errorf("Secure = %v, want it refused, naming %s", err, shared)
+	want := shared + " lets group and others rename the folders in it (mode 0777, without the sticky bit), " +
+		"and with it replace the binary every hook runs; set LOADLINE_HOME to a folder in your user profile, " +
+		"or take that right away with chmod go-w '" + shared + "'"
+	if err == nil || err.Error() != want {
+		t.Errorf("Secure = %v;\nwant it refused with %s", err, want)
 	}
 }
 
