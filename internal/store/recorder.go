@@ -80,21 +80,12 @@ func (r *AsyncRecorder) SessionChanged(s domain.Session) {
 
 // AccountChanged implements tracker.Recorder.
 func (r *AsyncRecorder) AccountChanged(a domain.Account, counted *tracker.ValueBase) {
-	a.Limits = ownLimits(a.Limits)
 	r.enqueue(withValueBase(a.Dir, counted, func(ctx context.Context, tx *sql.Tx) error { return upsertAccount(ctx, tx, a) }))
 }
 
 // LimitSampled implements tracker.Recorder.
 func (r *AsyncRecorder) LimitSampled(dir domain.ConfigDir, l domain.Limits) {
-	l = ownLimits(l)
 	r.enqueue(func(ctx context.Context, tx *sql.Tx) error { return addLimitSample(ctx, tx, dir, l) })
-}
-
-// ownLimits copies the windows of l, so that the queue shares none with the
-// caller: they are written later, on another goroutine.
-func ownLimits(l domain.Limits) domain.Limits {
-	l.FiveHour, l.SevenDay = l.FiveHour.Clone(), l.SevenDay.Clone()
-	return l
 }
 
 // UsageRecorded implements tracker.Recorder.
@@ -109,12 +100,11 @@ func withValueBase(dir domain.ConfigDir, counted *tracker.ValueBase, w write) wr
 	if counted == nil {
 		return w
 	}
-	base := *counted
 	return func(ctx context.Context, tx *sql.Tx) error {
 		if err := w(ctx, tx); err != nil {
 			return err
 		}
-		return setValueBase(ctx, tx, dir, base)
+		return setValueBase(ctx, tx, dir, *counted)
 	}
 }
 

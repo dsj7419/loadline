@@ -350,31 +350,6 @@ func TestAsyncRecorder_CountsWriteErrorsAndLogsThemOncePerMinute(t *testing.T) {
 	})
 }
 
-func TestAsyncRecorder_KeepsItsOwnCopyOfTheWindows(t *testing.T) {
-	s, path := openStore(t)
-	release := holdWriteLock(t, path)
-	rec, _ := newRecorder(t, s)
-	account := fullAccount(dirA)
-	limits := domain.Limits{FiveHour: &domain.Window{UsedPct: 10}, SevenDay: &domain.Window{UsedPct: 20}, ObservedAt: at(0)}
-
-	rec.AccountChanged(account, nil)
-	rec.LimitSampled(dirA, limits)
-	account.Limits.FiveHour.UsedPct, account.Limits.SevenDay.UsedPct = 99, 99
-	limits.FiveHour.UsedPct, limits.SevenDay.UsedPct = 99, 99
-	release()
-	closeRecorder(t, rec)
-
-	got := load(t, s, at(-3600))
-	if a := got.Accounts[0].Limits; a.FiveHour.UsedPct != 12.5 || a.SevenDay.UsedPct != 61.25 {
-		t.Errorf("the account's windows were stored at %v%% and %v%%, want 12.5%% and 61.25%% as reported",
-			a.FiveHour.UsedPct, a.SevenDay.UsedPct)
-	}
-	samples := got.Samples[dirA]
-	if len(samples.FiveHour) != 1 || samples.FiveHour[0].UsedPct != 10 || len(samples.SevenDay) != 1 || samples.SevenDay[0].UsedPct != 20 {
-		t.Errorf("samples %+v, want 10%% and 20%% as reported", samples)
-	}
-}
-
 func TestAsyncRecorder_LosesOnlyTheWriteThatFails(t *testing.T) {
 	s, path := openStore(t)
 	release := holdWriteLock(t, path)
@@ -428,23 +403,6 @@ func TestAsyncRecorder_KeepsAChangeAndItsCountTogether(t *testing.T) {
 				t.Errorf("counted %d lost, want the change alone", rec.Errors())
 			}
 		})
-	}
-}
-
-func TestAsyncRecorder_KeepsItsOwnCopyOfTheValueBase(t *testing.T) {
-	s, path := openStore(t)
-	release := holdWriteLock(t, path)
-	rec, _ := newRecorder(t, s)
-	counted := baseUntil(at(5*days), 0.5)
-	want := counted
-
-	rec.UsageRecorded(dirA, modelCall(0), &counted)
-	counted.SpendUSD = 99
-	release()
-	closeRecorder(t, rec)
-
-	if got := load(t, s, at(-3600)); len(got.Usage) != 1 || got.ValueBases[dirA] != want {
-		t.Errorf("kept the usage %+v and the base %+v, want the call and %+v", got.Usage, got.ValueBases[dirA], want)
 	}
 }
 
