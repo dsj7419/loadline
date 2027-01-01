@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -266,7 +267,7 @@ func TestShellInit_SaysWhenAnAliasCanGoPastTheFunction(t *testing.T) {
 		return "loadline: the alias claude='" + value + "' can go past Loadline, and claude then runs without the account of its folder; delete that alias\n"
 	}
 	inEachShell(t, func(s *shellFixture) {
-		standIn := strings.ReplaceAll(filepath.ToSlash(claudeStandIn(s.t)), " ", `\ `)
+		standIn := regexp.MustCompile(`[^\pL\d/.:_-]`).ReplaceAllString(filepath.ToSlash(claudeStandIn(s.t)), `\$0`)
 		for _, value := range []string{standIn + " --x", "command claude --x", "A=1 command claude --x"} {
 			want := plain(s.work, "--x", "y")
 			want.Starts = ""

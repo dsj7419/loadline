@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // everyBrowserAt has each browser Loadline knows by name installed.
@@ -114,8 +116,8 @@ func TestTakesProfile_AgreesWithCommand(t *testing.T) {
 		"auto", "brave", "Chrome", "edge", "firefox",
 		filepath.Join(t.TempDir(), "Chromium", "chrome.exe"),
 		filepath.Join(t.TempDir(), "Mozilla Firefox", "firefox.exe"),
-		filepath.Join(t.TempDir(), "launchers", "browser.cmd"),
-		filepath.Join(t.TempDir(), "launchers", "BROWSER.BAT"),
+		filepath.Join(pathtest.Rooted("/launchers"), "browser.cmd"),
+		filepath.Join(pathtest.Rooted("/launchers"), "BROWSER.BAT"),
 	}
 	installs := map[string]map[string]string{
 		"everything installed":       everyBrowserAt,
@@ -314,7 +316,7 @@ func TestCommand_RefusesABatchFileOnWindowsAlone(t *testing.T) {
 
 func TestCommand_NamesABatchFileAsWindowsReadsIt(t *testing.T) {
 	const url = "http://127.0.0.1:1/login?code=0123456789abcdef"
-	dir := filepath.Join(t.TempDir(), "My Tools")
+	dir := filepath.FromSlash(pathtest.Rooted("/My Tools"))
 	for _, tc := range []struct{ goos, typed, started string }{
 		{goos: "windows", typed: "browser.cmd.", started: "browser.cmd"},
 		{goos: "windows", typed: "chrome.exe.", started: "chrome.exe."},

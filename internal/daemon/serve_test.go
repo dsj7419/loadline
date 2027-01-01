@@ -184,10 +184,15 @@ func (f *serveFixture) nextPollIn() time.Duration {
 	return next
 }
 
-// missed is whether the poller has found dir missing.
-func (f *serveFixture) missed(dir domain.ConfigDir) bool {
-	return strings.Contains(f.LogText(), fmt.Sprintf("subject=%s ", dir))
+// said counts the lines of the log that say what of dir. The log has a path with
+// a blank in it in quotes.
+func (f *serveFixture) said(what string, dir domain.ConfigDir) int {
+	log := f.LogText()
+	return strings.Count(log, fmt.Sprintf("%ssubject=%s ", what, dir)) + strings.Count(log, fmt.Sprintf("%ssubject=%q ", what, dir))
 }
+
+// missed is whether the poller has found dir missing.
+func (f *serveFixture) missed(dir domain.ConfigDir) bool { return f.said("", dir) > 0 }
 
 // holdPolls makes each `claude agents` call wait until release is called or
 // the test ends, so that a poll begun meanwhile cannot come back, nor the
@@ -978,7 +983,6 @@ func TestServe_NeverRunsClaudeForAMissingConfigDir(t *testing.T) {
 	}
 	r.Stop(t)
 
-	log := f.LogText()
 	for _, missing := range []domain.ConfigDir{f.DefaultDir(), typo, gone, file} {
 		if info, err := os.Stat(string(missing)); !errors.Is(err, fs.ErrNotExist) && (err != nil || info.IsDir()) {
 			t.Fatalf("%s: %v; the test needs it missing or a file", missing, err)
@@ -989,10 +993,8 @@ func TestServe_NeverRunsClaudeForAMissingConfigDir(t *testing.T) {
 				break
 			}
 		}
-		// The log has a path with a blank in it in quotes.
-		plain, quoted := fmt.Sprintf("subject=%s ", missing), fmt.Sprintf("subject=%q ", missing)
-		if got := strings.Count(log, plain) + strings.Count(log, quoted); got != 1 {
-			t.Errorf("the log names %s %d times, want once:\n%s", missing, got, log)
+		if got := f.said("", missing); got != 1 {
+			t.Errorf("the log names %s %d times, want once:\n%s", missing, got, f.LogText())
 		}
 	}
 }
@@ -1063,8 +1065,8 @@ func wantDroppedUntilNamed(t *testing.T, putInPlace func(dir string)) {
 	}
 	// While its dir is put back there is none, and a second look then would drop
 	// it for that.
-	if log := f.LogText(); strings.Count(log, fmt.Sprintf("subject=%s ", b)) != 1 {
-		t.Errorf("the log does not name the dir once, for the one look that dropped it:\n%s", log)
+	if f.said("", b) != 1 {
+		t.Errorf("the log does not name the dir once, for the one look that dropped it:\n%s", f.LogText())
 	}
 
 	f.statusLine(b, "s1")
@@ -1119,8 +1121,8 @@ func TestServe_ADeletedDirWithALiveSessionListsNothing(t *testing.T) {
 	if got := f.callsFor(b, daemontest.AgentsCommand); got != polls {
 		t.Errorf("claude ran %d more times for the deleted dir, want none, also once it is back", got-polls)
 	}
-	if log := f.LogText(); !strings.Contains(log, fmt.Sprintf(`msg="config dir not found; claude is not run for it" subject=%s `, b)) {
-		t.Errorf("the log does not say that the deleted dir was not found:\n%s", log)
+	if f.said(`msg="config dir not found; claude is not run for it" `, b) == 0 {
+		t.Errorf("the log does not say that the deleted dir was not found:\n%s", f.LogText())
 	}
 }
 
@@ -1196,12 +1198,11 @@ func wantKeptWhileAway(t *testing.T, waiting, working string, every time.Duratio
 	if got := f.callsFor(b, daemontest.AgentsCommand); got != polls {
 		t.Errorf("claude ran %d more times for a dir that cannot be looked at, want none", got-polls)
 	}
-	log := f.LogText()
-	if got := strings.Count(log, fmt.Sprintf(`msg="config dir cannot be looked at; claude is not run for it" subject=%s `, b)); got != 2 {
-		t.Errorf("the log says %d times that the dir cannot be looked at, want 2, a minute apart:\n%s", got, log)
+	if got := f.said(`msg="config dir cannot be looked at; claude is not run for it" `, b); got != 2 {
+		t.Errorf("the log says %d times that the dir cannot be looked at, want 2, a minute apart:\n%s", got, f.LogText())
 	}
-	if strings.Contains(log, fmt.Sprintf(`msg="config dir not found; claude is not run for it" subject=%s `, b)) {
-		t.Errorf("the log calls the dir not found, which nobody knows:\n%s", log)
+	if f.said(`msg="config dir not found; claude is not run for it" `, b) > 0 {
+		t.Errorf("the log calls the dir not found, which nobody knows:\n%s", f.LogText())
 	}
 
 	putBack()

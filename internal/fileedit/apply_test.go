@@ -322,11 +322,11 @@ func TestApply_WritesAFileTheSystemCannotPlace(t *testing.T) {
 			fileedit.SetFinalPath(t, func(path string) (string, error) {
 				return "", fmt.Errorf("resolve %s: %w", path, fspath.ErrNoDriveLetter)
 			})
-			path := filepath.Join(t.TempDir(), "settings.json")
+			path := filepath.Join(pathtest.RealTempDir(t), "settings.json")
 			original := []byte(`{"model": "opus"}`)
 			written := path
 			if tc.linkedFile {
-				written = filepath.Join(t.TempDir(), "settings.json")
+				written = filepath.Join(pathtest.RealTempDir(t), "settings.json")
 				filetest.Write(t, written, original)
 				fspermtest.Symlink(t, path, written)
 			} else {
@@ -350,7 +350,7 @@ func TestApply_WritesAFileTheSystemCannotPlace(t *testing.T) {
 
 // Two paths that lead to nothing are not two paths to one file.
 func TestApply_RefusesAFileThatGoesAwayWhileTheSystemCannotPlaceIt(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
+	path := filepath.Join(pathtest.RealTempDir(t), "settings.json")
 	original := []byte(`{"model": "opus"}`)
 	filetest.Write(t, path, original)
 	asked := 0
@@ -380,7 +380,7 @@ func TestApply_RefusesAFileThatGoesAwayWhileTheSystemCannotPlaceIt(t *testing.T)
 // one file, and whether the path leads elsewhere by now. Here it names a file
 // elsewhere each time, and that one goes untouched.
 func TestApply_WritesWhereEvalSymlinksLeadsNotWhereTheSystemSays(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "settings.json")
+	path := filepath.Join(pathtest.RealTempDir(t), "settings.json")
 	elsewhere := t.TempDir()
 	decoy := filepath.Join(elsewhere, "settings.json")
 	original := []byte(`{"model": "opus"}`)

@@ -1,9 +1,10 @@
 package claudecli
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/filetest"
 )
 
 // writeShim writes a stand-in for the claude.cmd that an npm install leaves
@@ -12,9 +13,6 @@ func writeShim(t *testing.T, dir string) string {
 	t.Helper()
 
 	path := filepath.Join(dir, "claude.cmd")
-	script := "@echo off\r\necho args=%* dir=%CLAUDE_CONFIG_DIR%\r\n"
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
-		t.Fatalf("write shim: %v", err)
-	}
+	filetest.Batch(t, path, "echo args=%* dir=%CLAUDE_CONFIG_DIR%")
 	return path
 }

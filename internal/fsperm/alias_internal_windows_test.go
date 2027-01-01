@@ -48,6 +48,7 @@ func TestJudgements_HoldForAUserWhoseSIDTheFormatWritesByAnAlias(t *testing.T) {
 	t.Cleanup(func() {
 		_ = ClearExplicit(file)
 		_ = PassDown(folder)
+		_ = PassDown(made)
 	})
 	runAs(t, admin)
 	// Written by the S-1-… form, as privateDescriptor writes the user.

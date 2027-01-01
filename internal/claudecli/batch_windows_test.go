@@ -17,20 +17,8 @@ import (
 
 	"github.com/dsj7419/loadline/internal/batchfile"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/filetest"
 )
-
-// writeBatch writes a batch file that runs command as name in dir, which it
-// creates.
-func writeBatch(t *testing.T, dir, name, command string) {
-	t.Helper()
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	script := "@echo off\r\n" + command + "\r\n"
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-}
 
 // writeHelperShim makes claude.cmd in dir, which hands its arguments on to the
 // test binary in the given helper mode, as npm's claude.cmd does to claude, and
@@ -43,8 +31,9 @@ func writeHelperShim(t *testing.T, dir, mode string) string {
 	}
 	t.Setenv(helperExeEnv, exe)
 	t.Setenv(helperModeEnv, mode)
-	writeBatch(t, dir, "claude.cmd", `"%`+helperExeEnv+`%" %*`)
-	return filepath.Join(dir, "claude.cmd")
+	path := filepath.Join(dir, "claude.cmd")
+	filetest.Batch(t, path, `"%`+helperExeEnv+`%" %*`)
+	return path
 }
 
 // plant writes a batch file that nothing may run, and fails the test if
@@ -52,7 +41,7 @@ func writeHelperShim(t *testing.T, dir, mode string) string {
 func plant(t *testing.T, dir, name string) {
 	t.Helper()
 	marker := filepath.Join(t.TempDir(), "ran.txt")
-	writeBatch(t, dir, name, `>"`+marker+`" echo with %*`)
+	filetest.Batch(t, filepath.Join(dir, name), `>"`+marker+`" echo with %*`)
 	t.Cleanup(func() {
 		if ran, err := os.ReadFile(marker); err == nil {
 			t.Errorf("%s ran, %s", filepath.Join(dir, name), strings.TrimSpace(string(ran)))
@@ -208,14 +197,14 @@ func TestExec_RunHandsABatchFileEachOfLoadlinesCommands(t *testing.T) {
 	}
 
 	for _, args := range r.commands {
-		dir := t.TempDir()
+		shim := filepath.Join(t.TempDir(), "claude.cmd")
 		var checks strings.Builder
 		for i, arg := range args {
 			checks.WriteString(`if "%` + string(rune('1'+i)) + `"=="` + arg + `" `)
 		}
-		writeBatch(t, dir, "claude.cmd", checks.String()+"echo as typed")
+		filetest.Batch(t, shim, checks.String()+"echo as typed")
 
-		out, err := Exec{Path: filepath.Join(dir, "claude.cmd"), DefaultDir: defaultDir}.Run(context.Background(), account, args...)
+		out, err := Exec{Path: shim, DefaultDir: defaultDir}.Run(context.Background(), account, args...)
 
 		if got := strings.TrimSpace(string(out)); got != "as typed" || err != nil {
 			t.Errorf("%q: claude.cmd printed %q, %v; want each argument as it is typed", args, got, err)
@@ -325,8 +314,8 @@ func TestExec_RunKeepsWhatABatchFileCallsOutOfTheWorkingFolder(t *testing.T) {
 	tools := filepath.Join(t.TempDir(), "loadline;tools")
 	plant(t, work, "loadline-helper.cmd")
 	plant(t, filepath.Join(work, "loadline-bin"), "loadline-helper.cmd")
-	writeBatch(t, npm, "claude.cmd", "call loadline-helper")
-	writeBatch(t, tools, "loadline-helper.cmd", "echo from PATH")
+	filetest.Batch(t, filepath.Join(npm, "claude.cmd"), "call loadline-helper")
+	filetest.Batch(t, filepath.Join(tools, "loadline-helper.cmd"), "echo from PATH")
 	t.Chdir(work)
 	// Quotes keep the semicolon in the folder's name from ending the entry.
 	quoted := `"` + tools + `"`
@@ -358,8 +347,8 @@ func TestExec_RunKeepsWhatABatchFileCallsOutOfTheWorkingFolder(t *testing.T) {
 // goes to its own has to say that it means a program there.
 func TestExec_RunLetsABatchFileCallAProgramOfItsOwnFolder(t *testing.T) {
 	dir := t.TempDir()
-	writeBatch(t, dir, "claude.cmd", "cd /d \"%~dp0\"\r\ncall .\\loadline-helper")
-	writeBatch(t, dir, "loadline-helper.cmd", "echo from its own folder")
+	filetest.Batch(t, filepath.Join(dir, "claude.cmd"), "cd /d \"%~dp0\"\r\ncall .\\loadline-helper")
+	filetest.Batch(t, filepath.Join(dir, "loadline-helper.cmd"), "echo from its own folder")
 	t.Chdir(t.TempDir())
 	lookup{}.set(t)
 

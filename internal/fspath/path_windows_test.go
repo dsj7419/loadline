@@ -13,12 +13,13 @@ import (
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 // The home folder is a junction into a dotfiles repository.
 func TestFinalPath_FollowsAJunctionOnTheWay(t *testing.T) {
-	dir := t.TempDir()
+	dir := pathtest.RealTempDir(t)
 	dotfiles := filepath.Join(dir, "dotfiles", "home")
 	file := filepath.Join(dotfiles, ".claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
@@ -27,15 +28,11 @@ func TestFinalPath_FollowsAJunctionOnTheWay(t *testing.T) {
 	filetest.Write(t, file, []byte("x"))
 	home := filepath.Join(dir, "home")
 	fspermtest.Junction(t, home, dotfiles)
-	want, err := filepath.EvalSymlinks(file)
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	got, err := fspath.FinalPath(filepath.Join(home, ".claude", "settings.json"))
 
-	if err != nil || got != want {
-		t.Errorf("FinalPath = %q, %v; want %q", got, err, want)
+	if err != nil || got != file {
+		t.Errorf("FinalPath = %q, %v; want %q", got, err, file)
 	}
 }
 
@@ -85,8 +82,8 @@ func TestInspect_TellsWhatAPathIsEvenOneThatKeepsTheUserOut(t *testing.T) {
 	link := filepath.Join(root, "bin")
 	fspermtest.Junction(t, link, t.TempDir())
 	for _, path := range []string{file, link} {
-		fspermtest.SetAccessListAsIs(t, path, "D:P(A;;FA;;;SY)")
-		t.Cleanup(func() { _ = fsperm.ClearExplicit(path) })
+		fspermtest.SetAccessListOfItself(t, path, "D:P(A;;FA;;;SY)")
+		t.Cleanup(func() { _ = fsperm.PrivateHere(path) })
 	}
 	if _, err := os.ReadFile(file); err == nil {
 		t.Fatalf("%s can still be read, so the test proves nothing", file)
