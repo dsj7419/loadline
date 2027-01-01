@@ -622,20 +622,13 @@ func (l *loader) carried(ctx context.Context, cut int64) (map[domain.ConfigDir]d
 	carried := make(map[domain.ConfigDir]domain.WindowSamples)
 	for dir, w := range earlier {
 		var kept domain.WindowSamples
-		kept.FiveHour = append(kept.FiveHour, carriedBefore(w.FiveHour, cut)...)
-		kept.SevenDay = append(kept.SevenDay, carriedBefore(w.SevenDay, cut)...)
+		kept.FiveHour = append(kept.FiveHour, domain.ForgetOnCreditsBefore(w.FiveHour, instant(cut))...)
+		kept.SevenDay = append(kept.SevenDay, domain.ForgetOnCreditsBefore(w.SevenDay, instant(cut))...)
 		if len(kept.FiveHour) > 0 || len(kept.SevenDay) > 0 {
 			carried[dir] = kept
 		}
 	}
 	return carried, nil
-}
-
-// carriedBefore reduces one window's samples, all taken before cut and in
-// time order, to what the tracker keeps of them.
-func carriedBefore(samples []domain.Sample, cut int64) []domain.Sample {
-	// OnCreditsMarks mirrors the tracker's pruneWindow; it changes nothing here, as every row is before the cut.
-	return domain.ForgetOnCreditsBefore(domain.OnCreditsMarks(samples), instant(cut))
 }
 
 // samples returns the limit samples query reads, each window's in time order.
