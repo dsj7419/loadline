@@ -12,7 +12,6 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/skiptest"
-	"github.com/dsj7419/loadline/internal/token"
 )
 
 // openDir creates dir with mode 0755, as a user who made LOADLINE_HOME
@@ -107,17 +106,16 @@ func TestInstall_RepairsADataDirThatKeepsTheConfigFromTheUser(t *testing.T) {
 func TestServe_TakesGroupAndOthersOffTheDataDir(t *testing.T) {
 	f := newServeFixture(t)
 	data := f.Paths.DataDir
-	openDir(t, data)
-	if _, err := token.Ensure(f.Paths.TokenFile); err != nil {
-		t.Fatal(err)
-	}
+	f.Token()
 	if err := os.Chmod(data, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
 	f.Start()
 
-	assertMode0700(t, data)
+	if info, err := os.Stat(data); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("%s is %v (%v), want mode 0700", data, info, err)
+	}
 }
 
 // sharedHome points LOADLINE_HOME at a directory that lets group and others

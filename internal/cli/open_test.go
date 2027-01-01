@@ -38,7 +38,7 @@ const serverStartWait = 3 * time.Second
 type openFixture struct {
 	*daemontest.Machine
 	t      *testing.T
-	opens  *browserOpens
+	opens  *daemontest.Opens
 	spawns *spawner
 	// browser is the path of the configured browser. A browser given by its
 	// path is opened as it is, whichever browsers are installed here.
@@ -50,7 +50,7 @@ func newOpenFixture(t *testing.T) *openFixture {
 	f := &openFixture{
 		Machine: daemontest.New(t, cli.SealedPlatform, cli.Version),
 		t:       t,
-		opens:   &browserOpens{},
+		opens:   &daemontest.Opens{},
 		spawns:  &spawner{},
 		browser: filepath.Join(t.TempDir(), "Chromium", "chrome.exe"),
 	}
@@ -84,7 +84,7 @@ func (f *openFixture) options(spawn func(string, ...string) error) cli.OpenOptio
 			}
 			return spawn(exe, args...)
 		},
-		Open: f.opens.open,
+		Open: f.opens.Open,
 	}
 }
 
@@ -103,7 +103,7 @@ func runOpen(ctx context.Context, o cli.OpenOptions) openResult {
 // that signs it in to the server.
 func (f *openFixture) assertOpenedSignedIn(t *testing.T, want browser.Browser) {
 	t.Helper()
-	urls, browsers := f.opens.opened()
+	urls, browsers := f.opens.Opened()
 	if len(urls) != 1 {
 		t.Fatalf("opened %q, want the dashboard opened once", urls)
 	}
@@ -113,7 +113,7 @@ func (f *openFixture) assertOpenedSignedIn(t *testing.T, want browser.Browser) {
 	if browsers[0] != want {
 		t.Errorf("opened in %+v, want %+v", browsers[0], want)
 	}
-	signIn(t, urls[0])
+	daemontest.SignIn(t, urls[0])
 }
 
 func TestOpen_StartsServerWhenDown(t *testing.T) {
@@ -333,7 +333,7 @@ func TestOpen_OpensNothingForALoginCodeNotOfLoadlinesForm(t *testing.T) {
 			if got.code != 1 || got.stdout != "" || got.stderr != want {
 				t.Errorf("open = %d, stdout %q, stderr %q; want 1 and %q", got.code, got.stdout, got.stderr, want)
 			}
-			if urls, _ := f.opens.opened(); len(urls) != 0 {
+			if urls, _ := f.opens.Opened(); len(urls) != 0 {
 				t.Errorf("open opened %q, want nothing opened", urls)
 			}
 		})
@@ -357,7 +357,7 @@ func TestOpen_TakesALoginCodeOfLoadlinesForm(t *testing.T) {
 		t.Fatalf("open = %d, stdout %q, stderr %q; want 0 and nothing written", got.code, got.stdout, got.stderr)
 	}
 	want := fmt.Sprintf("http://127.0.0.1:%d/login?code=%s", port, code)
-	if urls, _ := f.opens.opened(); !slices.Equal(urls, []string{want}) {
+	if urls, _ := f.opens.Opened(); !slices.Equal(urls, []string{want}) {
 		t.Errorf("open opened %q, want %q", urls, want)
 	}
 }
@@ -382,7 +382,7 @@ func TestOpen_FailsWhenTheServerDoesNotAnswerWithin3s(t *testing.T) {
 		strings.Count(got.stderr, "run loadline serve to see why") != 1 {
 		t.Errorf("open = %d, stderr %q; want 1, the port and wait named, and what to run", got.code, got.stderr)
 	}
-	if n := f.opens.count(); n != 0 {
+	if n := f.opens.Count(); n != 0 {
 		t.Errorf("open opened %d browsers without a server, want none", n)
 	}
 }
@@ -417,8 +417,8 @@ func TestOpen_GivesASlowServerTimeToAnswer(t *testing.T) {
 
 	got := runOpen(t.Context(), f.options(startsNone(t)))
 
-	if got.code != 0 || got.stderr != "" || f.opens.count() != 1 {
-		t.Errorf("open = %d, stderr %q, and opened %d browsers; want 0 and one", got.code, got.stderr, f.opens.count())
+	if got.code != 0 || got.stderr != "" || f.opens.Count() != 1 {
+		t.Errorf("open = %d, stderr %q, and opened %d browsers; want 0 and one", got.code, got.stderr, f.opens.Count())
 	}
 }
 
@@ -436,8 +436,8 @@ func TestOpen_GivesTheServerItStartedTimeToAnswer(t *testing.T) {
 
 	got := runOpen(t.Context(), o)
 
-	if got.code != 0 || got.stderr != "" || f.opens.count() != 1 {
-		t.Errorf("open = %d, stderr %q, and opened %d browsers; want 0 and one", got.code, got.stderr, f.opens.count())
+	if got.code != 0 || got.stderr != "" || f.opens.Count() != 1 {
+		t.Errorf("open = %d, stderr %q, and opened %d browsers; want 0 and one", got.code, got.stderr, f.opens.Count())
 	}
 }
 
@@ -459,8 +459,8 @@ func TestOpen_WaitsForAServerThatDoesNotAnswerYet(t *testing.T) {
 
 	select {
 	case got := <-done:
-		if got.code != 0 || got.stderr != "" || f.opens.count() != 1 {
-			t.Errorf("open = %d, stderr %q, and opened %d browsers; want 0 and one", got.code, got.stderr, f.opens.count())
+		if got.code != 0 || got.stderr != "" || f.opens.Count() != 1 {
+			t.Errorf("open = %d, stderr %q, and opened %d browsers; want 0 and one", got.code, got.stderr, f.opens.Count())
 		}
 	case <-time.After(hangBound):
 		t.Fatal("open did not take the server's second answer")
@@ -502,8 +502,8 @@ func TestOpen_StartsNothingWhileNothingAnswers(t *testing.T) {
 			select {
 			case got := <-done:
 				want := "loadline: " + tt.want(f.Port) + "\n"
-				if got.code != 1 || got.stderr != want || f.opens.count() != 0 {
-					t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, %q and none", got.code, got.stderr, f.opens.count(), want)
+				if got.code != 1 || got.stderr != want || f.opens.Count() != 0 {
+					t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, %q and none", got.code, got.stderr, f.opens.Count(), want)
 				}
 			case <-time.After(hangBound):
 				t.Fatal("open went on waiting after its 3 s")
@@ -531,8 +531,8 @@ func TestOpen_StartsNothingOnceInterrupted(t *testing.T) {
 
 	got := runOpen(ctx, f.options(startsNone(t)))
 
-	if got.code != 1 || !strings.Contains(got.stderr, context.Canceled.Error()) || f.opens.count() != 0 {
-		t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, that it was canceled, and none", got.code, got.stderr, f.opens.count())
+	if got.code != 1 || !strings.Contains(got.stderr, context.Canceled.Error()) || f.opens.Count() != 0 {
+		t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, that it was canceled, and none", got.code, got.stderr, f.opens.Count())
 	}
 }
 
@@ -544,7 +544,7 @@ func TestOpen_FailsWhenTheServerCannotStart(t *testing.T) {
 	if got.code != 1 || !strings.Contains(got.stderr, "start the server: no such file") {
 		t.Errorf("open = %d, stderr %q; want 1 and the failed start", got.code, got.stderr)
 	}
-	if n := f.opens.count(); n != 0 {
+	if n := f.opens.Count(); n != 0 {
 		t.Errorf("open opened %d browsers without a server, want none", n)
 	}
 }
@@ -552,7 +552,7 @@ func TestOpen_FailsWhenTheServerCannotStart(t *testing.T) {
 func TestOpen_ReportsABrowserThatFails(t *testing.T) {
 	f := newOpenFixture(t)
 	f.Start()
-	f.opens.fail = errors.New(`browser "opera" is not known`)
+	f.opens.Fail = errors.New(`browser "opera" is not known`)
 
 	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
 

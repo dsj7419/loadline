@@ -32,7 +32,7 @@ func assertRefusedByAll(t *testing.T, refusal string) (doctorLine string) {
 	if install.code != 1 || !strings.HasPrefix(sentence, refusal) {
 		t.Errorf("install = %d, stderr %q; want 1 and a refusal that starts %q", install.code, install.stderr, refusal)
 	}
-	if !says(served, strings.TrimSuffix(sentence, "\n")) {
+	if served == nil || served.Error() != strings.TrimSuffix(sentence, "\n") {
 		t.Errorf("Serve: %v, want the refusal install gave, %q", served, install.stderr)
 	}
 	doctorLine = dataDirectoryLine(doctor.stdout)

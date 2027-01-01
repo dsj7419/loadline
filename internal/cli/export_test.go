@@ -221,20 +221,16 @@ func HandoverStartWait() time.Duration { return handoverStartWait }
 // ServerStartWait bounds the wait for a server that open started to answer.
 const ServerStartWait = serverStartWait
 
-// refuseLock stands in for serverlock.Acquire on a file system that takes no
-// lock, as some network shares do not.
-func refuseLock(_ context.Context, path string, _ time.Duration, _ timer.AfterFunc) (*serverlock.Lock, error) {
-	return nil, fmt.Errorf("lock %s: %w", path, serverlock.ErrUnsupported)
-}
-
 // LocksUnsupported makes the data directory's file system take no lock from a
-// command, for the rest of the test. A server the test runs has its own
-// (ServeOptions.WithoutLocks).
+// command, as some network shares do not, for the rest of the test. A server
+// the test runs has its own (ServeOptions.WithoutLocks).
 func LocksUnsupported(t *testing.T) {
 	t.Helper()
 
 	previous := acquireLock
-	acquireLock = refuseLock
+	acquireLock = func(_ context.Context, path string, _ time.Duration, _ timer.AfterFunc) (*serverlock.Lock, error) {
+		return nil, fmt.Errorf("lock %s: %w", path, serverlock.ErrUnsupported)
+	}
 	t.Cleanup(func() { acquireLock = previous })
 }
 
@@ -254,7 +250,11 @@ func AfterHistoryLock(t *testing.T, f func(err error)) {
 
 // WithoutLocks makes the data directory's file system take no lock from the
 // server.
-func (o *ServeOptions) WithoutLocks() { o.acquire = refuseLock }
+func (o *ServeOptions) WithoutLocks() {
+	o.acquire = func(_ context.Context, path string, _ time.Duration, _ timer.AfterFunc) (*serverlock.Lock, error) {
+		return nil, fmt.Errorf("lock %s: %w", path, serverlock.ErrUnsupported)
+	}
+}
 
 // AfterLock has the server run f once it has taken the history's lock, or has
 // failed to with err, before it goes on.

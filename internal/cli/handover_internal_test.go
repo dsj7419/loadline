@@ -8,8 +8,10 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -96,11 +98,15 @@ func heldPort(t *testing.T) (port int, letGo func()) {
 func TestNoServerThereError_SaysWhyThePortTakesNoServer(t *testing.T) {
 	const rest = ", so no server can start there, and the Loadline server on port 18291 was left running; " +
 		"to move it, set another port in the config, then run loadline install again"
+	denied := syscall.EACCES
+	if runtime.GOOS == "windows" {
+		denied = syscall.Errno(10013) // WSAEACCES
+	}
 	for name, tt := range map[string]struct {
 		err  error
 		want string
 	}{
-		"reserved":     {err: accessDeniedListenError(18290), want: "the configured port 18290 " + loopback.DeniedReason + rest},
+		"reserved":     {err: denied, want: "the configured port 18290 " + loopback.DeniedReason + rest},
 		"another case": {err: errors.New("no buffer space"), want: "the configured port 18290 cannot be used (no buffer space)" + rest},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -23,6 +23,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
 	"github.com/dsj7419/loadline/internal/porttest"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 )
 
 // driveRoot returns a folder that lets every signed-in user modify what is
@@ -31,8 +32,7 @@ import (
 // root.
 func driveRoot(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
-	fspermtest.Permissive(t, root)
+	root := fspermtest.PermissiveDir(t)
 	t.Cleanup(cli.TrustFoldersFrom(root))
 	return root
 }
@@ -196,8 +196,9 @@ func TestInstall_DryRunLeavesTheDataDirAlone(t *testing.T) {
 // Every server start makes the data directory private, before it writes
 // the log and the history there.
 func TestServe_MakesTheDataDirPrivate(t *testing.T) {
-	data := filepath.Join(driveRoot(t), "data")
 	f := newServeFixture(t)
+	f.Platform.TrustFrom = fspermtest.PermissiveDir(t)
+	data := filepath.Join(f.Platform.TrustFrom, "data")
 	f.Paths = config.Paths{
 		DataDir:    data,
 		ConfigFile: f.Paths.ConfigFile,
@@ -208,11 +209,18 @@ func TestServe_MakesTheDataDirPrivate(t *testing.T) {
 	}
 	// The token is there already, so it is the server that makes the
 	// directory private, not the token's creation.
-	writeAll(t, map[string]string{f.Paths.TokenFile: knownToken})
+	if err := os.Mkdir(data, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	filetest.Write(t, f.Paths.TokenFile, servertest.Token(1))
 
 	f.Start()
 
-	assertOnlyTheUser(t, data, f.Paths.TokenFile, f.Paths.DBFile, filepath.Join(data, "loadline.log"))
+	for _, path := range []string{data, f.Paths.TokenFile, f.Paths.DBFile, filepath.Join(data, "loadline.log")} {
+		if others := fspermtest.Others(t, path, fspermtest.Any); len(others) > 0 {
+			t.Errorf("%s admits %s, want only the user, SYSTEM and Administrators", path, strings.Join(others, ", "))
+		}
+	}
 }
 
 func TestDoctor_FailsWhileTheDataDirAdmitsOthers(t *testing.T) {
@@ -285,8 +293,9 @@ func TestInstall_RefusesADataDirOthersCanMoveAside(t *testing.T) {
 }
 
 func TestServe_RefusesADataDirOthersCanMoveAside(t *testing.T) {
-	tools := filepath.Join(driveRoot(t), "tools")
 	f := newServeFixture(t)
+	f.Platform.TrustFrom = fspermtest.PermissiveDir(t)
+	tools := filepath.Join(f.Platform.TrustFrom, "tools")
 	if err := os.Mkdir(tools, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +474,7 @@ func TestServe_DemoRefusesADataDirThatIsALink(t *testing.T) {
 	}
 	// The token is there already, so it is the server's own check that
 	// finds the link, not the token's creation.
-	writeAll(t, map[string]string{filepath.Join(target, "token"): knownToken})
+	filetest.Write(t, filepath.Join(target, "token"), servertest.Token(1))
 	data := filepath.Join(filepath.Dir(f.Paths.DataDir), "linked")
 	fspermtest.Junction(t, data, target)
 	f.Paths = config.Paths{
