@@ -84,6 +84,10 @@
 //
 // They are a tripwire, not a proof.
 //
+//   - A sentence or a JSON name that breaks the rule in words of its own. The
+//     lists hold the wording thought of so far. They leave out what honest text
+//     needs as well, such as "side by side" in a sentence, and "left", "next" or
+//     "available" in a name.
 //   - In a source archive, which has no .git, the packages, the commands and
 //     the wording are not checked: those tests are skipped, though never in CI.
 //   - A package that may reach usage can store some in a variable of a third
