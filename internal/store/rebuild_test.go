@@ -58,13 +58,19 @@ func namedHistory(t *testing.T, statements ...string) string {
 // filesWithName returns those of the database's files that hold storedName.
 func filesWithName(t *testing.T, path string) []string {
 	t.Helper()
+	return filesWith(t, path, storedName)
+}
+
+// filesWith returns those of the database's files that hold text.
+func filesWith(t *testing.T, path, text string) []string {
+	t.Helper()
 	var found []string
 	for _, name := range []string{path, path + "-wal", path + "-shm", path + "-journal"} {
 		data, err := os.ReadFile(name)
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			t.Fatal(err)
 		}
-		if bytes.Contains(data, []byte(storedName)) {
+		if bytes.Contains(data, []byte(text)) {
 			found = append(found, filepath.Base(name))
 		}
 	}
@@ -81,8 +87,8 @@ func openHistory(t *testing.T, path string) *SQLite {
 	return s
 }
 
-// SQLite leaves a deleted or replaced row in the file until something else
-// needs the space. With enough sessions, that is where most old names lie, and
+// Versions 0.1.x left a deleted or replaced row in the file until something else
+// needed the space. With enough sessions, that is where most old names lie, and
 // dropping the column reaches none of them.
 func TestRebuild_LeavesNoSessionNameOnDisk(t *testing.T) {
 	for name, statements := range map[string][]string{

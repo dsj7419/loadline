@@ -11,10 +11,11 @@ const (
 	rebuildDoneSQL    = `DROP TABLE IF EXISTS rebuild_pending`
 )
 
-// Rebuild writes the database file anew when a step of the schema deleted
-// something that must not stay on disk, and does nothing otherwise. After an
-// error the database works as before, and the next Rebuild tries again. It is
-// apart from the migration because VACUUM runs in no transaction.
+// Rebuild writes the database file anew when a step of the schema asks for it,
+// to clear out what earlier versions deleted without overwriting it, and does
+// nothing otherwise. After an error the database works as before, and the next
+// Rebuild tries again. It is apart from the migration because VACUUM runs in no
+// transaction.
 func (s *SQLite) Rebuild(ctx context.Context) error {
 	var pending bool
 	if err := s.db.QueryRowContext(ctx, rebuildPendingSQL).Scan(&pending); err != nil {
