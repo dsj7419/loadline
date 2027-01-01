@@ -298,7 +298,7 @@ func ownPaths(dir string, fix *repair) (tree, error) {
 		if entry.Name() == browserProfile {
 			err = found.judgeProfile(path)
 		} else {
-			err = found.walk(path, entry.Type(), fix)
+			err = found.walkAnew(path, entry.Type(), fix)
 		}
 		if err != nil || found.link != "" {
 			return found, err
@@ -312,7 +312,7 @@ type repair struct {
 	// before runs on each path once it is known to be no link, before the
 	// walk looks into it, so that a folder whose list keeps the user out
 	// can be listed.
-	before func(path string, folder bool) error
+	before func(path string, entry fspath.Entry) error
 	// temporary runs in place of before on each file still being written
 	// that the walk found under that name alone (tree.temporary), so that
 	// what it does to the file reaches no other name.
@@ -761,6 +761,24 @@ func (t *tree) judgeTemporaryName(path string) (alone bool, err error) {
 	return false, nil
 }
 
+// walkAnew is walk, begun again while another run of Loadline's makes the spool
+// anew: the spool can't be listed while it is being moved (remakeSpool), and then it
+// is gone. What is there next is judged from the start, and nothing that stays away
+// is waited for.
+func (t *tree) walkAnew(path string, typ fs.FileMode, fix *repair) error {
+	mayPass := func(err error) bool {
+		return errors.Is(err, fs.ErrNotExist) || filehold.IsSharingViolation(err) ||
+			// The other run removes the spool that it moved aside, and Windows
+			// denies access to a folder that is being removed.
+			remakingAside(filepath.Base(path)) && filehold.Transient(err)
+	}
+	was := *t
+	return settleWhile(mayPass, settleBudget, func() error {
+		*t = was
+		return t.walk(path, typ, fix)
+	})
+}
+
 // walk adds path, whose type its folder's listing gave as typ, and when it
 // is a folder, everything below it, stopping at the first link or file with
 // a name elsewhere. A regular file that is still being written it judges by
@@ -780,7 +798,7 @@ func (t *tree) walk(path string, typ fs.FileMode, fix *repair) error {
 		return err
 	}
 	if fix != nil {
-		if err := fix.before(path, entry.Folder); err != nil {
+		if err := fix.before(path, entry); err != nil {
 			return err
 		}
 	}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"regexp"
 
+	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 )
 
@@ -52,11 +53,11 @@ func remakeDirIfExposed(dir string) (remade bool, err error) {
 	return remakeEmptyFolder(dir, dir)
 }
 
-// makeFolderPrivate secures path, one of Loadline's folders in dir. It returns
-// the events a remade spool dropped, and whether makePrivateHere gave path a
-// list of its own that the walk must clear afterwards; a remade or removed
-// folder needs no clearing.
-func makeFolderPrivate(dir, path string) (dropped int, cleared bool, err error) {
+// makeFolderPrivate secures path, one of Loadline's folders in dir, whose ID the
+// walk read as judged. It returns the events a remade spool dropped, and whether
+// makePrivateHere gave path a list of its own that the walk must clear
+// afterwards; a remade or removed folder needs no clearing.
+func makeFolderPrivate(dir, path string, judged fspath.FileID) (dropped int, cleared bool, err error) {
 	if remakingAside(filepath.Base(path)) {
 		gone, err := removeAside(path)
 		if err != nil || gone {
@@ -69,7 +70,7 @@ func makeFolderPrivate(dir, path string) (dropped int, cleared bool, err error) 
 		cleared, err = makePrivateHere(path)
 		return 0, cleared, err
 	}
-	handled, dropped, err := remakeFolderIfExposed(dir, path)
+	handled, dropped, err := remakeFolderIfExposed(dir, path, judged)
 	if err != nil || handled {
 		return dropped, false, err
 	}
@@ -80,13 +81,13 @@ func makeFolderPrivate(dir, path string) (dropped int, cleared bool, err error) 
 // remakeFolderIfExposed makes an exposed folder anew: the spool whatever it
 // holds (remakeSpool), any other only when empty (remakeEmptyFolder). handled
 // reports path was dealt with here and must not go on to makePrivateHere.
-func remakeFolderIfExposed(dir, path string) (handled bool, dropped int, err error) {
+func remakeFolderIfExposed(dir, path string, judged fspath.FileID) (handled bool, dropped int, err error) {
 	exposed, err := folderExposed(path)
 	if err != nil || !exposed {
 		return false, 0, err
 	}
 	if path == filepath.Join(dir, spoolDirName) {
-		dropped, err = remakeSpool(dir, path)
+		dropped, err = remakeSpool(dir, path, judged)
 		return true, dropped, err
 	}
 	remade, err := remakeEmptyFolder(dir, path)
@@ -145,7 +146,11 @@ func folderEmpty(path string) (bool, error) {
 // makes a new one in its place and drops the detached folder, so the spool
 // either changes wholly or, when it cannot be renamed, not at all. A spool that
 // holds anything but its events, a put's files and bad is refused unchanged.
-func remakeSpool(dir, spool string) (dropped int, err error) {
+//
+// It moves no folder but the one that the walk judged. When another run has that
+// one, or has put a new one in its place, remakeSpool fails with fs.ErrNotExist and
+// leaves what is there next to the walk (walkAnew).
+func remakeSpool(dir, spool string, judged fspath.FileID) (dropped int, err error) {
 	events, foreign, err := spoolContents(spool)
 	switch {
 	case errors.Is(err, fs.ErrPermission):
@@ -159,12 +164,28 @@ func remakeSpool(dir, spool string) (dropped int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := settle(func() error { return os.Rename(spool, aside) }); err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			// Another process moved the spool away first, and makes the new one.
-			return 0, nil
+	err = settle(func() error {
+		now, err := inspect(spool)
+		if err != nil {
+			return err
 		}
+		if now.ID != judged {
+			return fmt.Errorf("%s was made anew meanwhile: %w", spool, fs.ErrNotExist)
+		}
+		return os.Rename(spool, aside)
+	})
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, err
+	}
+	if err != nil {
 		return 0, errors.New(cannotRemake(dir, spool))
+	}
+	// Two runs that open the spool at once can both move it, the second one out of
+	// the first one's aside. os.ReadDir can't list a folder that is open to be moved,
+	// since it doesn't share the right to delete: the run that can list aside has it.
+	err = settle(func() error { _, err := os.ReadDir(aside); return err })
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, err
 	}
 	// Privatize the detached folder so nothing opens a file in it mid-drop. If
 	// that or the drop fails it stays as one of Loadline's own for the next Make

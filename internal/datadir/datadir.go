@@ -201,7 +201,7 @@ func makeReporting(dir string) (droppedSpoolEvents int, err error) {
 	dropped := 0
 	unlocked := map[string]bool{}
 	found, err := ownPaths(dir, &repair{
-		before: func(path string, folder bool) error {
+		before: func(path string, entry fspath.Entry) error {
 			problem, err := ownerProblem(dir, path)
 			if err != nil {
 				return ownRefusal(dir, path, err)
@@ -209,12 +209,12 @@ func makeReporting(dir string) (droppedSpoolEvents int, err error) {
 			if problem != "" {
 				return errors.New(problem)
 			}
-			if !folder {
+			if !entry.Folder {
 				return ownRefusal(dir, path, clearOwnEntries(path))
 			}
-			n, cleared, err := makeFolderPrivate(dir, path)
+			n, cleared, err := makeFolderPrivate(dir, path, entry.ID)
 			dropped += n
-			unlocked[path] = cleared
+			unlocked[path] = unlocked[path] || cleared
 			return ownRefusal(dir, path, err)
 		},
 		temporary: func(path string) error { return repairTemporary(dir, path) },

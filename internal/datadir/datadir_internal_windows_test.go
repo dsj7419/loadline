@@ -6,13 +6,17 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/deadlinetest"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
@@ -526,5 +530,304 @@ func TestSecure_ReturnsTheDroppedCountWhenTheNewSpoolIsNotPrivate(t *testing.T) 
 	}
 	if dropped != 3 {
 		t.Errorf("dropped %d with the refusal, want 3 (the spool was made anew first)", dropped)
+	}
+}
+
+// exposedSpoolIn lets every signed-in user write to the spool of the data
+// directory dir, and returns the spool.
+func exposedSpoolIn(t *testing.T, dir string) string {
+	t.Helper()
+	spool := filepath.Join(dir, "spool")
+	fspermtest.Permissive(t, spool)
+	return spool
+}
+
+// os.ReadDir lists no folder that another process renames, as a run that makes the
+// spool anew does.
+func TestVerifyAndSecure_WaitForASpoolThatAnotherRunMoves(t *testing.T) {
+	verify := func(dir string) error { return Verify(dir, filepath.Dir(dir)) }
+	secure := func(dir string) error { return secured(dir, filepath.Dir(dir)) }
+	for name, tt := range map[string]struct {
+		run     func(dir string) error
+		bin     bool          // is held in place of the spool
+		stallAt int           // the look at the folder at which the computer stalls
+		held    time.Duration // without the stall
+		waited  time.Duration // for the folder, or longer when it is let go of
+		refused bool
+	}{
+		"Verify":         {run: verify, held: settleBudget / 2, waited: settleBudget / 2},
+		"Secure":         {run: secure, held: settleBudget / 2, waited: settleBudget / 2},
+		"Verify, of bin": {run: verify, bin: true, held: settleBudget / 2, waited: settleBudget / 2},
+		"Verify, on a computer that stalls first": {run: verify, stallAt: 1, held: settleBudget / 2, waited: settleBudget / 2},
+		"Verify, on one that stalls as it waits":  {run: verify, stallAt: 2, held: settleBudget / 2, waited: settleBudget / 2},
+		"Verify, of one that stays held":          {run: verify, held: time.Hour, waited: 463 * time.Millisecond, refused: true},
+		"Secure, of one that stays held":          {run: secure, held: time.Hour, waited: 463 * time.Millisecond, refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := home(t)
+			folder := exposedSpoolIn(t, dir)
+			if tt.bin {
+				folder = filepath.Join(dir, "bin")
+			}
+			release := fspermtest.HoldAsRenaming(t, folder)
+			looks, stalled := 0, time.Duration(0)
+			lookAs(t, folder, func() (fspath.Entry, error) {
+				if looks++; looks == tt.stallAt {
+					stalled = beyondSettle
+					time.Sleep(stalled)
+				}
+				return fspath.Inspect(folder)
+			})
+			held := tt.held
+			if tt.stallAt > 0 {
+				held += beyondSettle
+			}
+			var err error
+
+			waited := deadlinetest.Waited(t, func() {
+				time.AfterFunc(held, release)
+				err = tt.run(dir)
+			}) - stalled
+
+			if tt.refused != fspermtest.IsSharingViolation(err) || !tt.refused && err != nil {
+				t.Errorf("%s = %v; want it refused: %t", name, err, tt.refused)
+			}
+			if waited < tt.waited || waited > settleBudget {
+				t.Errorf("%s waited %v, want %v at least and %v at most", name, waited, tt.waited, settleBudget)
+			}
+		})
+	}
+}
+
+// Make gives a folder a private list of its own, to look into it, and takes it off
+// again once it has.
+func TestMake_TakesItsOwnListOffAFolderThatItWaitedFor(t *testing.T) {
+	dir := home(t)
+	spool := filepath.Join(dir, "spool")
+	fspermtest.Grant(t, spool, windows.FILE_GENERIC_READ, windows.SUB_CONTAINERS_AND_OBJECTS_INHERIT)
+	looks := 0
+	lookAs(t, spool, func() (fspath.Entry, error) {
+		// The first look is for what Make refuses, before it changes anything.
+		if looks++; looks == 2 {
+			time.AfterFunc(settleBudget/2, fspermtest.HoldAsRenaming(t, spool))
+		}
+		return fspath.Inspect(spool)
+	})
+	var err error
+
+	waited := deadlinetest.Waited(t, func() { err = Make(dir) })
+
+	if err != nil || waited == 0 {
+		t.Fatalf("Make = %v after %v; want it to wait for the spool", err, waited)
+	}
+	if fspermtest.Protected(t, spool) {
+		t.Error("the spool kept a list of its own; want what the data directory passes down")
+	}
+}
+
+// The run that moved a spool away drops and counts the events in it, and makes the
+// next one. Only what is in that one is for the run that comes after it.
+func TestSecure_JudgesTheSpoolThatTakesThePlaceOfAMovedOne(t *testing.T) {
+	for name, tt := range map[string]struct {
+		exposed bool
+		early   bool // before the first try to move the old one
+		later   bool // than the try to move it
+		dropped int
+	}{
+		"private, as the other run makes it": {},
+		"private, and there early":           {early: true},
+		"open to others":                     {exposed: true, dropped: 2},
+		"open to others, and there later":    {exposed: true, later: true, dropped: 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := home(t)
+			spool := exposedSpoolIn(t, dir)
+			// Windows lists a folder that is open like this, but doesn't move it.
+			open, err := os.Open(spool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = open.Close() })
+			putNext := func() {
+				if err := fsperm.MkdirAll(spool); err != nil {
+					t.Error(err)
+				}
+				writeAt(t, filepath.Join(spool, "2-0000000b.json"))
+				writeAt(t, filepath.Join(spool, "3-0000000c.json"))
+				if tt.exposed {
+					exposedSpoolIn(t, dir)
+				}
+			}
+			var toCome atomic.Bool
+			move := func() {
+				_ = open.Close()
+				if err := os.Rename(spool, filepath.Join(filepath.Dir(dir), "moved")); err != nil {
+					t.Error(err)
+				}
+				if toCome.Store(tt.later); !tt.later {
+					putNext()
+				}
+			}
+			looks := 0
+			lookAs(t, spool, func() (fspath.Entry, error) {
+				// Secure checks twice and then repairs, each with one look. The next
+				// one comes once it has found that others can write to the spool.
+				if looks++; tt.early && looks == 4 {
+					move()
+				}
+				if toCome.Swap(false) {
+					putNext()
+				}
+				return fspath.Inspect(spool)
+			})
+			var dropped int
+
+			deadlinetest.Waited(t, func() {
+				if !tt.early {
+					time.AfterFunc(settleBudget/2, move)
+				}
+				dropped, err = Secure(dir, filepath.Dir(dir))
+			})
+
+			if err != nil || dropped != tt.dropped {
+				t.Errorf("Secure dropped %d events, %v; want %d of the 2 that it found next", dropped, err, tt.dropped)
+			}
+			if private, err := fsperm.DirPrivate(spool); err != nil || !private {
+				t.Errorf("the spool is private: %t, %v; want it so", private, err)
+			}
+			if left := filetest.Names(t, spool); len(left) != 2-tt.dropped {
+				t.Errorf("the spool holds %q; want what was not dropped", left)
+			}
+			if held := filetest.Names(t, dir); slices.ContainsFunc(held, remakingAside) {
+				t.Errorf("the data directory holds %q; want no spool left aside", held)
+			}
+		})
+	}
+}
+
+// The new spool can be held as the walk comes to list it, which then judges it again.
+func TestSecure_CountsTheDroppedEventsThoughItWaitsForTheNewSpool(t *testing.T) {
+	dir := home(t)
+	exposedSpoolIn(t, dir)
+	previous := beforeRemadeMkdir
+	beforeRemadeMkdir = func(path string) {
+		if err := fsperm.MkdirAll(path); err != nil {
+			t.Fatal(err)
+		}
+		time.AfterFunc(settleBudget/2, fspermtest.HoldAsRenaming(t, path))
+	}
+	t.Cleanup(func() { beforeRemadeMkdir = previous })
+	var dropped int
+	var err error
+
+	waited := deadlinetest.Waited(t, func() { dropped, err = Secure(dir, filepath.Dir(dir)) })
+
+	if err != nil || waited == 0 || dropped != 1 {
+		t.Errorf("Secure = %d, %v after %v; want it to wait for the new spool and report the 1 event of the old one", dropped, err, waited)
+	}
+}
+
+// Two runs that open the spool at once can both move it, the second one out of the
+// folder that the first one moved it to. The events are for the second one then.
+func TestRemakeSpool_LeavesTheEventsToTheRunThatMovedItLast(t *testing.T) {
+	for name, tt := range map[string]struct {
+		moves   bool
+		keeps   bool
+		dropped int
+		want    error
+	}{
+		"the other run moves it too":     {moves: true, want: fs.ErrNotExist},
+		"the other run lets go of it":    {dropped: 1},
+		"the other run keeps hold of it": {keeps: true, dropped: 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := home(t)
+			spool := exposedSpoolIn(t, dir)
+			judged, err := fspath.Inspect(spool)
+			if err != nil {
+				t.Fatal(err)
+			}
+			release := func() {}
+			// It looks at the spool once more, and then moves it.
+			onFirstLook(t, spool, func() { release = fspermtest.HoldAsRenaming(t, spool) })
+			var dropped int
+
+			deadlinetest.Waited(t, func() {
+				time.AfterFunc(settleBudget/2, func() {
+					for _, name := range filetest.Names(t, dir) {
+						if !tt.moves || !remakingAside(name) {
+							continue
+						}
+						if err := os.Rename(filepath.Join(dir, name), filepath.Join(filepath.Dir(dir), "moved")); err != nil {
+							t.Error(err)
+						}
+					}
+					if !tt.keeps {
+						release()
+					}
+				})
+				dropped, err = remakeSpool(dir, spool, judged.ID)
+			})
+
+			if dropped != tt.dropped || !errors.Is(err, tt.want) {
+				t.Errorf("remakeSpool = %d, %v; want %d, %v", dropped, err, tt.dropped, tt.want)
+			}
+		})
+	}
+}
+
+// Windows denies access to a folder that is being removed, and to one that the user
+// has no right to, which a hook is not to wait for.
+func TestOwnPaths_WaitsForTheRemovalOfAMovedSpoolOnly(t *testing.T) {
+	for name, waits := range map[string]bool{
+		"spool.remaking-0123456789abcdef": true,
+		"bin":                             false,
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, name)
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			var starts sync.Once
+			removed := &repair{before: func(string, fspath.Entry) error {
+				starts.Do(func() { time.AfterFunc(settleBudget/2, fspermtest.DeletePending(t, path)) })
+				return nil
+			}}
+			var err error
+
+			waited := deadlinetest.Waited(t, func() { _, err = ownPaths(dir, removed) })
+
+			if waits != (waited > 0) || waits != (err == nil) {
+				t.Errorf("ownPaths = %v after %v; want it to wait for the removal: %t", err, waited, waits)
+			}
+		})
+	}
+}
+
+// Every hook makes the token's directory where the token is missing, and Claude
+// Code waits for its hooks.
+func TestMakeVerifyAndSecure_DoNotWaitForWhatIsMissing(t *testing.T) {
+	away := filepath.Join(fspermtest.AwayDrive(t), "loadline")
+	for name, tt := range map[string]struct {
+		run     func(dir string) error
+		creates bool
+	}{
+		"Make":   {Make, true},
+		"Secure": {func(dir string) error { return secured(dir, filepath.Dir(dir)) }, true},
+		"Verify": {func(dir string) error { return Verify(dir, filepath.Dir(dir)) }, false},
+	} {
+		for _, dir := range []string{filepath.Join(t.TempDir(), "loadline"), away} {
+			var err error
+
+			waited := deadlinetest.Waited(t, func() { err = tt.run(dir) })
+
+			if waited != 0 {
+				t.Errorf("%s(%s) waited %v, want it not to wait", name, dir, waited)
+			}
+			if refused := tt.creates && dir == away; refused != errors.Is(err, fs.ErrNotExist) || !refused && err != nil {
+				t.Errorf("%s(%s) = %v; want it refused as not there: %t", name, dir, err, refused)
+			}
+		}
 	}
 }

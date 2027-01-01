@@ -62,6 +62,11 @@ func settle(op func() error) error {
 
 // settleWithin is settle with budget in place of settleBudget.
 func settleWithin(budget time.Duration, op func() error) error {
+	return settleWhile(filehold.Transient, budget, op)
+}
+
+// settleWhile is settleWithin for the failures that mayPass reports.
+func settleWhile(mayPass func(error) bool, budget time.Duration, op func() error) error {
 	begun := time.Now()
 	var paused time.Duration
 	delay := time.Millisecond
@@ -74,7 +79,7 @@ func settleWithin(budget time.Duration, op func() error) error {
 				return err
 			}
 			foundMoreNames = true
-		case !filehold.Transient(err) || paused+delay >= budget:
+		case !mayPass(err) || paused+delay >= budget:
 			return err
 		}
 		time.Sleep(delay)

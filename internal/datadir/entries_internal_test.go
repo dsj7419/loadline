@@ -465,3 +465,30 @@ func TestMake_RefusesALinkFoundUnderATemporaryName(t *testing.T) {
 		t.Errorf("Make = %v, want it refused, starting %q", err, path+" is a link")
 	}
 }
+
+// Another run of Loadline's moves the spool away to make it anew.
+func TestOwnPaths_KeepsNothingOfAFolderThatGoesMeanwhile(t *testing.T) {
+	dir := t.TempDir()
+	event := filepath.Join(dir, "spool", "1-0000000a.json")
+	writeAt(t, event)
+	writeAt(t, filepath.Join(dir, "spool", ".put-1.tmp"))
+	goes := &repair{
+		before: func(path string, _ fspath.Entry) error {
+			if path != event {
+				return nil
+			}
+			if err := os.RemoveAll(filepath.Dir(event)); err != nil {
+				t.Fatal(err)
+			}
+			_, err := os.ReadDir(filepath.Dir(event))
+			return err
+		},
+		temporary: func(string) error { return nil },
+	}
+
+	found, err := ownPaths(dir, goes)
+
+	if err != nil || len(found.paths) > 0 || len(found.temporary) > 0 {
+		t.Errorf("ownPaths = %q and, being written, %q, %v; want nothing, as nothing is left", found.paths, found.temporary, err)
+	}
+}
