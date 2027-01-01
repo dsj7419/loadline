@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
@@ -80,15 +81,9 @@ func TestInstall_LeavesTheDataDirWithAConfigItsModeKeepsFromTheUser(t *testing.T
 // A data directory whose own mode keeps the user from what it holds is one
 // that install puts right.
 func TestInstall_RepairsADataDirThatKeepsTheConfigFromTheUser(t *testing.T) {
-	if os.Geteuid() == 0 {
-		skiptest.OutsideCI(t, "no mode keeps root out")
-	}
 	home := sharedHome(t)
 	path := filepath.Join(home, "config.json")
-	if err := os.Chmod(home, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(home, 0o700) })
+	fspermtest.LockOut(t, home)
 	_, denied := os.ReadFile(path)
 	dir := t.TempDir()
 

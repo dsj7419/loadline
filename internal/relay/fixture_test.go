@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,11 +17,11 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/domain"
-	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/relay"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
@@ -232,9 +231,7 @@ func (f *fixture) serve(opts ...func(*ingestServer)) *ingestServer {
 	for _, opt := range opts {
 		opt(s)
 	}
-	ts := httptest.NewUnstartedServer(nil)
-	f.t.Cleanup(ts.Close)
-	port := hermetictest.PortOf(f.t, ts.Listener.Addr())
+	ts, port := servertest.Unstarted(f.t)
 	loadline := server.New(server.Deps{State: s.sink, Token: f.token(), Port: port}).Handler()
 	release := make(chan struct{})
 	// wait holds r, the arrival at index a, for d, and reports false when

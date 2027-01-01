@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -21,25 +20,9 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
-
-// unstartedServer returns an HTTP server on a free loopback port, not yet
-// serving, and its port.
-func unstartedServer(t *testing.T) (*httptest.Server, int) {
-	t.Helper()
-	ts := httptest.NewUnstartedServer(nil)
-	t.Cleanup(ts.Close)
-	_, portText, err := net.SplitHostPort(ts.Listener.Addr().String())
-	if err != nil {
-		t.Fatalf("split listener address: %v", err)
-	}
-	port, err := strconv.Atoi(portText)
-	if err != nil {
-		t.Fatalf("parse listener port: %v", err)
-	}
-	return ts, port
-}
 
 // newStreamServer serves a harness over a real connection, which an event
 // stream needs. configure, when set, runs before serving starts.
@@ -47,7 +30,7 @@ func newStreamServer(t *testing.T, configure func(*server.Server, *http.Server),
 	opts ...func(*server.Deps),
 ) (*harness, *httptest.Server) {
 	t.Helper()
-	ts, port := unstartedServer(t)
+	ts, port := servertest.Unstarted(t)
 	h := newHarness(t, append(opts, func(d *server.Deps) { d.Port = port })...)
 	if configure != nil {
 		configure(h.srv, ts.Config)
@@ -631,7 +614,7 @@ func TestSSE_EndsWhenTheClientStopsReading(t *testing.T) {
 }
 
 func TestSSE_StreamsTheTrackersViews(t *testing.T) {
-	ts, port := unstartedServer(t)
+	ts, port := servertest.Unstarted(t)
 	tr := tracker.New(time.Now, tracker.Config{}, nil)
 	t.Cleanup(tr.Close)
 	srv := server.New(server.Deps{State: tr, Token: testToken, Port: port, Static: testFiles, Version: testVersion})
@@ -681,7 +664,7 @@ func (s subscribedState) Subscribe() (<-chan tracker.View, func()) {
 // second back, so the view waiting for the stream is older than the tracker's
 // state.
 func TestSSE_ShowsNoSessionGoingBackwards(t *testing.T) {
-	ts, port := unstartedServer(t)
+	ts, port := servertest.Unstarted(t)
 	clock := clocktest.New(t0)
 	tr := tracker.New(clock.Now, tracker.Config{Ticker: clock}, nil)
 	t.Cleanup(tr.Close)

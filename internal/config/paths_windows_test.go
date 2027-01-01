@@ -143,12 +143,6 @@ func TestDefaultPaths_WindowsTokenIsInTheFolderThatIsChecked(t *testing.T) {
 	}
 }
 
-// hideFolder keeps the user from looking at folder until the test ends.
-func hideFolder(t *testing.T, folder string) {
-	t.Helper()
-	_ = fspermtest.Hide(t, folder)
-}
-
 // Windows drops a blank at the end of a path, so it takes the path of the folder
 // "acct " for that of "acct".
 func TestSameConfigDir_TellsAFolderWhoseNameEndsInABlankFromTheOneBesideIt(t *testing.T) {

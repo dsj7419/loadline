@@ -13,6 +13,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/poll"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
 
 // folders stands in for `claude agents --json` in folders that take a while to
@@ -98,17 +99,6 @@ func newTurns(s *sink, takes map[domain.ConfigDir][]time.Duration) (*poll.Poller
 	return &poll.Poller{List: f.list, Sink: s, Fast: fast, Slow: slow, Debounce: debounce}, f
 }
 
-// runTurns runs p until the test ends, and waits for it to return.
-func runTurns(t *testing.T, p *poll.Poller) {
-	t.Helper()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		p.Run(t.Context())
-	}()
-	t.Cleanup(func() { <-done })
-}
-
 func seconds(s ...float64) []time.Duration {
 	ds := make([]time.Duration, 0, len(s))
 	for _, v := range s {
@@ -123,7 +113,7 @@ func TestPoller_AFolderThatHangsHoldsUpNoOther(t *testing.T) {
 		s := newSink(dirA, dirB)
 		s.setLive(true)
 		p, f := newTurns(s, map[domain.ConfigDir][]time.Duration{dirA: seconds(21)})
-		runTurns(t, p)
+		waittest.Run(t, p.Run)
 
 		time.Sleep(32 * time.Second)
 
@@ -162,7 +152,7 @@ func TestPoller_AKickIsFollowedByAPollAfterAPause(t *testing.T) {
 					}
 					time.AfterFunc(at, p.Kick)
 				}
-				runTurns(t, p)
+				waittest.Run(t, p.Run)
 
 				time.Sleep(slow)
 
@@ -178,7 +168,7 @@ func TestPoller_AKickPollsANewFolderBesideOneThatHangs(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newSink(dirA)
 		p, f := newTurns(s, map[domain.ConfigDir][]time.Duration{dirA: seconds(21)})
-		runTurns(t, p)
+		waittest.Run(t, p.Run)
 
 		time.Sleep(2 * time.Second)
 		s.addDir(dirB)
@@ -198,7 +188,7 @@ func TestPoller_ALateAnswerIsAppliedBeforeANewerOne(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newSink(dirA)
 		p, f := newTurns(s, map[domain.ConfigDir][]time.Duration{dirA: seconds(21, 0)})
-		runTurns(t, p)
+		waittest.Run(t, p.Run)
 
 		time.Sleep(time.Second)
 		p.Kick()
@@ -235,7 +225,7 @@ func TestPoller_PollsInTenMinutes(t *testing.T) {
 				if tt.fail {
 					f.fail[dirA] = errors.New("claude: exit status 3")
 				}
-				runTurns(t, p)
+				waittest.Run(t, p.Run)
 
 				time.Sleep(10*time.Minute - time.Nanosecond)
 
@@ -255,7 +245,7 @@ func TestPoller_LooksForALiveSessionWhenThePollComesBack(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := newSink(dirA)
 		p, f := newTurns(s, map[domain.ConfigDir][]time.Duration{dirA: seconds(2)})
-		runTurns(t, p)
+		waittest.Run(t, p.Run)
 
 		time.Sleep(time.Second)
 		s.setLive(true)
@@ -279,7 +269,7 @@ func TestPoller_PollsAFolderOnlyWhileItIsKnown(t *testing.T) {
 				s := newSink(dirA, dirB)
 				s.setLive(true)
 				p, f := newTurns(s, map[domain.ConfigDir][]time.Duration{dirA: seconds(1)})
-				runTurns(t, p)
+				waittest.Run(t, p.Run)
 
 				time.Sleep(tt.gone)
 				s.setDirs(dirB)
@@ -331,7 +321,7 @@ func TestPoller_KeepsAKickForAFolderThatWasJustDropped(t *testing.T) {
 		s := &answeredSink{sink: newSink(dirA, dirB)}
 		p, f := newTurns(s.sink, map[domain.ConfigDir][]time.Duration{dirA: seconds(1, 0), dirB: seconds(21, 0)})
 		p.Sink = s
-		runTurns(t, p)
+		waittest.Run(t, p.Run)
 
 		time.Sleep(500 * time.Millisecond)
 		s.setDirs(dirB)
@@ -367,7 +357,7 @@ func TestPoller_FindsANewFolderWithinTheInterval(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				s := newSink(tt.before...)
 				p, f := newTurns(s, map[domain.ConfigDir][]time.Duration{dirA: seconds(10)})
-				runTurns(t, p)
+				waittest.Run(t, p.Run)
 
 				time.Sleep(time.Second)
 				if tt.gone {
@@ -443,7 +433,7 @@ func TestPoller_AlwaysLeavesAKnownFolderItsTurns(t *testing.T) {
 		many := slices.Repeat([]domain.ConfigDir{dirC}, 100_000)
 		only := func(dir domain.ConfigDir) []domain.ConfigDir { return append([]domain.ConfigDir{dir}, many...) }
 		s := &answeredSink{sink: newSink(dirA, dirB, dirC)}
-		p, f := newTurns(s.sink, map[domain.ConfigDir][]time.Duration{dirA: seconds(1, 0), dirC: seconds(60)})
+		p, f := newTurns(s.sink, map[domain.ConfigDir][]time.Duration{dirA: seconds(1, 0), dirC: seconds(40)})
 		p.Sink = s
 		list, comeBack := p.List, make(chan struct{})
 		p.List = func(ctx context.Context, dir domain.ConfigDir, at time.Time) ([]domain.Poll, error) {
@@ -452,7 +442,7 @@ func TestPoller_AlwaysLeavesAKnownFolderItsTurns(t *testing.T) {
 			}
 			return list(ctx, dir, at)
 		}
-		runTurns(t, p)
+		waittest.Run(t, p.Run)
 
 		time.Sleep(500 * time.Millisecond)
 		s.setDirs(only(dirB)...)

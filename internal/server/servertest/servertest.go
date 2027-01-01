@@ -1,10 +1,11 @@
 // Package servertest has a stand-in for a running Loadline server, for tests of
 // what finds one, asks it and stops it; package daemontest runs a real one. It
 // answers as the server's own handler does, or as a test tells it to, and its
-// test compares the two. ServeOn puts another program on the server's port.
+// test compares the two. ServeOn puts another program on the server's port. For
+// the server's own handler there are a port (Unstarted) and a live state (Sink).
 //
-// A package whose tests use it calls exetest.Hold first thing in its TestMain:
-// each stand-in has a process, which its answer to a stop request names.
+// A package whose tests use a stand-in calls exetest.Hold first thing in its
+// TestMain: each has a process, which its answer to a stop request names.
 package servertest
 
 import (

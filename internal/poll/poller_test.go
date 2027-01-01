@@ -14,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/poll"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
 
 func TestMain(m *testing.M) {
@@ -173,26 +174,6 @@ func (h *harness) polledAt() []time.Time {
 	return slices.Clone(h.onPoll)
 }
 
-// run starts the poller and stops it, waiting for Run to return, when the
-// test ends.
-func (h *harness) run(t *testing.T) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		h.poller.Run(ctx)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("Run did not return after its context ended")
-		}
-	})
-}
-
 // settle waits for the n-th call of List and then for the poller to arm
 // its next timers, of which there are want.
 func (h *harness) settle(t *testing.T, calls, want int) {
@@ -218,7 +199,7 @@ func (h *harness) assertCalls(t *testing.T, want int) {
 func TestPoller_FastWhenLiveSlowWhenIdle(t *testing.T) {
 	h := newHarness(dirA)
 	h.sink.setLive(true)
-	h.run(t)
+	waittest.Run(t, h.poller.Run)
 
 	h.settle(t, 1, 1)
 	h.assertPending(t, fast)
@@ -247,7 +228,7 @@ func TestPoller_KickDebounces(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(dirA)
 		h.sink.setLive(true)
-		h.run(t)
+		waittest.Run(t, h.poller.Run)
 		synctest.Wait()
 
 		// Five kicks within 100 ms.
@@ -278,7 +259,7 @@ func TestPoller_ErrorDoesNotMarkAbsent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(dirA, dirB)
 		h.list.fail[dirA] = errors.New("claude: exit status 3")
-		h.run(t)
+		waittest.Run(t, h.poller.Run)
 
 		synctest.Wait()
 
@@ -314,7 +295,7 @@ func TestPoller_SkipsAPollThatComesBackAfterTheContextEnded(t *testing.T) {
 func TestPoller_StampsEachPollWithTheTimeBeforeListing(t *testing.T) {
 	h := newHarness(dirA)
 	h.list.during = func(domain.ConfigDir) { h.clock.Advance(175 * time.Millisecond) }
-	h.run(t)
+	waittest.Run(t, h.poller.Run)
 
 	h.settle(t, 1, 1)
 
@@ -334,7 +315,7 @@ func TestPoller_KickDuringAPollPollsAgain(t *testing.T) {
 	h := newHarness(dirA)
 	var once sync.Once
 	h.list.during = func(domain.ConfigDir) { once.Do(h.poller.Kick) }
-	h.run(t)
+	waittest.Run(t, h.poller.Run)
 
 	h.settle(t, 1, 2)
 	h.assertPending(t, debounce, slow)
@@ -346,7 +327,7 @@ func TestPoller_KickDuringAPollPollsAgain(t *testing.T) {
 func TestPoller_PollOnScheduleKeepsAPendingKick(t *testing.T) {
 	h := newHarness(dirA)
 	h.sink.setLive(true)
-	h.run(t)
+	waittest.Run(t, h.poller.Run)
 	h.settle(t, 1, 1)
 
 	h.clock.Advance(fast - 200*time.Millisecond)
@@ -377,7 +358,7 @@ func TestPoller_PollsEveryKnownDirAtOnce(t *testing.T) {
 			t.Error("a slow poll of one dir held up the poll of the other")
 		}
 	}
-	h.run(t)
+	waittest.Run(t, h.poller.Run)
 
 	h.settle(t, 2, 1)
 	stuck.Wait()
@@ -385,7 +366,7 @@ func TestPoller_PollsEveryKnownDirAtOnce(t *testing.T) {
 
 func TestPoller_PollsDirsLearnedSinceTheLastRound(t *testing.T) {
 	h := newHarness(dirA)
-	h.run(t)
+	waittest.Run(t, h.poller.Run)
 	h.settle(t, 1, 1)
 
 	h.sink.addDir(dirC)
@@ -407,7 +388,7 @@ func TestPoller_ZeroIntervalsMeanTheDefaults(t *testing.T) {
 		h := newHarness(dirA)
 		h.poller.Fast, h.poller.Slow, h.poller.Debounce = 0, 0, 0
 		h.sink.setLive(true)
-		h.run(t)
+		waittest.Run(t, h.poller.Run)
 		synctest.Wait()
 		h.assertPending(t, 5*time.Second)
 

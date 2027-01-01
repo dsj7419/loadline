@@ -33,7 +33,7 @@ func TestBashForm_RealTapBeforeOriginalsThatNeverRead(t *testing.T) {
 	if len(shells) == 0 {
 		skiptest.OutsideCI(t, "no POSIX shell here")
 	}
-	shells = shells[:scaled(len(shells), 1)]
+	shells = shells[:skiptest.Scaled(len(shells), 1)]
 	t.Logf("shells: %q", shells)
 	exe, err := os.Executable()
 	if err != nil {

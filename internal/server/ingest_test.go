@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/dsj7419/loadline/internal/domain"
@@ -374,10 +375,6 @@ func TestIngest_RejectsMalformedEnvelope(t *testing.T) {
 	}
 }
 
-type failingReader struct{}
-
-func (failingReader) Read([]byte) (int, error) { return 0, errors.New("connection reset") }
-
 // A hook or a tap stamps its event with its own clock before it posts it,
 // so an event dated more than 5 s ahead of the server's clock comes from
 // before a step back of the system clock, or from a broken one. It is taken
@@ -441,7 +438,7 @@ func TestIngest_UnreadableBodyIsABadRequest(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
-			r.Body = io.NopCloser(io.MultiReader(r.Body, failingReader{}))
+			r.Body = io.NopCloser(io.MultiReader(r.Body, iotest.ErrReader(errors.New("connection reset"))))
 
 			assertJSONError(t, h.do(r), http.StatusBadRequest)
 			h.assertNothingApplied(t)

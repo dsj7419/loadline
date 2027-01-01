@@ -10,6 +10,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/costtest"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
 var creditsNow = at(10_000)
@@ -634,7 +635,7 @@ func TestEstimateCredits_OnePassOverManySpansAndCalls(t *testing.T) {
 	// plainly, in seconds. The race detector slows the estimate several times
 	// over.
 	spanCount := 4000
-	if raceEnabled {
+	if skiptest.UnderRace {
 		spanCount = 1000
 	}
 	estimate := func(spanCount int) func() {

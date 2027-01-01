@@ -2,4 +2,5 @@
 
 package skiptest
 
-const raceEnabled = false
+// UnderRace says that the race detector is off.
+const UnderRace = false

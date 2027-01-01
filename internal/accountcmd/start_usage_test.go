@@ -4,7 +4,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -17,6 +16,7 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
@@ -154,12 +154,8 @@ func serveUsage(t *testing.T, f *startFixture, week map[string]float64) *usageSe
 	if err != nil {
 		t.Fatal(err)
 	}
-	listening := httptest.NewUnstartedServer(nil)
-	addr, ok := listening.Listener.Addr().(*net.TCPAddr)
-	if !ok {
-		t.Fatalf("the server listens on %v, want a TCP address", listening.Listener.Addr())
-	}
-	f.port = addr.Port
+	listening, port := servertest.Unstarted(t)
+	f.port = port
 	listening.Config.Handler = server.New(server.Deps{State: state, Token: token, Port: f.port}).Handler()
 	listening.Config.ConnState = func(_ net.Conn, state http.ConnState) {
 		if state == http.StateNew {
@@ -168,7 +164,6 @@ func serveUsage(t *testing.T, f *startFixture, week map[string]float64) *usageSe
 	}
 	listening.Start()
 	u.url = listening.URL
-	t.Cleanup(listening.Close)
 	f.configure(nil)
 	return u
 }

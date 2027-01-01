@@ -12,20 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/protocol"
-	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
-
-type nopSink struct{}
-
-func (nopSink) Apply(domain.Event)          {}
-func (nopSink) RecordAPI(domain.APIRequest) {}
-func (nopSink) Snapshot() tracker.View      { return tracker.View{} }
-func (nopSink) Subscribe() (<-chan tracker.View, func()) {
-	return make(chan tracker.View), func() {}
-}
 
 // locked reports 1 when mu is held, and 0 otherwise.
 func locked(mu *sync.Mutex) int {
@@ -50,7 +40,7 @@ func TestIngest_ReadsTheClockInsideTheLimiterAndDedupLocks(t *testing.T) {
 		return time.Date(2026, time.November, 21, 18, 0, 0, 0, time.UTC)
 	}
 	token := []byte(strings.Repeat("ab", 32))
-	srv = New(Deps{State: nopSink{}, Token: token, Port: 8289, Clock: clock})
+	srv = New(Deps{State: &servertest.Sink{}, Token: token, Port: 8289, Clock: clock})
 	body, err := json.Marshal(protocol.Envelope{
 		V:         protocol.SchemaVersion,
 		ID:        "0123456789abcdef",

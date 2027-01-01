@@ -2,6 +2,7 @@
 package waittest
 
 import (
+	"context"
 	"testing"
 	"time"
 )
@@ -31,4 +32,16 @@ func Receive[T any](tb testing.TB, what string, ch <-chan T) (value T) {
 		tb.Fatalf("waited %v for %s", HangBound, what)
 	}
 	return value
+}
+
+// Run runs loop until the test ends, and waits for it to return. Without that
+// wait the clock of a synctest bubble stops, and work that sleeps never ends.
+func Run(tb testing.TB, loop func(context.Context)) {
+	tb.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		loop(tb.Context())
+	}()
+	tb.Cleanup(func() { Receive(tb, "the loop to return", done) })
 }

@@ -218,7 +218,7 @@ func TestSameConfigDir_GoesByTheKeysAloneWhereAFolderCannotBeLookedAt(t *testing
 	top := t.TempDir()
 	hidden, linked := makeFolder(t, top, "holder", "hidden"), filepath.Join(top, "linked")
 	fspermtest.LinkFolder(t, linked, hidden)
-	hideFolder(t, hidden)
+	_ = fspermtest.Hide(t, hidden)
 	key := func(path string) domain.ConfigDir { return config.ResolveConfigDir(path, top) }
 
 	if !config.SameConfigDir(key(hidden), key(hidden)) || config.SameConfigDir(key(linked), key(hidden)) {
@@ -247,6 +247,7 @@ func TestResolveConfigDir_AbsoluteEnvWins(t *testing.T) {
 	}
 }
 
+// A tilde is a name like any other.
 func TestResolveConfigDir_RelativeEnvIsMadeAbsolute(t *testing.T) {
 	t.Chdir(t.TempDir())
 	cwd, err := os.Getwd()
@@ -254,24 +255,12 @@ func TestResolveConfigDir_RelativeEnvIsMadeAbsolute(t *testing.T) {
 		t.Fatalf("Getwd: %v", err)
 	}
 
-	got := config.ResolveConfigDir(filepath.Join("accounts", "b"), t.TempDir())
+	for _, env := range []string{filepath.Join("accounts", "b"), filepath.Join("~", ".claude")} {
+		got := config.ResolveConfigDir(env, t.TempDir())
 
-	if want := filepath.Join(cwd, "accounts", "b"); !sameDir(got, want) {
-		t.Errorf("ResolveConfigDir(relative) = %q, want %q", got, want)
-	}
-}
-
-func TestResolveConfigDir_TildeIsNotExpanded(t *testing.T) {
-	t.Chdir(t.TempDir())
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("Getwd: %v", err)
-	}
-
-	got := config.ResolveConfigDir(filepath.Join("~", ".claude"), t.TempDir())
-
-	if want := filepath.Join(cwd, "~", ".claude"); !sameDir(got, want) {
-		t.Errorf("ResolveConfigDir(~/.claude) = %q, want the literal %q", got, want)
+		if want := filepath.Join(cwd, env); !sameDir(got, want) {
+			t.Errorf("ResolveConfigDir(%q) = %q, want the literal %q", env, got, want)
+		}
 	}
 }
 

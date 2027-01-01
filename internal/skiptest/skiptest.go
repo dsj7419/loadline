@@ -1,6 +1,7 @@
-// Package skiptest skips tests. A skip reads as a pass, so nothing else in the
-// module skips one, which the linter holds, and each function here is named
-// after its one reason. The why it takes completes that reason for the log.
+// Package skiptest skips tests, and lets one that is slow do less. A skip reads
+// as a pass, so nothing else in the module skips one, which the linter holds,
+// and each function that does is named after its one reason. The why it takes
+// completes that reason for the log.
 package skiptest
 
 import (
@@ -62,7 +63,16 @@ func NotInShortRun(tb testing.TB, why string) {
 // run it without.
 func NotUnderRace(tb testing.TB, why string) {
 	tb.Helper()
-	if raceEnabled {
+	if UnderRace {
 		tb.Skipf("not under the race detector: %s", why)
 	}
+}
+
+// Scaled returns full, or reduced when the race detector or -short would make
+// the full count too slow for CI.
+func Scaled(full, reduced int) int {
+	if UnderRace || testing.Short() {
+		return reduced
+	}
+	return full
 }

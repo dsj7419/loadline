@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
@@ -202,9 +203,6 @@ func TestSecure_RefusesAFileOfLoadlinesWithAnotherName(t *testing.T) {
 // Secure, and Secure gives the owner every right on it again, judges it and
 // makes it private.
 func TestSecure_TakesBackADataDirectoryWithNoOwnerPermissions(t *testing.T) {
-	if os.Geteuid() == 0 {
-		skiptest.OutsideCI(t, "root may list any folder, whatever its mode")
-	}
 	home := filepath.Join(t.TempDir(), "loadline")
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
@@ -213,10 +211,7 @@ func TestSecure_TakesBackADataDirectoryWithNoOwnerPermissions(t *testing.T) {
 	if err := os.WriteFile(token, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(home, 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(home, 0o700) })
+	fspermtest.LockOut(t, home)
 
 	want := home + " keeps you out, though you can let yourself back in; run loadline install, which does that and makes it private"
 	if got, err := datadir.Check(home, filepath.Dir(home)); err != nil || got != want {

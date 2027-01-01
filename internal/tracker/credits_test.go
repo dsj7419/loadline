@@ -7,6 +7,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/costtest"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/tracker"
 )
 
@@ -728,7 +729,7 @@ func TestTracker_ADayOfAnIdleSessionsReadingsKeepsViewsCheap(t *testing.T) {
 	// more than twice short of costtest's limit of 8, while a quadratic cost
 	// comes out at 10 or more.
 	hours := 6
-	if raceEnabled {
+	if skiptest.UnderRace {
 		hours = 2
 	}
 
@@ -755,7 +756,7 @@ func TestTracker_AViewTakesOnePassOverTheSpansAndCalls(t *testing.T) {
 	// detector, which slows the views several times over, one day against
 	// four.
 	days := 4
-	if raceEnabled {
+	if skiptest.UnderRace {
 		days = 1
 	}
 

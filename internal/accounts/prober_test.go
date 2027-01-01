@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/claudecli"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/domain"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
 
 func TestMain(m *testing.M) {
@@ -162,26 +163,6 @@ func newHarness() *harness {
 	return h
 }
 
-// run starts the prober and stops it, waiting for Run to return, when the
-// test ends.
-func (h *harness) run(t *testing.T) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		h.prober.Run(ctx)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("Run did not return after its context ended")
-		}
-	})
-}
-
 // settle waits for the n-th probe and then for the prober to schedule the
 // next one.
 func (h *harness) settle(t *testing.T, n int) {
@@ -192,7 +173,7 @@ func (h *harness) settle(t *testing.T, n int) {
 
 func TestProber_ProbesOnceThenEvery6h(t *testing.T) {
 	h := newHarness()
-	h.run(t)
+	waittest.Run(t, h.prober.Run)
 
 	h.prober.Observe(dirA)
 	h.settle(t, 1)
@@ -235,7 +216,7 @@ func TestProber_FailureKeepsPreviousAccount(t *testing.T) {
 		answer{err: errors.New("auth status: context deadline exceeded")},
 		answer{status: claudecli.AuthStatus{LoggedIn: true, AuthMethod: "api_key"}},
 	)
-	h.run(t)
+	waittest.Run(t, h.prober.Run)
 	h.prober.Observe(dirA)
 	h.settle(t, 1)
 
@@ -259,7 +240,7 @@ func TestProber_RetriesAFailureSoonerBackingOffToThe6hSchedule(t *testing.T) {
 		h.auth.queue(dirA, failed)
 	}
 	h.auth.queue(dirA, answer{status: signedIn}, failed)
-	h.run(t)
+	waittest.Run(t, h.prober.Run)
 	h.prober.Observe(dirA)
 
 	waits := []time.Duration{
@@ -288,7 +269,7 @@ func TestProber_AFailingDirStartsOverOnlyOnceForgotten(t *testing.T) {
 	h := newHarness()
 	failed := answer{err: errors.New("auth status: exit status 3")}
 	h.auth.queue(dirA, failed, failed, failed)
-	h.run(t)
+	waittest.Run(t, h.prober.Run)
 	h.prober.Observe(dirA)
 	waitPending(t, h.clock, []time.Duration{5 * time.Minute})
 
@@ -303,7 +284,7 @@ func TestProber_AFailingDirStartsOverOnlyOnceForgotten(t *testing.T) {
 
 func TestProber_ConcurrentObservesCollapseIntoOneProbe(t *testing.T) {
 	h := newHarness()
-	h.run(t)
+	waittest.Run(t, h.prober.Run)
 
 	var wg sync.WaitGroup
 	for range 64 {
@@ -322,7 +303,7 @@ func TestProber_ObserveBeforeRunProbesOnStart(t *testing.T) {
 	h.prober.Observe(dirA)
 	h.prober.Observe(dirB)
 
-	h.run(t)
+	waittest.Run(t, h.prober.Run)
 	h.settle(t, 2)
 
 	got := h.auth.probes()
@@ -334,7 +315,7 @@ func TestProber_ObserveBeforeRunProbesOnStart(t *testing.T) {
 
 func TestProber_LabelsComeFromTheConfig(t *testing.T) {
 	h := newHarness()
-	h.run(t)
+	waittest.Run(t, h.prober.Run)
 	h.prober.Observe(dirA)
 	h.prober.Observe(dirB)
 	h.log.waitAccounts(t, 2)
@@ -353,7 +334,7 @@ func TestProber_ASlowProbeHoldsUpNoOtherDir(t *testing.T) {
 	release := make(chan struct{})
 	h.auth.hold[dirA] = release
 	defer close(release)
-	h.run(t)
+	waittest.Run(t, h.prober.Run)
 
 	h.prober.Observe(dirA)
 	h.auth.waitProbes(t, 1)
@@ -370,7 +351,7 @@ func TestProber_AProbeStillRunningIsNotStartedAgain(t *testing.T) {
 		h := newHarness()
 		release := make(chan struct{})
 		h.auth.hold[dirA] = release
-		h.run(t)
+		waittest.Run(t, h.prober.Run)
 		h.prober.Observe(dirA)
 		synctest.Wait()
 
@@ -418,7 +399,7 @@ func TestProber_StopsWithItsContextWhileProbing(t *testing.T) {
 func TestProber_ZeroEveryMeans6h(t *testing.T) {
 	h := newHarness()
 	h.prober.Every = 0
-	h.run(t)
+	waittest.Run(t, h.prober.Run)
 	h.prober.Observe(dirA)
 	h.settle(t, 1)
 
@@ -429,7 +410,7 @@ func TestProber_ZeroEveryMeans6h(t *testing.T) {
 
 func TestProber_ForgetStopsProbingUntilObservedAgain(t *testing.T) {
 	h := newHarness()
-	h.run(t)
+	waittest.Run(t, h.prober.Run)
 	h.prober.Observe(dirA)
 	h.settle(t, 1)
 
@@ -451,7 +432,7 @@ func TestProber_ForgetDuringAProbeSchedulesNothing(t *testing.T) {
 	h := newHarness()
 	release := make(chan struct{})
 	h.auth.hold[dirA] = release
-	h.run(t)
+	waittest.Run(t, h.prober.Run)
 	h.prober.Observe(dirA)
 	h.auth.waitProbes(t, 1)
 
@@ -475,7 +456,7 @@ func TestProber_ADirObservedAgainDuringAProbeKeepsTheLaterAnswer(t *testing.T) {
 		}
 		release := make(chan struct{})
 		h.auth.hold[dirA] = release
-		h.run(t)
+		waittest.Run(t, h.prober.Run)
 		h.prober.Observe(dirA)
 		synctest.Wait()
 
@@ -501,7 +482,7 @@ func TestProber_ADirObservedAgainDuringAProbeKeepsTheLaterAnswer(t *testing.T) {
 func TestProber_ForgetReschedulesTheWait(t *testing.T) {
 	h := newHarness()
 	h.auth.queue(dirB, answer{err: errors.New("auth status: exit status 1")})
-	h.run(t)
+	waittest.Run(t, h.prober.Run)
 	h.prober.Observe(dirA)
 	h.prober.Observe(dirB)
 	h.auth.waitProbes(t, 2)
