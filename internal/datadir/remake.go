@@ -43,17 +43,6 @@ var beforeRemadeMkdir = func(string) {}
 // a folder that is gone. On macOS and Linux fsperm.OthersCouldWrite is always
 // false, so none of this runs there.
 
-// remakeDirIfExposed makes the data directory anew when others could write to
-// it and it is empty; one that already holds Loadline's files is repaired in
-// place (remade is false). The caller has found it is not private.
-func remakeDirIfExposed(dir string) (remade bool, err error) {
-	exposed, err := fsperm.OthersCouldWrite(dir)
-	if err != nil || !exposed {
-		return false, err
-	}
-	return remakeEmptyFolder(dir, dir)
-}
-
 // makeFolderPrivate secures path, one of Loadline's folders in dir, whose ID the
 // walk read as judged. It returns the events a remade spool dropped, and whether
 // makePrivateHere gave path a list of its own that the walk must clear
@@ -114,19 +103,33 @@ func folderExposed(path string) (bool, error) {
 	return exposed, err
 }
 
-// remakeEmptyFolder removes an empty exposed folder and creates it private
-// again (makePrivateNew), reporting whether it did; a non-empty one is left for
-// its caller. One it cannot remove or list is refused (cannotRemake).
+// remakeEmptyFolder makes path anew, private (makePrivateNew), when others could
+// write to it and it is empty, and reports whether it did. Any other is left for its
+// caller. One that it may not list, or cannot remove, is refused (cannotRemake).
+//
+// Two runs can be at it at once. So each try looks anew, which leaves alone what the
+// other one has made, and path counts as removed when the other one has removed it.
 func remakeEmptyFolder(dir, path string) (remade bool, err error) {
-	empty, err := folderEmpty(path)
-	if errors.Is(err, fs.ErrPermission) {
-		return false, errors.New(cannotRemake(dir, path))
+	remove := false
+	// One in dir that cannot be listed since a program has it open is not refused
+	// here: the walk waits for that, or passes it over (walkAnew). Nobody else waits
+	// for dir itself.
+	refused := func(err error) bool {
+		return err != nil && (remove || errors.Is(err, fs.ErrPermission))
 	}
-	if err != nil || !empty {
+	mayPass := func(err error) bool { return (refused(err) || path == dir) && filehold.Transient(err) }
+	err = settleWhile(mayPass, settleBudget, func() (err error) {
+		if remove, err = exposedAndEmpty(path); err != nil || !remove {
+			return err
+		}
+		return os.Remove(path)
+	})
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case refused(err):
+		return false, errors.New(cannotRemake(dir, path))
+	case err != nil || !remove:
 		return false, err
-	}
-	if err := settle(func() error { return os.Remove(path) }); err != nil {
-		return false, errors.New(cannotRemake(dir, path))
 	}
 	if err := makePrivateNew(dir, path); err != nil {
 		return false, err
@@ -134,12 +137,15 @@ func remakeEmptyFolder(dir, path string) (remade bool, err error) {
 	return true, nil
 }
 
-func folderEmpty(path string) (bool, error) {
-	entries, err := os.ReadDir(path)
-	if err != nil {
+// exposedAndEmpty reports whether others could write to path, a folder that holds
+// nothing.
+func exposedAndEmpty(path string) (bool, error) {
+	exposed, err := fsperm.OthersCouldWrite(path)
+	if err != nil || !exposed {
 		return false, err
 	}
-	return len(entries) == 0, nil
+	entries, err := os.ReadDir(path)
+	return err == nil && len(entries) == 0, err
 }
 
 // remakeSpool makes an exposed spool anew and reports the events it dropped,
