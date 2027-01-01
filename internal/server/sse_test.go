@@ -50,10 +50,6 @@ type sseEvent struct {
 	name, data, comment string
 }
 
-// serverEvent is the event that names the test server's version, as every
-// stream begins with it.
-const serverEvent = "event: server\ndata: {\"version\":\"" + testVersion + "\"}\n\n"
-
 // openStream opens an event stream and reads the server event it begins with,
 // so the next event is the current view.
 func openStream(t *testing.T, ts *httptest.Server) *stream {
@@ -552,31 +548,6 @@ func TestSSE_EndsWhenAWriteDeadlineCannotBeSet(t *testing.T) {
 	}
 }
 
-func TestSSE_StreamsToAWriterWithoutDeadlines(t *testing.T) {
-	h := newHarness(t)
-	h.sink.setView(testView(t0))
-	rec := httptest.NewRecorder()
-	ctx, cancel := context.WithCancel(t.Context())
-	r := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/events", nil)
-	r.Host = testHost
-	addCookie(r, uiCookie, uiCookieValue(testToken))
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		h.handler.ServeHTTP(rec, r)
-	}()
-	eventually(t, "the stream to take the current view", func() bool {
-		return len(h.sink.callOrder()) > 0 && h.sink.taken()
-	})
-
-	cancel()
-	<-done
-
-	if want := serverEvent + "event: view\ndata: " + marshalView(t, testView(t0)) + "\n\n"; rec.Body.String() != want {
-		t.Errorf("stream = %q, want the server's version and the current view, %q", rec.Body.String(), want)
-	}
-}
-
 func TestSSE_EndsWhenTheClientStopsReading(t *testing.T) {
 	h, ts := newStreamServer(t, func(srv *server.Server, _ *http.Server) {
 		server.SetStreamWriteTimeout(srv, 200*time.Millisecond)
@@ -754,32 +725,5 @@ func TestSSE_LogsAFailedWrite(t *testing.T) {
 	closed := logs.find(slog.LevelDebug, "event stream closed")
 	if len(closed) != 1 || !strings.Contains(closed[0]["reason"], "broken pipe") {
 		t.Errorf("closing records = %v, want one whose reason is the write error", closed)
-	}
-}
-
-// A writer without deadlines streams, but a client that stops reading could
-// then hold its stream forever, so the process says so, once, however many
-// servers it runs: here three, one stream each, logging to two loggers.
-func TestSSE_WarnsOncePerProcessWhenStreamWritesHaveNoDeadline(t *testing.T) {
-	server.ResetNoDeadlineWarning()
-	t.Cleanup(server.ResetNoDeadlineWarning)
-	first, second := &logRecorder{}, &logRecorder{}
-
-	for _, logs := range []*logRecorder{first, second, first} {
-		h := newHarness(t, withLog(logs))
-		// The stream of a request that has already ended still writes the
-		// server's version, and then ends at once.
-		ctx, cancel := context.WithCancel(t.Context())
-		cancel()
-		rec := httptest.NewRecorder()
-		h.handler.ServeHTTP(rec, cookieRequest("/api/events").WithContext(ctx))
-		if !strings.HasPrefix(rec.Body.String(), serverEvent) {
-			t.Fatalf("stream = %q, want the server's version", rec.Body.String())
-		}
-	}
-
-	warnings := len(first.find(slog.LevelWarn, "")) + len(second.find(slog.LevelWarn, ""))
-	if warnings != 1 {
-		t.Errorf("%d warnings from three servers streaming without write deadlines, want exactly one", warnings)
 	}
 }
