@@ -146,6 +146,13 @@ func absent(sec int) domain.Absent {
 	return domain.Absent{At: at(sec), Dir: dirA, Session: sid}
 }
 
+// unheard is an absence for want of any list.
+func unheard(sec int) domain.Absent {
+	a := absent(sec)
+	a.Unheard = true
+	return a
+}
+
 func status(sec int) domain.Status {
 	return domain.Status{At: at(sec), Dir: dirA, Session: sid}
 }
@@ -1040,6 +1047,48 @@ func TestApply(t *testing.T) {
 	}
 }
 
+// What a list lacks stays lost, or a session that Claude Code never lists would
+// come and go with each of its events. One that nobody could look at is back with
+// the first sign of it.
+func TestApply_AnEventAfterTheLoss(t *testing.T) {
+	const loss = 90000
+	lost := wantLost(loss)
+	nobodyLooked := lost
+	nobodyLooked.EndReason = "no sign for 24 hours"
+	for name, tc := range map[string]struct {
+		event                   domain.Event
+		wantUnheard, wantMissed outcome
+	}{
+		"a permission request": {hook(loss+10, "PermissionRequest"), wantNeedsYou(loss+10, "permission prompt"), lost},
+		"a prompt of the user": {hook(loss+10, "UserPromptSubmit"), wantIn(domain.StateWorking, loss+10), lost},
+		"a finished tool":      {hook(loss+10, "PostToolUse"), wantIn(domain.StateStarting, loss+10), lost},
+		"a subagent's prompt":  {inSubagent(hook(loss+10, "PermissionRequest")), wantIn(domain.StateStarting, loss+10), lost},
+		"a status line":        {status(loss + 10), wantIn(domain.StateIdle, loss+10), lost},
+		"its end":              {sessionEnd(loss+10, "logout"), wantEnded(loss+10, "logout"), lost},
+		"its start":            {sessionStart(loss+10, "resume"), wantIn(domain.StateStarting, loss+10), wantIn(domain.StateStarting, loss+10)},
+		"a list with it":       {poll(loss+10, "busy"), wantIn(domain.StateWorking, loss+10), wantIn(domain.StateWorking, loss+10)},
+		"no list again":        {unheard(loss + 10), nobodyLooked, lost},
+		"a hook from the loss": {hook(loss, "PermissionRequest"), nobodyLooked, lost},
+		"a hook from before":   {hook(loss-10, "PermissionRequest"), nobodyLooked, lost},
+		"a line from the loss": {status(loss), nobodyLooked, lost},
+	} {
+		t.Run(name, func(t *testing.T) {
+			working := knownPID(sessionIn(domain.StateWorking, 10))
+			for how, got := range map[string]struct {
+				loss domain.Absent
+				want outcome
+			}{
+				"nobody could look":  {unheard(loss), tc.wantUnheard},
+				"a list had it gone": {absent(loss), tc.wantMissed},
+			} {
+				if s := outcomeOf(domain.Apply(domain.Apply(working, got.loss), tc.event)); !s.equal(got.want) {
+					t.Errorf("%s: got %v, want %v", how, s, got.want)
+				}
+			}
+		})
+	}
+}
+
 func TestNewSession(t *testing.T) {
 	want := domain.Session{
 		ID: sid, Dir: dirA, State: domain.StateStarting,
@@ -1366,7 +1415,7 @@ func fuzzEvents(data []byte) []timedEvent {
 			}
 			e = p
 		case 2:
-			e = domain.Absent{At: when, Dir: dir, Session: sid}
+			e = domain.Absent{At: when, Dir: dir, Session: sid, Unheard: flags&fuzzNamed != 0}
 		default:
 			e = domain.Status{At: when, Dir: dir, Session: sid, Name: name, Metrics: metrics(float64(first))}
 		}
@@ -1389,6 +1438,10 @@ func FuzzApply(f *testing.F) {
 		0, 70, 10, 0, 0, 0, 0, 72, 10, 0, fuzzSubagent, 0, 0, 75, 8, 0, 0, 0,
 		1, 76, 0, 0, fuzzLiveProcess, 30, 0, 80, 9, 0, 0, 0, 0, 82, 11, 0, fuzzSubagent, 0,
 	})
+	// A session that nobody could look at, and its next hooks; then one whose next
+	// hook comes in after a newer list.
+	f.Add([]byte{3, 64, 0, 0, 0, 0, 2, 120, 0, 0, fuzzNamed, 0, 0, 130, 2, 16, fuzzLiveProcess, 0, 0, 140, 12, 4, 0, 0})
+	f.Add([]byte{2, 97, 0, 0, fuzzNamed, 0, 1, 200, 3, 0, 0, 0, 0, 98, 6, 0, 0, 0})
 	f.Add([]byte{
 		0, 70, 2, 16, fuzzLiveProcess, 0, 0, 80, 4, 0, fuzzLiveProcess, 0, 0, 75, 2, 16, fuzzLiveProcess, 0,
 		1, 85, 1, 0, fuzzLiveProcess, 0, 1, 90, 1, 0, fuzzLiveProcess | fuzzNewProcess, 0, 0, 95, 2, 16, fuzzSubagent, 0,
@@ -1612,6 +1665,10 @@ func onlySighting(before domain.Session, te timedEvent) bool {
 	}
 	if !te.at.After(before.EndedAt) {
 		return true
+	}
+	// Nobody could look at it, and the event shows that it runs.
+	if before.EndReason == "no sign for 24 hours" {
+		return false
 	}
 	h, isHook := te.event.(domain.Hook)
 	return isHook && (h.Name != "SessionStart" || h.AgentID != "")

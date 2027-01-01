@@ -1094,6 +1094,32 @@ func TestRestart_KeepsTheLastActivityOfALostSession(t *testing.T) {
 	}
 }
 
+// The history tells a session that nobody could look at from one that a list
+// lacks: only the first is back, with its alert, with its next event.
+func TestRestart_AnEventBringsBackOnlyWhatNobodyCouldLookAt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		lose func(tr *tracker.Tracker)
+		want domain.State
+	}{
+		"nobody could look": {func(tr *tracker.Tracker) { tr.GiveUp(dirA, at(0)) }, domain.StateNeedsYou},
+		"a list lacked it":  {func(tr *tracker.Tracker) { tr.ApplyPoll(dirA, at(0), nil) }, domain.StateEnded},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			ask := func(sec int) domain.Event {
+				return domain.Hook{At: at(sec), Dir: dirA, Session: s1, PID: 4242, Name: "PermissionRequest", ToolName: "Bash"}
+			}
+			run(t, s, -days, func(tr *tracker.Tracker) { tr.Apply(ask(-days)) })
+			run(t, s, 0, tc.lose)
+			v := run(t, s, 600, func(tr *tracker.Tracker) { tr.Apply(ask(570)) })
+
+			if len(v.Sessions) != 1 || v.Sessions[0].State != tc.want || (len(v.Alerts) == 1) != (tc.want == domain.StateNeedsYou) {
+				t.Errorf("sessions %+v, alerts %+v; want one, %v, with an alert if it waits", v.Sessions, v.Alerts, tc.want)
+			}
+		})
+	}
+}
+
 // weekValue is one stretch of dirA's week, as a tracker sees it, and the value
 // per percent it shows at the end.
 type weekValue struct {

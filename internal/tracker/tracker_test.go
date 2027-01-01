@@ -2057,6 +2057,38 @@ func TestTracker_OpenUnseenFor(t *testing.T) {
 	want(dirA, 1, false)
 }
 
+func TestTracker_GiveUp(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	h.tr.Apply(hook(0, s1, "PermissionRequest"))
+	h.tr.Apply(hook(50, s2, "PermissionRequest"))
+	inB := hook(0, "in-b", "PermissionRequest")
+	inB.Dir = dirB
+	h.tr.Apply(inB)
+
+	h.clock.Set(at(60))
+	h.ticker.fire()
+	h.clock.Set(at(61))
+	views, unsubscribe := h.subscribe()
+	defer unsubscribe()
+	h.tr.GiveUp(dirA, at(40))
+	if s, _ := findSession(receive(t, views), s1); !s.Lost {
+		t.Errorf("the page is shown s1 %v, want it lost", s.State)
+	}
+	if got := h.session(s1); got.State != domain.StateEnded || !got.Lost || !got.StateAt.Equal(at(40)) {
+		t.Errorf("s1 is %v since %s, lost %t; want it ended and lost at %s", got.State, got.StateAt, got.Lost, at(40))
+	}
+	for _, id := range []domain.SessionID{s2, "in-b"} {
+		if got := h.session(id); got.State != domain.StateNeedsYou {
+			t.Errorf("%s is %v, want it waiting: it has asked since, or is in another account", id, got.State)
+		}
+	}
+
+	h.tr.Apply(hook(62, s1, "PermissionRequest"))
+	if got := h.session(s1); got.State != domain.StateNeedsYou || got.Lost {
+		t.Errorf("s1 is %v, lost %t, once it has asked again; want it waiting", got.State, got.Lost)
+	}
+}
+
 // Nobody needs to take a view for a session to age out.
 func TestTracker_HasLostIn(t *testing.T) {
 	h := newHarness(t, tracker.Config{})

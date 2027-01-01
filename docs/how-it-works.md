@@ -194,8 +194,8 @@ account, takes it off, along with a worktree that Claude made for it if that is 
 
 While an account's config folder can't be reached, for example on a network drive that is away, its
 sessions stay as they were. After 24 hours without a sign of any of them, they move to **Ended**,
-marked **lost**. On macOS and Linux, a drive that isn't mounted looks like a deleted folder, and the
-sessions of a deleted folder end.
+marked **lost**. The next event of such a session brings it back. On macOS and Linux, a drive that
+isn't mounted looks like a deleted folder, and the sessions of a deleted folder end.
 
 ### Context
 

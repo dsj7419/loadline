@@ -221,17 +221,32 @@ func (t *Tracker) ApplyPoll(dir domain.ConfigDir, at time.Time, polls []domain.P
 		p.At = notAhead(p.At, now)
 		t.apply(p)
 	}
+	t.miss(domain.Absent{At: at, Dir: dir}, listed)
+	t.changed()
+}
+
+// GiveUp ends the open sessions of dir, as nobody could look at them by at, nor
+// was there any sign of them. The next one brings a session back.
+func (t *Tracker) GiveUp(dir domain.ConfigDir, at time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.miss(domain.Absent{At: notAhead(at, t.now()), Dir: dir, Unheard: true}, nil)
+	t.changed()
+}
+
+// miss applies absence to each session of its dir that is not listed.
+func (t *Tracker) miss(absence domain.Absent, listed map[domain.SessionID]bool) {
 	var missing []domain.SessionID
 	for id, e := range t.sessions {
-		if e.session.Dir == dir && e.session.State != domain.StateEnded && !listed[id] {
+		if e.session.Dir == absence.Dir && e.session.State != domain.StateEnded && !listed[id] {
 			missing = append(missing, id)
 		}
 	}
 	slices.Sort(missing)
 	for _, id := range missing {
-		t.apply(domain.Absent{At: at, Dir: dir, Session: id})
+		absence.Session = id
+		t.apply(absence)
 	}
-	t.changed()
 }
 
 // onePerSession keeps one entry for each session. After an in-place resume,
