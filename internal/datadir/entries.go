@@ -232,8 +232,8 @@ type tree struct {
 	// "". It is among paths, and what it holds is not (browserProfile).
 	profile string
 	// unjudged reports a temporary name the walk could not judge
-	// (goneOrGoing), which may be a file elsewhere too: no list may be passed
-	// down to it.
+	// (goneOrGoing), or a moved spool it could not look into (walkAnew). Either
+	// may lead to a file elsewhere too: no list may be passed down to it.
 	unjudged bool
 	// temporary are the files still being written (Temporary) that the walk
 	// found under that name alone, which are their writers'. They are not
@@ -764,18 +764,22 @@ func (t *tree) judgeTemporaryName(path string) (alone bool, err error) {
 // walkAnew is walk, begun again while another run of Loadline's makes the spool
 // anew: the spool can't be listed while it is being moved (remakeSpool), and then it
 // is gone. What is there next is judged from the start, and nothing that stays away
-// is waited for.
+// is waited for. What can't be looked into of a moved spool is passed over without
+// another try, since nothing reads from it and a later Make removes it; the one try
+// may still wait for a removal that is pending (settle).
 func (t *tree) walkAnew(path string, typ fs.FileMode, fix *repair) error {
 	mayPass := func(err error) bool {
-		return errors.Is(err, fs.ErrNotExist) || filehold.IsSharingViolation(err) ||
-			// The other run removes the spool that it moved aside, and Windows
-			// denies access to a folder that is being removed.
-			remakingAside(filepath.Base(path)) && filehold.Transient(err)
+		return errors.Is(err, fs.ErrNotExist) || filehold.IsSharingViolation(err)
 	}
 	was := *t
 	return settleWhile(mayPass, settleBudget, func() error {
 		*t = was
-		return t.walk(path, typ, fix)
+		err := t.walk(path, typ, fix)
+		if remakingAside(filepath.Base(path)) && filehold.Transient(err) {
+			t.unjudged = true
+			return nil
+		}
+		return err
 	})
 }
 

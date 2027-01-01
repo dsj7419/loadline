@@ -233,8 +233,8 @@ func makeReporting(dir string) (droppedSpoolEvents int, err error) {
 	if problem := found.linkProblem(); problem != "" {
 		return dropped, errors.New(problem)
 	}
-	// A temporary name the walk could not judge may be a file elsewhere too,
-	// which the list passed down would reach: it is left for the next run.
+	// What the walk could not judge may be a file elsewhere too, which the list
+	// passed down would reach: it is left for the next run.
 	if private || found.unjudged {
 		return dropped, nil
 	}
@@ -346,12 +346,13 @@ func Verify(dir, top string) error {
 // Check reports, in a sentence that says what to do, the first thing that
 // keeps dir from being the user's alone: what Verify refuses, or access that
 // others have to dir or to one of Loadline's files in it, a file still being
-// written there with that name alone among them. It returns "" when there
-// is none. A dir whose own permissions keep the user from listing it is
-// reported first, saying whether install can let them back in. A dir that
-// does not exist yet is reported with what install would refuse to make it
-// for, judged from the folders above it that exist, or, when install would
-// make it, is an error that matches fs.ErrNotExist. It changes nothing.
+// written there with that name alone among them. It passes over what it can't
+// look into of a moved spool (walkAnew). It returns "" when there is none. A
+// dir whose own permissions keep the user from listing it is reported first,
+// saying whether install can let them back in. A dir that does not exist yet
+// is reported with what install would refuse to make it for, judged from the
+// folders above it that exist, or, when install would make it, is an error
+// that matches fs.ErrNotExist. It changes nothing.
 func Check(dir, top string) (string, error) {
 	dir = filepath.Clean(dir)
 	// A dir that Windows does not let the user look at is locked, and one
