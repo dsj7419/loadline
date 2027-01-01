@@ -122,6 +122,10 @@ type Options struct {
 	// BootTime returns when the machine started, which tells whether the
 	// dashboard was opened earlier this boot. Nil means bootTime.
 	BootTime func() (time.Time, error)
+	// secure makes the data directory private. Nil means datadir.Secure, which
+	// nothing on disk makes drop events and then fail on demand where the log may
+	// still be written.
+	secure func(dir, trustFrom string) (droppedSpoolEvents int, err error)
 	// listen listens on port of the loopback interface. Nil means
 	// loopback.Listen, whose listeners don't fail on demand.
 	listen func(ctx context.Context, port int) (net.Listener, error)
@@ -173,7 +177,7 @@ func Serve(ctx context.Context, o Options) error {
 	}
 	// Before the token is read, which a list of its own may keep from the
 	// user, and the log and the history are written there.
-	droppedSpoolEvents, relaxed, err := secureServedDataDir(o.Paths.DataDir, o.Platform.TrustFrom, o.Demo)
+	relaxed, err := secureServedDataDir(o)
 	if err != nil {
 		return failToStart(err)
 	}
@@ -237,10 +241,6 @@ func Serve(ctx context.Context, o Options) error {
 	defer func() { _ = logs.Close() }()
 
 	log := slog.New(slog.NewTextHandler(logs, nil))
-	if droppedSpoolEvents > 0 {
-		log.Warn("the spool let other users of the computer write to it, so it was made anew and waiting hook events were dropped",
-			"dropped", droppedSpoolEvents)
-	}
 	if relaxed != nil {
 		log.Warn("data directory check relaxed for the demo", "problem", relaxed)
 	}
@@ -327,15 +327,30 @@ func removeAsideAndLog(log *slog.Logger, o Options) {
 // nobody else can move the directory aside only reports, as relaxed, what it
 // would refuse, for the log: the directory is still made private, with
 // nothing in it but Loadline's own files and no link among them.
-func secureServedDataDir(dir, trustFrom string, demoMode bool) (dropped int, relaxed, err error) {
-	if !demoMode {
-		dropped, err = datadir.Secure(dir, trustFrom)
-		return dropped, nil, err
+//
+// It logs the events that were dropped itself, since the server may yet fail or
+// give way to another one. The log of a directory that it secured is safe to write,
+// even where what is left of a moved spool has usersAlone say no.
+func secureServedDataDir(o Options) (relaxed, err error) {
+	dir, trustFrom := o.Paths.DataDir, o.Platform.TrustFrom
+	if !o.Demo {
+		secure := o.secure
+		if secure == nil {
+			secure = datadir.Secure
+		}
+		dropped, err := secure(dir, trustFrom)
+		if dropped > 0 && (err == nil || usersAlone(dir, trustFrom)) {
+			appendToLog(dir, func(log *slog.Logger) {
+				log.Warn("the spool let other users of the computer write to it, so it was made anew and waiting hook events were dropped",
+					"dropped", dropped)
+			})
+		}
+		return nil, err
 	}
 	if err := datadir.Make(dir); err != nil {
-		return 0, nil, err
+		return nil, err
 	}
-	return 0, datadir.Verify(dir, trustFrom), nil
+	return datadir.Verify(dir, trustFrom), nil
 }
 
 // listenRefusal explains a listen that failed, or returns nil for a port
