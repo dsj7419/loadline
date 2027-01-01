@@ -78,9 +78,6 @@ func plantWhatABrowserLeaves(t *testing.T, profile string) (unchanged func(*test
 	}
 }
 
-// The data directory's mode 0700 keeps everyone else out of the profile, and
-// the profile's own mode keeps them out of it too, from the moment Loadline
-// makes it.
 func TestPrepareBrowserProfile_MakesItPrivate(t *testing.T) {
 	home, _ := securedHome(t)
 	profile := filepath.Join(home, "browser")
@@ -98,8 +95,6 @@ func TestPrepareBrowserProfile_MakesItPrivate(t *testing.T) {
 	}
 }
 
-// A browser folder that lets anyone else in is not one Loadline made, and
-// nothing takes or changes it: the browser makes a new one.
 func TestMake_RefusesABrowserProfileItDidNotMakePrivate(t *testing.T) {
 	for _, mode := range []fs.FileMode{0o755, 0o750} {
 		t.Run(mode.String(), func(t *testing.T) {

@@ -85,9 +85,6 @@ func TestOwns_TheBrowserProfile(t *testing.T) {
 	}
 }
 
-// Only the data directory's own browser is the dashboard's profile. A
-// folder of that name further down is like anything else in the folder that
-// holds it: walked into and judged.
 func TestOwns_OnlyTheTopLevelBrowserFolder(t *testing.T) {
 	if nested := filepath.Join("spool", "browser"); datadir.Owns(nested) {
 		t.Errorf("Owns(%q) = true, want false", nested)
@@ -145,11 +142,9 @@ func TestPrepareBrowserProfile_RefusesALink(t *testing.T) {
 	}
 }
 
-// The profile is one of Loadline's folders, judged itself as each of them
-// is: no link, and the user's own. Its access list says nothing of its
-// owner, who may always change that list, so one that belongs to someone
-// else is refused even when its list is exactly what Loadline gives it, by
-// the browser's launch too.
+// The profile's access list says nothing of its owner, who may always change
+// that list. So one that belongs to someone else is refused even when its list
+// is exactly what Loadline gives it.
 func TestMake_JudgesTheBrowserProfileItself(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
@@ -197,8 +192,6 @@ func TestMake_JudgesTheBrowserProfileItself(t *testing.T) {
 	}
 }
 
-// A file by the profile's name is no profile, whatever its permissions say:
-// the browser cannot keep anything in it.
 func TestMake_RefusesABrowserProfileThatIsNotAFolder(t *testing.T) {
 	home, top := securedHome(t)
 	profile := filepath.Join(home, "browser")
@@ -214,14 +207,9 @@ func TestMake_RefusesABrowserProfileThatIsNotAFolder(t *testing.T) {
 		profile+" is not a folder, so the dashboard's browser profile cannot be kept there: remove it, and Loadline makes the profile in its place")
 }
 
-// The browser writes in the profile Loadline made private, as the user, and
-// leaves there what the walk refuses anywhere else in the data directory:
-// access lists of its own on Windows, symbolic links on Linux and macOS.
-// The checks of Loadline's own files do not go below the profile, so nothing
-// that prepares or checks the data directory refuses, reports or changes any
-// of it. Only the offer to take the data directory back with all it holds
-// looks below it, at attributes alone, to tell whether takeown /r would
-// reach beyond the data directory, and it changes nothing there either.
+// The browser leaves in its profile what the walk refuses anywhere else in the
+// data directory: access lists of its own on Windows, symbolic links on Linux
+// and macOS (browserProfile).
 func TestMake_LeavesWhatTheBrowserProfileHoldsAlone(t *testing.T) {
 	home, top := securedHome(t)
 	profile := filepath.Join(home, "browser")

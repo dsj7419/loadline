@@ -18,9 +18,6 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
-// Neither the config nor the installed program can be read in a locked data
-// directory before the user is let back in, so accounts add and accounts remove
-// prepare the directory first, as install does.
 func TestAccounts_PrepareALockedDataDirectoryBeforeReadingInIt(t *testing.T) {
 	f := newAccountsFixture(t)
 	f.installThisProgram()
@@ -233,8 +230,6 @@ func TestAccountsAdd_ChangesNothingWhenItCannotMakeTheFolderOfTheConfig(t *testi
 	}
 }
 
-// Only the command itself lets the user back in, so its dry run cannot read the
-// config.
 func TestAccounts_ADryRunSaysThatTheCommandOpensALockedDataDirectory(t *testing.T) {
 	f := newAccountsFixture(t)
 	f.installThisProgram()

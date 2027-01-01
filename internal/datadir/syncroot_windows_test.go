@@ -62,9 +62,8 @@ func errorText(err error) string {
 	return err.Error()
 }
 
-// A folder made in a sync root is synced whether or not the service has
-// turned it into a placeholder yet. Install and the server refuse it as the
-// data directory, and change nothing in it, and doctor reports it.
+// A folder made in a sync root is synced whether or not the service has turned
+// it into a placeholder yet.
 func TestSecure_RefusesADataDirectoryInsideASyncRoot(t *testing.T) {
 	root := syncedFolder(t)
 	dir := filepath.Join(root, "loadline")
@@ -100,9 +99,6 @@ func TestMake_RefusesADataDirectoryInsideASyncRoot(t *testing.T) {
 	}
 }
 
-// A data directory not made yet would be made in the folders above it that
-// exist, and is refused when those are in a sync root. Doctor says install
-// would refuse to make it, and why.
 func TestVerify_RefusesADataDirectoryNotMadeYetInsideASyncRoot(t *testing.T) {
 	root := syncedFolder(t)
 	dir := filepath.Join(root, "apps", "loadline")
@@ -139,13 +135,10 @@ func TestMake_RefusesADataDirectoryThatLeadsIntoASyncRoot(t *testing.T) {
 	}
 }
 
-// Whoever may write to a folder may register it as a sync root, under a
-// service name of their own choosing, which the refusal names. Its control
-// characters, its format characters, such as a right-to-left override, and
-// its line and paragraph separators are shown escaped, as Go writes them, so
-// that the name neither acts on the terminal that install or the server
-// print the refusal on nor changes how the sentence around it reads. The
-// rest of the name is shown as it is.
+// Whoever may write to a folder may register it as a sync root, under a service
+// name of their own choosing. Its control and format characters, such as a
+// right-to-left override, could act on the terminal or change how the sentence
+// around it reads.
 func TestVerify_ShowsTheSyncServicesNameWithoutItsControlCharacters(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "Cloud")
 	if err := fsperm.MkdirAll(root); err != nil {
@@ -168,10 +161,8 @@ func replaceSyncRoot(t *testing.T, answer func(string) (string, string, bool, er
 	t.Cleanup(func() { syncRoot = previous })
 }
 
-// Only a positive answer refuses. Where Windows cannot answer, as on a file
-// system the cloud filter does not serve, such as exFAT or a network share,
-// or without the Cloud Files API, or where it answers no, the data directory
-// is taken, as it was before Loadline asked.
+// Windows cannot answer on some file systems (cloudProblem), nor without the
+// Cloud Files API.
 func TestSecure_AcceptsADataDirectoryWhenTheSyncRootQuestionFails(t *testing.T) {
 	top := t.TempDir()
 	dir := filepath.Join(top, "loadline")
@@ -204,10 +195,6 @@ func TestSecure_AcceptsADataDirectoryWhenTheSyncRootQuestionFails(t *testing.T) 
 	}
 }
 
-// Windows names the service that keeps a folder in sync, and SyncRoot finds
-// the sync root among the folders that hold it. When it cannot, the refusal
-// says the data directory is in a folder that service keeps in sync, rather
-// than name a folder that may not be the root.
 func TestSecure_NamesTheSyncRootOnlyWhenItIsFound(t *testing.T) {
 	top := t.TempDir()
 	dir := filepath.Join(top, "loadline")

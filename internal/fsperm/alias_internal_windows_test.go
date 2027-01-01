@@ -19,13 +19,11 @@ func runAs(t *testing.T, sid *windows.SID) {
 	vartest.Set(t, &currentUser, func() (*windows.SID, error) { return sid.Copy() })
 }
 
-// A CI runner may run as the built-in Administrator, this machine's account
-// of RID 500, whose SID the security descriptor string format writes by an
-// alias, LA, as it writes SYSTEM as SY and Administrators as BA. Every
-// judgment of a list compares SIDs, not their text, so each holds for such
-// a user as for any other: the list Private gives is exactly private, a
-// file's inherited copy of it too, it admits nobody else, and the user owns
-// what they own.
+// A CI runner may run as the built-in Administrator, this machine's account of
+// RID 500, whose SID the security descriptor string format writes by an alias,
+// LA, as it writes SYSTEM as SY and Administrators as BA. Every judgment of a
+// list compares SIDs, not their text, so each holds for such a user as for any
+// other.
 func TestJudgements_HoldForAUserWhoseSIDTheFormatWritesByAnAlias(t *testing.T) {
 	admin, err := windows.StringToSid("LA")
 	if err != nil {

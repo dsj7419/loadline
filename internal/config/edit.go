@@ -109,8 +109,8 @@ func AddAccount(data []byte, a AccountSetting, home string) ([]byte, AccountChan
 // it, and the list with its last entry. An account that projects names is
 // ErrAccountInUse. home is as Load takes it.
 //
-// It never takes out the main account. A folder that is the main
-// account's by SameConfigDir is ErrMainAccount, listed or not.
+// It never takes out the main account: its folder, by any path that
+// SameConfigDir knows, is ErrMainAccount, listed or not.
 //
 // What Load reads from the rest of the file stays, and so does every byte of
 // it, except that an object left empty loses the space inside. So removing the

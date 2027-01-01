@@ -13,9 +13,6 @@ import (
 // errHeld is how a read of a file whose deletion is pending fails.
 var errHeld = fmt.Errorf("read the owner of token: %w", windows.ERROR_ACCESS_DENIED)
 
-// A computer that stalls for longer than the budget holds up whoever is
-// deleting the file as well. Nothing has been waited for then, so the
-// refusal that ends the stall is no verdict: the file is looked at again.
 func TestSettle_AStallIsNotTimeSpentWaitingForTheFile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		attempts := 0
@@ -35,9 +32,6 @@ func TestSettle_AStallIsNotTimeSpentWaitingForTheFile(t *testing.T) {
 	})
 }
 
-// A refusal that lasts is returned after as many attempts as the pauses
-// leave room for, however long each of them takes, so that a slow computer
-// neither cuts the wait short nor makes it endless.
 func TestSettleWithin_GivesUpOnALastingRefusalAfterItsPauses(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

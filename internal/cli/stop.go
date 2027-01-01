@@ -109,15 +109,11 @@ func noServerMessage(port int, lockPath string) string {
 	}
 }
 
-// unwatchedError says that the server on port went silent, but that its
-// process pid could not be watched.
 func unwatchedError(port, pid int) error {
 	return fmt.Errorf("the server on port %d stopped answering, but its process %d could not be watched to see it exit; "+
 		"run loadline doctor to check the server", port, pid)
 }
 
-// notOursError says that the server on port refused this installation's
-// token.
 func notOursError(port int) error {
 	return fmt.Errorf("the server on port %d did not take this installation's token: it belongs to another installation", port)
 }
@@ -127,7 +123,6 @@ func leftRunningError(port int) error {
 	return fmt.Errorf("%w, and was left running", notOursError(port))
 }
 
-// stillRunningError says what of the server on port outlasted the wait.
 func stillRunningError(port int, outcome serverctl.Outcome) error {
 	if outcome.Answering {
 		return fmt.Errorf("the server on port %d was asked to stop, but still answers after %v", port, stopWait)

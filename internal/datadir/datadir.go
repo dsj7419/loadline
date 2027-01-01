@@ -64,8 +64,8 @@ func Secure(dir, top string) (droppedSpoolEvents int, err error) {
 
 // SecureIfPresent secures dir as Secure does when it is there, and returns
 // DroppedSpoolNote for what the repair dropped. Only a plain "not found" means
-// the dir is absent; access denied — a locked folder below one the user cannot
-// list — is not "missing", so the repair runs exactly when it is needed.
+// that dir is missing. Access denied does not: a locked folder below one that
+// the user cannot list answers that, and needs the repair.
 func SecureIfPresent(dir, top string) (note string, err error) {
 	if _, statErr := os.Stat(dir); errors.Is(statErr, fs.ErrNotExist) {
 		return "", nil
@@ -74,11 +74,11 @@ func SecureIfPresent(dir, top string) (note string, err error) {
 	return DroppedSpoolNote(dropped), err
 }
 
-// SecureLetsRead reports whether err, from reading path, one of Loadline's files
-// in the data directory, is a refusal that Secure, where it goes ahead, can undo.
-// On Windows it clears what keeps the user out of each of those files. Elsewhere
-// it changes the mode of the directory alone, which helps when that is what hides
-// the file.
+// SecureLetsRead reports whether err, from reading path or a file in it, path
+// being one of Loadline's files or folders in the data directory, is a refusal
+// that Secure, where it goes ahead, can undo. On Windows it clears what keeps
+// the user out of each of them. Elsewhere it changes the mode of the directory
+// alone, which helps when that is what hides path.
 func SecureLetsRead(path string, err error) bool {
 	if !errors.Is(err, fs.ErrPermission) {
 		return false
@@ -97,10 +97,9 @@ func PutRightFirst(err error, command string) error {
 	return fmt.Errorf("%w; %s puts this right first, or says what keeps you out", err, command)
 }
 
-// DroppedSpoolNote is the sentence a command shows when securing the data
-// directory made a spool that others could write to anew and dropped the
-// events waiting in it, since a file name there does not show who wrote one. It
-// is empty when none were dropped, as for the common data directory.
+// DroppedSpoolNote says that securing the data directory dropped the events
+// waiting in a spool that others could write to. It is empty when none were
+// dropped.
 func DroppedSpoolNote(dropped int) string {
 	switch {
 	case dropped == 1:
@@ -226,8 +225,8 @@ func makeReporting(dir string) (droppedSpoolEvents int, err error) {
 		},
 	})
 	if err != nil {
-		// The walk may have remade a spool and dropped its events before a later
-		// folder was refused; return the count so the caller can report it.
+		// The events of a spool made anew are gone, whatever is refused after
+		// it.
 		return dropped, err
 	}
 	if problem := found.linkProblem(); problem != "" {
@@ -245,14 +244,12 @@ func makeReporting(dir string) (droppedSpoolEvents int, err error) {
 	return dropped, fsperm.PassDown(dir)
 }
 
-// repairTemporary puts right path, a file another Loadline process is
-// writing in dir, the data directory, which the walk found under that name
-// alone: it refuses the file when it belongs to someone else, as it refuses
-// any of Loadline's own (ownerProblem), and otherwise takes off it whatever
-// its access list holds besides what its folder passes down
+// repairTemporary puts right path, a file another Loadline process is writing
+// in dir, the data directory, which the walk found under that name alone. It
+// refuses one that belongs to someone else (ownerProblem), and otherwise takes
+// off it whatever its access list holds besides what its folder passes down
 // (clearOwnEntries), as a file begun there before the data directory was
-// private holds. Its writer goes on through the handle it holds. A file
-// begun since has the private list, and is left as it is. One that goes
+// private holds. Its writer goes on through the handle it holds. One that goes
 // meanwhile it passes over, and one whose permissions keep the user from
 // reading or changing them it refuses (temporaryRefusal).
 func repairTemporary(dir, path string) error {
@@ -297,12 +294,11 @@ func clearExplicit(path string) error {
 }
 
 // clearOwnEntries takes off path, one of Loadline's files or folders in the
-// private data directory, whatever its access list holds of its own: an
-// entry given explicitly, a denial too, since one on the spool or the binary
-// keeps the hooks out, or a list of its own other than the private one. Only
-// what the data directory passes down then applies. A path that is private
-// already is left as it is. A path that is being deleted is waited for
-// (settle), and once gone, left out.
+// private data directory, whatever its access list holds of its own: an entry
+// given explicitly, a denial too, since one on the spool or the binary keeps
+// the hooks out, or a list of its own other than the private one. Only what the
+// data directory passes down then applies. A path that is being deleted is
+// waited for (settle), and once gone, left out.
 func clearOwnEntries(path string) error {
 	err := settle(func() error {
 		private, err := fsperm.EntryPrivate(path)
@@ -317,17 +313,15 @@ func clearOwnEntries(path string) error {
 	return err
 }
 
-// Verify returns the error Secure would refuse dir with, which says what to
-// do, or nil when Secure would go ahead. It refuses a dir that another user
-// could move aside, by deleting or renaming one of the folders above it that
-// already exist, and then put a folder of their own, and a binary of their
-// own, at the path the hooks run. It refuses a dir above which a folder exists
-// that it cannot look at, since it cannot tell whether that folder admits such
-// a move. It refuses what Make refuses. It changes nothing. A dir whose own
-// permissions keep the user from listing it, which Secure lets them back into
-// first, it refuses when Secure could not, and otherwise judges no further:
-// neither what it holds nor where it really is can be seen until then, and
-// Secure judges both once it has.
+// Verify returns the error Secure would refuse dir with, which says what to do,
+// or nil when Secure would go ahead, and changes nothing. It refuses what Make
+// refuses, and a dir that another user could move aside, by deleting or
+// renaming one of the folders above it, and then put a folder of their own, and
+// a binary of their own, at the path the hooks run (fsperm.MovableAncestor). A
+// dir whose own permissions keep the user from listing it, which Secure lets
+// them back into first, it refuses when Secure could not, and otherwise judges
+// no further: neither what it holds nor where it really is can be seen until
+// then, and Secure judges both once it has.
 func Verify(dir, top string) error {
 	dir = filepath.Clean(dir)
 	problem, regainable, err := lockout(dir)
@@ -554,9 +548,8 @@ func contentProblem(dir string) (string, error) {
 		return problem, err
 	}
 	if found.profile != "" {
-		// The user removes a refused profile, as the refusal says, and may do so
-		// while a hook secures the data directory. One that is being deleted is
-		// waited for (settle), and once gone, has no problem.
+		// The user removes a refused profile, as the refusal says, and may do
+		// so while a hook secures the data directory.
 		var problem string
 		err = settle(func() (err error) {
 			problem, err = profileProblem(found.profile)
@@ -578,11 +571,9 @@ func contentProblem(dir string) (string, error) {
 // refuse dir, and what kept it from answering is left out.
 //
 // The service's name is whatever registered the root chose, and whoever may
-// write to a folder may register it, so the sentence shows it escaped.
-// Install and the server print a refusal as it is, and doctor's own rule for
-// what it prints then finds nothing left to change, so every command shows
-// the same sentence. The root is the folder found among those that hold dir,
-// not a name the registration gives.
+// write to a folder may register it, so the sentence shows it escaped: install
+// and the server print a refusal as it is. The root is the folder found among
+// those that hold dir, not a name the registration gives.
 func cloudProblem(dir string) string {
 	root, provider, under, _ := syncRoot(dir)
 	if !under {

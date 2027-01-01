@@ -125,9 +125,6 @@ func ownerOf(t *testing.T, dir string) string {
 	return "it belongs to " + owner
 }
 
-// A locked data directory in a folder that the user may pass through but not
-// list is let back into as any other is: its owner may still read and change
-// who may use it. The folder that holds it keeps its list.
 func TestSecure_LetsTheUserBackIntoALockedDataDirectoryInAFolderTheyCannotList(t *testing.T) {
 	for name, secure := range map[string]func(dir, top string) error{
 		"install and the server":    secured,
@@ -165,10 +162,6 @@ func TestSecure_LetsTheUserBackIntoALockedDataDirectoryInAFolderTheyCannotList(t
 	}
 }
 
-// SecureIfPresent treats a data directory it cannot even stat — an empty
-// access list below a folder the user cannot list, which os.Stat answers for
-// with "access denied" — as present, not missing, and secures it, where a
-// plainly missing one it leaves for whoever creates it.
 func TestSecureIfPresent_SecuresALockedDataDirectoryItCannotStat(t *testing.T) {
 	dir, top := lockedWhereUnlisted(t, "D:P")
 	if _, statErr := os.Stat(dir); errors.Is(statErr, fs.ErrNotExist) {
@@ -245,9 +238,6 @@ func lockedJunction(t *testing.T, linkList, targetList string) (link, target, to
 	return link, target, top
 }
 
-// A junction whose own list keeps the user out is refused as the link it is,
-// by doctor's check as by the others, and neither it nor the folder it leads
-// to is changed: not even to let the user back into it.
 func TestCheck_RefusesALockedJunctionAsALink(t *testing.T) {
 	for _, tt := range []struct {
 		name, linkList, targetList string
@@ -408,9 +398,6 @@ func ownFile(t *testing.T, name, sddl string) (home, top, path string) {
 	return home, top, path
 }
 
-// A file of Loadline's that keeps its owner out is made private where they
-// may still read and change who may use it: only the user, SYSTEM and
-// Administrators then have access, whatever its list denied or gave before.
 func TestSecure_MakesPrivateAFileOfLoadlinesThatKeepsItsOwnerOut(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	for name, file := range ownFiles {
@@ -481,9 +468,8 @@ func removedUnread(path, tail string) string {
 }
 
 // setAside is the refusal of path, a file or folder whose owner cannot be read
-// that may hold the user's own data, so the whole data directory dir is
-// renamed aside, which keeps all it holds, once the server and the dashboard
-// have let its files go.
+// that may hold the user's own data: the whole data directory dir is to be
+// renamed aside.
 func setAside(path, dir string) string {
 	return path + keepsOwnerOut + "its owner cannot be read, so someone else may have put it there: " +
 		"run loadline stop and close the dashboard, rename the data directory " + dir +
@@ -491,10 +477,6 @@ func setAside(path, dir string) string {
 		"and with default settings if your config file was in it"
 }
 
-// A file of Loadline's that does not let even its owner both read and change
-// who may use it cannot be made private without taking it over, and is
-// refused by every way in alike, in a sentence that names it, its owner where
-// that can be read, and what to do. It keeps its list.
 func TestSecure_RefusesAFileOfLoadlinesWhoseRepairWouldWidenAccess(t *testing.T) {
 	for name, tt := range map[string]struct {
 		file, removal string
@@ -545,11 +527,9 @@ func TestSecure_RefusesAFileOfLoadlinesWhoseRepairWouldWidenAccess(t *testing.T)
 	}
 }
 
-// Case 1 to the letter for the token, which TestSecure_GoesOnOnceTheUser...
-// does not cover: its owner cannot be read, so the refusal says to remove it;
-// the user removes it, which the data directory being theirs lets them do
-// whatever the token's own list says, and Secure then takes the data
-// directory. install would make a new token.
+// The token's owner cannot be read here, so the refusal says to remove it. The
+// data directory being theirs lets the user do that, whatever the token's own
+// list says.
 func TestSecure_GoesOnOnceTheUserRemovesALockedTokenAsTheRefusalSays(t *testing.T) {
 	for kind, list := range map[string]string{
 		"whose list its owner may change but not read": ownerChangesList,
@@ -575,9 +555,6 @@ func TestSecure_GoesOnOnceTheUserRemovesALockedTokenAsTheRefusalSays(t *testing.
 	}
 }
 
-// Only what costs the user nothing they keep may the refusal have them
-// remove, and only under the exact name Loadline gives it: everything else is
-// to be put right with what it holds.
 func TestCheck_OffersToRemoveOnlyWhatLoadlineCanDoWithout(t *testing.T) {
 	for file, removal := range map[string]string{
 		filepath.Join("spool", "1764000000000000000-0a1b2c3d.json"): loseTheEvent,
@@ -606,10 +583,9 @@ func TestCheck_OffersToRemoveOnlyWhatLoadlineCanDoWithout(t *testing.T) {
 	}
 }
 
-// One of Loadline's folders is refused in the same words, but for a folder's.
-// The dashboard's browser profile, which Loadline never repairs, is refused
-// so only when its owner cannot be read, by what opens the dashboard too. One
-// whose list can be read is refused as any that is not private.
+// The dashboard's browser profile is refused so only when its owner cannot be
+// read, by what opens the dashboard too. One whose list can be read is refused
+// as any that is not private.
 func TestSecure_RefusesAFolderOfLoadlinesWhoseRepairWouldWidenAccess(t *testing.T) {
 	for name, tt := range map[string]struct {
 		folder, list string
@@ -623,8 +599,6 @@ func TestSecure_RefusesAFolderOfLoadlinesWhoseRepairWouldWidenAccess(t *testing.
 			return setAside(path, filepath.Dir(path))
 		}},
 		"the browser profile, that gives its owner nothing": {
-			// Loadline never takes the profile over and keeps it: it has it
-			// removed and makes a new one, whoever its owner is.
 			"browser", ownerGetsNothing, func(_ *testing.T, path string) string {
 				return path + " does not let you both read and change who may use it, so Loadline cannot make sure the " +
 					"dashboard's browser profile there can be trusted: remove it, or have an administrator remove it if " +
@@ -657,8 +631,6 @@ func TestSecure_RefusesAFolderOfLoadlinesWhoseRepairWouldWidenAccess(t *testing.
 	}
 }
 
-// What a folder that keeps the user out holds is seen only once Secure has
-// made that folder private, and is refused then, in the same words.
 func TestSecure_RefusesWhatItFindsOnlyOnceItsFolderIsPrivate(t *testing.T) {
 	event := ownFiles["a spooled event"]
 	for name, tt := range map[string]struct {
@@ -698,12 +670,10 @@ func TestSecure_RefusesWhatItFindsOnlyOnceItsFolderIsPrivate(t *testing.T) {
 	}
 }
 
-// The two commands to paste put a file right in a folder that is private, and
-// passes that down. In one that is not private yet they would leave the user
-// what that folder passes down, and Administrators the file. The refusal says
-// in words there what does put it right, as it does for a path that a shell
-// would read as another even in quotes. A file that the user was given full
-// control of is then made private, and the data directory with it.
+// In a folder that is not private yet the two commands would leave the user
+// what that folder passes down, and Administrators the file (takeOverAdvice). A
+// file that the user was given full control of is then made private, and the
+// data directory with it.
 func TestSecure_GivesNoCommandsThatWouldNotPutAFileRight(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	for name, tt := range map[string]struct{ home, list string }{
@@ -744,9 +714,6 @@ func TestSecure_GivesNoCommandsThatWouldNotPutAFileRight(t *testing.T) {
 	}
 }
 
-// Followed as it is written, the refusal's advice works: the user may remove
-// the file it says they can, whatever its own list says, since its folder is
-// theirs, and Secure then takes the data directory.
 func TestSecure_GoesOnOnceTheUserRemovedWhatTheRefusalSaysTheyCan(t *testing.T) {
 	for _, name := range []string{"a spooled event", "the installed binary"} {
 		for kind, list := range map[string]string{"read": ownerReadsList, "change": ownerChangesList, "neither": ownerGetsNothing} {
@@ -800,9 +767,6 @@ func atPrompt(t *testing.T, line string) {
 	}
 }
 
-// The commands to put the permissions right do what the refusal says they do:
-// Secure takes the data directory then, and what the file or folder held is
-// still there.
 func TestSecure_GoesOnOnceAnAdministratorRanTheCommandsOfItsRefusal(t *testing.T) {
 	type fixture struct {
 		dir, top string
@@ -823,11 +787,9 @@ func TestSecure_GoesOnOnceAnAdministratorRanTheCommandsOfItsRefusal(t *testing.T
 			return fixture{dir, top, filepath.Join(dir, "token"), false}
 		},
 	}
-	// Only a file whose owner may read its list, but not change it, still has an
-	// administrator reset the permissions. Where the owner cannot be read, the
-	// refusal has the user remove the file or rename the whole data directory
-	// aside instead of giving commands, which the tests that follow those steps
-	// cover.
+	// Only for a file whose owner can be read does the refusal give commands.
+	// For the others it has the user remove the file, or rename the whole data
+	// directory aside.
 	for name, file := range map[string]string{
 		"the token": "token", "the history": "loadline.db", "config.json": "config.json",
 		"a spooled event": ownFiles["a spooled event"], "the installed binary": ownFiles["the installed binary"],

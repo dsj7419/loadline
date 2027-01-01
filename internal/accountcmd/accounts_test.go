@@ -594,8 +594,6 @@ func TestAccountsList_FailsWhenNothingCanBeShown(t *testing.T) {
 	}
 }
 
-// A name can hold characters that a terminal acts on, such as those that turn the
-// direction of the text.
 func TestAccounts_ShowErrorsAsText(t *testing.T) {
 	f := newAccountsFixture(t)
 	turned := filepath.Join(filepath.Dir(f.home), "ho\u202eme")

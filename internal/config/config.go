@@ -229,9 +229,8 @@ func invalidConfig(path string, err error) error {
 }
 
 // parse decodes and validates data, the contents of a config file. home is as
-// Load takes it. A file that names no port leaves cfg.Port zero, for the
-// platform to supply; an explicit port is validated here, so port 0 is still
-// refused.
+// Load takes it. A port that the file names is validated here, and one that it
+// doesn't name stays 0, for the platform to supply.
 func parse(data []byte, home string) (Config, error) {
 	file := configFile{Config: Defaults()}
 	if err := decodeStrict(trimBOM(data), &file); err != nil {

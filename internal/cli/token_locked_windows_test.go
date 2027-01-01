@@ -8,10 +8,8 @@ import (
 	"github.com/dsj7419/loadline/internal/porttest"
 )
 
-// A locked data directory — one os.Stat answers "access denied" for, not
-// "not found" — is secured before rotate reads the token in it. SecureIfPresent
-// treats it as present, where the old stat gate skipped it and then failed to
-// read the token.
+// os.Stat answers "access denied" for a locked data directory, not "not found",
+// and SecureIfPresent treats it as present.
 func TestTokenRotate_SecuresALockedDataDirectoryBeforeReadingIt(t *testing.T) {
 	cli.SetElevated(t, false)
 	home := stopHome(t)

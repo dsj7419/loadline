@@ -191,8 +191,6 @@ func TestLoad_ZeroOneConfigLoadsUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
-	// A time read from JSON keeps the offset it was written with, which
-	// DeepEqual would compare; the moment is what matters.
 	for _, account := range got.Accounts {
 		for i := range account.Credits {
 			account.Credits[i].AddedAt = account.Credits[i].AddedAt.UTC()
@@ -363,8 +361,6 @@ func TestLoad_CreditGrantValidation(t *testing.T) {
 	}
 }
 
-// An account's plan is only a name to show, read without the spaces around
-// it, so a blank one names none, and as short as a badge needs.
 func TestLoad_AccountPlan(t *testing.T) {
 	account := func(plan string) string {
 		return `{"accounts":[{"configDir":` + q(t, abs(".claude")) + `},{"configDir":` + q(t, abs(".claude-b")) +
@@ -393,9 +389,6 @@ func TestLoad_AccountPlan(t *testing.T) {
 	}
 }
 
-// An account's label is the title of its card, read without the spaces around
-// it, so a blank one is unset and the label is derived, and as short as a
-// card title needs.
 func TestLoad_AccountLabel(t *testing.T) {
 	account := func(label string) string {
 		return `{"accounts":[{"configDir":` + q(t, abs(".claude")) + `},{"configDir":` + q(t, abs(".claude-b")) +
@@ -430,7 +423,6 @@ func secondAccount(t *testing.T, key, value string) string {
 	return `{"accounts":[{"configDir":` + q(t, abs(".claude")) + `},{"configDir":` + q(t, abs(".claude-b")) + `,"` + key + `":` + q(t, value) + `}]}`
 }
 
-// A purpose is one line on the account's card, read as its label is.
 func TestLoad_PurposeTrimmedAndCapped(t *testing.T) {
 	for name, tc := range map[string]struct{ purpose, want string }{
 		"a phrase":                     {"Client work, in the EU", "Client work, in the EU"},
@@ -592,7 +584,6 @@ func TestValidatePort(t *testing.T) {
 	}
 }
 
-// Windows editors save files with a byte-order mark.
 func TestLoad_StripsALeadingByteOrderMark(t *testing.T) {
 	got := mustLoad(t, "\xef\xbb\xbf"+`{"port":9000}`)
 

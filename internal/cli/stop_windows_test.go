@@ -71,13 +71,9 @@ func runPowerShell(t *testing.T, command string) []string {
 	return strings.Fields(string(out))
 }
 
-// The line that ends a server from 0.1.0 goes by the port the server
-// listens on, and by its name: 0.1.0's open and serve run the binary the
-// user ran, often the one in the download's folder, not the one install put
-// in bin, and after install moves a running binary aside Windows still
-// reports the path it started from. Run as it is printed, with
-// Stop-Process standing in, it selects that server alone, wherever it runs
-// from, and says so when nothing of Loadline's listens there.
+// The line is run as it is printed, with Stop-Process standing in. After
+// install moves a running binary aside, Windows still reports the path it
+// started from.
 func TestOldServerInstruction_SelectsTheServerListeningOnThePort(t *testing.T) {
 	// inBin starts a server from a bin folder under a folder named name, and
 	// moves its binary aside as install does, with a copy run from there

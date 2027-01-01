@@ -48,7 +48,6 @@ type serverStarts struct {
 	starts []string
 }
 
-// record notes a start of exe with args.
 func (s *serverStarts) record(exe string, args ...string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -86,9 +85,6 @@ func handOverHome(t *testing.T, edit ...func(*servertest.Server)) (home, dir str
 	return home, dir, fake
 }
 
-// The old server keeps running the binary it started from, and would never
-// take up the new one while sessions keep it busy. Install asks it to stop,
-// waits until its process is gone, and starts the binary it put in place.
 func TestInstall_HandsARunningServerOverToTheNewBinary(t *testing.T) {
 	setVersion(t, "0.1.1-test")
 	home, dir, fake := handOverHome(t, servertest.Late)
@@ -126,10 +122,6 @@ func TestInstall_HandsARunningServerOverToTheNewBinary(t *testing.T) {
 	}
 }
 
-// The server a hand-over starts may first wait out the lock on the history,
-// which the server before it lets go of last, so install waits for it to
-// answer at least as long as that wait and a server's start take together,
-// and does not give up on a server that is on its way.
 func TestInstall_WaitsForTheNewServerThroughItsWaitForTheLock(t *testing.T) {
 	if got, least := cli.HandoverStartWait(), serverlock.ReleaseWithin+cli.ServerStartWait; got < least {
 		t.Errorf("install waits %v for the server it hands over to, want at least %v: the %v it may wait for the lock and the %v of a start",
@@ -137,9 +129,6 @@ func TestInstall_WaitsForTheNewServerThroughItsWaitForTheLock(t *testing.T) {
 	}
 }
 
-// A server started from an elevated shell would run elevated for as long as
-// it lives, and it runs the claude of a config the user can write. Install
-// stops the old one, and leaves the start to a normal shell.
 func TestInstall_DoesNotStartAServerWhenElevated(t *testing.T) {
 	_, dir, fake := handOverHome(t, servertest.Late)
 	cli.SetElevated(t, true)
@@ -161,8 +150,6 @@ func TestInstall_DoesNotStartAServerWhenElevated(t *testing.T) {
 	}
 }
 
-// A server from 0.1.0 has no stop route. Install says how to end it once,
-// and ends nothing itself.
 func TestInstall_PrintsHowToStopAServerThatCannotBeAsked(t *testing.T) {
 	_, dir, fake := handOverHome(t, servertest.Earlier(http.StatusMethodNotAllowed))
 	noStarts(t)
@@ -201,9 +188,6 @@ func TestInstall_LeavesAServerOfAnotherInstallationAlone(t *testing.T) {
 	}
 }
 
-// Windows may refuse to let the old server's process be watched. Once that
-// server is silent, the new one is started all the same: it waits for the
-// old one to let go of the history.
 func TestInstall_HandsOverAServerWhoseProcessCannotBeWatched(t *testing.T) {
 	cli.CannotWatchProcesses(t)
 	_, dir, fake := handOverHome(t, func(f *servertest.Server) { f.KeepsProcess = true })
@@ -224,13 +208,10 @@ func TestInstall_HandsOverAServerWhoseProcessCannotBeWatched(t *testing.T) {
 	}
 }
 
-// The old server stops and its process exits, and a server a status line
-// started has the port before install looks again. The hand-over is done:
-// install starts no spare, and says the server restarted when the one that
-// answers runs the binary it put in place. Whatever answers on the port
-// chooses the version it names, and install prints it: a version of
-// another form, which could put words of its own in install's line, or
-// sequences that retitle the terminal or erase the line, is "another
+// A server that a status line started has the port before install looks again.
+// Whatever answers on the port chooses the version it names, and install prints
+// it: a version of another form could put words of its own in install's line,
+// or sequences that retitle the terminal or erase the line, so it is "another
 // version".
 func TestInstall_HandsOverWhenTheNextServerAnswersAtOnce(t *testing.T) {
 	const stopIt = "run loadline stop, and a running session starts the new one; then reload an open dashboard.\n"
@@ -286,10 +267,9 @@ func TestInstall_HandsOverWhenTheNextServerAnswersAtOnce(t *testing.T) {
 	}
 }
 
-// A first install may find the demo that the README has a new user try on
-// the configured port. Install stops it, since the hooks' server needs that
-// port, and says so: no server restarted, and the sessions the demo's page
-// showed were made up.
+// A first install may find the demo that the README has a new user try on the
+// configured port. No server restarts then, and the sessions that the demo's
+// page showed were made up.
 func TestInstall_SaysItStoppedADemoAndStartedTheServer(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -567,9 +547,8 @@ func unsureNote(port int, version string) string {
 		"if stop says that it belongs to another installation, set another port in the config, then run loadline install again.\n", port, version)
 }
 
-// Whatever answers on the port names its version. One that no Loadline
-// release could have is no proof of an earlier install, even while a server
-// is recorded there.
+// A version that no Loadline release could have is no proof of an earlier
+// install, even while a server is recorded there.
 func TestInstall_LeavesAServerWithAnOddVersionAlone(t *testing.T) {
 	for name, version := range map[string]string{
 		"a sequence that acts on the terminal": "0.1.1\x1b[2K",
@@ -649,8 +628,6 @@ func TestInstall_LeavesADemoAloneWhenTheBinaryIsUnchanged(t *testing.T) {
 	})
 }
 
-// The token file may have been replaced since the server started. Such a
-// server is left as one of another installation is.
 func TestInstall_LeavesAServerFromAnEarlierInstallThatRefusesTheTokenAlone(t *testing.T) {
 	home, dir, old := installedHome(t, named("0.0.1"), servertest.Ours(servertest.Token(2)))
 	holdHistoryUntilGone(t, home, old)
@@ -692,11 +669,8 @@ func holdHistoryFor(t *testing.T, home string, fake *servertest.Server, holder s
 }
 
 // The documentation has the user set another port in the config and run install
-// again. The server on the old port holds the history for as long as a
-// session keeps it busy, and with it no server can start on the new port:
-// install hands it over as it does a server whose binary it replaced, with
-// the installation's token and never by ending a process, and starts the
-// server on the configured port.
+// again. The server on the old port holds the history for as long as a session
+// keeps it busy, and with it no server can start on the new port.
 func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) {
 	// portChanged installs, starts a server on a port of its own, as the
 	// old configured port, that holds the history, made as edit says, and
@@ -757,8 +731,6 @@ func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) 
 		}
 	})
 
-	// The token is the installation's: a server that refuses it was started
-	// with another, and is left as a server of another installation is.
 	t.Run("a server that refuses the token", func(t *testing.T) {
 		_, dir, old, _ := portChanged(t, servertest.Ours(servertest.Token(2)))
 		noStarts(t)
@@ -792,10 +764,6 @@ const ownTelemetrySettings = `{
   }
 }`
 
-// A port change gives install nothing to write when nothing in the settings
-// names the port, as when the OpenTelemetry setup is the user's own. Run
-// again, as the documentation says, install still moves the server from the old
-// port, which no server on the new one can start beside.
 func TestInstall_MovesTheServerAfterAPortChangeWhateverTheSettingsHold(t *testing.T) {
 	for name, settings := range map[string]string{
 		"telemetry is Loadline's": ownerSettings,
@@ -830,9 +798,6 @@ func TestInstall_MovesTheServerAfterAPortChangeWhateverTheSettingsHold(t *testin
 	}
 }
 
-// After a port change, no server can start on the new port while a demo, or
-// a server of another installation, has it. Install looks there before it
-// stops the server on the old port, which would leave none running.
 func TestInstall_LeavesTheOldPortsServerWhileTheNewPortIsTaken(t *testing.T) {
 	const demo, other = "a demo", "another Loadline server, or an earlier version's demo,"
 	for _, tc := range []struct {
@@ -888,9 +853,7 @@ func portChangeHome(t *testing.T, settings string) (home, dir string, old *serve
 	return home, dir, old, port
 }
 
-// Another program that answers on the new port keeps it, whatever install
-// stops. The move that the config asks for did not happen, so install exits
-// 1, but the server on the old port runs on.
+// The move that the config asks for did not happen, so install exits 1.
 func TestInstall_LeavesTheOldPortsServerWhileAnotherProgramHasTheNewPort(t *testing.T) {
 	for _, tc := range []struct {
 		name, settings, ends string
@@ -918,8 +881,7 @@ func TestInstall_LeavesTheOldPortsServerWhileAnotherProgramHasTheNewPort(t *test
 }
 
 // A demo can take the port while the old server stops, or while the new one
-// starts. It answers as a server does, but no session shows up in it, and no
-// server can start beside it: install says what it did, and no more.
+// starts. No session shows up in it, and no server can start beside it.
 func TestInstall_SaysThatADemoHasThePortOfTheServerItStopped(t *testing.T) {
 	aDemo := func(f *servertest.Server) { f.Version, f.Demo = "0.2.0-test", true }
 	for _, tc := range []struct {
@@ -969,8 +931,6 @@ func TestInstall_SaysThatADemoHasThePortOfTheServerItStopped(t *testing.T) {
 	}
 }
 
-// What answers once install has started the server need not be that server.
-// Install names the version that does, as it does when it started none.
 func TestInstall_NamesAnotherVersionThatAnswersInPlaceOfTheServerItStarted(t *testing.T) {
 	_, dir, _, port := portChangeHome(t, ownerSettings)
 	cli.SetServerSpawn(t, func(string, ...string) error {
@@ -1073,10 +1033,8 @@ func TestInstall_LeadsWhoeverFollowsItsNoteOutOfIt(t *testing.T) {
 	}
 }
 
-// A server that holds the history refuses the token when the token file was
-// replaced while it ran. Install and stop leave it running, and no server
-// starts on another port either while it does. So install names the process to
-// end, and once it has ended nothing keeps the next server from starting.
+// Install names the process to end, and once it has ended nothing keeps the
+// next server from starting.
 func TestInstall_LeadsOutOfAServerWhoseTokenFileWasReplaced(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -1153,10 +1111,8 @@ func TestInstall_LeadsOutOfAServerWhoseTokenFileWasReplaced(t *testing.T) {
 	}
 }
 
-// A program on the new port that greets whoever connects, or hangs up on what
-// it does not know, keeps a server from starting there as one that answers
-// does. So the old server is left running: with it stopped, there would be
-// none.
+// A program that greets whoever connects, or hangs up on what it does not know,
+// keeps a server from starting on its port as one that answers does.
 func TestInstall_LeavesTheOldServerWhenAProgramOnTheNewPortHangsUpOrGreets(t *testing.T) {
 	for name, take := range map[string]func(t *testing.T, listener net.Listener) context.Context{
 		"it hangs up without a byte": func(t *testing.T, listener net.Listener) context.Context {
@@ -1185,9 +1141,6 @@ func TestInstall_LeavesTheOldServerWhenAProgramOnTheNewPortHangsUpOrGreets(t *te
 	}
 }
 
-// A port where nothing takes a connection may still take no server: a program
-// can have it and not listen, and Windows reserves some. So install tries it
-// before it stops the old server, which would leave none running.
 func TestInstall_LeavesTheOldServerWhenTheNewPortTakesNone(t *testing.T) {
 	_, dir, old, port := portChangeHome(t, ownerSettings)
 	// macOS leaves a connection to a port held like this unanswered, and
@@ -1296,8 +1249,6 @@ func TestInstall_MovesTheServerWhenAnotherStartsWaitingOnTheNewPort(t *testing.T
 	}
 }
 
-// Ctrl+C ends every question to a server, so silence after it tells nothing
-// of the server that has the history.
 func TestInstall_InterruptedWhileItAsksCallsNoServerSilent(t *testing.T) {
 	_, dir, old, port := portChangeHome(t, ownerSettings)
 	noStarts(t)
@@ -1318,10 +1269,8 @@ func TestInstall_InterruptedWhileItAsksCallsNoServerSilent(t *testing.T) {
 	}
 }
 
-// A server that holds the history but does not answer cannot be asked to
-// stop, and none starts beside it. Install names its process, and says what to
-// do. What the doctor and stop say of it leads there, and not round in a
-// circle.
+// What the doctor and stop say of such a server leads to its process too, and
+// not round in a circle.
 func TestInstall_NamesAServerThatHoldsTheHistoryButDoesNotAnswer(t *testing.T) {
 	says := func(port int) string {
 		return fmt.Sprintf("loadline: the Loadline server on port %d holds the data directory but does not answer, so no other server can start. "+
@@ -1475,8 +1424,6 @@ func TestInstall_MovesTheServerWhileTheNewPortIsTakenButSilent(t *testing.T) {
 	}
 }
 
-// By the time the hand-over fails, the settings and the binary are in
-// place: install says what happened and what to run, and exits 1.
 func TestInstall_SaysWhatToDoWhenTheHandOverFails(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
@@ -1544,10 +1491,6 @@ func TestInstall_SaysWhatToDoWhenTheHandOverFails(t *testing.T) {
 	}
 }
 
-// When the new server does not start while another program has the port,
-// loadline open fails the same way, so install says what makes way. A server
-// that is only slow to start has the port too, and says as little, but it
-// holds the history, or waits for it, and loadline open finds it.
 func TestInstall_SaysWhatMakesWayWhenAnotherProgramHasThePort(t *testing.T) {
 	silent := func(t *testing.T, port int) {
 		t.Helper()
@@ -1632,11 +1575,9 @@ func TestInstall_SaysWhatMakesWayWhenAnotherProgramHasThePort(t *testing.T) {
 	}
 }
 
-// A server the user started with serve --port runs on the port they chose,
-// often because the configured one cannot take a server, as Loadline's own
-// refusal of a taken port advises. Install cannot tell whether a server can
-// start on the configured port now, so it leaves that one where it is,
-// whether or not it has anything to write, and says how to stop it.
+// A user often chooses a port because the configured one cannot take a server,
+// as Loadline's own refusal of a taken port advises. Whether it can now,
+// install cannot tell.
 func TestInstall_LeavesAServerStartedWithServePortWhereItIs(t *testing.T) {
 	for _, tc := range []struct {
 		name string

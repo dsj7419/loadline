@@ -15,10 +15,10 @@ import (
 )
 
 // OwnerName names the owner of path, whoever it is: unlike ForeignOwner, it
-// names those Loadline trusts too, such as Administrators. Reading the owner
-// takes the right to read path's permissions, which its owner always has,
-// and which a folder that gives this process nothing withholds from anyone
-// else.
+// names those Loadline trusts too, such as Administrators. It takes the right
+// to read path's permissions. A folder that gives this process nothing
+// withholds that from all but its owner, and an OWNER RIGHTS entry can withhold
+// it from them too.
 func OwnerName(path string) (string, error) {
 	owner, err := ownerOf(path)
 	if err != nil {
@@ -145,14 +145,10 @@ var userProfile = func() (string, error) {
 // folders the same IDs.
 var inspect = fspath.Inspect
 
-// InProfile reports whether path is the folder of the user's profile, or is
-// in it. It finds where both really are (fspath.Resolved): each link on the way
-// followed and each short 8.3 name in its long form, and the part of path
-// that does not exist yet as written. So a short name cannot hide that a
-// path is in the profile, nor a junction in the profile that leads out of it
-// make one read as in it, nor one outside it that leads in make one read as
-// outside. The profile's folder is told by its resolved path and its file
-// ID together (within).
+// InProfile reports whether path is the folder of the user's profile, or is in
+// it. It goes by where both really are (fspath.Resolved), so that neither a
+// short 8.3 name nor a junction, whichever way it leads, can mislead it. The
+// part of path that does not exist yet counts as written.
 func InProfile(path string) (bool, error) {
 	profile, err := userProfile()
 	if err != nil {

@@ -179,8 +179,6 @@ func TestStart_MatchesThePhysicalThenTheLogicalFolder(t *testing.T) {
 	}
 }
 
-// A folder that could be a link into a project must not start on another
-// account than the project's.
 func TestStart_AFolderWhosePhysicalPathIsLost(t *testing.T) {
 	f := newStartFixture(t)
 
@@ -211,8 +209,6 @@ func TestStart_AFolderThatCannotBeFoundRefuses(t *testing.T) {
 	checkRefused(t, f.startAs(asLost, f.work), 125, errLost.Error())
 }
 
-// A folder can be deleted or renamed while a shell is in it, and another one
-// made in its place. macOS then goes on to give the path that the folder had.
 func TestStart_APathThatNoLongerLeadsHere(t *testing.T) {
 	f := newStartFixture(t)
 	gone := filepath.Join(filepath.Dir(f.work), "gone")
@@ -246,8 +242,6 @@ func TestStart_APathThatNoLongerLeadsHere(t *testing.T) {
 	}
 }
 
-// Without the user's home directory or Loadline's own, the accounts could be
-// other ones than the user's.
 func TestStart_WithoutAHomeRefuses(t *testing.T) {
 	for _, name := range []string{"HOME", "LOADLINE_HOME"} {
 		t.Run(name, func(t *testing.T) {
@@ -281,8 +275,6 @@ func TestStart_ArgumentsPassVerbatim(t *testing.T) {
 	}
 }
 
-// Only the settings file itself says that there is none. One that start cannot
-// look at is there for all it knows, and claude says what is wrong with it.
 func TestStart_PassesSettingsThatItCannotLookAt(t *testing.T) {
 	f := newStartFixture(t)
 	hide(t, f.settingsFile())
@@ -290,8 +282,6 @@ func TestStart_PassesSettingsThatItCannotLookAt(t *testing.T) {
 	checkRan(t, f.start(f.work), f.on(".claude-work", f.work), "loadline: account Work (Client work)\n")
 }
 
-// Claude Code takes the last --settings and nothing of any other, so the user's
-// own drops the shared one, its deny rules too.
 func TestStart_SaysWhenTheUsersSettingsReplaceTheSharedOnes(t *testing.T) {
 	const account = "loadline: account Work (Client work)\n"
 	f := newStartFixture(t)
@@ -323,7 +313,6 @@ func TestStart_SaysWhenTheUsersSettingsReplaceTheSharedOnes(t *testing.T) {
 	}
 }
 
-// The shared settings are there for all the user knows, with their deny rules.
 func TestStart_SharedSettingsBehindABrokenLink(t *testing.T) {
 	for kind, link := range settingsLinks {
 		t.Run(kind, func(t *testing.T) {
@@ -396,8 +385,6 @@ func TestStart_NoticeOnStderrStdoutUntouched(t *testing.T) {
 	checkRan(t, got, want, "loadline: account Work (Client work)\n")
 }
 
-// A path can hold what a terminal acts on, such as the character that turns
-// the direction of the text around.
 func TestStart_PrintsNoPathAsItIs(t *testing.T) {
 	const turn = "\u202e"
 	f := newStartFixture(t)
@@ -534,7 +521,6 @@ func TestStart_NamesTheFirstFault(t *testing.T) {
 	checkRefused(t, f.start(f.work), 125, "cannot read the account map")
 }
 
-// Once claude runs, Ctrl+C is its own to act on.
 func TestStart_InterruptedBeforeClaudeRuns(t *testing.T) {
 	f := newStartFixture(t)
 
@@ -546,9 +532,8 @@ func TestStart_InterruptedBeforeClaudeRuns(t *testing.T) {
 	}
 }
 
-// A drive whose server is gone can keep start waiting for many seconds, or for
-// good. Ctrl+C ends start all the same, and nothing comes after it: no word of
-// what start had found out by then, and no claude.
+// Nothing comes after the Ctrl+C: no word of what start had found out by then,
+// and no claude.
 func TestStart_InterruptedWhileItLooksForTheAccount(t *testing.T) {
 	for _, drive := range []string{asStuck, asAnsweredLate} {
 		t.Run(drive, func(t *testing.T) {

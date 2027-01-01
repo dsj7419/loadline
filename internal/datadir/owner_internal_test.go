@@ -56,10 +56,6 @@ func homeAt(t *testing.T, dir string) string {
 	return dir
 }
 
-// Whoever owns one of Loadline's files or folders may always let anyone at
-// it, whatever Loadline makes of its access list, a file another process is
-// writing among them. Install, its first check, the server and the creation
-// of the token refuse it, and doctor reports it.
 func TestMake_RefusesAFileOfLoadlinesThatBelongsToSomeoneElse(t *testing.T) {
 	for _, name := range []string{"token", filepath.Join("spool", "1-0000000a.json"), "bin", ".token-1234"} {
 		t.Run(name, func(t *testing.T) {
@@ -107,8 +103,6 @@ func TestMake_RefusesAConfigFilesBackupOfSomeoneElses(t *testing.T) {
 	}
 }
 
-// Each file another process is writing is judged, not only the first: one
-// that belongs to someone else is refused after one that is the user's.
 func TestMake_RefusesATemporaryFileOfSomeoneElsesAfterOneOfTheUsers(t *testing.T) {
 	dir := home(t)
 	if err := os.WriteFile(filepath.Join(dir, ".token-1000"), []byte("x"), 0o600); err != nil {
@@ -130,8 +124,6 @@ func TestMake_RefusesATemporaryFileOfSomeoneElsesAfterOneOfTheUsers(t *testing.T
 	}
 }
 
-// A file the system leaves, in the data directory, is judged by its owner
-// as Loadline's own are.
 func TestMake_RefusesASystemFileThatBelongsToSomeoneElse(t *testing.T) {
 	dir := home(t)
 	ini := filepath.Join(dir, "desktop.ini")
@@ -178,10 +170,9 @@ func offeredFile(path string) string {
 	return fileLead + `run takeown /f "` + path + `" and then loadline install`
 }
 
-// onDisk is path as the system resolves it, every link followed and each
-// short name in full, which the command that takes a folder back names, and
-// which the profile is asked about. A test's temporary folder can hold a
-// short name, as it does on CI.
+// onDisk is path as the system resolves it, which the command that takes a
+// folder back names, and which the profile is asked about. A test's temporary
+// folder can hold a short name, as it does on CI.
 func onDisk(t *testing.T, path string) string {
 	t.Helper()
 	held, err := fspath.Resolved(path)
@@ -227,15 +218,14 @@ func ownedFolder(folder string, owner fsperm.Owner) fsperm.Movable {
 }
 
 // ownFileReport is the report of path, one of Loadline's files, that owner
-// owns, as it was before any folder was offered to be taken back.
+// owns, without an offer.
 func ownFileReport(path string, owner fsperm.Owner) string {
 	return path + " belongs to " + owner.Name + ", who can always change who may read or replace it, " +
 		"which Loadline's own files must not allow: remove it, then run loadline install"
 }
 
-// folderReport is the report of what the check of the folders above the
-// data directory found, as it was before any folder was offered to be taken
-// back.
+// folderReport is the report of found, a folder that someone else could move
+// aside, without an offer.
 func folderReport(found fsperm.Movable) string {
 	return found.Problem + ", and with it replace the binary every hook runs; " +
 		"set LOADLINE_HOME to a folder in your user profile, or take that right away"
@@ -268,11 +258,6 @@ func linkOutOf(t *testing.T, path string) {
 	}
 }
 
-// A profile that was moved or restored can leave Loadline's files owned by
-// the account it was moved from, which this computer no longer has, a file
-// another process is writing among them. The data directory is in the
-// profile, so the report offers the command that takes it back, with
-// everything in it.
 func TestOwnerProblem_OffersToTakeBackAFolderOfAGoneAccountInTheProfile(t *testing.T) {
 	for _, name := range []string{"token", filepath.Join("spool", "1-0000000a.json"), "bin", ".token-1234"} {
 		t.Run(name, func(t *testing.T) {
@@ -315,11 +300,10 @@ func TestPrepareBrowserProfile_OffersToTakeBackAProfileOfAGoneAccount(t *testing
 }
 
 // The walk of Loadline's own files judges each temporary name by its names
-// before any owner is judged. One for a file elsewhere is refused as the
-// hard link it is, and nothing is offered: there is nothing to take back
-// until it is gone. The token beside its own leftover temporary name is in
-// place, and every name of it is in the data directory, so the data
-// directory is offered with all it holds.
+// before any owner is judged. One for a file elsewhere is refused as the hard
+// link it is: there is nothing to take back until it is gone. The token beside
+// its own leftover temporary name is in place, and every name of it is in the
+// data directory, so that is offered with all it holds.
 func TestOwnerProblem_AgreesWithTheJudgementOfTemporaryNames(t *testing.T) {
 	for _, tt := range []struct {
 		name  string
@@ -364,10 +348,8 @@ func TestOwnerProblem_AgreesWithTheJudgementOfTemporaryNames(t *testing.T) {
 	}
 }
 
-// When takeown /r could reach beyond the data directory, the data directory
-// is not offered, and what the report names is offered alone: that is what
-// a gone account owns, and taking the data directory without what it holds
-// would change nothing.
+// What the report names is what a gone account owns. Taking the data directory
+// without what it holds would change nothing.
 func TestOwnerProblem_OffersWhatItReportsAloneWhenTheDataDirectoryHoldsMore(t *testing.T) {
 	t.Run("one of Loadline's files, beside a file in the browser profile with a name elsewhere", func(t *testing.T) {
 		dir := home(t)
@@ -403,11 +385,8 @@ func TestOwnerProblem_OffersWhatItReportsAloneWhenTheDataDirectoryHoldsMore(t *t
 	})
 }
 
-// A folder above the data directory, or the data directory itself, that an
-// account this computer no longer has owns, in the profile: the report
-// offers to take it back. Only the data directory is taken back with what it
-// holds, which is Loadline's: what a folder above holds is the user's own and
-// others', which is no business of Loadline's.
+// Only the data directory is taken back with what it holds, which is
+// Loadline's. What a folder above holds is no business of Loadline's.
 func TestMovable_OffersToTakeBackAnAncestorOfAGoneAccount(t *testing.T) {
 	dir := home(t)
 	above := filepath.Dir(dir)
@@ -443,12 +422,6 @@ func TestMovable_OffersToTakeBackAnAncestorOfAGoneAccount(t *testing.T) {
 	}
 }
 
-// takeown /r takes everything below the folder it is given, the browser
-// profile's files and the files Loadline is still writing among them, and
-// through a file's other name, the file wherever else it is. So the data
-// directory is taken back with what it holds only while it holds nothing at
-// its top that is not Loadline's, and no file anywhere in it has a name
-// outside it. Otherwise it is taken back alone.
 func TestMovable_TakesBackOnlyTheDataDirectoryWhenItHoldsMore(t *testing.T) {
 	for name, plant := range map[string]func(t *testing.T, dir string){
 		"a file that is not Loadline's": func(t *testing.T, dir string) {
@@ -501,9 +474,6 @@ func TestMovable_TakesBackOnlyTheDataDirectoryWhenItHoldsMore(t *testing.T) {
 	}
 }
 
-// What takeown /r reaches only through the data directory's own names, the
-// token's leftover temporary name for it and whatever the browser keeps in
-// its profile, takes nothing from anywhere else.
 func TestMovable_TakesBackWithAllItHoldsADataDirectoryOfItsOwn(t *testing.T) {
 	for name, plant := range map[string]func(t *testing.T, dir string){
 		"the token's leftover temporary name": func(t *testing.T, dir string) {
@@ -533,10 +503,10 @@ func TestMovable_TakesBackWithAllItHoldsADataDirectoryOfItsOwn(t *testing.T) {
 	}
 }
 
-// assertNeverOffered checks that no report offers to take a folder back
-// that owner owns, while the profile is as inProfileAnswer says: each is the
-// report it was before any was offered, byte for byte. It tries one of
-// Loadline's files, the data directory itself, and a folder above it.
+// assertNeverOffered checks that no report offers to take a folder back that
+// owner owns, while the profile is as inProfileAnswer says: each is the report
+// without an offer, byte for byte. It tries one of Loadline's files, the data
+// directory itself, and a folder above it.
 func assertNeverOffered(t *testing.T, owner fsperm.Owner, inProfileAnswer func(string) (bool, error)) {
 	t.Helper()
 	t.Run("one of Loadline's files", func(t *testing.T) {
@@ -574,24 +544,16 @@ func assertNeverOffered(t *testing.T, owner fsperm.Owner, inProfileAnswer func(s
 	}
 }
 
-// everywhere puts every folder in the profile.
 func everywhere(string) (bool, error) { return true, nil }
 
-// An account this computer cannot name right now, as one of a domain whose
-// controller does not answer, may still sign in, and own the folder
-// rightly: it is never offered to be taken from it.
 func TestOwnerProblem_NeverOffersItForAnAccountItCannotNameRightNow(t *testing.T) {
 	assertNeverOffered(t, fsperm.Owner{Name: "S-1-5-21-1-2-3-4242 (an account this computer cannot name right now)"}, everywhere)
 }
 
-// A group, or any account this computer can name, exists, and may own the
-// folder rightly.
 func TestOwnerProblem_NeverOffersItForALiveAccount(t *testing.T) {
 	assertNeverOffered(t, fsperm.Owner{Name: `BUILTIN\Guests`}, everywhere)
 }
 
-// A folder outside the profile may be someone else's, whoever owned it, as
-// may one that cannot be placed.
 func TestOwnerProblem_NeverOffersItOutsideTheProfile(t *testing.T) {
 	t.Run("outside", func(t *testing.T) {
 		assertNeverOffered(t, gone, func(string) (bool, error) { return false, nil })
@@ -601,12 +563,6 @@ func TestOwnerProblem_NeverOffersItOutsideTheProfile(t *testing.T) {
 	})
 }
 
-// The command is pasted into Command Prompt or PowerShell, which take a path
-// in double quotes as it is, spaces, &, ' and letters of any script among it,
-// but for a few characters, and a control or format character can hide in a
-// path, or reorder it, as a terminal shows it. A path that holds one of
-// those is given no command, but the tool's name. Each offer calls what it
-// takes back a folder or a file, as it is.
 func TestTakeBackAdvice_QuotesThePathOrNamesTheTool(t *testing.T) {
 	quoted := func(path string, what taken) string {
 		if what == aFile {
@@ -655,9 +611,6 @@ func TestTakeBackAdvice_QuotesThePathOrNamesTheTool(t *testing.T) {
 	}
 }
 
-// The data directory is placed before it is walked: outside the profile
-// nothing is offered for it, or for anything in it, so the walk that tells
-// whether takeown /r would reach nothing else is not made at all.
 func TestTakeBackDataDir_DoesNotWalkADataDirectoryOutsideTheProfile(t *testing.T) {
 	dir := home(t)
 	inProfileAnswers(t, func(string) (bool, error) { return false, nil })

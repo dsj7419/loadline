@@ -53,8 +53,6 @@ func edited(t *testing.T, command, dir string) bool {
 	return installed == (command == "install")
 }
 
-// Whoever presses Ctrl+C wants the command to stop. It says what it has done
-// by then, what it has not, and that running it again does the rest.
 func TestEditingSettings_StopsAtAnInterruptBeforeTheNextFile(t *testing.T) {
 	for _, tc := range []struct {
 		name, command string

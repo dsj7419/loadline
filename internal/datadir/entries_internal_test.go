@@ -33,11 +33,10 @@ func inspectAs(t *testing.T, seen map[string]fspath.Entry) {
 	})
 }
 
-// On ReFS two files in one folder can have IDs that differ only above their
-// low 64 bits. Another writer's temporary file beside the token is then no
-// name of the token's, whatever their IDs share: it is not taken for the
-// token's leftover, so it is not removed, and it does not excuse a name the
-// token has elsewhere.
+// On ReFS two files in one folder can have IDs that differ only above their low
+// 64 bits. Taken for the token's leftover, another writer's temporary file
+// beside the token would be removed, and would excuse a name the token has
+// elsewhere.
 func TestLeftovers_DoNotMatchAnotherFilesTemporaryNameThatSharesTheLow64Bits(t *testing.T) {
 	dir := t.TempDir()
 	token, writing := filepath.Join(dir, "token"), filepath.Join(dir, ".token-9")
@@ -75,10 +74,9 @@ func TestLeftovers_DoNotMatchAnotherFilesTemporaryNameThatSharesTheLow64Bits(t *
 	}
 }
 
-// The token's own leftover temporary name excuses itself alone: a token with
-// a third name, elsewhere, is refused for it. The walk comes to such a
-// leftover before the token and refuses it there (judgeTemporary), so only
-// judgeNames itself shows that the token is refused too.
+// The walk comes to such a leftover before the token and refuses it there
+// (judgeTemporary), so only judgeNames itself shows that the token is refused
+// too.
 func TestJudgeNames_RefusesANameElsewhereBesideTheTokensOwnLeftover(t *testing.T) {
 	dir := t.TempDir()
 	token, leftover := filepath.Join(dir, "token"), filepath.Join(dir, ".token-9")
@@ -95,10 +93,8 @@ func TestJudgeNames_RefusesANameElsewhereBesideTheTokensOwnLeftover(t *testing.T
 	}
 }
 
-// Unlike the token's, the config file's temporary name is no leftover beside
-// what it is linked to: no edit links it. It is not Loadline's to remove, and
-// excuses no second name. The walk refuses such a name where it comes to it,
-// before the other, so this is for one that is made meanwhile.
+// The walk refuses such a name where it comes to it, before the other, so this
+// is for one that is made meanwhile.
 func TestJudgeNames_RefusesTheConfigFilesTemporaryNameAsASecondOne(t *testing.T) {
 	for _, name := range []string{"config.json", "token", "config.json.loadline-20261121-093005.bak"} {
 		for _, tidy := range []bool{false, true} {
@@ -142,12 +138,8 @@ func TestOwnPaths_LeaveOutAFolderNamedLikeACopyOfTheConfigFile(t *testing.T) {
 	}
 }
 
-// The token's writer removes a name of the token's, or links one into place,
-// whenever it likes: here the token's own name goes between the look at its
-// temporary name, which found two names, and the count of them in its
-// folder, which finds one. The count is no longer what the look saw, which
-// tells of no name elsewhere: the temporary name is judged again, and taken
-// as in place, neither refused nor left unjudged.
+// Here the token's own name goes between the look at its temporary name, which
+// found two names, and the count of them in its folder, which finds one.
 func TestMake_JudgesATemporaryNameAgainWhenItsNamesChangeMeanwhile(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "loadline")
 	if err := fsperm.MkdirAll(dir); err != nil {
@@ -234,12 +226,6 @@ func tokenBeingPutInPlace(t *testing.T) (dir, temporary string, stalled *bool) {
 	return dir, temporary, stalled
 }
 
-// The token has two names for an instant alone: its writer links its
-// temporary file into place, then removes the temporary name. A look at that
-// name in between finds two names, and the count of them in the folder finds
-// one once the name has gone, which is no verdict yet. However long that
-// attempt took, the name is looked at again, and found gone, never taken for
-// a hard link elsewhere.
 func TestJudgeTemporary_LooksAgainAfterAShortCountWhateverTheTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		_, temporary, stalled := tokenBeingPutInPlace(t)
@@ -256,9 +242,6 @@ func TestJudgeTemporary_LooksAgainAfterAShortCountWhateverTheTime(t *testing.T) 
 	})
 }
 
-// Make, which creates the token on a hook's path, and Verify, install's
-// first check, whose walk doctor's Check shares, take a data directory whose
-// token is being put in place while their walk is held up.
 func TestMake_TakesATokenBeingPutInPlaceWhileTheWalkIsHeldUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir, _, stalled := tokenBeingPutInPlace(t)
@@ -289,10 +272,8 @@ func TestVerify_TakesATokenBeingPutInPlaceWhileTheWalkIsHeldUp(t *testing.T) {
 	})
 }
 
-// The same holds for the look at the token itself (judgeNames): it finds two
-// names, the writer removes the temporary one before the walk looks for it
-// beside the token, and the walk is held up until settle's budget is spent.
-// The token is looked at again, and found with one name.
+// The writer removes the temporary name before the walk looks for it beside the
+// token, and the walk is then held up until settle's budget is spent.
 func TestJudge_LooksAgainAtTheTokenAfterAShortCountWhateverTheTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "loadline")
@@ -332,9 +313,6 @@ func TestJudge_LooksAgainAtTheTokenAfterAShortCountWhateverTheTime(t *testing.T)
 	})
 }
 
-// A name elsewhere lasts: the attempt after the one that found it finds it
-// too, and the temporary name is refused as a hard link, however long each
-// attempt takes, and after no more attempts than that.
 func TestJudgeTemporary_RefusesANameElsewhereHoweverLongEachAttemptTakes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "loadline")
@@ -394,11 +372,8 @@ func lookAs(t *testing.T, path string, look func() (fspath.Entry, error)) {
 	})
 }
 
-// Its folder's listing gives a temporary name as a regular file, but what
-// the walk then finds under the name may be something else: a link or a
-// folder put in its place meanwhile, which no writer makes, or nothing. A
-// link is refused as a link. A folder, or nothing, goes unjudged, and is
-// left for the next run. A look that fails for any other reason fails.
+// Its folder's listing gives a temporary name as a regular file, but what the
+// walk then finds under the name may have been put there meanwhile.
 func TestJudgeTemporary_TellsWhatItFindsUnderTheName(t *testing.T) {
 	for _, tt := range []struct {
 		name    string
@@ -438,8 +413,6 @@ func TestJudgeTemporary_TellsWhatItFindsUnderTheName(t *testing.T) {
 	}
 }
 
-// A link found under a temporary name is refused as any link among
-// Loadline's paths is.
 func TestMake_RefusesALinkFoundUnderATemporaryName(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "loadline")
 	path := filepath.Join(dir, ".token-1")

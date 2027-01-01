@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// DroppedSpoolNote names the count, in the singular or the plural, and says
-// nothing when a spool secured in place dropped no events.
 func TestDroppedSpoolNote(t *testing.T) {
 	for _, tt := range []struct {
 		dropped int

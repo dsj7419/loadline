@@ -10,8 +10,6 @@ import (
 	"github.com/dsj7419/loadline/internal/datadir"
 )
 
-// SecureIfPresent leaves a data directory that is plainly missing for whoever
-// creates it next: it secures nothing, makes nothing and reports no note.
 func TestSecureIfPresent_LeavesAMissingDirectoryAlone(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "not-there")
 

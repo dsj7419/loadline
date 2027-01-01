@@ -204,9 +204,8 @@ func TestOpen_MakesNoProfileForFirefox(t *testing.T) {
 	}
 }
 
-// A profile Loadline cannot use never keeps the dashboard from opening: it
-// opens in the browser's default profile, as it did before it had one of
-// its own, and open says once why.
+// A profile Loadline cannot use never keeps the dashboard from opening, and
+// open says once why.
 func TestOpen_FallsBackToTheDefaultProfileWhenTheProfileIsRefused(t *testing.T) {
 	f := newOpenFixture(t)
 	f.Start()
@@ -296,12 +295,9 @@ func answerAsLoadline(t *testing.T, code string) int {
 	return hermetictest.PortOf(t, server.Listener.Addr())
 }
 
-// The login code goes into the URL the browser opens, and whatever answers on
-// the port chooses it. So open takes only a code of the form a Loadline
-// server mints, 32 lower-case hex digits, which escapes to itself. For any
-// other it opens nothing, whichever browser is set, and says that the server
-// is not Loadline's. U+00AC then CESS_TOKEN% escapes to %C2%ACCESS_TOKEN%25,
-// which spells a variable's name to the cmd.exe that runs a batch file.
+// A Loadline server mints a code of 32 lower-case hex digits, which escape to
+// themselves. U+00AC then CESS_TOKEN% escapes to %C2%ACCESS_TOKEN%25, which
+// spells a variable's name to the cmd.exe that runs a batch file.
 func TestOpen_OpensNothingForALoginCodeNotOfLoadlinesForm(t *testing.T) {
 	hex := strings.Repeat("0123456789abcdef", 2)
 	for name, code := range map[string]string{
@@ -341,8 +337,6 @@ func TestOpen_OpensNothingForALoginCodeNotOfLoadlinesForm(t *testing.T) {
 	}
 }
 
-// Every hex digit a Loadline server's code may hold is taken, and the code
-// goes into the URL as it is.
 func TestOpen_TakesALoginCodeOfLoadlinesForm(t *testing.T) {
 	const code = "0123456789abcdef0123456789abcdef"
 	f := newOpenFixture(t)
@@ -442,8 +436,6 @@ func TestOpen_GivesTheServerItStartedTimeToAnswer(t *testing.T) {
 	}
 }
 
-// A server that has the port but is still starting answers a little later, and
-// open waits for it as it does for one it started itself.
 func TestOpen_WaitsForAServerThatDoesNotAnswerYet(t *testing.T) {
 	cli.SetServerHealthTimeout(t, pastAHooksWait)
 	f := newOpenFixture(t)
@@ -464,8 +456,6 @@ func TestOpen_WaitsForAServerThatDoesNotAnswerYet(t *testing.T) {
 	}
 }
 
-// Without an answer open starts no server, as one may have the port already,
-// and says so when none has come 3 s later.
 func TestOpen_StartsNothingWhileNothingAnswers(t *testing.T) {
 	for name, tt := range map[string]struct {
 		take func(t *testing.T, port int)
@@ -516,7 +506,6 @@ func TestOpen_NamesAnotherProgramOnThePort(t *testing.T) {
 	}
 }
 
-// Interrupted before it could ask, open cannot tell whether the port is free.
 func TestOpen_StartsNothingOnceInterrupted(t *testing.T) {
 	f := newOpenFixture(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -576,8 +565,6 @@ func TestRun_OpenTakesNoArguments(t *testing.T) {
 	}
 }
 
-// open starts the server detached, where nobody reads what it says, so it says
-// itself why none starts.
 func TestOpen_SaysThatTheServerWaitsForTheInstall(t *testing.T) {
 	for name, tt := range daemontest.Starts {
 		t.Run(name, func(t *testing.T) {
@@ -608,9 +595,6 @@ func TestOpen_SaysThatTheServerWaitsForTheInstall(t *testing.T) {
 	}
 }
 
-// A server puts right what keeps the user out of the data directory, and can
-// compare the programs only then. So open leaves the question to it there, and
-// to loadline serve to say why none started.
 func TestOpen_LeavesALockedDataDirectoryToTheServer(t *testing.T) {
 	for name, tt := range map[string]struct {
 		found   daemontest.Found

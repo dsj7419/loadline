@@ -48,8 +48,7 @@ const (
 var takeAccountSteps = accountsetup.Apply
 
 // RunAccounts adds, lists or removes the accounts that share the main one's
-// files. People choose between accounts by what each is for. How much of an
-// account is used has no part in any of this, and nothing here reads it.
+// files. People choose between accounts by what each is for.
 func RunAccounts(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	if len(args) == 0 {
 		_, _ = fmt.Fprint(stdio.Err, accountsUsage)

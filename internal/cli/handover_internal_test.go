@@ -24,11 +24,6 @@ import (
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
-// When no connection to the configured port comes about, install tries the
-// port itself before it stops the old server, as it does for one that
-// refuses connections. When it finds the port taken, it asks once more who has
-// it: a hook may have started a server there meanwhile, and then the old one
-// stays.
 func TestServerToStop_TriesAPortThatNoConnectionComesAboutTo(t *testing.T) {
 	const holderPort = 18291
 	for name, tt := range map[string]struct {
@@ -93,8 +88,7 @@ func heldPort(t *testing.T) (port int, letGo func()) {
 	return address.Port, func() { _ = held.Close() }
 }
 
-// The system says why it gives a port to no server, and install passes that
-// on: a port Windows reserves needs another answer than a program to stop.
+// A port that Windows reserves needs another answer than a program to stop.
 func TestNoServerThereError_SaysWhyThePortTakesNoServer(t *testing.T) {
 	const rest = ", so no server can start there, and the Loadline server on port 18291 was left running; " +
 		"to move it, set another port in the config, then run loadline install again"

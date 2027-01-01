@@ -54,10 +54,8 @@ var (
 
 // RunStart runs claude with args in the account that the working folder is
 // assigned to, and returns its exit code. When it is in doubt it runs nothing,
-// because a session on the wrong account is worse than none.
-//
-// The folder, the config and LOADLINE_ACCOUNT alone choose the account. How
-// much of an account is used has no part in it.
+// because a session on the wrong account is worse than none. The folder, the
+// config and LOADLINE_ACCOUNT alone choose the account.
 //
 // Every argument is claude's, -h too, and so are the standard streams. What
 // start itself has to say goes to stderr.

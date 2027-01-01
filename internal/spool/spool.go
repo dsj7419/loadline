@@ -54,8 +54,8 @@ var (
 	// errUndecodable marks a spooled file that holds no valid envelope.
 	errUndecodable = errors.New("not a valid envelope")
 
-	// testHookBeforePublish, when a test sets it, runs once a put's file is
-	// written and before it is published under its final name.
+	// testHookBeforePublish, when a test sets it, runs between a put's write
+	// and its rename.
 	testHookBeforePublish func()
 )
 
@@ -110,8 +110,7 @@ func (s Queue) Put(env protocol.Envelope) error {
 	return nil
 }
 
-// writeFile writes data to a new user-only file in dir and renames it to
-// name, so that a drain never sees the file half written.
+// writeFile writes data to a new user-only file in dir and renames it to name.
 func writeFile(dir, name string, data []byte) error {
 	file, err := os.CreateTemp(dir, tempPrefix+"*"+tempSuffix)
 	if err != nil {

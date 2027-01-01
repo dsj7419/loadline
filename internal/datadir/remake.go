@@ -65,8 +65,8 @@ func makeFolderPrivate(dir, path string, judged fspath.FileID) (dropped int, cle
 			return 0, false, err
 		}
 		// A leftover that stays (held open, unlistable, or holding a file that
-		// is not Loadline's) is secured in place and left for the next Make;
-		// only an old handle could have planted a file in it, so refusing over
+		// is not Loadline's) is secured in place and left for the next Make.
+		// Only an old handle could have planted a file in it, so refusing over
 		// it would let that handle block startup.
 		cleared, err = makePrivateHere(path)
 		return 0, cleared, err
@@ -247,10 +247,8 @@ func badForeign(bad string) (string, error) {
 }
 
 // removeAside drops a detached spool a remake left behind and reports whether
-// it is gone. It removes one that holds only Loadline's own, and leaves one it
-// cannot list or remove yet, or that holds a file that is not Loadline's, for
-// the next Make, without refusing: only an old handle could have planted a file
-// in it.
+// it is gone. It leaves one that it cannot list or remove yet, or that holds a
+// file that is not Loadline's.
 func removeAside(path string) (gone bool, err error) {
 	_, foreign, err := spoolContents(path)
 	switch {
@@ -261,12 +259,10 @@ func removeAside(path string) (gone bool, err error) {
 	case err != nil:
 		return false, err
 	}
-	// A leftover it cannot remove yet (held open) is left for the next Make.
 	return settle(func() error { return os.RemoveAll(path) }) == nil, nil
 }
 
-// asidePath names a folder beside spool to detach it to. The random suffix
-// keeps concurrent remakes from choosing the same name.
+// asidePath names a folder beside spool to detach it to.
 func asidePath(spool string) (string, error) {
 	var suffix [8]byte
 	if _, err := rand.Read(suffix[:]); err != nil {

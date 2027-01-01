@@ -58,9 +58,6 @@ func contentsBelow(t *testing.T, dirs ...string) map[string]string {
 	return contents
 }
 
-// The server that takes over loads the config as it starts. With one it
-// refuses, the old server would be gone and none would run in its place, so
-// install refuses the config first and changes nothing.
 func TestInstall_RefusesAConfigTheNewServerCannotLoad(t *testing.T) {
 	for name, flags := range map[string][]string{
 		"install":                    {"--yes"},
@@ -95,7 +92,6 @@ func TestInstall_RefusesAConfigTheNewServerCannotLoad(t *testing.T) {
 	}
 }
 
-// Making the data directory private is a change too.
 func TestInstall_LeavesTheDataDirAsItIsWithARefusedConfig(t *testing.T) {
 	home := sharedHome(t)
 	writeAllFiles(t, map[string]string{filepath.Join(home, "config.json"): refusedConfig(porttest.Free(t))})
@@ -111,7 +107,6 @@ func TestInstall_LeavesTheDataDirAsItIsWithARefusedConfig(t *testing.T) {
 	}
 }
 
-// The prompt can wait for minutes, and the config change meanwhile.
 func TestInstall_RefusesAConfigThatBreaksDuringThePrompt(t *testing.T) {
 	home, dir, old := handOverHome(t)
 	holdHistoryUntilGone(t, home, old)
@@ -213,10 +208,6 @@ func homeDirIsAFile(t *testing.T) error {
 	return fmt.Errorf("%s is not a directory", file)
 }
 
-// A server is started in the user's home directory, and none starts without
-// one, so install leaves the one that runs, whether it would restart it for
-// the new binary or move it to a new port. The binary and the settings are in
-// place by then.
 func TestInstall_LeavesTheServerWhenThereIsNoHomeDirectory(t *testing.T) {
 	for name, tt := range map[string]struct {
 		home        func(*testing.T) error
@@ -290,7 +281,6 @@ func TestInstall_NotesAnotherInstallationsServerWithoutAHomeDirectory(t *testing
 	}
 }
 
-// With no server to hand over, there is nothing to leave running.
 func TestInstall_NeedsNoHomeDirectoryWithoutAServer(t *testing.T) {
 	cli.SetElevated(t, false)
 	_, dir := sandbox(t, ownerSettings)

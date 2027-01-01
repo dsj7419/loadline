@@ -15,19 +15,19 @@ import (
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
 
-// The hook and tap start the server as "<executable> serve". In these tests
-// the executable is the test binary, which must then exit at once instead
-// of running the tests again, and a copy of it standing in for a running
-// loadline waits until its test ends it. Otherwise every server a test
-// starts must be gone, goroutines and all, by the end of the run.
+// The hook and tap start the server as "<executable> serve". In these tests the
+// executable is the test binary, which must then exit at once instead of
+// running the tests again, and a copy of it standing in for a running loadline
+// waits until its test ends it. Otherwise every server a test starts must be
+// gone, goroutines and all, by the end of the run.
 //
-// The run is sealed: claude on PATH is a stand-in that fails the run, and
-// the home directory, Claude Code's config dir and Loadline's files are
-// temporary, with a config naming a port nothing listens on. Every command
-// takes that port where it would take the default one, as with a config that is
-// missing or cannot be loaded. A test that loses its fake claude or its port, as
-// a mutant of the code under test can make it, then reaches neither the user's
-// claude nor the user's server.
+// The run is sealed: claude on PATH is a stand-in that fails the run, and the
+// home directory, Claude Code's config dir and Loadline's files are temporary,
+// with a config naming a port nothing listens on. Every command takes that port
+// where it would take the default one, as with a config that is missing or
+// cannot be loaded. A test that loses its fake claude or its port, as a fault
+// in the code under test can make it, then reaches neither the user's claude
+// nor the user's server.
 func TestMain(m *testing.M) {
 	hermetictest.StandIn()
 	exetest.Play(parts)

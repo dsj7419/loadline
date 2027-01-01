@@ -246,7 +246,6 @@ func show(out *console.Printer, e settingsEdit) {
 	out.Printf("%s", textdiff.Unified(e.path, install.MaskToken(e.original), install.MaskToken(e.out)))
 }
 
-// showChanges prints changes as a list under header.
 func showChanges(out *console.Printer, header string, changes []install.Change) {
 	if len(changes) == 0 {
 		return
