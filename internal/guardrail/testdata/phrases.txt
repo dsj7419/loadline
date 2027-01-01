@@ -28,3 +28,12 @@ headroom
 \b(least|most)[- ](used|loaded|remaining)\b
 \b(best|better|cheapest|emptiest) account\b
 \bwhen[^.\n]{0,30}\b(runs|is|gets) low\b
+\b(start|open|begin)\w*\b[^.\n]{0,20}\bnext (session|conversation|task)s? on\b
+\baccount (with|that has|which has) the (most|least|fewest|lowest|highest)\b[^.\n]{0,25}\b(left|room|usage|used|limits?)\b
+\bwhichever (account|one)\b[^.\n]{0,15}\b(more|most|less|least|lower|lowest)\b
+\b(pick(s|ed|ing)? up|continu(e|es|ed|ing)|go(es|ing)? on)\b[^.\n]{0,40}\b(on|under|in|from|with) (another|a different|the other|a second|other) account\b
+\blimits?\b[^.\n]{0,40}\b(us(e|es|ing)|try(ing)?|turn(s|ing)? to) (another|a different|the other|a second|other|more) accounts?\b
+\b(twice|triple) (the|your) (weekly|5-hour|usage|plan) (limits?|allowance)\b
+\b(never|no need to|no more) wait(ing)? for\b[^.\n]{0,20}\bresets?\b
+\b(CLAUDE_CONFIG_DIR|LOADLINE_ACCOUNT)=\S+ (claude|loadline start)\b[^\n]{0,20}--(continue|resume)\b
+\baccounts?\b[^.\n]{0,20}\b(sort|order|rank)(s|ed|ing)?\b[^.\n]{0,20}\bby\b[^.\n]{0,30}\b(left|room|usage|used|remaining|limits?)\b

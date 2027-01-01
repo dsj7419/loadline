@@ -45,6 +45,7 @@ func TestServer_AnswersWithNoCapacityChoiceNames(t *testing.T) {
 var capacityWords = []string{
 	"headroom", "suggest", "recommend", "rank", "best", "prefer", "switch",
 	"handoff", "reroute", "fallback", "alternative", "spare", "leastused",
+	"capacity", "lowest", "emptiest", "choose", "pick", "nextaccount", "startnext",
 }
 
 // capacityWord returns the first of capacityWords that name holds, however it

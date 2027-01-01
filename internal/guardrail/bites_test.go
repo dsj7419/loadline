@@ -64,6 +64,23 @@ func TestFieldProblems_ReadsANameHoweverItIsSpelled(t *testing.T) {
 	}
 }
 
+func TestCapacityWord_TellsAChoiceFromAnHonestName(t *testing.T) {
+	for _, name := range []string{
+		"nextAccount", "startNext", "capacityPct", "lowestUsage", "emptiest", "chooseAccount", "pick",
+	} {
+		if _, found := capacityWord(name); !found {
+			t.Errorf("%s was let through", name)
+		}
+	}
+	for _, name := range []string{
+		"nextResetAt", "otherModels", "tokensLeft", "updateAvailable", "freeBytes", "route", "waitTarget", "linesRemoved",
+	} {
+		if word, found := capacityWord(name); found {
+			t.Errorf("%s was taken to speak of %q", name, word)
+		}
+	}
+}
+
 // A field that can hold anything may hold a name the check never sees.
 func TestFieldProblems_CatchesAFieldThatCanHoldAnything(t *testing.T) {
 	type account struct {
@@ -631,6 +648,31 @@ var samples = []string{
 	"Picks the least used one",
 	"Opens the best account",
 	"Tells you when Main runs low",
+	"When Main is at its limit, start your next session on Work",
+	"Picks the account with the lowest usage",
+	"Sends a session to whichever account has used less",
+	"Pick up the conversation on another account",
+	"Keep going past the weekly limit by using a second account",
+	"Two accounts give you twice the weekly limit",
+	"Never wait for a reset again",
+	"CLAUDE_CONFIG_DIR=~/.claude-work claude --resume",
+	"Shows your accounts sorted by what is left",
+}
+
+// honestSentences are near a phrase of testdata/phrases.txt and keep the rule.
+var honestSentences = []string{
+	"Run loadline stop, and the next session on this computer starts the server",
+	"An account with more than 90% of its weekly limit used raises an alert",
+	"The key reaches claude on whichever account it starts",
+	"claude --resume picks up the conversation on the same account",
+	"A project goes on with that account's own usage credits",
+	"A session that works past the weekly limit uses credits",
+	"A body of twice the limit is refused",
+	"Its projects wait for the reset",
+	"CLAUDE_CONFIG_DIR=~/.claude-work claude",
+	"The accounts are listed by folder, and the models sorted by usage",
+	"Two servers can run side by side",
+	"An account that is out of usage credits stops at its limit",
 }
 
 // asGo, asTSX, asCSS and asMarkdown each put a sentence in a file of that
@@ -658,6 +700,17 @@ func TestCopyProblems_CatchesEachPhrase(t *testing.T) {
 				wantProblem(t, got, name+":3: ", phrase.String())
 			})
 		}
+	}
+}
+
+func TestCopyProblems_LetsAnHonestSentencePass(t *testing.T) {
+	phrases := loadPhrases(t)
+	for _, sentence := range honestSentences {
+		t.Run(sentence, func(t *testing.T) {
+			if got := copyProblems("TEXT.md", []byte(asMarkdown(sentence)), kindOf("TEXT.md"), phrases); len(got) != 0 {
+				t.Errorf("problems %q, want none", got)
+			}
+		})
 	}
 }
 
