@@ -249,8 +249,8 @@ Install stops then, and a server doesn't start. The message names the file or fo
   stop` or the request it sends, which takes the token and never the dashboard cookie. On macOS and
   Linux the token is in `settings.json`, which Claude Code may leave readable by others, as the
   item above says. The cost is availability alone: while no server runs, the hooks spool their
-  events, and a session's next hook or status line starts the server again. Install stops a
-  running server the same way to hand it over to the binary it put in place. Run from an
+  events, and a session that starts, or that draws its status line, starts the server again. Install
+  stops a running server the same way to hand it over to the binary it put in place. Run from an
   administrator's shell, or as root, it starts none in its place, so that neither the server nor
   the `claude` it runs keeps those rights.
 - **Backups of the settings.** Each backup is a copy of the whole file, so it holds the token and

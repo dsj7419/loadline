@@ -103,8 +103,9 @@ changes](how-it-works.md#what-install-changes) lists every edit. Running it agai
 up to date, and leaves alone what already is. If you can't type `loadline` yet, it ends with the
 folder to add to your `PATH`, and the full path to run Loadline by until then.
 
-- `--config-dir` names another Claude Code config folder. Give it once for each. An account made
-  with `loadline accounts add` [doesn't need it](accounts.md#accounts-you-set-up-yourself).
+- `--config-dir` names another Claude Code config folder. Give it once for each. Don't name an account
+  made with `loadline accounts add`: [it has the hooks
+  already](accounts.md#accounts-you-set-up-yourself).
 - `--port` points Claude Code's telemetry at another port than the one in the config file.
 
 ## uninstall
@@ -125,7 +126,8 @@ loadline stop [--port N]
 Asks the server to stop, and waits until it has. It exits 0 when no server is running, too. `--port`
 is for a server that you started with `serve --port`.
 
-This doesn't keep the server down: a live session starts it again within 30 seconds.
+This doesn't keep the server down: it comes back when a Claude Code session starts, or when a running
+one draws its status line.
 
 ## serve
 
