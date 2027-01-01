@@ -87,7 +87,7 @@ func settingsFiles(dirs []string) ([]string, error) {
 		if homeErr != nil {
 			return nil, fmt.Errorf("find the home directory: %w", homeErr)
 		}
-		dirs = []string{string(config.ResolveConfigDir("", home))}
+		dirs = []string{"~/.claude"}
 	}
 
 	files := make([]string, 0, len(dirs))

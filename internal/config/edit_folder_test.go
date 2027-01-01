@@ -107,7 +107,7 @@ func TestEditAccounts_RefuseToGuessAmongLinks(t *testing.T) {
 	fspermtest.LinkFolder(t, first, folder)
 	fspermtest.LinkFolder(t, second, folder)
 	contents := accountsIn(t, first, makeFolder(t, top, "other"), second)
-	want := fmt.Sprintf("several accounts lead to the folder %q: accounts[0] %q, accounts[2] %q; "+
+	want := fmt.Sprintf("several accounts lead to the folder %s: accounts[0] %q, accounts[2] %q; "+
 		"only one entry in accounts can stand for a folder, so take out the others", dirOf(folder), first, second)
 
 	assertAddRefused(t, contents, config.AccountSetting{ConfigDir: folder, Label: "A"}, nil, want)
@@ -211,11 +211,11 @@ func TestConfig_FoldersListedTwice(t *testing.T) {
 	fspermtest.LinkFolder(t, path("to-to-c"), path("to-c"))
 	brokenLink(t, path("broken"))
 	lead := func(folder, entries string, names ...string) string {
-		args := []any{dirOf(path(folder))}
+		args := []any{path(folder)}
 		for _, name := range names {
 			args = append(args, path(name))
 		}
-		return fmt.Sprintf("%q: "+entries, args...)
+		return fmt.Sprintf("%s: "+entries, args...)
 	}
 	for name, tt := range map[string]struct{ listed, want []string }{
 		"each once": {

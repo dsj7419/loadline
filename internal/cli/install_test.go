@@ -508,9 +508,7 @@ func TestInstall_DefaultsToTheClaudeDirInHome(t *testing.T) {
 	if got.code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr: %s", got.code, got.stderr)
 	}
-	// Windows ignores case in paths, and the default dir is normalized to
-	// lower case there.
-	if want := "--- " + filepath.Join(claudeDir, "settings.json"); !strings.Contains(strings.ToLower(got.stdout), strings.ToLower(want)) {
+	if want := "--- " + filepath.Join(claudeDir, "settings.json") + "\n"; !strings.Contains(got.stdout, want) {
 		t.Errorf("stdout does not diff %s:\n%s", want, got.stdout)
 	}
 }

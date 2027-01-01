@@ -347,8 +347,8 @@ func TestDoctor_WarnsOfTwoAccountsForOneFolder(t *testing.T) {
 
 	want := "✖ claude: not found"
 	if runtime.GOOS != "darwin" {
-		want = fmt.Sprintf("! config: several accounts lead to the folder %q: accounts[0] %q, accounts[1] %q; "+
-			"only one entry in accounts can stand for a folder, so take out the others\n", config.ResolveConfigDir(folder, ""), folder, link) + want
+		want = fmt.Sprintf("! config: several accounts lead to the folder %s: accounts[0] %q, accounts[1] %q; "+
+			"only one entry in accounts can stand for a folder, so take out the others\n", folder, folder, link) + want
 	}
 	if !strings.HasPrefix(got.stdout, want) {
 		t.Errorf("doctor printed:\n%s\nwant first:\n%s", got.stdout, want)

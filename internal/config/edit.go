@@ -182,7 +182,7 @@ func (c Config) AccountAt(dir domain.ConfigDir, home string) (AccountSetting, bo
 	case 1:
 		return c.Accounts[same[0]], true, nil
 	}
-	return AccountSetting{}, false, c.listedTwice(dir, same)
+	return AccountSetting{}, false, c.listedTwice(string(dir), same)
 }
 
 // FoldersListedTwice returns an error for each folder that several accounts
@@ -204,16 +204,16 @@ func (c Config) FoldersListedTwice(home string) []error {
 	var twice []error
 	for _, same := range slices.SortedFunc(maps.Values(listed), slices.Compare) {
 		if len(same) > 1 {
-			twice = append(twice, c.listedTwice(c.Accounts[same[0]].Dir(home), same))
+			twice = append(twice, c.listedTwice(c.Accounts[same[0]].Folder(home), same))
 		}
 	}
 	return twice
 }
 
-// listedTwice is the error for the accounts at indexes, which all lead to dir.
-func (c Config) listedTwice(dir domain.ConfigDir, indexes []int) error {
-	return fmt.Errorf("several accounts lead to the folder %q: %s; "+
-		"only one entry in accounts can stand for a folder, so take out the others", dir, c.nameAccounts(indexes))
+// listedTwice is the error for the accounts at indexes, which all lead to folder.
+func (c Config) listedTwice(folder string, indexes []int) error {
+	return fmt.Errorf("several accounts lead to the folder %s: %s; "+
+		"only one entry in accounts can stand for a folder, so take out the others", folder, c.nameAccounts(indexes))
 }
 
 // indexOf returns the index of the account whose folder has the key dir, or -1.
