@@ -20,6 +20,7 @@ import (
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 func TestApply_RealFolders(t *testing.T) {
@@ -134,11 +135,11 @@ func TestApply_AnInterruptBeginsNoFurtherStep(t *testing.T) {
 					interrupt()
 				}
 			}
-			replace(t, &linkDir, func(link, target string) error {
+			vartest.Set(t, &linkDir, func(link, target string) error {
 				interruptAt(link)
 				return fslink.LinkDir(link, target)
 			})
-			replace(t, &hardLink, func(link, target string) error {
+			vartest.Set(t, &hardLink, func(link, target string) error {
 				interruptAt(link)
 				return fslink.HardLink(link, target)
 			})
@@ -180,7 +181,7 @@ func TestApply_GoesOnAfterAStopWithinAStep(t *testing.T) {
 	for name, stop := range map[string]func(t *testing.T){
 		"while the shared history has a temporary name": func(t *testing.T) {
 			t.Helper()
-			replace(t, &hardLink, func(link, target string) error {
+			vartest.Set(t, &hardLink, func(link, target string) error {
 				err := fslink.HardLink(link, target)
 				if strings.HasPrefix(filepath.Base(link), "."+historyFile) {
 					err = errors.Join(err, stopped)
@@ -190,7 +191,7 @@ func TestApply_GoesOnAfterAStopWithinAStep(t *testing.T) {
 		},
 		"once the history has lost its own name": func(t *testing.T) {
 			t.Helper()
-			replace(t, &rename, func(from, to string) error { return errors.Join(os.Rename(from, to), stopped) })
+			vartest.Set(t, &rename, func(from, to string) error { return errors.Join(os.Rename(from, to), stopped) })
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -218,7 +219,7 @@ func TestApply_LeavesNoHalfWrittenFile(t *testing.T) {
 	filetest.Remove(t, filepath.Join(l.Folder, memoryFile))
 	before := filetest.Tree(t, l.Home)
 	stopped := errors.New("stopped")
-	replace(t, &hardLink, func(link, target string) error {
+	vartest.Set(t, &hardLink, func(link, target string) error {
 		if link != filepath.Join(l.Folder, memoryFile) {
 			t.Errorf("%s gets a name; want CLAUDE.md", link)
 		}
@@ -273,7 +274,7 @@ func (f failingFile) Close() error {
 func makeFail(t *testing.T, inPlace bool, with failingFile, closed func()) {
 	t.Helper()
 	previous := openNew
-	replace(t, &openNew, func(path string, mode fs.FileMode) (newFile, error) {
+	vartest.Set(t, &openNew, func(path string, mode fs.FileMode) (newFile, error) {
 		file, err := previous(path, mode)
 		if err != nil || strings.HasSuffix(path, ".tmp") == inPlace {
 			return file, err
@@ -299,7 +300,7 @@ func TestApply_LeavesNothingOfAFileItCouldNotWrite(t *testing.T) {
 			t.Run("a "+fails+" fails, "+kind, func(t *testing.T) {
 				top := t.TempDir()
 				path := filepath.Join(top, memoryFile)
-				replace(t, &hardLink, link)
+				vartest.Set(t, &hardLink, link)
 				makes := 0
 				makeFail(t, kind == "no hard links", with, func() { makes++ })
 
@@ -345,13 +346,13 @@ func TestApply_TakesAwayOnlyWhatItWrote(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			top := t.TempDir()
 			path := filepath.Join(top, memoryFile)
-			replace(t, &hardLink, func(string, string) error { return fslink.ErrHardLinkUnsupported })
+			vartest.Set(t, &hardLink, func(string, string) error { return fslink.ErrHardLinkUnsupported })
 			makeFail(t, true, failingFile{sync: refused}, func() {
 				if tt.closed != nil {
 					tt.closed(t, path)
 				}
 			})
-			replace(t, &rename, func(from, to string) error {
+			vartest.Set(t, &rename, func(from, to string) error {
 				if tt.atWorst != nil {
 					tt.atWorst(t, path)
 				}
@@ -380,7 +381,7 @@ func TestApply_LeavesAnEmptyHistoryItCouldNotFinish(t *testing.T) {
 			t.Run("a "+fails+" fails, "+name, func(t *testing.T) {
 				top := t.TempDir()
 				path := filepath.Join(top, historyFile)
-				replace(t, &hardLink, func(string, string) error { return fslink.ErrHardLinkUnsupported })
+				vartest.Set(t, &hardLink, func(string, string) error { return fslink.ErrHardLinkUnsupported })
 				var open *os.File
 				makeFail(t, true, with, func() {
 					if prompt == "" {
@@ -413,8 +414,8 @@ func TestApply_LeavesAnEmptyHistoryItCouldNotFinish(t *testing.T) {
 func TestApply_SaysThatHalfAFileStays(t *testing.T) {
 	path := filepath.Join(t.TempDir(), memoryFile)
 	full, held := errors.New("the disk is full"), errors.New("the file is in use")
-	replace(t, &hardLink, func(string, string) error { return fslink.ErrHardLinkUnsupported })
-	replace(t, &rename, func(from, to string) error { return &os.LinkError{Op: "rename", Old: from, New: to, Err: held} })
+	vartest.Set(t, &hardLink, func(string, string) error { return fslink.ErrHardLinkUnsupported })
+	vartest.Set(t, &rename, func(from, to string) error { return &os.LinkError{Op: "rename", Old: from, New: to, Err: held} })
 	makeFail(t, true, failingFile{write: full}, func() {})
 
 	_, err := Apply(t.Context(), []Step{{Op: WriteNew, Path: path, Content: []byte("new!"), Mode: 0o600}})
@@ -476,7 +477,7 @@ func TestApply_HistoryOnAFileSystemWithoutHardLinksOnlyWarns(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			l := tt.make(t)
 			before := filetest.Tree(t, l.Home)
-			replace(t, &hardLink, func(link, target string) error {
+			vartest.Set(t, &hardLink, func(link, target string) error {
 				if tt.volumes && filepath.Dir(link) == filepath.Dir(target) {
 					return fslink.HardLink(link, target)
 				}
@@ -572,7 +573,7 @@ func deadLinkAt(t *testing.T, path, target string) {
 }
 
 func TestApply_WritesOnAFileSystemWithoutHardLinks(t *testing.T) {
-	replace(t, &hardLink, func(string, string) error { return fslink.ErrHardLinkUnsupported })
+	vartest.Set(t, &hardLink, func(string, string) error { return fslink.ErrHardLinkUnsupported })
 	top := t.TempDir()
 	step := Step{Op: WriteNew, Path: filepath.Join(top, memoryFile), Content: []byte("new"), Mode: 0o600}
 
@@ -592,7 +593,7 @@ func TestApply_StopsAtTheFirstSurprise(t *testing.T) {
 	taken := filepath.Join(l.Folder, memoryFile)
 	fileAt(t, taken, "mine")
 	last := Step{Op: MakeDir, Path: filepath.Join(l.Home, "after"), Mode: 0o700}
-	replace(t, &hardLink, func(link, target string) error {
+	vartest.Set(t, &hardLink, func(link, target string) error {
 		if link == taken {
 			return fslink.HardLink(link, target)
 		}
@@ -728,11 +729,11 @@ func TestApply_KeepsThePromptsOfAHistoryThatIsReplacedTwice(t *testing.T) {
 			fileAt(t, earlier, "an earlier backup")
 			before := filetest.Tree(t, l.Home)
 			steps := mustPlanSteps(t, l)
-			replace(t, &rename, func(from, to string) error {
+			vartest.Set(t, &rename, func(from, to string) error {
 				replaceBy(t, path, "account b's history.jsonl, the first prompt")
 				return os.Rename(from, to)
 			})
-			replace(t, &hardLink, func(link, target string) error {
+			vartest.Set(t, &hardLink, func(link, target string) error {
 				if link != path {
 					return fslink.HardLink(link, target)
 				}
@@ -810,7 +811,7 @@ func TestApply_MoveAsideKeepsWhateverTookThePlace(t *testing.T) {
 			l := usedByHand(t)
 			path := filepath.Join(l.Folder, historyFile)
 			want := filetest.Tree(t, l.Folder)
-			replace(t, &rename, func(from, to string) error {
+			vartest.Set(t, &rename, func(from, to string) error {
 				tt.come(t, l, path)
 				return os.Rename(from, to)
 			})
@@ -834,7 +835,7 @@ func TestApply_MoveAsideSaysThatTheNameStays(t *testing.T) {
 	path := filepath.Join(l.Folder, historyFile)
 	before := filetest.Tree(t, l.Home)
 	held := errors.New("the file is in use")
-	replace(t, &rename, func(from, to string) error { return &os.LinkError{Op: "rename", Old: from, New: to, Err: held} })
+	vartest.Set(t, &rename, func(from, to string) error { return &os.LinkError{Op: "rename", Old: from, New: to, Err: held} })
 
 	applied, err := Apply(t.Context(), []Step{{Op: MoveAside, Path: path, Target: filepath.Join(l.Folder, firstBackup+"-*"), Shared: filepath.Join(l.Main, historyFile)}})
 
@@ -850,7 +851,7 @@ func TestApply_MoveAsideSaysWhyTheHistoryStays(t *testing.T) {
 	l := usedByHand(t)
 	path, main := filepath.Join(l.Folder, historyFile), filepath.Join(l.Main, historyFile)
 	before := filetest.Tree(t, l.Home)
-	replace(t, &hardLink, func(link, target string) error {
+	vartest.Set(t, &hardLink, func(link, target string) error {
 		return fmt.Errorf("give %s the second name %s: %w", target, link, &os.LinkError{Op: "link", Old: target, New: link, Err: fs.ErrPermission})
 	})
 
@@ -871,7 +872,7 @@ func TestApply_MoveAsideKeepsTheOnlyNameOfAnOlderHistory(t *testing.T) {
 	path, main := filepath.Join(l.Folder, historyFile), filepath.Join(l.Main, historyFile)
 	want := filetest.Tree(t, l.Home)
 	var tried string
-	replace(t, &hardLink, func(link, target string) error {
+	vartest.Set(t, &hardLink, func(link, target string) error {
 		err := fslink.HardLink(link, target)
 		tried = link
 		replaceBy(t, main, "a newer history")
@@ -912,7 +913,7 @@ func TestApply_LeavesNoEmptyFolderOnANetworkShare(t *testing.T) {
 			if tt.signsIn {
 				want[".claude-b"], want[signIn] = "a folder", filetest.FileOf("account b's")
 			}
-			replace(t, &linkDir, func(link, target string) error {
+			vartest.Set(t, &linkDir, func(link, target string) error {
 				if tt.signsIn {
 					fileAt(t, filepath.Join(l.Home, filepath.FromSlash(signIn)), "account b's")
 				}
@@ -958,7 +959,7 @@ func TestApply_LeavesAnEmptyFolderThatALinkLeadsTo(t *testing.T) {
 	l := newHome(t)
 	moveTo(t, filepath.Join(l.Main, "skills"), filepath.Join(l.Home, "skills"))
 	steps := mustPlanSteps(t, l)
-	replace(t, &linkDir, func(link, target string) error {
+	vartest.Set(t, &linkDir, func(link, target string) error {
 		if filepath.Base(link) == "agents" {
 			return fs.ErrPermission
 		}

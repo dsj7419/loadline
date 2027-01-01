@@ -5,14 +5,14 @@ package browser
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // Only Linux has Snap.
 func TestProfileRefusal_NoneWithoutSnap(t *testing.T) {
 	folder := t.TempDir()
-	before := snapFolders
-	t.Cleanup(func() { snapFolders = before })
-	snapFolders = []string{filepath.ToSlash(folder)}
+	vartest.Set(t, &snapFolders, []string{filepath.ToSlash(folder)})
 
 	b := Browser{Pref: filepath.ToSlash(filepath.Join(folder, "browser")), AppWindow: true}
 	if err := profileRefusal(b, filepath.Join(t.TempDir(), "browser")); err != nil {

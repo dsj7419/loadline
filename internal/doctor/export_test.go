@@ -3,6 +3,8 @@ package doctor
 import (
 	"fmt"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // AncestorsToCheck and Symlinked expose to the external tests the folders
@@ -18,9 +20,7 @@ var (
 // system where a link leads.
 func SetFinalPath(t *testing.T, f func(path string) (string, error)) {
 	t.Helper()
-	previous := finalPath
-	finalPath = f
-	t.Cleanup(func() { finalPath = previous })
+	vartest.Set(t, &finalPath, f)
 }
 
 var levelNames = [...]string{OK: "ok", Warn: "warn", Fail: "fail"}

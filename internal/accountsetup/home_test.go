@@ -233,15 +233,6 @@ func lines(steps []Step) []string {
 	return said
 }
 
-// replace has the package call with in place of what call is, one of its
-// variables, until the test ends.
-func replace[F any](t *testing.T, call *F, with F) {
-	t.Helper()
-	previous := *call
-	*call = with
-	t.Cleanup(func() { *call = previous })
-}
-
 // fakeFS is an FS of what a test says is there, for what no file system at hand
 // holds or refuses. Only the last name of a path can be a link in it.
 type fakeFS struct {

@@ -10,6 +10,7 @@ import (
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // mustLinkDir makes link lead to the folder target, or ends the test.
@@ -51,14 +52,13 @@ func emptyFolderAt(t *testing.T, path string) {
 func afterTheLook(t *testing.T, path string, swap func()) {
 	t.Helper()
 	previous := inspect
-	inspect = func(p string) (fspath.Entry, error) {
+	vartest.Set(t, &inspect, func(p string) (fspath.Entry, error) {
 		entry, err := previous(p)
 		if p == path {
 			swap()
 		}
 		return entry, err
-	}
-	t.Cleanup(func() { inspect = previous })
+	})
 }
 
 func TestLinkDir_WritesLandInTheTarget(t *testing.T) {
@@ -456,13 +456,11 @@ func TestHardLink_UnsupportedIsReported(t *testing.T) {
 	target, link := filepath.Join(top, "history.jsonl"), filepath.Join(top, "second.jsonl")
 	fileAt(t, target)
 	before := filetest.Tree(t, top)
-	previous := createHardLink
-	t.Cleanup(func() { createHardLink = previous })
 
 	for _, refusal := range hardLinkRefusals {
-		createHardLink = func(oldname, newname string) error {
+		vartest.Set(t, &createHardLink, func(oldname, newname string) error {
 			return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: refusal.err}
-		}
+		})
 		err := HardLink(link, target)
 		if !errors.Is(err, refusal.err) {
 			t.Errorf("HardLink = %v; want it to wrap the system's own %v", err, refusal.err)

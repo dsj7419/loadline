@@ -17,6 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // entryAt makes path an ordinary file, holding a byte, or when folder is set,
@@ -54,14 +55,13 @@ func linkTarget(t *testing.T, top string, folder bool) string {
 func inspectAsReparsePoint(t *testing.T, path string, kind fspath.ReparseKind, tag uint32) {
 	t.Helper()
 	previous := inspect
-	inspect = func(p string) (fspath.Entry, error) {
+	vartest.Set(t, &inspect, func(p string) (fspath.Entry, error) {
 		entry, err := previous(p)
 		if err == nil && p == path {
 			entry.Reparse, entry.Tag, entry.Link = kind, tag, kind != fspath.Deduplicated
 		}
 		return entry, err
-	}
-	t.Cleanup(func() { inspect = previous })
+	})
 }
 
 // reparsePointAt returns what makes path a file, or when folder is set, a

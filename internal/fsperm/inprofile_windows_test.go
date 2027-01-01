@@ -16,15 +16,14 @@ import (
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // profileAt makes InProfile take profile for the folder of the user's
 // profile, for the rest of the test.
 func profileAt(t *testing.T, profile string) {
 	t.Helper()
-	previous := userProfile
-	userProfile = func() (string, error) { return profile, nil }
-	t.Cleanup(func() { userProfile = previous })
+	vartest.Set(t, &userProfile, func() (string, error) { return profile, nil })
 }
 
 func TestInProfile(t *testing.T) {
@@ -220,14 +219,13 @@ func TestInProfile_TellsTheProfileFromItsCopyOnAClonedVolume(t *testing.T) {
 	heldCopy := mustFinalPath(t, copied)
 	asked := false
 	previous := inspect
-	inspect = func(path string) (fspath.Entry, error) {
+	vartest.Set(t, &inspect, func(path string) (fspath.Entry, error) {
 		entry, err := previous(path)
 		if final, finalErr := fspath.FinalPath(path); err == nil && finalErr == nil && final == heldCopy {
 			asked, entry.ID = true, profileFolder.ID
 		}
 		return entry, err
-	}
-	t.Cleanup(func() { inspect = previous })
+	})
 	profileAt(t, profile)
 
 	in, err := InProfile(data)
@@ -247,14 +245,13 @@ func TestInProfile_TellsTheProfileFromAnotherFolderThatTookItsPath(t *testing.T)
 	profileAt(t, profile)
 	looks := 0
 	previous := inspect
-	inspect = func(path string) (fspath.Entry, error) {
+	vartest.Set(t, &inspect, func(path string) (fspath.Entry, error) {
 		entry, err := previous(path)
 		if looks++; looks > 1 {
 			entry.ID = fspath.FullFileID(0x5eed, [16]byte{1})
 		}
 		return entry, err
-	}
-	t.Cleanup(func() { inspect = previous })
+	})
 
 	in, err := InProfile(filepath.Join(profile, "loadline"))
 

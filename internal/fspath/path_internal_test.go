@@ -4,15 +4,15 @@ import (
 	"encoding/binary"
 	"errors"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // Were the path given back as it was written, the checks would judge the wrong
 // folders. Their messages name the path, so the reason comes without it.
 func TestResolved_GivesTheReasonWhenTheFileSystemCannotSay(t *testing.T) {
 	path := t.TempDir()
-	previous := finalPath
-	finalPath = func(string) (string, error) { return "", errors.New("the file system cannot say") }
-	t.Cleanup(func() { finalPath = previous })
+	vartest.Set(t, &finalPath, func(string) (string, error) { return "", errors.New("the file system cannot say") })
 
 	got, err := Resolved(path)
 

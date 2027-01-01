@@ -14,6 +14,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/skiptest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 func TestPlan_NewAccount(t *testing.T) {
@@ -1069,7 +1070,7 @@ func TestOSFS_FollowsEveryLink(t *testing.T) {
 // LinkDir makes no junction there, which would come out only once the links
 // before it are made.
 func TestOSFS_DoesNotFollowToAVolumeWithoutADriveLetter(t *testing.T) {
-	replace(t, &finalPath, func(string) (string, error) { return "", fspath.ErrNoDriveLetter })
+	vartest.Set(t, &finalPath, func(string) (string, error) { return "", fspath.ErrNoDriveLetter })
 
 	if got, err := (OSFS{}).Follow(t.TempDir()); !errors.Is(err, fspath.ErrNoDriveLetter) || got != (fspath.Entry{}) {
 		t.Errorf("Follow = %+v, %v; want fspath.ErrNoDriveLetter", got, err)
