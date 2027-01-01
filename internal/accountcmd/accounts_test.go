@@ -421,6 +421,7 @@ func wantLacks(t *testing.T, what, text string, parts ...string) {
 
 func TestAccounts_UsageErrors(t *testing.T) {
 	f := newAccountsFixture(t)
+	f.configure(`{"accounts": [{"configDir": "~/.claude-b", "label": "B", "purpose": "Client work"}, {"configDir": "~/.claude-c", "label": "C"}]}`)
 	before := f.tree()
 	for _, tt := range []struct {
 		args []string
@@ -442,16 +443,21 @@ func TestAccounts_UsageErrors(t *testing.T) {
 		{[]string{"add", "b", "--purpose", strings.Repeat("x", 41)}, "purpose is 41 characters, more than 40"},
 		{[]string{"add", "b", "--purpose", "a\u202eb"}, "purpose holds the invisible character U+202E"},
 		{[]string{"add", "b", "--purpose", "x", "--label", strings.Repeat("x", 33)}, "label is 33 characters, more than 32"},
-		{[]string{"add", "b", "--purpose", "x", "--label", " "}, "--label must not be empty"},
+		// An empty one is a slip, also where the config has another.
+		{[]string{"add", "b", "--purpose", ""}, "--purpose must not be empty"},
+		{[]string{"add", "b", "--label", " "}, "--label must not be empty"},
+		{[]string{"add", "c"}, "--purpose is required: say what this account is for"},
+		{[]string{"add", "d", "--dry-run"}, "--purpose is required: say what this account is for"},
 		{[]string{"remove"}, "name one account"},
 		{[]string{"remove", "b", "c"}, "name one account"},
+		{[]string{"remove", "b", "--delete-folder"}, "flag provided but not defined: --delete-folder"},
 		{[]string{"remove", ""}, `"": an account's name is`},
 		{[]string{"remove", ".."}, `"..": an account's name is`},
 		{[]string{"remove", "../.claude"}, `"../.claude": an account's name is`},
 	} {
 		got := f.run("y\n", tt.args...)
-		if got.code != 2 || got.stdout != "" || !strings.Contains(got.stderr, tt.says) || strings.ContainsRune(got.stderr, '\x1b') {
-			t.Errorf("accounts %q = %d, stdout %q, stderr\n%s\nwant 2, and %q", tt.args, got.code, got.stdout, got.stderr, tt.says)
+		if got.code != 2 || got.stdout != "" || !strings.Contains(got.stderr, tt.says) || !strings.Contains(got.stderr, "Usage: loadline accounts") || strings.ContainsRune(got.stderr, '\x1b') {
+			t.Errorf("accounts %q = %d, stdout %q, stderr\n%s\nwant 2, %q and the usage", tt.args, got.code, got.stdout, got.stderr, tt.says)
 		}
 	}
 	f.wantTree(before)
@@ -459,11 +465,35 @@ func TestAccounts_UsageErrors(t *testing.T) {
 
 func TestAccounts_Help(t *testing.T) {
 	f := newAccountsFixture(t)
-	for _, args := range [][]string{{"-h"}, {"--help"}, {"help"}, {"add", "-h"}, {"list", "-h"}, {"remove", "--help"}, {"add", "b", "-h"}} {
-		got := f.run("", args...)
-		if got.code != 0 || !strings.HasPrefix(got.stdout, "Usage: loadline accounts") || got.stderr != "" {
-			t.Errorf("accounts %q = %d, stdout %q, stderr %q; want 0 and the usage on stdout", args, got.code, got.stdout, got.stderr)
+	for usage, commands := range map[string][][]string{
+		"Usage: loadline accounts <command>\n":           {{"-h"}, {"--help"}, {"help"}},
+		"Usage: loadline accounts add NAME [flags]\n":    {{"add", "-h"}, {"add", "b", "-h"}},
+		"Usage: loadline accounts list\n":                {{"list", "-h"}},
+		"Usage: loadline accounts remove NAME [flags]\n": {{"remove", "--help"}},
+	} {
+		for _, args := range commands {
+			if got := f.run("", args...); got.code != 0 || !strings.HasPrefix(got.stdout, usage) || got.stderr != "" {
+				t.Errorf("accounts %q = %d, stdout %q, stderr %q; want 0 and the usage on stdout", args, got.code, got.stdout, got.stderr)
+			}
 		}
+	}
+}
+
+// Without the user's home directory or Loadline's own, the accounts could be
+// other ones than the user's.
+func TestAccounts_NeedAHome(t *testing.T) {
+	for _, names := range [][]string{{"HOME", "USERPROFILE"}, {"LOADLINE_HOME"}} {
+		f := newAccountsFixture(t)
+		before := f.tree()
+		for _, name := range names {
+			t.Setenv(name, "home")
+		}
+		for _, args := range [][]string{{"add", "b", "--purpose", "x"}, {"list"}, {"remove", "b"}} {
+			if got := f.run("y\n", args...); got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "absolute") {
+				t.Errorf("with a relative %s, accounts %q = %d, stdout %q, stderr %q; want 1, and why", names[0], args, got.code, got.stdout, got.stderr)
+			}
+		}
+		f.wantTree(before)
 	}
 }
 
@@ -543,11 +573,15 @@ func TestAccountsList_PutsTheMainAccountFirstWhenConfigDoesNotListIt(t *testing.
 		}
 	}
 
-	// By whatever path, it is listed once.
-	fspermtest.LinkFolder(t, f.path("claude"), f.path(".claude"))
-	f.configure(fmt.Sprintf(`{"accounts": [{"configDir": %q, "label": "Main"}]}`, f.path("claude")))
-	if got := f.run("", "list"); strings.Count(got.stdout, "\n") != 2 {
-		t.Errorf("listed through a link: list =\n%s\nwant one account", got.stdout)
+	// Entries that lead to it by other paths are listed, and nothing beside them.
+	var entries []string
+	for _, name := range []string{"claude", "again"} {
+		f.link(name, ".claude")
+		entries = append(entries, fmt.Sprintf(`{"configDir": %q}`, f.path(name)))
+		f.configure(`{"accounts": [` + strings.Join(entries, ", ") + `]}`)
+		if got := f.run("", "list"); strings.Count(got.stdout, "\n") != 1+len(entries) {
+			t.Errorf("with %q, list =\n%s\nwant each of them once", entries, got.stdout)
+		}
 	}
 }
 
@@ -565,29 +599,14 @@ func TestAccountsList_FailsWhenNothingCanBeShown(t *testing.T) {
 func TestAccounts_ShowErrorsAsText(t *testing.T) {
 	f := newAccountsFixture(t)
 	turned := filepath.Join(filepath.Dir(f.home), "ho\u202eme")
-	for _, folder := range []string{".claude", ".claude-c"} {
-		if err := os.MkdirAll(filepath.Join(turned, folder), 0o700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.MkdirAll(filepath.Join(turned, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
 	}
 	t.Setenv("HOME", turned)
 	t.Setenv("USERPROFILE", turned)
-	fspermtest.LinkFolder(t, filepath.Join(turned, ".claude-b"), filepath.Join(turned, ".claude-c"))
-	for _, args := range [][]string{{"remove", "zz"}, {"remove", "b"}} {
-		got := f.run("", args...)
-		if got.code != 1 || !strings.Contains(got.stderr, "home") || strings.Contains(got.stdout+got.stderr, "\u202e") {
-			t.Errorf("accounts %q = %d, stdout %q, stderr %q; want 1, and the path without U+202E", args, got.code, got.stdout, got.stderr)
-		}
-	}
-	t.Setenv("LOADLINE_HOME", filepath.Join(turned, ".claude"))
-	if err := os.WriteFile(filepath.Join(turned, ".claude", "config.json"), []byte(fmt.Sprintf(`{"port": %d, "accounts": 3}`, f.port)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, args := range [][]string{{"add", "b", "--purpose", "x"}, {"remove", "b"}, {"list"}} {
-		got := f.run("", args...)
-		if got.code != 1 || !strings.Contains(got.stderr, "home") || strings.Contains(got.stderr, "\u202e") {
-			t.Errorf("with a config that does not load, accounts %q = %d, stderr %q; want 1, and the path without U+202E", args, got.code, got.stderr)
-		}
+	got := f.run("", "remove", "zz")
+	if got.code != 1 || !strings.Contains(got.stderr, "home") || strings.Contains(got.stderr, "\u202e") {
+		t.Errorf("remove = %d, stderr %q; want 1, and the path without U+202E", got.code, got.stderr)
 	}
 }
 

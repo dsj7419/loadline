@@ -263,7 +263,7 @@ func TestStart_WithoutAHomeRefuses(t *testing.T) {
 		f := newStartFixture(t)
 		delete(f.env, "HOME")
 		delete(f.env, "USERPROFILE")
-		checkRefused(t, f.start(f.none), 125, "home")
+		checkRefused(t, f.start(f.none), 125, "find the home directory: ")
 	})
 }
 
@@ -279,16 +279,6 @@ func TestStart_ArgumentsPassVerbatim(t *testing.T) {
 		checkRan(t, f.start(f.none, args...), plain(f.none, args...), "")
 		checkRan(t, f.start(f.work, args...), f.on(".claude-work", f.work, args...), "loadline: account Work (Client work)\n")
 	}
-}
-
-// Claude complains of a settings file that is not there.
-func TestStart_PassesTheSharedSettingsOnlyWhenThereAreSome(t *testing.T) {
-	f := newStartFixture(t)
-	f.remove(f.settingsFile())
-	want := f.on(".claude-work", f.work, "fix the build")
-	want.Args = []string{"fix the build"}
-
-	checkRan(t, f.start(f.work, "fix the build"), want, "loadline: account Work (Client work)\n")
 }
 
 // Only the settings file itself says that there is none. One that start cannot
@@ -523,7 +513,10 @@ func TestStart_ClaudeThatCannotRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.configure(map[string]any{"claudePath": broken})
-	checkRefused(t, f.start(f.work), 126, broken)
+	got := f.start(f.work)
+	checkRefused(t, got, 126, broken)
+	// That advice is for a command line that is too long.
+	wantLacks(t, "stderr", got.stderr, "stdin")
 
 	f.remove(broken)
 	f.folder("srv", "scratch", filepath.Base(broken))

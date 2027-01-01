@@ -178,10 +178,11 @@ func TestStart_RefusesABatchClaudeWithUnsafeArguments(t *testing.T) {
 	checkRan(t, f.start(f.work, "-p", "fix it!"), f.on(".claude-work", f.work, "-p", "fix it!"), notice)
 
 	for _, prompt := range []string{"100%", "fix %OS% now", "a&b", "a^b", `say "hi" now`, "first line\nsecond line"} {
-		// It is the user's own second argument, whatever start puts before it.
+		// The count is of the user's own arguments, whatever start puts before them.
 		f.configure(npm)
 		for _, dir := range []string{f.work, f.none} {
 			f.checkAdvised(f.start(dir, "-p", prompt), 125, " in argument 2; leave that argument out and type it in claude instead, or "+native, shim)
+			f.checkAdvised(f.start(dir, prompt), 125, " in argument 1; leave that argument out and type it in claude instead, or "+native, shim)
 		}
 		f.configure(exe)
 		checkRan(t, f.start(f.work, "-p", prompt), f.on(".claude-work", f.work, "-p", prompt), notice)
