@@ -10,7 +10,7 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/cli/daemontest"
+	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )

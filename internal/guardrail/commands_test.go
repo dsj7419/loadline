@@ -16,8 +16,6 @@ import (
 const (
 	program        = module + "cmd/loadline"
 	commandPackage = module + "internal/cli"
-	// testServer starts package cli's server for tests.
-	testServer = module + "internal/cli/daemontest"
 	// accountPackage holds the commands that start or set up an account. It is
 	// not in mayReachUsage, so none of them can read any.
 	accountPackage = module + "internal/accountcmd"

@@ -15,9 +15,10 @@ import (
 	"go.uber.org/goleak"
 
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/daemon"
+	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -86,7 +87,7 @@ func newMachine(t *testing.T) *daemontest.Machine {
 }
 
 // onWallClock has a server run its deferred work on wall-clock timers.
-func onWallClock(o *cli.ServeOptions) { o.Ticker = nil }
+func onWallClock(o *daemon.Options) { o.Ticker = nil }
 
 func postLogs(t *testing.T, m *daemontest.Machine, body []byte) {
 	t.Helper()

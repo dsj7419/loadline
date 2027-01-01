@@ -179,7 +179,7 @@ const ServerStartWait = serverStartWait
 
 // LocksUnsupported makes the data directory's file system take no lock from a
 // command, as some network shares do not, for the rest of the test. A server
-// the test runs has its own (ServeOptions.WithoutLocks).
+// the test runs has its own (Options.WithoutLocks, in package daemon).
 func LocksUnsupported(t *testing.T) {
 	t.Helper()
 

@@ -13,9 +13,9 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
@@ -131,8 +131,8 @@ func statusHome(t *testing.T) int {
 
 // A server on a busy computer runs, however long it takes to say so. The
 // limit is long here, so that a loaded machine cannot make the answer miss
-// it; TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer pins the commands'
-// own.
+// it; TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer, in package daemon,
+// pins the commands' own.
 func TestStatus_GivesASlowServerTimeToAnswer(t *testing.T) {
 	cli.SetServerHealthTimeout(t, hangBound)
 	port := statusHome(t)

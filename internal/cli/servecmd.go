@@ -7,6 +7,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/daemon"
 )
 
 // RunServe runs the server for this machine until ctx ends or no session
@@ -32,7 +33,7 @@ func RunServe(ctx context.Context, args []string, stdio console.IO, platform con
 	if err != nil {
 		return console.Fail(stdio, fmt.Errorf("find the home directory: %w", err))
 	}
-	err = Serve(ctx, ServeOptions{
+	err = daemon.Serve(ctx, daemon.Options{
 		Paths: paths, Version: Version, Home: home, Platform: platform,
 		Port: *port, NoOpen: *noOpen, Demo: *demoMode,
 	})

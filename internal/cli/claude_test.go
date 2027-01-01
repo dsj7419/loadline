@@ -9,7 +9,8 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/cli/daemontest"
+	"github.com/dsj7419/loadline/internal/daemon"
+	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/porttest"
@@ -119,7 +120,7 @@ func TestServe_LogsWhyItRefusesAClaude(t *testing.T) {
 			f.WriteConfig(fmt.Sprintf(`{"claudePath":%q}`, tt.claudePath))
 			claude := tt.place(t)
 
-			r := f.Start(func(o *cli.ServeOptions) { o.Runner = nil })
+			r := f.Start(func(o *daemon.Options) { o.Runner = nil })
 			for _, failed := range []string{`msg="poll failed"`, `msg="probe failed"`} {
 				daemontest.WaitFor(t, "the log to say "+failed, func() bool { return strings.Contains(f.LogText(), failed) })
 			}

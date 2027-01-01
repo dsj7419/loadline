@@ -11,8 +11,9 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/daemon"
+	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/porttest"
@@ -150,7 +151,7 @@ func TestDefaultSetup_GoesThroughWithTheTokensTemporaryNameLeftBehind(t *testing
 	// Bounded: a server that starts, as it should, runs until the time is up.
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
-	if err := cli.Serve(ctx, f.Options()); err != nil {
+	if err := daemon.Serve(ctx, f.Options()); err != nil {
 		t.Errorf("a real server: %v, want it to start as before", err)
 	}
 }
