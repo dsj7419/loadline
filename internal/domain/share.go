@@ -20,8 +20,7 @@ type Spend struct {
 //
 // A session billed to two accounts, because it moved, reports the larger of
 // its two shares. Sums of spend stop at the largest finite cost, so a share
-// is never NaN or infinite, and an account whose total is zero or not finite
-// gives no share.
+// is never NaN or infinite.
 func Shares(spend []Spend, now time.Time, window time.Duration) map[SessionID]float64 {
 	type sessionOnAccount struct {
 		dir     ConfigDir
@@ -41,11 +40,7 @@ func Shares(spend []Spend, now time.Time, window time.Duration) map[SessionID]fl
 
 	shares := make(map[SessionID]float64, len(bySession))
 	for key, cost := range bySession {
-		total := byAccount[key.dir]
-		if !isSpendable(total) {
-			continue
-		}
-		shares[key.session] = max(shares[key.session], cost/total)
+		shares[key.session] = max(shares[key.session], cost/byAccount[key.dir])
 	}
 	return shares
 }
