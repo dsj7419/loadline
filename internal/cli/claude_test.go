@@ -115,13 +115,14 @@ func TestServe_LogsWhyItRefusesAClaude(t *testing.T) {
 	for _, tt := range refusedClaudes {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.skipElsewhere(t)
-			f := newServeFixture(t)
+			f := daemontest.New(t, cli.SealedPlatform, cli.Version)
 			f.WriteConfig(fmt.Sprintf(`{"claudePath":%q}`, tt.claudePath))
 			claude := tt.place(t)
 
 			r := f.Start(func(o *cli.ServeOptions) { o.Runner = nil })
-			f.waitLog(`msg="poll failed"`)
-			f.waitLog(`msg="probe failed"`)
+			for _, failed := range []string{`msg="poll failed"`, `msg="probe failed"`} {
+				daemontest.WaitFor(t, "the log to say "+failed, func() bool { return strings.Contains(f.LogText(), failed) })
+			}
 			f.Hook(f.DefaultDir(), "s1", "SessionStart")
 
 			if _, ok := daemontest.SessionByID(f.Snapshot(), domain.SessionID("s1")); !ok {

@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
@@ -78,7 +79,7 @@ func TestServe_PortReservedOrHeldExclusivelyNamesThePort(t *testing.T) {
 // meanwhile leaves that binary for later, without a word, and serves.
 func TestServe_StartsWhileAnAsideBinaryStillRuns(t *testing.T) {
 	f := newServeFixture(t)
-	aside := filepath.FromSlash(installedExe(f.Paths.DataDir)) + ".old"
+	aside := filepath.FromSlash(selfinstall.Path(f.Paths.DataDir)) + ".old"
 	exetest.Run(t, aside)
 
 	r := f.Start()

@@ -9,8 +9,10 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/exetest"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/porttest"
@@ -38,18 +40,17 @@ func lockOutOfAll(t *testing.T, paths config.Paths) {
 // It trusts the folders above the one that trustVar names.
 const (
 	serveUntilReady = "serve until ready"
-	trustVar        = "LOADLINE_CLI_TRUST"
+	trustVar        = "LOADLINE_TEST_TRUST"
 )
 
 func init() {
 	parts[serveUntilReady] = func() int {
-		defer cli.TrustFoldersFrom(os.Getenv(trustVar))()
 		paths, err := config.DefaultPaths()
 		if err != nil {
 			return tell(err)
 		}
 		listened, err := serveUntilListening(context.Background(), cli.ServeOptions{
-			Paths: paths, Home: paths.DataDir, Platform: cli.SealedPlatform, NoOpen: true,
+			Paths: paths, Home: paths.DataDir, Platform: config.Platform{TrustFrom: os.Getenv(trustVar)}, NoOpen: true,
 		})
 		if err != nil || !listened {
 			return tell(fmt.Errorf("listened: %t, error: %w", listened, err))
@@ -66,13 +67,16 @@ func tell(err error) int {
 // A hook starts the installed program many times a day. It is not compared with
 // itself: here that would fail, as the file cannot be read.
 func TestServe_TheInstalledProgramStartsWithoutAComparison(t *testing.T) {
-	serveHome(t, porttest.Free(t))
+	home := t.TempDir()
+	t.Setenv("LOADLINE_HOME", home)
+	contents := fmt.Sprintf(`{"port":%d,"claudePath":%q}`, porttest.Free(t), filepath.Join(home, "no-claude"))
+	filetest.Write(t, filepath.Join(home, "config.json"), []byte(contents))
 	paths, err := config.DefaultPaths()
 	if err != nil {
 		t.Fatal(err)
 	}
-	putOldHistory(t, paths)
-	installThis(t, paths)
+	daemontest.PutOldHistory(t, paths)
+	daemontest.InstallThis(t, paths)
 	program := filepath.FromSlash(selfinstall.Path(paths.DataDir))
 	fspermtest.Unreadable(t, program)
 	cmd := exec.CommandContext(t.Context(), program) //nolint:gosec // G204: a copy of this test binary

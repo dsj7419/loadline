@@ -40,6 +40,7 @@ import (
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/relay"
+	"github.com/dsj7419/loadline/internal/selfinstall"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/serverlock"
@@ -1177,8 +1178,8 @@ func TestServe_DemoRefusesTheHooksSoTheySpool(t *testing.T) {
 		Getenv: func(string) string { return "" },
 		Home:   f.Home,
 		Now:    f.Clock.Now,
-		Exe:    testExe,
-		Spawn:  (&spawner{}).spawn,
+		Exe:    "loadline",
+		Spawn:  func(string, ...string) error { return nil },
 	}
 	cfg := config.Defaults()
 	cfg.Port = f.Port
@@ -1706,9 +1707,9 @@ const (
 // two that earlier upgrades moved aside, and returns their paths.
 func (f *serveFixture) plantAside() (installed string, aside []string) {
 	f.t.Helper()
-	installed = filepath.FromSlash(installedExe(f.Paths.DataDir))
+	installed = filepath.FromSlash(selfinstall.Path(f.Paths.DataDir))
 	aside = []string{installed + ".old", installed + ".old-1"}
-	installThis(f.t, f.Paths)
+	daemontest.InstallThis(f.t, f.Paths)
 	for _, path := range aside {
 		if err := os.WriteFile(path, []byte("an earlier loadline"), 0o600); err != nil {
 			f.t.Fatal(err)
@@ -2206,14 +2207,10 @@ func TestServe_StoppedAsItTakesTheLockOpensNothing(t *testing.T) {
 // history's lock.
 func TestServe_LeavesQuietlyWhileAnotherServerStartsOrStops(t *testing.T) {
 	f := newServeFixture(t)
-	lock, err := serverlock.Acquire(context.Background(), f.Paths.ServerLock, 0, nil)
-	if err != nil {
-		t.Fatalf("Acquire: %v", err)
-	}
-	t.Cleanup(func() { _ = lock.Release() })
+	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{})
 	porttest.Listen(t, f.Port)
 
-	err = cli.Serve(t.Context(), f.Options())
+	err := cli.Serve(t.Context(), f.Options())
 	if err != nil {
 		t.Errorf("Serve: %v, want nil", err)
 	}
@@ -2422,7 +2419,7 @@ func TestServe_NamesAProgramThatIsSlowToAnswerOnTheNewPort(t *testing.T) {
 	holdHistory(t, f.Paths.ServerLock, serverlock.Holder{Port: porttest.Free(t), PID: os.Getpid()})
 	servertest.ServeOn(t, f.Port, func(w http.ResponseWriter, r *http.Request) {
 		select {
-		case <-time.After(pastAHooksWait):
+		case <-time.After(300 * time.Millisecond): // A hook waits 150 ms.
 			http.NotFound(w, r)
 		case <-r.Context().Done():
 		}

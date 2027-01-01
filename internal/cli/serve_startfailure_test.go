@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
+	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/hermetictest"
@@ -88,8 +89,8 @@ func TestServe_LogsWhyItCouldNotStart(t *testing.T) {
 		},
 		"another version is installed": func(t *testing.T, f *serveFixture) string {
 			t.Helper()
-			installAnother(t, f.Paths)
-			return anotherInstalled
+			daemontest.InstallAnother(t, f.Paths)
+			return daemontest.AnotherInstalled(cli.Version)
 		},
 		"a token file that holds no token": func(t *testing.T, f *serveFixture) string {
 			t.Helper()
@@ -151,8 +152,8 @@ func TestRunServe_SaysWhyItDoesNotServe(t *testing.T) {
 		},
 		"another version is installed": func(t *testing.T, paths config.Paths) string {
 			t.Helper()
-			installAnother(t, paths)
-			return anotherInstalled
+			daemontest.InstallAnother(t, paths)
+			return daemontest.AnotherInstalled(cli.Version)
 		},
 		"a token file that holds no token": func(t *testing.T, paths config.Paths) string {
 			t.Helper()
@@ -167,7 +168,7 @@ func TestRunServe_SaysWhyItDoesNotServe(t *testing.T) {
 				t.Fatal(err)
 			}
 			reason := setUp(t, paths)
-			ctx, cancel := context.WithTimeout(t.Context(), serveOnceBound)
+			ctx, cancel := context.WithTimeout(t.Context(), hangBound)
 			defer cancel()
 			var stdout, stderr bytes.Buffer
 

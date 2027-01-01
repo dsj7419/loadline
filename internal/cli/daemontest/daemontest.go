@@ -38,20 +38,20 @@ const hangBound = 30 * time.Second
 // T0 is when a machine's clock starts.
 var T0 = time.Date(2026, time.November, 21, 18, 0, 0, 0, time.UTC)
 
-// Machine is one server's world: its Loadline directories and config, the
-// user's home, a stand-in for claude, a free port and a manual clock. A test
-// may replace any of them before it starts a server.
+// Machine is one server's world: its platform, its Loadline directories and
+// config, the user's home, a stand-in for claude, a free port and a manual
+// clock. A test may replace any of them before it starts a server.
 type Machine struct {
-	Home   string
-	Paths  config.Paths
-	Port   int
-	Claude *Claude
-	Clock  *clocktest.Clock
-	HTTP   *http.Client
+	Platform config.Platform
+	Home     string
+	Paths    config.Paths
+	Port     int
+	Claude   *Claude
+	Clock    *clocktest.Clock
+	HTTP     *http.Client
 
-	t        *testing.T
-	platform config.Platform
-	version  string
+	t       *testing.T
+	version string
 }
 
 // New returns a machine for servers of version on platform. Claude Code has
@@ -61,7 +61,8 @@ func New(t *testing.T, platform config.Platform, version string) *Machine {
 	dir := t.TempDir()
 	data := filepath.Join(dir, "data")
 	m := &Machine{
-		Home: filepath.Join(dir, "home"),
+		Platform: platform,
+		Home:     filepath.Join(dir, "home"),
 		Paths: config.Paths{
 			DataDir:    data,
 			ConfigFile: filepath.Join(dir, "config.json"),
@@ -72,13 +73,12 @@ func New(t *testing.T, platform config.Platform, version string) *Machine {
 			// Where config.DefaultPaths puts it, in the data directory.
 			BrowserProfileDir: filepath.Join(data, "browser"),
 		},
-		Port:     porttest.Free(t),
-		Claude:   &Claude{},
-		Clock:    clocktest.New(T0),
-		HTTP:     &http.Client{Transport: &http.Transport{Proxy: nil}},
-		t:        t,
-		platform: platform,
-		version:  version,
+		Port:    porttest.Free(t),
+		Claude:  &Claude{},
+		Clock:   clocktest.New(T0),
+		HTTP:    &http.Client{Transport: &http.Transport{Proxy: nil}},
+		t:       t,
+		version: version,
 	}
 	t.Cleanup(m.HTTP.CloseIdleConnections)
 	// Serve takes its port from the options and runs the stand-in for claude;
@@ -120,7 +120,7 @@ func (m *Machine) Options() cli.ServeOptions {
 		Paths:    m.Paths,
 		Version:  m.version,
 		Home:     m.Home,
-		Platform: m.platform,
+		Platform: m.Platform,
 		Port:     m.Port,
 		NoOpen:   true,
 		Open: func(string, browser.Browser) error {

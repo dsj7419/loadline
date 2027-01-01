@@ -554,7 +554,11 @@ func TestInstall_LeavesAnEarlierVersionsDemoAlone(t *testing.T) {
 			name: "while a server that recorded nothing holds the history", version: "0.1.1", edit: func(*servertest.Server) {},
 			history: func(t *testing.T, home string, _ *servertest.Server) {
 				t.Helper()
-				holdHistory(t, filepath.Join(home, "server.lock"), serverlock.Holder{})
+				lock, err := serverlock.Acquire(context.Background(), filepath.Join(home, "server.lock"), 0, nil)
+				if err != nil {
+					t.Fatalf("Acquire: %v", err)
+				}
+				t.Cleanup(func() { _ = lock.Release() })
 			},
 		},
 	} {

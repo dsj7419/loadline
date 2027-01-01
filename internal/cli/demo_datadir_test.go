@@ -31,6 +31,7 @@ func TestServe_DemoRunsFromADataDirOthersCouldMoveAside(t *testing.T) {
 		DBFile:     filepath.Join(data, "loadline.db"),
 		ServerLock: filepath.Join(data, "server.lock"),
 	}
+	f.Platform.TrustFrom = filepath.Dir(movable)
 	// Bounded, so that a server that wrongly starts gives way to the check.
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
