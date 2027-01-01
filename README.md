@@ -501,7 +501,9 @@ of an estimate, until the limit resets or an hour passes without a report.
 
 Run `loadline doctor`. It checks, and marks each line ✔, ! or ✖:
 
-- **config:** the config file can be read.
+- **config:** the config file can be read, with a warning when several of its accounts lead to one
+  folder, by a link for instance. On macOS there is no such warning, as Claude Code may keep a
+  sign-in for each path there.
 - **claude:** `claude` runs and is 2.1.327 or later.
 - **data directory:** the data directory and Loadline's files in it admit only you, none of those
   files is a link, no folder above the directory can be deleted or renamed by anyone else, and on

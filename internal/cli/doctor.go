@@ -41,6 +41,10 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 	}
 	home := configHome()
 	cfg, portGuessed, checks := doctorConfig(platform, paths, home)
+	configBroken := len(checks) > 0
+	for _, err := range cfg.FoldersListedTwice(home) {
+		checks = append(checks, doctor.Check{Name: "config", Status: doctor.Warn, Detail: err.Error()})
+	}
 	// Without a working directory, no relative PATH entry can be resolved,
 	// and the doctor only leaves out its warning about them.
 	workDir, _ := os.Getwd()
@@ -52,7 +56,7 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 		OtherAccounts: otherAccounts(cfg, home),
 		Exe:           selfinstall.Path(paths.DataDir),
 		Port:          cfg.Port,
-		ConfigBroken:  len(checks) > 0,
+		ConfigBroken:  configBroken,
 		PortGuessed:   portGuessed,
 		Shell:         statusLineShell,
 		Version:       Version,

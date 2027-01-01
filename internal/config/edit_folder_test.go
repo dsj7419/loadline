@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -198,6 +199,68 @@ func TestConfig_AccountAt(t *testing.T) {
 			t.Errorf("AccountAt = %+v, %t, %v; want the main account", account, found, err)
 		}
 	})
+}
+
+func TestConfig_FoldersListedTwice(t *testing.T) {
+	top := t.TempDir()
+	path := func(name string) string { return filepath.Join(top, name) }
+	makeFolder(t, top, "b")
+	makeFolder(t, top, "c")
+	fspermtest.LinkFolder(t, path("to-b"), path("b"))
+	fspermtest.LinkFolder(t, path("to-c"), path("c"))
+	fspermtest.LinkFolder(t, path("to-to-c"), path("to-c"))
+	brokenLink(t, path("broken"))
+	lead := func(folder, entries string, names ...string) string {
+		args := []any{dirOf(path(folder))}
+		for _, name := range names {
+			args = append(args, path(name))
+		}
+		return fmt.Sprintf("%q: "+entries, args...)
+	}
+	for name, tt := range map[string]struct{ listed, want []string }{
+		"each once": {
+			listed: []string{"b", "to-c"},
+		},
+		"a folder and a link to it": {
+			listed: []string{"b", "c", "to-b"},
+			want:   []string{lead("b", "accounts[0] %q, accounts[2] %q", "b", "to-b")},
+		},
+		"two folders, one of them by links alone": {
+			listed: []string{"to-c", "b", "to-to-c", "to-b"},
+			want: []string{
+				lead("to-c", "accounts[0] %q, accounts[2] %q", "to-c", "to-to-c"),
+				lead("b", "accounts[1] %q, accounts[3] %q", "b", "to-b"),
+			},
+		},
+		"three times": {
+			listed: []string{"to-to-c", "c", "to-c"},
+			want:   []string{lead("to-to-c", "accounts[0] %q, accounts[1] %q, accounts[2] %q", "to-to-c", "c", "to-c")},
+		},
+		"folders that can't be looked at": {
+			listed: []string{"gone", "broken", "gone-too"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var folders, want, got []string
+			for _, folder := range tt.listed {
+				folders = append(folders, path(folder))
+			}
+			if runtime.GOOS != "darwin" {
+				for _, twice := range tt.want {
+					want = append(want, "several accounts lead to the folder "+twice+
+						"; only one entry in accounts can stand for a folder, so take out the others")
+				}
+			}
+
+			for _, err := range mustLoad(t, accountsIn(t, folders...)).FoldersListedTwice(home) {
+				got = append(got, err.Error())
+			}
+
+			if !slices.Equal(got, want) {
+				t.Errorf("FoldersListedTwice =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+			}
+		})
+	}
 }
 
 // loadAt is mustLoad with a home directory of its own.
