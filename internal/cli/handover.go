@@ -187,8 +187,7 @@ func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, 
 		// A demo on the port is the user's own doing, and stays, but the
 		// server that the hooks start has no port until it ends.
 		if server.Demo {
-			out.Printf("Note: a demo has port %d, so no server can start there until the demo ends; "+
-				"run loadline stop to end it.\n", o.port)
+			out.Printf("%s", demoNote(o.port, "no server can start there until the demo ends"))
 		}
 	case serverctl.PortChosen:
 		out.Printf("Note: the Loadline server on port %d was started with serve --port, and was left running; "+
