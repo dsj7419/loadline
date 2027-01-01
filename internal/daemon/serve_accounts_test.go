@@ -16,6 +16,7 @@ import (
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -92,7 +93,7 @@ func TestServe_AFolderReachedByTwoPathsIsOneAccount(t *testing.T) {
 			f.spool(f.Envelope(protocol.KindHook, other, t0, `{"session_id":"s0","hook_event_name":"SessionStart"}`))
 
 			f.Start()
-			daemontest.WaitFor(t, "the spooled hook", func() bool {
+			waittest.For(t, "the spooled hook", func() bool {
 				_, ok := daemontest.SessionByID(f.Snapshot(), "s0")
 				return ok
 			})
@@ -112,7 +113,7 @@ func TestServe_AFolderReachedByTwoPathsIsOneAccount(t *testing.T) {
 
 			polls := f.callsFor(listed, daemontest.AgentsCommand)
 			f.passDebounce(len(accounts))
-			daemontest.WaitFor(t, "the polls that the hook asked for", func() bool { return f.callsFor(listed, daemontest.AgentsCommand) > polls })
+			waittest.For(t, "the polls that the hook asked for", func() bool { return f.callsFor(listed, daemontest.AgentsCommand) > polls })
 			f.assertSessionOn("after the polls", "s1", listed)
 			if polled := f.dirsCalled(daemontest.AgentsCommand); slices.Contains(polled, other) {
 				t.Errorf("claude was asked for the sessions of %v, want %s left out", polled, other)

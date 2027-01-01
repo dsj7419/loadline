@@ -20,6 +20,7 @@ import (
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -59,13 +60,13 @@ func TestServe_PrunesTheHistoryAtStartupAndDaily(t *testing.T) {
 	}
 
 	f.Start()
-	daemontest.WaitFor(t, "the startup prune", func() bool {
+	waittest.For(t, "the startup prune", func() bool {
 		minutes := f.usageMinutes(history)
 		return len(minutes) == 1 && minutes[0].Equal(t0.Add(-23*time.Hour))
 	})
 	f.WaitArmed(24 * time.Hour)
 	f.Clock.Advance(24 * time.Hour)
-	daemontest.WaitFor(t, "the next day's prune", func() bool { return len(f.usageMinutes(history)) == 0 })
+	waittest.For(t, "the next day's prune", func() bool { return len(f.usageMinutes(history)) == 0 })
 }
 
 // A retention longer than a time.Duration can count, some 292 years, keeps
@@ -94,7 +95,7 @@ func (f *serveFixture) useAccount(dir domain.ConfigDir, session string, pct int)
 	f.Send(wire.StatusPath, f.Envelope(protocol.KindStatus, dir, f.Clock.Now(),
 		fmt.Sprintf(`{"session_id":%q,"rate_limits":{"seven_day":{"used_percentage":%d}}}`, session, pct)))
 	f.Hook(dir, session, "SessionEnd")
-	daemontest.WaitFor(f.t, "the account's probe", func() bool {
+	waittest.For(f.t, "the account's probe", func() bool {
 		a, _ := daemontest.AccountByDir(f.Snapshot(), dir)
 		return a.Email != ""
 	})
@@ -125,7 +126,7 @@ func TestServe_ForgetsAnAccountOnceNothingElseOfItIsKept(t *testing.T) {
 	if a, _ := daemontest.AccountByDir(f.Snapshot(), work); a.Email != "dev@example.com" || a.Auth != domain.AuthSubscription || a.SevenDay == nil || a.SevenDay.UsedPct != 40 {
 		t.Errorf("the account used since is %+v, want all the history kept of it", a)
 	}
-	daemontest.WaitFor(t, "a poll of the account in use", func() bool {
+	waittest.For(t, "a poll of the account in use", func() bool {
 		return slices.Contains(f.Claude.Calls()[calls:], daemontest.Call{Dir: work, Command: daemontest.AgentsCommand})
 	})
 	r.Stop(t)
@@ -183,7 +184,7 @@ func TestServe_AnAccountUsedAgainAfterTheRetentionKeepsWhoItIs(t *testing.T) {
 		}
 		return slices.ContainsFunc(kept.Sessions, func(s domain.Session) bool { return s.ID == "s1" && s.State == domain.StateEnded })
 	}
-	daemontest.WaitFor(t, "the history to hold the session", keepsS1)
+	waittest.For(t, "the history to hold the session", keepsS1)
 	for range 2 {
 		f.WaitArmed(24 * time.Hour)
 		f.Clock.Advance(24 * time.Hour)
@@ -414,7 +415,7 @@ func TestServe_KeepsTheRowsItCannotRead(t *testing.T) {
 	f.Send(wire.StatusPath, f.Envelope(protocol.KindStatus, dir, t0, `{"session_id":"s1","model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"},"rate_limits":{"seven_day":{"used_percentage":50}}}`))
 	daemon.SendCall(t, f.Client(), "s1", t0)
 	var account tracker.AccountView
-	daemontest.WaitFor(t, "the account's probe", func() bool {
+	waittest.For(t, "the account's probe", func() bool {
 		account, _ = daemontest.AccountByDir(f.Snapshot(), dir)
 		return account.Email == "dev@example.com"
 	})
@@ -494,7 +495,7 @@ func TestServe_ShowsAnOldFailureOnceItsProcessIsListed(t *testing.T) {
 		`[{"sessionId":"old","kind":"background","pid":4242,"state":"failed","status":"idle","cwd":"/x","startedAt":%d}]`, old.StartedAt.UnixMilli()))
 	f.Start()
 
-	daemontest.WaitFor(t, "the old failure shown", func() bool {
+	waittest.For(t, "the old failure shown", func() bool {
 		_, ok := daemontest.SessionByID(f.Snapshot(), old.ID)
 		return ok
 	})
@@ -509,7 +510,7 @@ func TestServe_AnOldFailureNoPollSettlesKeepsNoServerUp(t *testing.T) {
 	old := f.keepOldFailure()
 	f.Claude.Answer = failing("claude does not answer")
 	r := f.Start()
-	daemontest.WaitFor(t, "a poll", func() bool { return f.callsFor(f.DefaultDir(), daemontest.AgentsCommand) > 0 })
+	waittest.For(t, "a poll", func() bool { return f.callsFor(f.DefaultDir(), daemontest.AgentsCommand) > 0 })
 	if got := f.Snapshot().Sessions; len(got) != 0 {
 		t.Errorf("sessions %+v, want none", got)
 	}

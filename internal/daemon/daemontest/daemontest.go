@@ -26,14 +26,9 @@ import (
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
-
-// hangBound is how long a wait here lasts before the run is taken to have
-// hung. It decides nothing: each wait ends as soon as what it waits for
-// holds, and a loaded machine with the race detector on can take seconds to
-// open the history and restore it.
-const hangBound = 30 * time.Second
 
 // T0 is when a machine's clock starts.
 var T0 = time.Date(2026, time.November, 21, 18, 0, 0, 0, time.UTC)
@@ -188,8 +183,8 @@ func (r *Running) AwaitReady(t *testing.T) {
 	case <-r.Listening:
 	case <-r.Done:
 		t.Fatalf("Serve returned before it listened: %v", r.err)
-	case <-time.After(hangBound):
-		t.Fatalf("Serve did not listen within %v", hangBound)
+	case <-time.After(waittest.HangBound):
+		t.Fatalf("Serve did not listen within %v", waittest.HangBound)
 	}
 }
 
@@ -205,11 +200,7 @@ func (r *Running) Stop(t *testing.T) {
 // Returned waits for Serve to return, and returns what it returned.
 func (r *Running) Returned(t *testing.T) error {
 	t.Helper()
-	select {
-	case <-r.Done:
-	case <-time.After(hangBound):
-		t.Fatalf("Serve did not return within %v", hangBound)
-	}
+	waittest.Receive(t, "Serve to return", r.Done)
 	return r.err
 }
 
@@ -305,17 +296,5 @@ func (m *Machine) LogText() string {
 // left; that one is not it.
 func (m *Machine) WaitArmed(d time.Duration) {
 	m.t.Helper()
-	WaitFor(m.t, fmt.Sprintf("a %v timer", d), func() bool { return slices.Contains(m.Clock.JustArmed(), d) })
-}
-
-// WaitFor polls cond until it holds.
-func WaitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(hangBound)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
+	waittest.For(m.t, fmt.Sprintf("a %v timer", d), func() bool { return slices.Contains(m.Clock.JustArmed(), d) })
 }

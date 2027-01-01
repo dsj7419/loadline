@@ -31,11 +31,6 @@ func TestMain(m *testing.M) {
 	goleak.VerifyTestMain(m, goleak.Cleanup(func(code int) { os.Exit(sealed.Finish(code)) }))
 }
 
-// hangBound is how long a wait in these tests lasts before the run is taken
-// to have hung. It decides nothing: each wait ends as soon as what it waits
-// for holds.
-const hangBound = 30 * time.Second
-
 var t0 = time.Date(2026, time.November, 21, 18, 0, 0, 0, time.UTC)
 
 const healthy = `{"app":"loadline","version":"0.1.1"}`
@@ -61,27 +56,6 @@ func (s *scripted) client() serverclient.Client {
 
 func answerOK(body string) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
-}
-
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(hangBound); !cond(); time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("waited %v for %s", hangBound, what)
-		}
-	}
-}
-
-func receiveWithin[T any](t *testing.T, ch <-chan T) T {
-	t.Helper()
-	select {
-	case v := <-ch:
-		return v
-	case <-time.After(hangBound):
-		t.Fatalf("nothing received within %v", hangBound)
-		var zero T
-		return zero
-	}
 }
 
 // leaveLock makes the lock's file at path hold record, unless that is the zero

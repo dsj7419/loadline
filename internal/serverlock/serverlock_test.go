@@ -19,6 +19,7 @@ import (
 	"github.com/dsj7419/loadline/internal/clocktest"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/timer"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
 
 // holdEnv, when set, makes the test binary a process that takes the lock at
@@ -28,11 +29,6 @@ const (
 	holdEnv  = "LOADLINE_SERVERLOCK_HOLD"
 	readyEnv = "LOADLINE_SERVERLOCK_READY"
 )
-
-// hangBound is how long a wait in these tests lasts before the run is taken
-// to have hung. It decides nothing: each wait ends as soon as what it waits
-// for holds.
-const hangBound = 30 * time.Second
 
 var t0 = time.Date(2026, time.November, 24, 12, 0, 0, 0, time.UTC)
 
@@ -106,10 +102,10 @@ func acquireAsync(ctx context.Context, path string, wait time.Duration, clock *c
 // on clock: the waiting Acquire has armed it.
 func waitArmed(t *testing.T, clock *clocktest.Clock, d time.Duration) {
 	t.Helper()
-	deadline := time.Now().Add(hangBound)
+	deadline := time.Now().Add(waittest.HangBound)
 	for !slices.Contains(clock.Pending(), d) {
 		if time.Now().After(deadline) {
-			t.Fatalf("no %v timer armed within %v; pending %v", d, hangBound, clock.Pending())
+			t.Fatalf("no %v timer armed within %v; pending %v", d, waittest.HangBound, clock.Pending())
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -121,17 +117,6 @@ func assertStillWaiting(t *testing.T, done <-chan acquired) {
 	case got := <-done:
 		t.Fatalf("Acquire returned %v, %v while the lock was held, want it still waiting", got.lock, got.err)
 	default:
-	}
-}
-
-func receive(t *testing.T, done <-chan acquired) acquired {
-	t.Helper()
-	select {
-	case got := <-done:
-		return got
-	case <-time.After(hangBound):
-		t.Fatalf("Acquire did not return within %v", hangBound)
-		return acquired{}
 	}
 }
 
@@ -174,7 +159,7 @@ func endWait(t *testing.T, clock *clocktest.Clock, done <-chan acquired, wait ti
 		}
 	} else {
 		clock.Advance(wait)
-		got = receive(t, done)
+		got = waittest.Receive(t, "Acquire to return", done)
 	}
 	if got.lock != nil {
 		release(t, got.lock)
@@ -205,7 +190,7 @@ func TestAcquire_WaitsUntilTheHolderReleases(t *testing.T) {
 	letGo()
 	clock.Advance(50 * time.Millisecond)
 
-	got := receive(t, done)
+	got := waittest.Receive(t, "Acquire to return", done)
 	if got.err != nil {
 		t.Fatalf("Acquire = %v once the holder released, want the lock", got.err)
 	}
@@ -232,7 +217,7 @@ func TestAcquire_GivesUpWithErrHeldAfterWait(t *testing.T) {
 	assertStillWaiting(t, done)
 	clock.Advance(time.Nanosecond)
 
-	got := receive(t, done)
+	got := waittest.Receive(t, "Acquire to return", done)
 	if got.lock != nil {
 		release(t, got.lock)
 	}
@@ -258,7 +243,7 @@ func TestAcquire_ReturnsWhenItsContextEndsDuringTheWait(t *testing.T) {
 	assertStillWaiting(t, done)
 	cancel()
 
-	got := receive(t, done)
+	got := waittest.Receive(t, "Acquire to return", done)
 	if got.lock != nil {
 		release(t, got.lock)
 	}
@@ -341,14 +326,11 @@ func startHolder(t *testing.T, path string) (holder *exec.Cmd, end func()) {
 		}
 	}
 	t.Cleanup(end)
-	for deadline := time.Now().Add(hangBound); ; time.Sleep(5 * time.Millisecond) {
-		if _, err := os.Stat(ready); err == nil {
-			return holder, end
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the holder did not take the lock within %v", hangBound)
-		}
-	}
+	waittest.For(t, "the holder to take the lock", func() bool {
+		_, err := os.Stat(ready)
+		return err == nil
+	})
+	return holder, end
 }
 
 func TestAcquire_TheSystemReleasesTheLockOfAProcessThatEnds(t *testing.T) {
@@ -360,7 +342,7 @@ func TestAcquire_TheSystemReleasesTheLockOfAProcessThatEnds(t *testing.T) {
 
 	end()
 
-	lock, err := serverlock.Acquire(context.Background(), path, hangBound, nil)
+	lock, err := serverlock.Acquire(context.Background(), path, waittest.HangBound, nil)
 	if err != nil {
 		t.Fatalf("Acquire once the holder had ended = %v, want the lock", err)
 	}

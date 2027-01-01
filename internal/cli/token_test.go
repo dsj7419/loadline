@@ -26,6 +26,7 @@ import (
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -122,11 +123,7 @@ func runRealServeInBackground(t *testing.T) {
 	}()
 	t.Cleanup(func() {
 		cancel()
-		select {
-		case <-done:
-		case <-time.After(hangBound):
-			t.Error("the background serve did not stop")
-		}
+		waittest.Receive(t, "the background serve to stop", done)
 	})
 }
 
@@ -209,7 +206,7 @@ func takeHistoryOnPortWhenFree(t *testing.T, home string, f *servertest.Server) 
 	t.Helper()
 	holdHistoryUntilGone(t, home, f)
 	go func() {
-		deadline := time.Now().Add(hangBound)
+		deadline := time.Now().Add(waittest.HangBound)
 		for {
 			listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(f.Port)))
 			if err == nil {
@@ -217,7 +214,7 @@ func takeHistoryOnPortWhenFree(t *testing.T, home string, f *servertest.Server) 
 				return
 			}
 			if time.Now().After(deadline) {
-				t.Errorf("take port %d within %v: %v", f.Port, hangBound, err)
+				t.Errorf("take port %d within %v: %v", f.Port, waittest.HangBound, err)
 				return
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -230,14 +227,14 @@ func takeHistoryOnPortWhenFree(t *testing.T, home string, f *servertest.Server) 
 // caller on the test's own goroutine, where a failure is fatal.
 func bindWhenFree(t *testing.T, port int) net.Listener {
 	t.Helper()
-	deadline := time.Now().Add(hangBound)
+	deadline := time.Now().Add(waittest.HangBound)
 	for {
 		l, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 		if err == nil {
 			return l
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("take port %d within %v: %v", port, hangBound, err)
+			t.Fatalf("take port %d within %v: %v", port, waittest.HangBound, err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

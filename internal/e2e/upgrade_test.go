@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/sessionenv"
 	"github.com/dsj7419/loadline/internal/skiptest"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -54,7 +54,7 @@ const (
 // oneShot asks the servers in the sandbox, keeping no connection open after
 // an answer: the servers come and go, and a connection kept would outlive
 // the test.
-var oneShot = &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, Timeout: hangBound}
+var oneShot = &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, Timeout: waittest.HangBound}
 
 // An upgrade while a server runs and sessions keep sending hooks: the new
 // install stops the old server, which writes all it applied before it
@@ -93,7 +93,7 @@ func TestUpgrade_InstallHandsARunningServerOverToTheNewBinary(t *testing.T) {
 	s.check(t, s.installed())
 	old := s.start(t, s.installed(), "serve", "--no-open")
 	t.Cleanup(func() { s.stopServer(t) })
-	daemontest.WaitFor(t, "the old server to answer", func() bool { return s.version() == oldVersion })
+	waittest.For(t, "the old server to answer", func() bool { return s.version() == oldVersion })
 
 	// 4. Subagents start, each one's hook run from bin as Claude Code runs
 	// it: before the install, while it runs and once it has.
@@ -124,7 +124,7 @@ func TestUpgrade_InstallHandsARunningServerOverToTheNewBinary(t *testing.T) {
 	if code := old.exitCode(t); code != 0 {
 		t.Errorf("the old server exited %d, want 0", code)
 	}
-	daemontest.WaitFor(t, "the new server to answer", func() bool { return s.version() == newVersion })
+	waittest.For(t, "the new server to answer", func() bool { return s.version() == newVersion })
 	if runtime.GOOS == "windows" {
 		if aside, _ := filepath.Glob(s.installed() + ".old*"); len(aside) != 0 {
 			t.Errorf("the binaries the upgrade moved aside are still there: %q", aside)
@@ -134,7 +134,7 @@ func TestUpgrade_InstallHandsARunningServerOverToTheNewBinary(t *testing.T) {
 		t.Errorf("the second install changed the settings:\n%s\nwas:\n%s", after, settings)
 	}
 	var counted int
-	daemontest.WaitFor(t, fmt.Sprintf("the session to count the %d subagents that started", sent), func() bool {
+	waittest.For(t, fmt.Sprintf("the session to count the %d subagents that started", sent), func() bool {
 		counted = s.subagents(t)
 		return counted == sent
 	})
@@ -153,7 +153,7 @@ func TestUpgrade_InstallHandsARunningServerOverToTheNewBinary(t *testing.T) {
 	}
 	s.start(t, s.installed(), "serve", "--no-open")
 	t.Cleanup(func() { s.stopServer(t) })
-	daemontest.WaitFor(t, "the next server to count the subagent that started while none ran", func() bool {
+	waittest.For(t, "the next server to count the subagent that started while none ran", func() bool {
 		return s.subagents(t) == sent+1
 	})
 }
@@ -263,11 +263,7 @@ func (s *sandbox) start(t *testing.T, exe string, args ...string) *process {
 // exitCode waits for the process to exit, and returns its exit code.
 func (p *process) exitCode(t *testing.T) int {
 	t.Helper()
-	select {
-	case <-p.exited:
-	case <-time.After(hangBound):
-		t.Fatalf("the process did not exit within %v", hangBound)
-	}
+	waittest.Receive(t, "the process to exit", p.exited)
 	var exit *exec.ExitError
 	switch {
 	case p.err == nil:
@@ -299,7 +295,7 @@ func (s *sandbox) stopServer(t *testing.T) {
 // version is the version the server in the sandbox answers with, or "" when
 // none answers.
 func (s *sandbox) version() string {
-	ctx, cancel := context.WithTimeout(context.Background(), hangBound)
+	ctx, cancel := context.WithTimeout(context.Background(), waittest.HangBound)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, wire.BaseURL(s.port)+"/healthz", http.NoBody)
 	if err != nil {
@@ -405,7 +401,7 @@ func (h *hookSender) awaitStop() error {
 func (h *hookSender) send(agent string) error {
 	payload := fmt.Sprintf(`{"session_id":%q,"hook_event_name":"SubagentStart","agent_id":%q,"agent_type":"general-purpose","cwd":%q}`,
 		upgradeSession, agent, filepath.Join(h.s.tree, "work"))
-	deadline := time.Now().Add(hangBound)
+	deadline := time.Now().Add(waittest.HangBound)
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), commandBound)
 		cmd, err := h.s.command(ctx, h.s.installed(), "hook")
@@ -425,7 +421,7 @@ func (h *hookSender) send(agent string) error {
 		case errors.As(err, &exit):
 			return fmt.Errorf("the hook for %s exited %d, want 0: %s", agent, exit.ExitCode(), output)
 		case time.Now().After(deadline):
-			return fmt.Errorf("the hook for %s did not start within %v: %w", agent, hangBound, err)
+			return fmt.Errorf("the hook for %s did not start within %v: %w", agent, waittest.HangBound, err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -434,7 +430,7 @@ func (h *hookSender) send(agent string) error {
 // await waits until n hooks have run.
 func (h *hookSender) await(t *testing.T, n int) {
 	t.Helper()
-	daemontest.WaitFor(t, fmt.Sprintf("%d hooks to run", n), func() bool {
+	waittest.For(t, fmt.Sprintf("%d hooks to run", n), func() bool {
 		select {
 		case <-h.done:
 			if h.err != nil {

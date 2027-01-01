@@ -11,6 +11,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -51,7 +52,7 @@ func TestServe_ShowsASessionNameButKeepsItOffDisk(t *testing.T) {
 	f.Send(wire.StatusPath, f.Envelope(protocol.KindStatus, f.DefaultDir(), t0, fmt.Sprintf(
 		`{"session_id":"lined","session_name":%q,"model":{"id":"claude-opus-5-5","display_name":"Opus 5.5"}}`, marker)))
 
-	daemontest.WaitFor(t, "both sessions named on the page", func() bool {
+	waittest.For(t, "both sessions named on the page", func() bool {
 		lined, okL := daemontest.SessionByID(f.Snapshot(), "lined")
 		polled, okP := daemontest.SessionByID(f.Snapshot(), "polled")
 		return okL && okP && lined.Name == marker && polled.Name == marker

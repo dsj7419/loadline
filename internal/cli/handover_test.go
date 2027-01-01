@@ -26,11 +26,11 @@ import (
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/greettest"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
 
 // fakeAt starts a fake on port, which must be free, as edit sets it up.
@@ -1138,7 +1138,7 @@ func TestInstall_LeadsOutOfAServerWhoseTokenFileWasReplaced(t *testing.T) {
 
 			old.StopAnswering(t.Context())
 			old.End()
-			lock, err := serverlock.Acquire(t.Context(), filepath.Join(home, "server.lock"), hangBound, nil)
+			lock, err := serverlock.Acquire(t.Context(), filepath.Join(home, "server.lock"), waittest.HangBound, nil)
 			if err != nil {
 				t.Fatalf("the history is still held: %v", err)
 			}
@@ -1196,7 +1196,7 @@ func TestInstall_LeavesTheOldServerWhenTheNewPortTakesNone(t *testing.T) {
 	// sync.WaitGroup would not do: net/http can add to it during the wait.
 	var connecting atomic.Int32
 	t.Cleanup(func() {
-		daemontest.WaitFor(t, "the connections to the port to end", func() bool { return connecting.Load() == 0 })
+		waittest.For(t, "the connections to the port to end", func() bool { return connecting.Load() == 0 })
 	})
 	ctx := httptrace.WithClientTrace(t.Context(), &httptrace.ClientTrace{
 		ConnectStart: func(string, string) { connecting.Add(1) },

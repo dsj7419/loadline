@@ -29,13 +29,14 @@ import (
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/token"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // waitServing waits until the server client points at answers.
 func waitServing(t *testing.T, what string, client serverclient.Client) {
 	t.Helper()
-	daemontest.WaitFor(t, what, func() bool { return client.Healthy(t.Context()) })
+	waittest.For(t, what, func() bool { return client.Healthy(t.Context()) })
 }
 
 // syncBuffer is a buffer the server's goroutines may write while the test
@@ -100,7 +101,7 @@ func TestServe_SecondInstanceExitsQuietly(t *testing.T) {
 	// failure of its own. On one that waits on nothing it decides nothing: that
 	// one is long gone by then.
 	var endedAtBound atomic.Bool
-	endFirst := time.AfterFunc(hangBound, func() {
+	endFirst := time.AfterFunc(waittest.HangBound, func() {
 		endedAtBound.Store(true)
 		cancel()
 	})
@@ -114,7 +115,7 @@ func TestServe_SecondInstanceExitsQuietly(t *testing.T) {
 
 		if endedAtBound.Load() {
 			t.Errorf("the second RunServe returned only once the first server was ended at the hang bound (%v), want it gone without waiting on that server",
-				hangBound)
+				waittest.HangBound)
 		}
 		if code != 0 || stdout.Len() != 0 || stderr.Len() != 0 {
 			t.Errorf("second RunServe = %d, stdout %q, stderr %q; want 0 and no output", code, stdout.String(), stderr.String())
@@ -164,9 +165,9 @@ func TestServe_SecondInstanceAsksTheRunningServerOnlyWhoItIs(t *testing.T) {
 	case <-first.holding:
 		t.Error("the second RunServe opened more than its health check on the running server before it returned, want it gone once that server had answered")
 		first.release()
-		receiveWithin(t, done)
-	case <-time.After(hangBound):
-		t.Fatalf("the second RunServe did not return within %v", hangBound)
+		waittest.Receive(t, "the second RunServe to return", done)
+	case <-time.After(waittest.HangBound):
+		t.Fatalf("the second RunServe did not return within %v", waittest.HangBound)
 	}
 	if requests := first.requestsSeen(); !slices.Equal(requests, []string{"GET /healthz"}) {
 		t.Errorf("the running server saw requests %q from the second instance, want the health check alone", requests)
@@ -200,7 +201,7 @@ func newHoldingLoadline(t *testing.T) *holdingLoadline {
 		t.Fatalf("listen: %v", err)
 	}
 	f.port = hermetictest.PortOf(t, listener.Addr())
-	f.server = &http.Server{Handler: http.HandlerFunc(f.answer), ConnState: f.noteConnection, ReadHeaderTimeout: hangBound}
+	f.server = &http.Server{Handler: http.HandlerFunc(f.answer), ConnState: f.noteConnection, ReadHeaderTimeout: waittest.HangBound}
 	f.release = sync.OnceFunc(func() {
 		close(f.released)
 		_ = f.server.Close()
@@ -260,7 +261,7 @@ func (f *holdingLoadline) connectionsBefore(t *testing.T) int {
 	defer func() { _ = conn.Close() }()
 	own := conn.LocalAddr().String()
 	before := -1
-	daemontest.WaitFor(t, "the running server to take the test's own connection", func() bool {
+	waittest.For(t, "the running server to take the test's own connection", func() bool {
 		f.mu.Lock()
 		defer f.mu.Unlock()
 		before = slices.Index(f.connections, own)
@@ -299,7 +300,7 @@ func TestRunServe_TheServerSaysWhichReleaseItIs(t *testing.T) {
 	info, answers := client.ServerInfo(t.Context())
 	cancel()
 
-	if code := receiveWithin(t, done); code != 0 {
+	if code := waittest.Receive(t, "RunServe to return", done); code != 0 {
 		t.Errorf("RunServe = %d, want 0", code)
 	}
 	if !answers || info.Version != "0.2.0-test" {
@@ -422,7 +423,7 @@ func TestRunServe_SaysWhyItDoesNotServe(t *testing.T) {
 				t.Fatal(err)
 			}
 			reason := setUp(t, paths)
-			ctx, cancel := context.WithTimeout(t.Context(), hangBound)
+			ctx, cancel := context.WithTimeout(t.Context(), waittest.HangBound)
 			defer cancel()
 			var stdout, stderr bytes.Buffer
 
