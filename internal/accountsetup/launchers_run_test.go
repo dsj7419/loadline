@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/exetest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 )
 
@@ -84,12 +85,11 @@ func try(t *testing.T, l Layout, cmd *exec.Cmd, workDir string, code uint32) (go
 	cmd.Stdin = strings.NewReader(typed)
 	// Nothing of the test's own environment gets in but what the system needs,
 	// so a failure can show all of it.
-	cmd.Env = append(systemEnv(),
+	cmd.Env = append(append(systemEnv(), exetest.Quiet(t)...),
 		"PATH="+strings.Join(append([]string{l.Bin}, systemPath()...), string(os.PathListSeparator)),
 		"HOME="+l.Home, "USERPROFILE="+l.Home, "CLAUDE_CONFIG_DIR="+filepath.Join(l.Home, ".claude-other"),
 		callVar+"="+path, exitVar+"="+strconv.FormatUint(uint64(code), 10), cutOffVar+"="+cutOff,
 		directClaude+"="+claude, directSettings+"="+filepath.Join(l.Main, settingsName), directDir+"="+l.Folder,
-		"GORACE="+os.Getenv("GORACE"),
 	)
 	output, err := cmd.CombinedOutput()
 	if cmd.ProcessState == nil {
@@ -109,7 +109,7 @@ func try(t *testing.T, l Layout, cmd *exec.Cmd, workDir string, code uint32) (go
 	// in SHLVL how many of them there are.
 	got.Env = slices.DeleteFunc(got.Env, func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
-		return slices.Contains([]string{callVar, cutOffVar, "_", "SHLVL"}, name)
+		return slices.Contains([]string{callVar, cutOffVar, "GOCOVERDIR", "_", "SHLVL"}, name)
 	})
 	slices.Sort(got.Env)
 	return got, true

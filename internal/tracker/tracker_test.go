@@ -1618,6 +1618,19 @@ func TestTracker_ClearLinksSuccessor(t *testing.T) {
 	}
 }
 
+// Where no process is known, nothing says that the two ran in the same one.
+func TestTracker_ClearLinksNoSessionsOfUnknownProcesses(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	for _, e := range []domain.Hook{hook(0, s1, "SessionStart"), sessionEnd(100, s1, "clear"), hook(101, s2, "SessionStart")} {
+		e.PID = 0
+		h.tr.Apply(e)
+	}
+
+	if got := h.session(s2).Replaces; got != "" {
+		t.Errorf("the new session replaces %q, want none", got)
+	}
+}
+
 // Of the sessions /clear ended in one process, a new session there continues
 // the one that ended nearest its start, and of those as near, the lowest ID.
 // The sessions are held in a map, so each case runs many times: an answer
@@ -1810,6 +1823,10 @@ func TestTracker_AccountChangesOnlyWithItsValues(t *testing.T) {
 	probe.Org = "Example"
 	h.tr.SetAccount(probe)
 	assertNoView(t, views)
+	// The label comes from the e-mail address, up to its @.
+	probe.Email = "dev@example.org"
+	h.tr.SetAccount(probe)
+	receive(t, views)
 
 	resets5h, resets7d := at(0).Add(3*time.Hour), at(0).Add(48*time.Hour)
 	h.tr.Apply(withWindows(statusLine(2, s1), nil, window(50, resets7d)))
@@ -1825,7 +1842,7 @@ func TestTracker_AccountChangesOnlyWithItsValues(t *testing.T) {
 
 	_, accounts, _, _ := h.rec.recorded()
 	type change struct {
-		plan, org          string
+		plan, org, email   string
 		fiveHour, sevenDay float64 // -1 when the window is absent
 	}
 	pct := func(w *domain.Window) float64 {
@@ -1836,15 +1853,16 @@ func TestTracker_AccountChangesOnlyWithItsValues(t *testing.T) {
 	}
 	got := make([]change, len(accounts))
 	for i, a := range accounts {
-		got[i] = change{a.Plan, a.Org, pct(a.Limits.FiveHour), pct(a.Limits.SevenDay)}
+		got[i] = change{a.Plan, a.Org, a.Email, pct(a.Limits.FiveHour), pct(a.Limits.SevenDay)}
 	}
 	want := []change{
-		{"Pro", "", -1, -1},            // the first probe
-		{"Pro", "Example", -1, -1},     // the organization
-		{"Pro", "Example", -1, 50},     // the first window
-		{"Pro", "Example", -1, 51},     // its usage moved
-		{"Pro", "Example", 10, 51},     // another window appeared
-		{"Max 20x", "Example", 10, 51}, // the plan changed
+		{"Pro", "", "dev@example.com", -1, -1},            // the first probe
+		{"Pro", "Example", "dev@example.com", -1, -1},     // the organization
+		{"Pro", "Example", "dev@example.org", -1, -1},     // the e-mail address
+		{"Pro", "Example", "dev@example.org", -1, 50},     // the first window
+		{"Pro", "Example", "dev@example.org", -1, 51},     // its usage moved
+		{"Pro", "Example", "dev@example.org", 10, 51},     // another window appeared
+		{"Max 20x", "Example", "dev@example.org", 10, 51}, // the plan changed
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("accounts recorded\n got %v\nwant %v", got, want)

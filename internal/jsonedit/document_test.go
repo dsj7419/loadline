@@ -37,6 +37,12 @@ func TestParse_LooksForAKeyGivenTwiceInEveryElement(t *testing.T) {
 	}
 }
 
+// TestParse_GivesTheReasonAlone has a file with one level more.
+func TestParse_TakesAFileUpTo512LevelsDeepHoweverMuchItHolds(t *testing.T) {
+	mustParse(t, `{"x": `+strings.Repeat("[", 511)+strings.Repeat("]", 511)+`}`)
+	mustParse(t, `{"x": [`+strings.Repeat("{}, ", 600)+`{}]}`)
+}
+
 func TestAppendMember(t *testing.T) {
 	const value = `{"n":[1,{}],"s":"a: b, c"}`
 	for name, tt := range map[string]struct{ before, path, key, want string }{
@@ -47,6 +53,10 @@ func TestAppendMember(t *testing.T) {
 		"to a file on lines of its own": {
 			before: "{\n  \"a\": 1\n}\n", key: "b",
 			want: "{\n  \"a\": 1,\n  \"b\": {\n    \"n\": [\n      1,\n      {}\n    ],\n    \"s\": \"a: b, c\"\n  }\n}\n",
+		},
+		"to one that begins with a line of blanks": {
+			before: "{\n     \n  \"a\": 1\n}\n", key: "b",
+			want: "{\n     \n  \"a\": 1,\n  \"b\": {\n    \"n\": [\n      1,\n      {}\n    ],\n    \"s\": \"a: b, c\"\n  }\n}\n",
 		},
 		"to one with tabs, CRLF and a byte-order mark": {
 			before: bom + "{\r\n\t\"a\": 1\r\n}", key: "b",

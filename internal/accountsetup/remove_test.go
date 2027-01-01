@@ -182,10 +182,12 @@ func TestPlanRemoval_TakesOutWhatAnotherRunLeft(t *testing.T) {
 		name, _ := filepath.Rel(l.Home, path)
 		want[filepath.ToSlash(name)] = filetest.FileOf(content)
 	}
-	if err := os.Link(filepath.Join(l.Main, historyFile), filepath.Join(l.Folder, "my-prompts.jsonl")); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"my-prompts.jsonl", ".history.jsonl.mine"} {
+		if err := os.Link(filepath.Join(l.Main, historyFile), filepath.Join(l.Folder, name)); err != nil {
+			t.Fatal(err)
+		}
+		want[".claude-b/"+name] = want[".claude/"+historyFile]
 	}
-	want[".claude-b/my-prompts.jsonl"] = want[".claude/"+historyFile]
 	vartest.Set(t, &rename, func(from, to string) error {
 		if strings.HasSuffix(from, ".tmp") {
 			t.Errorf("%s got another temporary name", from)
@@ -348,11 +350,16 @@ func TestPlanRemoval_LeavesWhatTheMainAccountGoesThrough(t *testing.T) {
 func TestPlanRemoval_StopsWhereItCannotTellWhereTheMainAccountGoes(t *testing.T) {
 	refused := errors.New("refused")
 	f, l := fakeHome(t)
-	f.share(l)
 	odd := filepath.Join(l.Main, "odd")
 	f.link(odd, filepath.Join(l.Home, "big"))
 	f.folder(filepath.Join(l.Home, "big"))
 	f.change(odd, func(e *fakeEntry) { e.targetErr = refused })
+	f.folder(l.Folder)
+	f.link(filepath.Join(l.Folder, historyFile), filepath.Join(l.Main, historyFile))
+	if removal, err := PlanRemoval(l, f); !errors.Is(err, refused) || !reflect.DeepEqual(removal, Removal{}) {
+		t.Errorf("with the history as the only link, PlanRemoval = %+v, %v; want the error alone", removal, err)
+	}
+	f.share(l)
 	if removal, err := PlanRemoval(l, f); !errors.Is(err, refused) || !strings.Contains(err.Error(), odd) || !reflect.DeepEqual(removal, Removal{}) {
 		t.Errorf("PlanRemoval = %+v, %v; want the error alone, with the link %s", removal, err, odd)
 	}
@@ -438,6 +445,26 @@ func TestPlanRemoval_TakesOutAHistoryThatIsALinkToTheMainOne(t *testing.T) {
 	}
 	mustApply(t, removal.Steps)
 	filetest.WantTree(t, l.Home, detached(l, before))
+}
+
+func TestPlanRemoval_TakesOutWhatAnotherRunLeftBesideALink(t *testing.T) {
+	f, l := fakeHome(t)
+	f.share(l)
+	path, main := filepath.Join(l.Folder, historyFile), filepath.Join(l.Main, historyFile)
+	left := backupPrefix + "20260102-030405-A"
+	f.folder(l.Folder, left)
+	f.entries[filepath.Join(l.Folder, left)] = f.entries[main]
+	f.link(path, main)
+
+	removal, err := PlanRemoval(l, f)
+
+	want := []Step{
+		{Op: RemoveLink, Path: path, Target: main},
+		{Op: RemoveName, Path: filepath.Join(l.Folder, left), Shared: main},
+	}
+	if got := about(removal.Steps, l.Folder, historyFile, left); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("PlanRemoval = %+v, %v; want %+v about the history", got, err, want)
+	}
 }
 
 func TestPlanRemoval_LeavesAHistoryThatIsALinkElsewhere(t *testing.T) {

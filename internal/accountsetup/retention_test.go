@@ -33,6 +33,7 @@ func TestPlan_KeepsTranscriptsAsLongAsTheMainAccountDoes(t *testing.T) {
 		{`{"cleanupPeriodDays": 365}`, noSettings, "365", ""},
 		{`{"cleanupPeriodDays": 365}`, `{"model": "opus"}`, "365", ""},
 		{`{"cleanupPeriodDays": 365}`, `{"cleanupPeriodDays": 20}`, "365", "20"},
+		{`{"cleanupPeriodDays": 365}`, `{"cleanupPeriodDays": 1}`, "365", "1"},
 		{`{"cleanupPeriodDays": 365}`, `{"cleanupPeriodDays": 364}`, "365", "364"},
 		{`{"cleanupPeriodDays": 365}`, `{"cleanupPeriodDays": 365}`, "", ""},
 		{`{"cleanupPeriodDays": 365}`, `{"cleanupPeriodDays": 3.65e2}`, "", ""},

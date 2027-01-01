@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"testing"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 
@@ -41,6 +42,40 @@ func TestExec_RunKillsWhatACmdShimStarted(t *testing.T) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
 	awaitGone(t, descendantPID(t, pidFile))
+}
+
+var procGetProcessHandleCount = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetProcessHandleCount")
+
+// openHandles counts the handles that this process has open.
+func openHandles(t *testing.T) int {
+	t.Helper()
+	var count uint32
+	//nolint:gosec // G103: the call's documented argument
+	if ok, _, err := procGetProcessHandleCount.Call(uintptr(windows.CurrentProcess()), uintptr(unsafe.Pointer(&count))); ok == 0 {
+		t.Fatalf("GetProcessHandleCount: %v", err)
+	}
+	return int(count)
+}
+
+// A server runs claude for each account over and over, for weeks. A call whose
+// context has ended has a job too, and starts no process, so many take no time.
+// The test's own runtime opens a few handles meanwhile.
+func TestExec_RunLeavesNoJobOpen(t *testing.T) {
+	const calls = 200
+	e := helperExec(t, "echo")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	before := openHandles(t)
+	for range calls {
+		if _, err := e.Run(ctx, account, "agents"); !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+	}
+
+	if more := openHandles(t) - before; more > calls/2 {
+		t.Errorf("%d more handles are open after %d calls", more, calls)
+	}
 }
 
 func TestReadPublished_WaitsOutTheRenameThatPublishedTheFile(t *testing.T) {

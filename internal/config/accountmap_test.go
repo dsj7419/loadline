@@ -148,6 +148,7 @@ func TestLoad_ProjectsRefused(t *testing.T) {
 			`\\?\D:\work\acme.`:       `the name "acme." ends in a dot or a blank, which Windows drops`,
 			`\\?\D:\work\..\acme`:     "the pattern has a . or .. segment",
 			`\\?\D:`:                  "it must begin with a drive or a share, as D:/work and //files/shared do",
+			`\\?\UNC\`:                "it must begin with a drive or a share, as D:/work and //files/shared do",
 			`\\.\NUL`:                 "it must begin with a drive or a share, as D:/work and //files/shared do",
 			`\\?\Volume{1a2b}\work`:   "it must begin with a drive or a share, as D:/work and //files/shared do",
 			"/??/work/**":             "it must begin with a drive or a share, as D:/work and //files/shared do",
@@ -373,6 +374,7 @@ func TestConfig_NameMain(t *testing.T) {
 			accounts(config.AccountSetting{ConfigDir: "~/.claude-work", Label: "Work"}, config.AccountSetting{ConfigDir: "~/.claude/", Label: "\u200d"}),
 			"; to name the main account, give accounts[1] a label",
 		},
+		{"it is listed first, without a label", accounts(config.AccountSetting{ConfigDir: "~/.claude"}), "; to name the main account, give accounts[0] a label"},
 		{"it has one", accounts(config.AccountSetting{ConfigDir: "~/.claude", Label: "Home"}), ""},
 	} {
 		if got := tt.cfg.NameMain(home); got != tt.want {

@@ -3,6 +3,7 @@ package fslink
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -200,8 +201,9 @@ func TestLinkDir_RemovesTheFolderItMadeWhenItFails(t *testing.T) {
 		return windows.ERROR_INVALID_FUNCTION
 	})
 
-	if err := LinkDir(link, target); !errors.Is(err, windows.ERROR_INVALID_FUNCTION) {
-		t.Errorf("LinkDir = %v; want ERROR_INVALID_FUNCTION", err)
+	want := fmt.Sprintf("link %s to %s: make it a junction: %v", link, target, windows.ERROR_INVALID_FUNCTION)
+	if err := LinkDir(link, target); !errors.Is(err, windows.ERROR_INVALID_FUNCTION) || err.Error() != want {
+		t.Errorf("LinkDir = %v; want %s", err, want)
 	}
 	if !made {
 		t.Error("no folder was there to turn into a junction, so the test proves nothing")
