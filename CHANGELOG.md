@@ -313,6 +313,10 @@ All notable changes to Loadline are recorded here. The format follows
   limits go on being recorded; a session's changes of state do not. `loadline.log` says how many were
   left out. Before, the server recorded over them. A session is still deleted after `retentionDays`.
   (#121)
+- An account is deleted from the history once nothing else of it is left there, with its email
+  address, plan and organization, the next time the server starts. Its card used to come back at each
+  start, even when `config.json` had never listed it or did so no longer. `~/.claude` and an account
+  that `config.json` lists keep their cards, and any other has one again once it is used. (#371)
 - On Windows, `loadline install` no longer refuses a data directory in a folder you can list when
   the only right its permissions deny you is reading its attributes. It lets you back in and makes
   the directory private, as the server already did, and `loadline doctor` says that it will. (#90)

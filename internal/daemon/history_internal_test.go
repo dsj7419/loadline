@@ -508,6 +508,27 @@ func TestServe_StoppedWhileItRestoresLeavesTheHistoryAsItWas(t *testing.T) {
 	}
 }
 
+// The server can be stopped before it has asked anything of its history.
+func TestHistory_RestoreWarnsOfNothingOnceTheServerIsStopped(t *testing.T) {
+	db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "loadline.db"))
+	if err != nil {
+		t.Fatalf("open the history: %v", err)
+	}
+	var logged bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logged, nil))
+	h := &history{db: db, clock: time.Now, log: log, failures: newFailureLog(log, time.Now)}
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+
+	if got := h.restore(stopped, tracker.New(time.Now, tracker.Config{}, nil), nil); got != nil {
+		t.Error("the server goes on with a history that it has not read")
+	}
+
+	if logged.Len() != 0 {
+		t.Errorf("logged %q, want nothing", logged.String())
+	}
+}
+
 // A request that does not end can use up the whole shutdown before the server
 // closes its history.
 func TestHistory_CloseWarnsOfNothingWhenAllIsWritten(t *testing.T) {
