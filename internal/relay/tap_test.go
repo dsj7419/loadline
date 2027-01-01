@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"testing/synctest"
 	"time"
 
@@ -383,6 +385,39 @@ func TestRunTap_UnforwardableInputIsStillEchoed(t *testing.T) {
 
 			if code != 0 || stdout != input {
 				t.Errorf("tap = %d with %d bytes out, want 0 and the %d byte input", code, len(stdout), len(input))
+			}
+			if posts := srv.received(); len(posts) != 0 {
+				t.Errorf("server received %d posts, want none", len(posts))
+			}
+			if started := f.spawns.started(); len(started) != 0 {
+				t.Errorf("started %v, want nothing", started)
+			}
+		})
+	}
+}
+
+// What came is a whole status, so only the failed read says that more was to come.
+func TestRunTap_DoesNotForwardAnInputThatBreaksOff(t *testing.T) {
+	input := statusInput(t)
+	for name, tt := range map[string]struct {
+		mode   relay.TapMode
+		code   int
+		stdout string
+	}{
+		"echo":                           {code: 1, stdout: input},
+		"--print":                        {mode: relay.TapMode{Print: true}, code: 1, stdout: "\n"},
+		"--run, whose command fails too": {mode: relay.TapMode{Run: runCommand("", 3)}, code: 3, stdout: runPrefix + input},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			srv := f.serve()
+			in := io.MultiReader(strings.NewReader(input), iotest.ErrReader(errors.New("read failed")))
+			var stdout bytes.Buffer
+
+			code := relay.RunTap(t.Context(), in, &stdout, f.env(), f.paths, f.cfg, tt.mode)
+
+			if code != tt.code || stdout.String() != tt.stdout {
+				t.Errorf("tap = %d, %q; want %d, %q", code, stdout.String(), tt.code, tt.stdout)
 			}
 			if posts := srv.received(); len(posts) != 0 {
 				t.Errorf("server received %d posts, want none", len(posts))
