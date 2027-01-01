@@ -252,6 +252,8 @@ All notable changes to Loadline are recorded here. The format follows
 - Ctrl+C while `loadline install` replaces a running server now ends it with what is in place and what
   to run. When the new server had been started already, install used to say that it did not start.
   (#347)
+- Ctrl+C while `loadline open` waits for a server to answer now says whether it has started one, and to
+  run it again. It used to say `context canceled` and to run `loadline serve` to see why.
 - On Windows, `loadline install` and `loadline uninstall` no longer fail at once with "Access is
   denied" when another program, such as an editor or a virus scanner, has `settings.json` open. They
   try for up to two seconds, or until you press Ctrl+C, and check before each try that the file has

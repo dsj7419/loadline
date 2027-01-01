@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -91,10 +92,9 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
 		return console.Fail(stdio, takenPortError(cfg.Port))
 	case found.IsSilent, found.IsUnclear:
 		_, answers, err := serverctl.AwaitAnswer(ctx, client, o.After, serverStartWait)
-		if err != nil {
-			return console.Fail(stdio, err)
-		}
 		switch {
+		case err != nil:
+			return console.Fail(stdio, fmt.Errorf("loadline open was interrupted while it waited for an answer on port %d, and started nothing; run loadline open again", cfg.Port))
 		case answers:
 		case found.IsUnclear:
 			return console.Fail(stdio, unclearPortError(cfg.Port, serverHealthTimeout))
@@ -109,7 +109,11 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
 			return console.Fail(stdio, err)
 		}
 		start := serverctl.StartOptions{Exe: o.Exe, Spawn: o.Spawn, After: o.After, Wait: serverStartWait}
-		if _, err := startServer(ctx, client, cfg.Port, start); err != nil {
+		_, err := startServer(ctx, client, cfg.Port, start)
+		switch {
+		case errors.Is(err, context.Canceled):
+			return console.Fail(stdio, fmt.Errorf("a server was started on port %d, but loadline open was interrupted before it answered; run loadline open again", cfg.Port))
+		case err != nil:
 			return console.Fail(stdio, fmt.Errorf("%w; run loadline serve to see why", err))
 		}
 	}
