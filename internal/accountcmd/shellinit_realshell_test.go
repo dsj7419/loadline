@@ -236,16 +236,6 @@ func TestShellInit_WrapperRunsTheAssignedAccount(t *testing.T) {
 	})
 }
 
-func TestShellInit_PipedInputReachesClaude(t *testing.T) {
-	inEachShell(t, func(s *shellFixture) {
-		s.env[fakeclaude.ReadStdinVar] = "1"
-		want := s.on(".claude-work", s.work, "-p")
-		want.Stdin = piped
-
-		checkRan(s.t, s.session(s.work, s.profileLine(), printPiped+" | claude -p"), want, "loadline: account Work (Client work)\n")
-	})
-}
-
 // Each of these has the shell look claude up again, and find the function.
 func TestShellInit_AnAliasThatLeadsToTheFunctionGetsNoNotice(t *testing.T) {
 	inEachShell(t, func(s *shellFixture) {

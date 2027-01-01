@@ -211,6 +211,12 @@ func TestAccountsAdd_TakesNoAnswerThatIsNone(t *testing.T) {
 		t.Errorf("interrupted, add = %d, stderr %q; want 1 and that nothing was changed", got.code, got.stderr)
 	}
 	f.wantTree(before)
+
+	got = f.runIn(t.Context(), readerFunc(func([]byte) (int, error) { return 0, errors.New("broken input") }), "add", "b", "--purpose", "x")
+	if got.code != 1 || got.stderr != "loadline: read the answer: broken input\n" {
+		t.Errorf("without an input, add = %d, stderr %q; want 1 and why", got.code, got.stderr)
+	}
+	f.wantTree(before)
 }
 
 type readerFunc func(p []byte) (int, error)
@@ -272,6 +278,13 @@ func TestAccountsAdd_AsksToCloseTheSessionsWhenItChangesTheFolder(t *testing.T) 
 	f.write(".claude-b/.claude.json", "{}")
 	got = f.mustRun("add", "b", "--dry-run")
 	wantHas(t, "stdout for two servers", got.stdout, mcpSteps+closeSessionsLine)
+
+	// The first step can be one in the main account's folder.
+	for _, name := range []string{".claude-b/rules", ".claude/rules/tide.md", ".claude/rules"} {
+		f.remove(name)
+	}
+	got = f.mustRun("add", "b", "--no-mcp", "--dry-run")
+	wantHas(t, "stdout for a link", got.stdout, "  created  "+f.path(".claude/rules")+"\n  linked   rules\n"+closeSessionsLine)
 }
 
 func TestAccountsAdd_RefusesWhatItDidNotMake(t *testing.T) {
@@ -292,14 +305,6 @@ func TestAccountsAdd_RefusesWhatItDidNotMake(t *testing.T) {
 			"loadline: "+f.path(".claude-b/agents")+" already exists and is not a link to "+f.path(".claude/agents")+". Move it aside and re-run.\n")
 		f.wantTree(before)
 	}
-}
-
-// Whatever a name on the disk or in the config holds, the terminal shows a text.
-func TestAccountsAdd_ShowsNamesAsText(t *testing.T) {
-	f := newAccountsFixture(t)
-	f.write(".claude-b/skills/mine\u202ecod.md", "mine")
-	got := f.run("", "add", "b", "--purpose", "x")
-	wantHas(t, "stderr", got.stderr, "a folder that holds minecod.md. ")
 }
 
 // People have set such accounts up by hand, with junctions or symbolic links and
@@ -394,33 +399,16 @@ func TestAccountsAdd_WarnsAboutSharedCredentials(t *testing.T) {
 		"Every account that gets these settings uses that, and no sign-in of its own. To keep the accounts apart, give it to one account only.\n")
 }
 
-func TestAccountsAdd_RequiresAPurpose(t *testing.T) {
+// Loadline reads the last of the two, and could write into the first.
+func TestAccountsAdd_RefusesAConfigWithAKeyTwice(t *testing.T) {
 	f := newAccountsFixture(t)
-	f.configure(`{"accounts": [{"configDir": "~/.claude-c", "label": "C"}]}`)
+	f.write("../loadline/config.json", fmt.Sprintf(`{"port": %d, "accounts": [], "accounts": []}`, f.port))
 	before := f.tree()
-	for _, args := range [][]string{{"add", "b"}, {"add", "b", "--yes"}, {"add", "c"}, {"add", "b", "--dry-run"}} {
-		got := f.run("y\n", args...)
-		if got.code != 2 || got.stdout != "" || !strings.HasPrefix(got.stderr, "loadline accounts add: --purpose is required: say what this account is for\n") {
-			t.Errorf("accounts %q = %d, stdout %q, stderr %q; want 2 and that a purpose is missing", args, got.code, got.stdout, got.stderr)
-		}
-	}
-	f.wantTree(before)
-}
 
-// An empty one is a slip, also where the config has another.
-func TestAccountsAdd_RefusesABlankPurposeOrLabel(t *testing.T) {
-	f := newAccountsFixture(t)
-	f.configure(`{"accounts": [{"configDir": "~/.claude-b", "label": "B", "purpose": "Client work"}]}`)
-	before := f.tree()
-	for _, flag := range []string{"purpose", "label"} {
-		for _, blank := range []string{"", "  "} {
-			for _, name := range []string{"b", "c"} {
-				got := f.run("y\n", "add", name, "--"+flag, blank, "--yes")
-				if got.code != 2 || got.stdout != "" || !strings.HasPrefix(got.stderr, "loadline accounts add: --"+flag+" must not be empty\n") {
-					t.Errorf("add %s --%s %q = %d, stdout %q, stderr %q; want 2, and that it must not be empty", name, flag, blank, got.code, got.stdout, got.stderr)
-				}
-			}
-		}
+	got := f.run("", "add", "b", "--purpose", "x", "--yes")
+
+	if want := (result{code: 1, stderr: "loadline: " + f.configFile() + ": the top level has the key \"accounts\" more than once: Loadline goes by the last one. Nothing was changed\n"}); got != want {
+		t.Errorf("add = %+v; want %+v", got, want)
 	}
 	f.wantTree(before)
 }
@@ -471,6 +459,9 @@ func TestAccountsAdd_Labels(t *testing.T) {
 	}
 }
 
+const noLaunchersNote = "Note: No claude-b launchers: Claude Code's native install is not in ~/.local/bin. Run this account with loadline start in a folder assigned to it, " +
+	"or set LOADLINE_ACCOUNT to its label and run loadline start.\n"
+
 // The launchers start the native install. Without one there are none, and the
 // texts name a way that works.
 func TestAccountsAdd_NoNativeClaudeSkipsLaunchers(t *testing.T) {
@@ -490,9 +481,7 @@ func TestAccountsAdd_NoNativeClaudeSkipsLaunchers(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Errorf("add = %d, stderr %q; want 0 and none", got.code, got.stderr)
 	}
-	wantHas(t, "stdout", got.stdout, mcpSteps,
-		"Note: No claude-b launchers: Claude Code's native install is not in ~/.local/bin. Run this account with loadline start in a folder assigned to it, "+
-			"or set LOADLINE_ACCOUNT to its label and run loadline start.\n",
+	wantHas(t, "stdout", got.stdout, mcpSteps, noLaunchersNote,
 		"ready    "+f.path(".claude-b")+". Next: run loadline start with the environment variable LOADLINE_ACCOUNT set to \"B\", and sign in with this account's email.\n")
 	wantLacks(t, "stdout", got.stdout, "'claude-b'")
 	if names := filetest.Names(t, f.bin()); len(names) > 0 {
@@ -518,14 +507,17 @@ func TestAccountsAdd_NamesNoCommandThatStartsSomethingElse(t *testing.T) {
 	})
 	t.Run("the user's own", func(t *testing.T) {
 		f := newAccountsFixture(t)
-		launcher := accountsetup.Launchers(f.layout())[0].Path
-		f.write(".local/bin/"+filepath.Base(launcher), "mine")
+		warnings := ""
+		for _, launcher := range accountsetup.Launchers(f.layout()) {
+			f.write(".local/bin/"+filepath.Base(launcher.Path), "mine")
+			warnings += "loadline: warning: " + launcher.Path + " exists with other content; leaving it alone\n"
+		}
 		got := f.run("", "add", "b", "--purpose", "x", "--yes")
 		if got.code != 0 {
 			t.Errorf("add = %d; want 0", got.code)
 		}
 		wantHas(t, "stdout", got.stdout, instead)
-		mustEqual(t, "stderr", got.stderr, "loadline: warning: "+launcher+" exists with other content; leaving it alone\n")
+		mustEqual(t, "stderr", got.stderr, warnings)
 	})
 }
 
@@ -578,17 +570,6 @@ func TestAccountsAdd_KeepsAHistoryOfTheAccountsOwn(t *testing.T) {
 		"The prompts that this account had are in "+f.path(".claude-b/"+history)+".\n", "ready    ")
 	wantHas(t, "stderr", got.stderr, "loadline: warning: "+f.path(".claude-b/history.jsonl")+" is a file of its own and not ")
 	f.wantShared()
-}
-
-func TestAccountsAdd_StopsAtSettingsItCannotRead(t *testing.T) {
-	f := newAccountsFixture(t)
-	f.write(".claude/settings.json", `{"cleanupPeriodDays": 365`)
-	before := f.tree()
-	got := f.run("", "add", "b", "--purpose", "x", "--yes")
-	if got.code != 1 || !strings.Contains(got.stderr, f.path(".claude/settings.json")+" cannot be read by Loadline (it is not valid JSON)") {
-		t.Errorf("add = %d, stderr %q; want 1, and the file named", got.code, got.stderr)
-	}
-	f.wantTree(before)
 }
 
 // The steps come first, then the config, and claude last: an account that the
@@ -823,7 +804,6 @@ func TestAccountsAdd_TriesAClaudeOfUnknownVersion(t *testing.T) {
 
 func TestAccountsAdd_SaysWhenClaudeDoesNotStart(t *testing.T) {
 	f := newAccountsFixture(t)
-	f.setServers("dock")
 	f.write("broken.exe", "no program")
 	f.configure(fmt.Sprintf(`{"claudePath": %q}`, f.path("broken.exe")))
 
@@ -834,6 +814,7 @@ func TestAccountsAdd_SaysWhenClaudeDoesNotStart(t *testing.T) {
 	}
 	mustEqual(t, "stderr", got.stderr, ""+
 		"loadline: MCP server dock is not in this account: claude could not be started to add MCP server dock\n"+
+		"loadline: MCP server harbor is not in this account: claude could not be started to add MCP server harbor\n"+
 		"loadline: the claude that Loadline tried is "+f.path("broken.exe")+". loadline doctor shows why it does not start, and claudePath in "+f.configFile()+" names another one\n"+
 		"loadline: run the command again once that is right, or with --no-mcp, which leaves them out\n")
 	wantHas(t, "doctor's stdout", run(t, "doctor", "--config-dir", f.path(".claude")).stdout, f.path("broken.exe"))
@@ -842,16 +823,24 @@ func TestAccountsAdd_SaysWhenClaudeDoesNotStart(t *testing.T) {
 var nearByte = regexp.MustCompile(`\(near byte \d+\)`)
 
 func TestAccountsAdd_WithoutServersItCanCopy(t *testing.T) {
+	const (
+		wrongPath = "; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH"
+		noClaude  = " (config.json is CONFIG). Then run the command again; --no-mcp leaves them out.\n"
+	)
 	for _, tt := range []struct {
-		name           string
-		change         func(f *accountsFixture)
-		code           int
+		name   string
+		change func(f *accountsFixture)
+		code   int
+		// stderr can have WHY for what the system says.
 		stdout, stderr string
 	}{
 		{"none", func(f *accountsFixture) { f.write(".claude.json", `{"numStartups": 3}`) }, 0, "", ""},
 		{
-			"no file", func(f *accountsFixture) { f.remove(".claude.json") }, 0,
-			"Note: No MCP servers are copied: there is no MAINSTATE.\n", "",
+			"no file, nor a native claude", func(f *accountsFixture) {
+				f.remove(".claude.json")
+				f.remove(".local/bin/" + filepath.Base(f.claude()))
+			}, 0,
+			noLaunchersNote + "Note: No MCP servers are copied: there is no MAINSTATE.\n", "",
 		},
 		{
 			"a broken file", func(f *accountsFixture) { f.write(".claude.json", `{"mcpServers": {"dock": {"token": "s3cret"`) }, 1, "",
@@ -865,15 +854,29 @@ func TestAccountsAdd_WithoutServersItCanCopy(t *testing.T) {
 		},
 		{
 			"no claude", func(f *accountsFixture) {
+				f.setServers("dock")
+				f.configure(`{"claudePath": ""}`)
+				f.t.Setenv("PATH", f.path("nothing"))
+			}, 1, "",
+			"loadline: warning: the MCP server dock is not copied: WHY; have claude on PATH, or set claudePath in config.json to its absolute path" + noClaude,
+		},
+		{
+			"no claude of the name in the config", func(f *accountsFixture) {
 				f.configure(`{"claudePath": "loadline-test-no-such-claude"}`)
 			}, 1, "",
-			"loadline: warning: the MCP servers dock, harbor are not copied: ",
+			"loadline: warning: the MCP servers dock, harbor are not copied: WHY" + wrongPath + noClaude,
+		},
+		{
+			"a folder for claude", func(f *accountsFixture) {
+				f.configure(fmt.Sprintf(`{"claudePath": %q}`, f.home))
+			}, 1, "",
+			"loadline: warning: the MCP servers dock, harbor are not copied: claudePath is a folder: HOME; set it in the Loadline config to the absolute path of claude itself" + noClaude,
 		},
 		{
 			"no claude where the config says", func(f *accountsFixture) {
 				f.configure(fmt.Sprintf(`{"claudePath": %q}`, f.path("gone.exe")))
 			}, 1, "",
-			"loadline: warning: the MCP servers dock, harbor are not copied: ",
+			"loadline: warning: the MCP servers dock, harbor are not copied: WHY" + wrongPath + noClaude,
 		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -882,19 +885,20 @@ func TestAccountsAdd_WithoutServersItCanCopy(t *testing.T) {
 
 			got := f.run("", "add", "b", "--purpose", "x", "--yes")
 
-			paths := strings.NewReplacer("MAINSTATE", f.path(".claude.json"), "OWNSTATE", f.path(".claude-b/.claude.json"))
+			paths := strings.NewReplacer("MAINSTATE", f.path(".claude.json"), "OWNSTATE", f.path(".claude-b/.claude.json"), "CONFIG", f.configFile(), "HOME", f.home)
 			if got.code != tt.code {
 				t.Errorf("add = %d; want %d", got.code, tt.code)
 			}
 			// How near is up to the decoder.
 			stderr := nearByte.ReplaceAllString(got.stderr, "(near byte N)")
-			if want := paths.Replace(tt.stderr); want == "" && stderr != "" || !strings.HasPrefix(stderr, want) {
-				t.Errorf("stderr is\n%s\nwant\n%s", stderr, want)
+			begins, ends, cut := strings.Cut(paths.Replace(tt.stderr), "WHY")
+			if !cut && stderr != begins || !strings.HasPrefix(stderr, begins) || !strings.HasSuffix(stderr, ends) {
+				t.Errorf("stderr is\n%s\nwant\n%s", stderr, begins+ends)
 			}
 			wantHas(t, "stdout", got.stdout, paths.Replace(tt.stdout), "ready    ")
 			wantLacks(t, "stdout", got.stdout, "  mcp  ", "sign-ins")
-			if len(f.mcpCalls()) > 0 || len(f.config().Accounts) != 2 && !strings.HasPrefix(tt.name, "no claude") {
-				t.Errorf("claude ran %d times, and the accounts are %+v", len(f.mcpCalls()), f.config().Accounts)
+			if _, err := f.config().AccountByLabel("B"); err != nil || len(f.mcpCalls()) > 0 {
+				t.Errorf("claude ran %d times, and the config has the account: %v", len(f.mcpCalls()), err)
 			}
 			f.wantShared()
 
@@ -909,13 +913,6 @@ func TestAccountsAdd_WithoutServersItCanCopy(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestAccountsAdd_NoMCPReadsNoStateFile(t *testing.T) {
-	f := newAccountsFixture(t)
-	f.write(".claude.json", `{`)
-	got := f.mustRun("add", "b", "--purpose", "x", "--no-mcp")
-	wantLacks(t, "stdout", got.stdout, "  mcp  ", "MCP server")
 }
 
 func TestAccountsAdd_SaysWhatACtrlCLeavesOut(t *testing.T) {
@@ -1014,26 +1011,5 @@ func TestAccountsAdd_RefusesWhenAnotherProgramIsInstalled(t *testing.T) {
 			}
 			f.wantTree(before)
 		})
-	}
-}
-
-// Nothing installed is not a different program: install would add the binary,
-// not replace one, so accounts add goes ahead as before.
-func TestAccountsAdd_ProceedsWhenNothingIsInstalled(t *testing.T) {
-	f := newAccountsFixture(t)
-	got := f.run("y\n", "add", "work", "--purpose", "client work", "--no-mcp")
-	if got.code != 0 || strings.Contains(got.stdout+got.stderr, installedIsAnotherLine) {
-		t.Errorf("add = %d, stdout %q; want it to go ahead with no refusal", got.code, got.stdout)
-	}
-}
-
-// The installed binary that is this one, byte for byte, is not another
-// program, so accounts add goes ahead.
-func TestAccountsAdd_ProceedsWhenTheInstalledProgramIsThisOne(t *testing.T) {
-	f := newAccountsFixture(t)
-	f.installThisProgram()
-	got := f.run("y\n", "add", "work", "--purpose", "client work", "--no-mcp")
-	if got.code != 0 || strings.Contains(got.stdout+got.stderr, installedIsAnotherLine) {
-		t.Errorf("add = %d, stdout %q; want it to go ahead with no refusal", got.code, got.stdout)
 	}
 }

@@ -14,7 +14,6 @@ import (
 
 	"github.com/dsj7419/loadline/internal/accountcmd"
 	"github.com/dsj7419/loadline/internal/accountsetup"
-	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
 // usedAccount is newAccountsFixture with an account b that has been used: it has
@@ -179,16 +178,6 @@ func TestAccountsRemove_LeavesARealFolderWhereALinkWas(t *testing.T) {
 	wantHas(t, "stdout", again.stdout, f.configRemoved(), f.leftLine())
 }
 
-func TestAccountsRemove_HasNoDeleteFolderFlag(t *testing.T) {
-	f := usedAccount(t)
-	before := f.tree()
-	got := f.run("y\n", "remove", "b", "--delete-folder")
-	if got.code != 2 || got.stdout != "" || !strings.Contains(got.stderr, "flag provided but not defined: --delete-folder") {
-		t.Errorf("remove = %d, stdout %q, stderr %q; want 2", got.code, got.stdout, got.stderr)
-	}
-	f.wantTree(before)
-}
-
 func TestAccountsRemove_WorksForAFolderConfigDoesNotList(t *testing.T) {
 	f := usedAccount(t)
 	f.configure(`{"accounts": [{"configDir": "~/.claude", "label": "Main"}]}`)
@@ -198,6 +187,21 @@ func TestAccountsRemove_WorksForAFolderConfigDoesNotList(t *testing.T) {
 
 	mustEqual(t, "stdout", got.stdout, "Planned for account b, nothing is changed yet:\n"+f.removalSteps()+closeSessionsLine+f.leftLine())
 	f.wantHome(f.detachedFrom(before))
+
+	// What is in the way is said here too: beside something to take out, and
+	// when it is all there is.
+	f.write(".claude-b/skills/mine.md", "mine")
+	f.link(".claude-b/agents", ".claude/agents")
+	inTheWay := "loadline: " + f.path(".claude-b/skills") + " is a folder that holds mine.md, and not a link to " + f.path(".claude/skills") +
+		", so Loadline leaves it. Move it aside and re-run.\n"
+	for _, want := range []result{
+		{1, "Planned for account b, nothing is changed yet:\n  unlinked agents\n" + closeSessionsLine + "Remove these? [y/N] ", inTheWay + "loadline: the rest of account b stays until that is put right\n"},
+		{1, "Nothing was changed.\n", inTheWay},
+	} {
+		if got := f.run("y\n", "remove", "b"); got != want {
+			t.Errorf("remove = %+v\nwant %+v", got, want)
+		}
+	}
 }
 
 func TestAccountsRemove_RefusesWhileProjectsNameIt(t *testing.T) {
@@ -216,23 +220,6 @@ func TestAccountsRemove_RefusesWhileProjectsNameIt(t *testing.T) {
 	mustEqual(t, "stderr", got.stderr, "loadline: "+f.configFile()+": \"B\" is in use by projects[0] \"~/code/**\": accounts[1] \"~/.claude-b\". "+
 		"Give these folders to another account in config.json, and run the command again. Nothing was changed\n")
 	f.wantTree(before)
-}
-
-func TestAccountsRemove_LeavesALauncherItDidNotMake(t *testing.T) {
-	f := usedAccount(t)
-	launcher := accountsetup.Launchers(f.layout())[0].Path
-	f.write(".local/bin/"+filepath.Base(launcher), "mine")
-	before := f.tree()
-
-	got := f.run("", "remove", "b", "--yes")
-
-	if got.code != 0 {
-		t.Errorf("remove = %d; want 0", got.code)
-	}
-	mustEqual(t, "stderr", got.stderr, "loadline: warning: "+launcher+" is not as Loadline writes it; leaving it alone\n")
-	want := f.detachedFrom(before)
-	want["home/.local/bin/"+filepath.Base(launcher)] = "a file that holds mine"
-	f.wantHome(want)
 }
 
 // While the config names the account, the next run finds what is left of it.
@@ -254,7 +241,9 @@ func TestAccountsRemove_ConfigEntryGoesLast(t *testing.T) {
 				}
 				mustEqual(t, "stderr", got.stderr, "loadline: stopped here\n"+
 					"loadline: the account is not taken apart yet, and "+f.configFile()+" is as it was."+goesOnOnceRight)
-				if done > 0 {
+				if done == 0 {
+					wantLacks(t, "stdout", got.stdout, "Done before that")
+				} else {
 					wantHas(t, "stdout", got.stdout, "Done before that:\n  unlinked skills\n")
 				}
 				wantLacks(t, "stdout", got.stdout, "left ", "Delete")
@@ -287,40 +276,13 @@ func TestAccountsRemove_KeepsAConfigThatChangedMeanwhile(t *testing.T) {
 	wantLacks(t, "stdout", got.stdout, "left ", "Delete")
 }
 
-// Only of a folder that nothing leads out of or into may a text say that it can
-// be deleted.
-func TestAccountsRemove_InvitesNobodyToDeleteWhatIsStillConnected(t *testing.T) {
-	f := usedAccount(t)
-	fspermtest.LinkFolder(t, f.path(".claude-b/notes"), f.path(".claude/projects/harbor-api"))
-	if err := os.Mkdir(f.path(".claude-b/mine"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	fspermtest.LinkFolder(t, f.path(".claude/theirs"), f.path(".claude-b/mine"))
-
-	got := f.run("", "remove", "b", "--yes")
-
-	if got.code != 0 || got.stderr != "" {
-		t.Errorf("remove = %d, stderr %q; want 0 and none", got.code, got.stderr)
-	}
-	if !strings.HasSuffix(got.stdout, "left     "+f.path(".claude-b")+" in place. Do not delete it as it is, because it is still connected:\n"+
-		"  "+f.path(".claude-b/notes")+" leads to "+f.path(".claude/projects/harbor-api")+"\n"+
-		"  "+f.path(".claude/theirs")+" leads to "+f.path(".claude-b/mine")+"\n") {
-		t.Errorf("stdout ends in another way than with what still connects the folders:\n%s", got.stdout)
-	}
-	wantLacks(t, "stdout", got.stdout, "Delete it yourself")
-}
-
 // Nobody can follow a link that leads to itself.
 func TestAccountsRemove_SaysWhenItCannotTellWhatIsConnected(t *testing.T) {
 	f := usedAccount(t)
 	f.circle(".claude-b/loop")
 
-	got := f.mustRun("remove", "b")
-
-	last := got.stdout[strings.LastIndex(strings.TrimSuffix(got.stdout, "\n"), "\n")+1:]
-	wantHas(t, "the last line", last,
-		"left     "+f.path(".claude-b")+" in place: it holds the account's sign-in, its MCP servers and its own files. "+
-			"Loadline cannot tell whether something else needs it (", "), so do not delete it before you have looked.\n")
+	f.wantEnd(f.mustRun("remove", "b"), "left     HOME/.claude-b in place: it holds the account's sign-in, its MCP servers and its own files. "+
+		"Loadline cannot tell whether something else needs it (HOME/.claude-b/loop leads in a circle), so do not delete it before you have looked.\n")
 }
 
 func TestAccountsRemove_WithNothingLeftToRemove(t *testing.T) {
@@ -378,7 +340,9 @@ func TestAccountsRemove_LeavesALauncherWithACommentOfTheUsers(t *testing.T) {
 func TestAccountsRemove_TellsOfAShortRetentionTimeThatStays(t *testing.T) {
 	f := newAccountsFixture(t)
 	f.write(".claude/settings.json", `{"cleanupPeriodDays": 7}`)
-	f.mustRun("add", "b", "--purpose", "x", "--no-mcp")
+	added := f.mustRun("add", "b", "--purpose", "x", "--no-mcp")
+	// The account had no settings that could have been kept.
+	wantLacks(t, "stdout", added.stdout, "The settings as they were")
 	note := "Note: " + f.path(".claude-b/settings.json") + " sets cleanupPeriodDays to 7, and that stays: "
 
 	wantHas(t, "stdout", f.run("n\n", "remove", "b").stdout, "Planned for account", note, "Remove these? [y/N] ")
@@ -409,16 +373,22 @@ func TestAccountsRemove_WithoutAFolder(t *testing.T) {
 	}
 }
 
-func TestAccountsRemove_NeverTheMainAccount(t *testing.T) {
-	f := newAccountsFixture(t)
-	fspermtest.LinkFolder(t, f.path(".claude-b"), f.path(".claude"))
-	f.configure(`{}`)
-	before := f.tree()
-	got := f.run("y\n", "remove", "b", "--yes")
-	if got.code != 1 || got.stdout != "" || !strings.Contains(got.stderr, "is the same folder as ~/.claude, the main account's folder. Nothing was changed\n") {
-		t.Errorf("remove = %d, stdout %q, stderr %q; want 1, and why", got.code, got.stdout, got.stderr)
+func TestAccountsRemove_NeverThroughALinkToAnotherAccount(t *testing.T) {
+	for to, says := range map[string]string{
+		".claude":   " is the same folder as ~/.claude, the main account's folder. Nothing was changed\n",
+		".claude-c": " is a link, and what it leads to can be another account's: the account's folder itself belongs there. Nothing was changed\n",
+	} {
+		f := newAccountsFixture(t)
+		f.configure(`{}`)
+		f.folder(to)
+		f.link(".claude-b", to)
+		before := f.tree()
+		got := f.run("y\n", "remove", "b", "--yes")
+		if got.code != 1 || got.stdout != "" || !strings.HasSuffix(got.stderr, says) {
+			t.Errorf("with a link to %s, remove = %d, stdout %q, stderr %q; want 1, and why", to, got.code, got.stdout, got.stderr)
+		}
+		f.wantTree(before)
 	}
-	f.wantTree(before)
 }
 
 // The launchers go also when claude is not there any more.

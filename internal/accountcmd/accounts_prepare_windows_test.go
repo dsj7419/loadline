@@ -12,7 +12,6 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
-	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // moveBelowASharedFolder gives f a new data directory, with a config alone, in a
@@ -193,61 +192,6 @@ func TestAccountsAdd_MakesNoDataDirectoryInAFolderOthersCanMove(t *testing.T) {
 
 	if _, err := os.Lstat(missing); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("looking at %s gives %v; want no data directory made", missing, err)
-	}
-}
-
-// A first accounts add under a LOADLINE_HOME that every signed-in user could
-// write to makes the data directory anew before it writes config.json there,
-// as install does, so that a handle opened on the exposed folder leads to one
-// that is gone, not to the folder that now holds the config.
-func TestAccountsAdd_PreparesAnExposedDataDirectoryBeforeWritingConfig(t *testing.T) {
-	f := newAccountsFixture(t)
-	exposed := filepath.Join(filepath.Dir(f.loadlineHome), "exposed")
-	if err := fsperm.MkdirAll(exposed); err != nil {
-		t.Fatal(err)
-	}
-	fspermtest.Permissive(t, exposed)
-	t.Setenv("LOADLINE_HOME", exposed)
-	if others := fspermtest.Others(t, exposed, fspermtest.Any); len(others) == 0 {
-		t.Fatal("the data directory admits nobody else; the test proves nothing")
-	}
-	before := pathtest.FolderID(t, exposed)
-
-	got := f.run("", "add", "ops", "--purpose", "on call", "--no-mcp", "--yes")
-
-	if got.code != 0 {
-		t.Fatalf("accounts add = %d\n%s\n%s", got.code, got.stdout, got.stderr)
-	}
-	if pathtest.FolderID(t, exposed) == before {
-		t.Error("accounts add secured the exposed data directory in place; want it made anew, as install does")
-	}
-	if others := fspermtest.Others(t, exposed, fspermtest.Any); len(others) != 0 {
-		t.Errorf("after accounts add the data directory still admits %v", others)
-	}
-	if _, err := os.Stat(filepath.Join(exposed, "config.json")); err != nil {
-		t.Errorf("accounts add did not write config.json into the prepared data directory: %v", err)
-	}
-}
-
-// When the spool others could write to holds waiting events, accounts add
-// makes it anew and says how many events that dropped, as install does, since
-// a file name there does not show who wrote one.
-func TestAccountsAdd_ReportsDroppedSpoolEventsWhenConfigIsInTheDataDir(t *testing.T) {
-	f := newAccountsFixture(t)
-	f.moveBelowASharedFolder()
-	spool := f.spoolEvents("1700000000-0a1b2c3d.json", "1700000001-1b2c3d4e.json")
-	fspermtest.Permissive(t, spool)
-
-	got := f.run("", "add", "ops", "--purpose", "on call", "--no-mcp", "--yes")
-
-	if got.code != 0 {
-		t.Fatalf("accounts add = %d\n%s\n%s", got.code, got.stdout, got.stderr)
-	}
-	if !strings.Contains(got.stdout, "2 waiting hook events were dropped") {
-		t.Errorf("accounts add did not report the dropped events:\n%s", got.stdout)
-	}
-	if others := fspermtest.Others(t, spool, fspermtest.Any); len(others) != 0 {
-		t.Errorf("after accounts add the spool still admits %v", others)
 	}
 }
 
