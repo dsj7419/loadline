@@ -83,7 +83,7 @@ func TestEvaluate_WeeklyThreshold(t *testing.T) {
 	}{
 		"just under":                  {accountWithWeekly(dirA, "Main", 89.9), false},
 		"at the threshold, inclusive": {accountWithWeekly(dirA, "Main", 90), true},
-		"over":                        {accountWithWeekly(dirA, "Main", 100), true},
+		"over":                        {accountWithWeekly(dirA, "Main", 99.9), true},
 		"no weekly window reported":   {fiveHourOnly, false},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -228,7 +228,10 @@ func projectionsFor(l domain.Limits) domain.WindowProjections {
 func TestEvaluate_AWindowAtItsLimitIsSaidToHaveReachedIt(t *testing.T) {
 	// alertNow is Saturday 09:16:40 UTC.
 	resets := alertNow.Add(48 * time.Hour)
-	const fiveHourReached = "Main has reached its 5-hour limit, resets Mon 09:16"
+	const (
+		fiveHourReached = "Main has reached its 5-hour limit, resets Mon 09:16"
+		weeklyReached   = "Main has reached its weekly limit, resets Mon 09:16"
+	)
 	for _, used := range []float64{100, 120} {
 		for name, tc := range map[string]struct {
 			limits  domain.Limits
@@ -236,8 +239,9 @@ func TestEvaluate_AWindowAtItsLimitIsSaidToHaveReachedIt(t *testing.T) {
 			message string
 		}{
 			"the weekly window": {
-				limits: domain.Limits{SevenDay: limitWindow(used, resets)},
-				want:   []domain.AlertKind{domain.AlertWeeklyThreshold},
+				limits:  domain.Limits{SevenDay: limitWindow(used, resets)},
+				want:    []domain.AlertKind{domain.AlertRunsOut},
+				message: weeklyReached,
 			},
 			"the 5-hour window": {
 				limits:  domain.Limits{FiveHour: limitWindow(used, resets)},
@@ -246,12 +250,12 @@ func TestEvaluate_AWindowAtItsLimitIsSaidToHaveReachedIt(t *testing.T) {
 			},
 			"both windows": {
 				limits:  domain.Limits{FiveHour: limitWindow(used, resets), SevenDay: limitWindow(used, resets)},
-				want:    []domain.AlertKind{domain.AlertRunsOut, domain.AlertWeeklyThreshold},
-				message: fiveHourReached,
+				want:    []domain.AlertKind{domain.AlertRunsOut},
+				message: weeklyReached,
 			},
 			"the 5-hour window, with the weekly one still short of it": {
-				limits:  domain.Limits{FiveHour: limitWindow(used, resets), SevenDay: limitWindow(80, resets)},
-				want:    []domain.AlertKind{domain.AlertRunsOut},
+				limits:  domain.Limits{FiveHour: limitWindow(used, resets), SevenDay: limitWindow(95, resets)},
+				want:    []domain.AlertKind{domain.AlertRunsOut, domain.AlertWeeklyThreshold},
 				message: fiveHourReached,
 			},
 		} {
@@ -264,7 +268,7 @@ func TestEvaluate_AWindowAtItsLimitIsSaidToHaveReachedIt(t *testing.T) {
 				if !slices.Equal(kindsOf(got), tc.want) {
 					t.Fatalf("Evaluate() = %v, want %v", got, tc.want)
 				}
-				if tc.message != "" && got[0].Message != tc.message {
+				if got[0].Message != tc.message {
 					t.Errorf("Message = %q, want %q", got[0].Message, tc.message)
 				}
 			})
@@ -325,22 +329,23 @@ func TestEvaluate_NoReachedLimitAlertWhileOnCredits(t *testing.T) {
 	}
 }
 
-func TestEvaluate_SaysTheWeeklyLimitIsReachedWhenNothingElseDoes(t *testing.T) {
-	// A threshold past the limit reports no weekly window at it.
-	cfg := domain.AlertConfig{WeeklyPct: 101, ContextPct: 85, NeedsYouAfter: 20 * time.Second}
+func TestEvaluate_SaysTheWeeklyLimitIsReachedWhateverTheThreshold(t *testing.T) {
 	limits := domain.Limits{
 		FiveHour: limitWindow(100, alertNow.Add(2*time.Hour)),
 		SevenDay: limitWindow(100, alertNow.Add(48*time.Hour)),
 	}
+	for _, threshold := range []float64{0, 90, 100, 101} {
+		cfg := domain.AlertConfig{WeeklyPct: threshold, ContextPct: 85, NeedsYouAfter: 20 * time.Second}
 
-	got := domain.Evaluate(domain.AlertInput{
-		Accounts:    []domain.Account{{Dir: dirA, Label: "B", Limits: limits}},
-		Projections: map[domain.ConfigDir]domain.WindowProjections{dirA: projectionsFor(limits)},
-	}, cfg, alertNow)
+		got := domain.Evaluate(domain.AlertInput{
+			Accounts:    []domain.Account{{Dir: dirA, Label: "B", Limits: limits}},
+			Projections: map[domain.ConfigDir]domain.WindowProjections{dirA: projectionsFor(limits)},
+		}, cfg, alertNow)
 
-	if !slices.Equal(kindsOf(got), []domain.AlertKind{domain.AlertRunsOut}) ||
-		got[0].Message != "B has reached its weekly limit, resets Mon 09:16" {
-		t.Errorf("Evaluate() = %v, want one runs_out alert saying B has reached its weekly limit", got)
+		if !slices.Equal(kindsOf(got), []domain.AlertKind{domain.AlertRunsOut}) ||
+			got[0].Message != "B has reached its weekly limit, resets Mon 09:16" {
+			t.Errorf("at %v%%: Evaluate() = %v, want one runs_out alert saying B has reached its weekly limit", threshold, got)
+		}
 	}
 }
 
@@ -355,26 +360,22 @@ func TestEvaluate_ALimitReachedIsDatedByItsOwnWindowsSamples(t *testing.T) {
 	}
 	atFiveHours := domain.Limits{FiveHour: limitWindow(100, resets), SevenDay: limitWindow(40, resets)}
 	atBoth := domain.Limits{FiveHour: limitWindow(100, resets), SevenDay: limitWindow(100, resets)}
-	// A threshold past the limit leaves the weekly window to the runs_out alert.
-	noWeeklyAlert := domain.AlertConfig{WeeklyPct: 101, ContextPct: 85}
 	for name, tc := range map[string]struct {
 		limits  domain.Limits
 		samples domain.WindowSamples
-		cfg     domain.AlertConfig
 		want    time.Time
 		dated   bool
 	}{
-		"the 5-hour window":                       {atFiveHours, domain.WindowSamples{FiveHour: samples(300)}, defaultAlertConfig, at(300), true},
-		"the weekly one, said of the two":         {atBoth, domain.WindowSamples{FiveHour: samples(300), SevenDay: samples(700)}, noWeeklyAlert, at(700), true},
-		"the 5-hour one, the week's said already": {atBoth, domain.WindowSamples{FiveHour: samples(300), SevenDay: samples(700)}, defaultAlertConfig, at(300), true},
-		"only samples of an earlier time at it":   {atFiveHours, domain.WindowSamples{FiveHour: append(samples(300), domain.Sample{At: at(700), UsedPct: 40, ResetsAt: resets})}, defaultAlertConfig, alertNow, false},
-		"no samples of it":                        {atFiveHours, domain.WindowSamples{SevenDay: samples(700)}, defaultAlertConfig, alertNow, false},
+		"the 5-hour window":                     {atFiveHours, domain.WindowSamples{FiveHour: samples(300)}, at(300), true},
+		"the weekly one, said of the two":       {atBoth, domain.WindowSamples{FiveHour: samples(300), SevenDay: samples(700)}, at(700), true},
+		"only samples of an earlier time at it": {atFiveHours, domain.WindowSamples{FiveHour: append(samples(300), domain.Sample{At: at(700), UsedPct: 40, ResetsAt: resets})}, alertNow, false},
+		"no samples of it":                      {atFiveHours, domain.WindowSamples{SevenDay: samples(700)}, alertNow, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			got := domain.Evaluate(domain.AlertInput{
+			got := evaluate(domain.AlertInput{
 				Accounts: []domain.Account{{Dir: dirA, Limits: tc.limits}},
 				Samples:  map[domain.ConfigDir]domain.WindowSamples{dirA: tc.samples},
-			}, tc.cfg, alertNow)
+			})
 
 			if len(got) == 0 || got[0].Kind != domain.AlertRunsOut || !got[0].Since.Equal(tc.want) || got[0].Dated != tc.dated {
 				t.Errorf("Evaluate() = %+v, want a runs_out alert since %s, dated %t", got, tc.want, tc.dated)

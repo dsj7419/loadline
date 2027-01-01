@@ -356,6 +356,7 @@ func TestRestart_TheAlertOfALimitReachedKeepsItsDate(t *testing.T) {
 		want   int
 	}{
 		"still at it":                    {before: []reading{{0, 90, 20}, {600, 100, 20}, {1200, 100, 20}}, after: reading{1800, 100, 20}, want: 600},
+		"still at the weekly one":        {before: []reading{{0, 20, 95}, {600, 20, 100}, {1200, 20, 100}}, after: reading{1800, 20, 100}, want: 600},
 		"on pace to reach it before":     {before: []reading{{0, 10, 20}, {600, 40, 20}, {1200, 70, 20}, {1800, 100, 20}}, after: reading{2400, 100, 20}, want: 1800},
 		"reached as the server was away": {before: []reading{{0, 10, 20}, {600, 40, 20}, {1200, 70, 20}}, after: reading{1800, 100, 20}, want: 1800},
 		"reached again after its reset":  {before: []reading{{0, 90, 20}, {600, 100, 20}}, after: reading{firstReset, 100, 20}, want: firstReset},
