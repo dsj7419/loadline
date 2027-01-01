@@ -588,3 +588,103 @@ func TestRun_HelpListsOpen(t *testing.T) {
 		t.Errorf("usage %q does not list open", got.stdout)
 	}
 }
+
+// open starts the server detached, where nobody reads what it says, so it says
+// itself why none starts.
+func TestOpen_SaysThatTheServerWaitsForTheInstall(t *testing.T) {
+	for name, tt := range daemontest.Starts {
+		t.Run(name, func(t *testing.T) {
+			f := newOpenFixture(t)
+			want, before := tt.Put(t, f.Paths, cli.Version)
+
+			got := runOpen(t.Context(), f.options(func(string, ...string) error {
+				f.Start()
+				return nil
+			}))
+
+			if want == "" {
+				if got != (openResult{}) || len(f.spawns.started()) != 1 {
+					t.Errorf("open = %+v and started %q, want 0 without a word and one server", got, f.spawns.started())
+				}
+				return
+			}
+			if got != (openResult{code: 1, stderr: "loadline: " + want + "\n"}) {
+				t.Errorf("open = %+v, want 1 and %q", got, want)
+			}
+			if urls, _ := f.opens.Opened(); len(f.spawns.started()) != 0 || len(urls) != 0 {
+				t.Errorf("open started %q and opened %q, want neither", f.spawns.started(), urls)
+			}
+			if daemontest.HistoryFiles(t, f.Paths) != before {
+				t.Error("open changed the history")
+			}
+		})
+	}
+}
+
+// A server puts right what keeps the user out of the data directory, and can
+// compare the programs only then. So open leaves the question to it there, and
+// to loadline serve to say why none started.
+func TestOpen_LeavesALockedDataDirectoryToTheServer(t *testing.T) {
+	for name, tt := range map[string]struct {
+		found   daemontest.Found
+		refused bool
+	}{
+		"this version, with its history": {found: daemontest.Found{Installed: daemontest.InstallThis, History: daemontest.PutHistory}},
+		"nothing":                        {},
+		"another version, with an earlier one's history": {found: daemontest.Found{Installed: daemontest.InstallAnother, History: daemontest.PutOldHistory}, refused: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newOpenFixture(t)
+			f.Paths = daemontest.New(t, cli.SealedPlatform, cli.Version).Paths // whose config is apart from the data directory
+			f.configureBrowser(f.browser, "")
+			if err := os.MkdirAll(filepath.Join(f.Paths.DataDir, "bin"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			_, before := tt.found.Put(t, f.Paths, cli.Version)
+			lockOutOfAll(t, f.Paths)
+			o := f.options(func(string, ...string) error {
+				if tt.refused {
+					if err := f.Launch().Returned(t); err == nil || err.Error() != daemontest.AnotherInstalled(cli.Version) {
+						t.Errorf("Serve: %v, want %q", err, daemontest.AnotherInstalled(cli.Version))
+					}
+					return nil
+				}
+				f.Start()
+				return nil
+			})
+
+			got := runOpen(t.Context(), o)
+
+			want := openResult{}
+			if tt.refused {
+				want = openResult{code: 1, stderr: fmt.Sprintf(
+					"loadline: the server started on port %d did not answer within %v; run loadline serve to see why\n", f.Port, serverStartWait)}
+			}
+			if got != want {
+				t.Errorf("open = %+v, want %+v", got, want)
+			}
+			if tt.refused {
+				if err := f.Launch().Returned(t); err == nil || err.Error() != daemontest.AnotherInstalled(cli.Version) {
+					t.Errorf("loadline serve then says %v, want %q", err, daemontest.AnotherInstalled(cli.Version))
+				}
+				if daemontest.HistoryFiles(t, f.Paths) != before {
+					t.Error("the server that open started changed the history")
+				}
+			}
+		})
+	}
+}
+
+// A server that runs already is as good as it was.
+func TestOpen_OpensARunningServersDashboardThoughAnotherVersionIsInstalled(t *testing.T) {
+	f := newOpenFixture(t)
+	f.Start()
+	daemontest.InstallAnother(t, f.Paths)
+
+	got := runOpen(t.Context(), f.options(func(string, ...string) error { return nil }))
+
+	if got != (openResult{}) {
+		t.Errorf("open = %+v, want 0 without a word", got)
+	}
+	f.assertOpenedSignedIn(t, f.inOwnProfile())
+}

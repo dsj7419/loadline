@@ -629,3 +629,35 @@ func TestRun_HelpListsDoctor(t *testing.T) {
 		t.Errorf("usage lacks doctor:\n%s", got.stdout)
 	}
 }
+
+func TestDoctor_NamesAnInstalledProgramThatIsAnother(t *testing.T) {
+	for name, tt := range map[string]struct {
+		installed func(t *testing.T, paths config.Paths)
+		line      func(program string, err error) string
+	}{
+		"this version": {daemontest.InstallThis, func(program string, _ error) string { return "✔ binary: " + program }},
+		"another version": {daemontest.InstallAnother, func(program string, _ error) string {
+			return "! binary: " + program + " is another version than this loadline; loadline install replaces it with this one, " + cli.Version
+		}},
+		"a program that cannot be read": {daemontest.InstallUnreadable, func(_ string, err error) string {
+			return fmt.Sprintf("! binary: cannot be compared with this loadline: %v", err)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			serveHome(t, porttest.Free(t))
+			paths, err := config.DefaultPaths()
+			if err != nil {
+				t.Fatal(err)
+			}
+			tt.installed(t, paths)
+			_, err = selfinstall.AnotherInstalled(paths.DataDir)
+
+			got := run(t, "doctor", "--config-dir", t.TempDir())
+
+			want := tt.line(filepath.FromSlash(selfinstall.Path(paths.DataDir)), err)
+			if !strings.Contains(got.stdout, "\n"+want+"\n") {
+				t.Errorf("doctor's stdout lacks %q:\n%s", want, got.stdout)
+			}
+		})
+	}
+}

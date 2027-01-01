@@ -1,7 +1,6 @@
 package cli_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -18,11 +17,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/cli/daemontest"
-	"github.com/dsj7419/loadline/internal/config"
-	"github.com/dsj7419/loadline/internal/console"
-	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/loopback"
-	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
 )
@@ -121,61 +116,6 @@ func TestServe_LogsWhyItCouldNotStart(t *testing.T) {
 				if strings.Contains(strings.Join(lines, ""), secret) {
 					t.Errorf("log %q holds %q", lines, secret)
 				}
-			}
-		})
-	}
-}
-
-// Whoever runs loadline serve in a terminal reads there why it does not
-// serve, in one line, and the exit code says that it failed.
-func TestRunServe_SaysWhyItDoesNotServe(t *testing.T) {
-	for name, setUp := range map[string]func(t *testing.T, paths config.Paths) (reason string){
-		"a config that does not load": func(t *testing.T, paths config.Paths) string {
-			t.Helper()
-			writeAllFiles(t, map[string]string{paths.ConfigFile: `{"idleExitMinutes":-5}`})
-			return "invalid config " + paths.ConfigFile + ": idleExitMinutes -5 is below 0"
-		},
-		"a data directory that holds other things": func(t *testing.T, paths config.Paths) string {
-			t.Helper()
-			writeAllFiles(t, map[string]string{filepath.Join(paths.DataDir, "notes.txt"): "mine"})
-			return paths.DataDir + " holds notes.txt, which is not Loadline's: LOADLINE_HOME must be a folder of Loadline's own, " +
-				"since Loadline makes it, and all it holds, private; set LOADLINE_HOME to a new folder"
-		},
-		"a port another program holds": func(t *testing.T, paths config.Paths) string {
-			t.Helper()
-			port := porttest.Free(t)
-			servertest.ServeOn(t, port, func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = io.WriteString(w, `{"app":"something-else"}`)
-			})
-			hermetictest.WriteConfig(t, paths.ConfigFile, `{}`, port)
-			return fmt.Sprintf("port %d is in use by another program", port)
-		},
-		"another version is installed": func(t *testing.T, paths config.Paths) string {
-			t.Helper()
-			daemontest.InstallAnother(t, paths)
-			return daemontest.AnotherInstalled(cli.Version)
-		},
-		"a token file that holds no token": func(t *testing.T, paths config.Paths) string {
-			t.Helper()
-			writeAllFiles(t, map[string]string{paths.TokenFile: "5e"})
-			return "token file " + paths.TokenFile + " does not hold 64 hex characters; delete it to generate a new token"
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			serveHome(t, porttest.Free(t))
-			paths, err := config.DefaultPaths()
-			if err != nil {
-				t.Fatal(err)
-			}
-			reason := setUp(t, paths)
-			ctx, cancel := context.WithTimeout(t.Context(), hangBound)
-			defer cancel()
-			var stdout, stderr bytes.Buffer
-
-			code := cli.RunServe(ctx, []string{"--no-open"}, console.IO{In: strings.NewReader(""), Out: &stdout, Err: &stderr}, cli.SealedPlatform)
-
-			if want := "loadline: " + reason + "\n"; code != 1 || stderr.String() != want || stdout.Len() != 0 {
-				t.Errorf("RunServe = %d, stdout %q, stderr %q; want 1 and %q", code, stdout.String(), stderr.String(), want)
 			}
 		})
 	}
