@@ -691,7 +691,7 @@ func holdHistoryFor(t *testing.T, home string, fake *servertest.Server, holder s
 	fake.LetGo = holdLock(t, home, holder)
 }
 
-// The README has the user set another port in the config and run install
+// The documentation has the user set another port in the config and run install
 // again. The server on the old port holds the history for as long as a
 // session keeps it busy, and with it no server can start on the new port:
 // install hands it over as it does a server whose binary it replaced, with
@@ -794,7 +794,7 @@ const ownTelemetrySettings = `{
 
 // A port change gives install nothing to write when nothing in the settings
 // names the port, as when the OpenTelemetry setup is the user's own. Run
-// again, as the README says, install still moves the server from the old
+// again, as the documentation says, install still moves the server from the old
 // port, which no server on the new one can start beside.
 func TestInstall_MovesTheServerAfterAPortChangeWhateverTheSettingsHold(t *testing.T) {
 	for name, settings := range map[string]string{

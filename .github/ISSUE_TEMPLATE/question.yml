@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        The [README](https://github.com/dsj7419/loadline#readme) covers installing, configuring and troubleshooting Loadline; `loadline doctor` checks a setup and says what it finds.
+        The [README](https://github.com/dsj7419/loadline#readme) covers installing Loadline, and the pages it links to cover configuring, accounts and troubleshooting. `loadline doctor` checks a setup and says what it finds.
 
   - type: textarea
     id: question

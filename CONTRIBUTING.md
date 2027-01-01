@@ -83,14 +83,14 @@ gremlins unleash --workers 2 ./internal/domain/
 
 `TIMED OUT` is not a kill: that mutant's tests did not finish. Either the mutant never ends, as when
 it makes a loop endless, or its time was too short. Each gets ten times what the package's own tests
-took, for compiling as well as testing: [.gremlins.yaml](.gremlins.yaml) sets that, since gremlins'
+took, for compiling as well as testing: `.gremlins.yaml` sets that, since gremlins'
 default of three is too short for quick tests. Clear Go's test cache before every real run, as
 above: when the package's own results come from the cache, ten times that is too short as well.
 
 `--workers 2` tests two mutants at a time, where the default is one per CPU. It is no limit on
 memory, and gremlins has none: a mutant that makes a loop endless can allocate until its time is up.
 
-[.gremlins.yaml](.gremlins.yaml) also turns on the mutants that swap `&&` and `||`, which gremlins
+`.gremlins.yaml` also turns on the mutants that swap `&&` and `||`, which gremlins
 leaves off by default.
 
 Give it one package at a time, and leave out `--diff`. For a single package, gremlins 0.6.0 doesn't
