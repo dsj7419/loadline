@@ -419,6 +419,7 @@ func TestSession_WaitsForEnterOnceItsLimitHasReset(t *testing.T) {
 		"moved to the background":                     {stopped, []domain.Event{limitReset, liveBackground(4010, "working", "idle")}, domain.StateWorking, 4010},
 		"the end of the session":                      {stopped, []domain.Event{limitReset, sessionEnd(4010, "other")}, domain.StateEnded, 4010},
 		"missing from a list":                         {stopped, []domain.Event{limitReset, absent(4100)}, domain.StateEnded, 4100},
+		"a day without a sign, and without a list":    {stopped, []domain.Event{limitReset, unheard(90400)}, domain.StateEnded, 90400},
 		"resumed in another process":                  {stopped, []domain.Event{limitReset, hookFrom(newPID, sessionStart(4010, "resume")), pollFrom(newPID, poll(4011, "idle"))}, domain.StateIdle, 4011},
 		"resumed in a process that only a list names": {stopped, []domain.Event{limitReset, pollFrom(newPID, poll(4011, "idle"))}, domain.StateIdle, 4011},
 		"resumed elsewhere before it came in":         {stopped, []domain.Event{hookFrom(newPID, sessionStart(4010, "resume")), pollFrom(newPID, poll(4011, "idle")), notification(4010, "quota_auto_resume_stale")}, domain.StateError, 20},

@@ -1101,7 +1101,7 @@ func TestRestart_AnEventBringsBackOnlyWhatNobodyCouldLookAt(t *testing.T) {
 		lose func(tr *tracker.Tracker)
 		want domain.State
 	}{
-		"nobody could look": {func(tr *tracker.Tracker) { tr.GiveUp(dirA, at(0)) }, domain.StateNeedsYou},
+		"nobody could look": {func(tr *tracker.Tracker) { tr.GiveUp(dirA) }, domain.StateNeedsYou},
 		"a list lacked it":  {func(tr *tracker.Tracker) { tr.ApplyPoll(dirA, at(0), nil) }, domain.StateEnded},
 	} {
 		t.Run(name, func(t *testing.T) {
