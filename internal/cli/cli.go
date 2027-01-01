@@ -12,10 +12,6 @@ import (
 	"github.com/dsj7419/loadline/internal/relay"
 )
 
-// Version is the release version. The build stamps it with
-// -ldflags "-X github.com/dsj7419/loadline/internal/cli.Version=<version>".
-var Version = "dev"
-
 const usage = `Usage: loadline <command>
 
 Commands:
