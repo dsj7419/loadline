@@ -11,6 +11,7 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // found is what checkDir can say of a dir.
@@ -171,14 +172,13 @@ func TestCheckDir_ADirThatComesBackMeanwhile(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			folder := makeDir(t, t.TempDir(), "holder", "accounts")
-			t.Cleanup(func() { linkTarget = fslink.Target })
-			linkTarget = func(path string) (string, error) {
+			vartest.Set(t, &linkTarget, func(path string) (string, error) {
 				target, err := fslink.Target(path)
 				if errors.Is(err, fslink.ErrNotALink) {
 					tt.comeBack(t, folder)
 				}
 				return target, err
-			}
+			})
 
 			if err := checkDir(domain.ConfigDir(filepath.Join(folder, "b"))); foundBy(err) != tt.want {
 				t.Errorf("checkDir = %v, so the dir %s; want %s", err, foundBy(err), tt.want)

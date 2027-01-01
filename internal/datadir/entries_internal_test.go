@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/skiptest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // inspectAs makes the walk take each path in seen for the entry it maps to,
@@ -22,16 +23,14 @@ import (
 // shows from the next look on.
 func inspectAs(t *testing.T, seen map[string]fspath.Entry) {
 	t.Helper()
-	previous := inspect
-	inspect = func(path string) (fspath.Entry, error) {
+	vartest.Set(t, &inspect, func(path string) (fspath.Entry, error) {
 		entry, ok := seen[path]
 		if !ok {
 			t.Errorf("looked at %s, which the test does not expect", path)
 			return fspath.Entry{}, fmt.Errorf("read %s: %w", path, fs.ErrNotExist)
 		}
 		return entry, nil
-	}
-	t.Cleanup(func() { inspect = previous })
+	})
 }
 
 // On ReFS two files in one folder can have IDs that differ only above their
@@ -159,8 +158,7 @@ func TestMake_JudgesATemporaryNameAgainWhenItsNamesChangeMeanwhile(t *testing.T)
 		t.Fatal(err)
 	}
 	removed := false
-	previous := betweenLookAndCount
-	betweenLookAndCount = func(path string) {
+	vartest.Set(t, &betweenLookAndCount, func(path string) {
 		if path != temporary || removed {
 			return
 		}
@@ -168,8 +166,7 @@ func TestMake_JudgesATemporaryNameAgainWhenItsNamesChangeMeanwhile(t *testing.T)
 		if err := os.Remove(token); err != nil {
 			t.Errorf("remove %s: %v", token, err)
 		}
-	}
-	t.Cleanup(func() { betweenLookAndCount = previous })
+	})
 	// twin gives the file at from its second name, to, and arms the seam
 	// again: the next look at the temporary name sees two names, of which
 	// the count then finds one.
@@ -224,8 +221,7 @@ func tokenBeingPutInPlace(t *testing.T) (dir, temporary string, stalled *bool) {
 		skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 	}
 	stalled = new(bool)
-	previous := betweenLookAndCount
-	betweenLookAndCount = func(path string) {
+	vartest.Set(t, &betweenLookAndCount, func(path string) {
 		if path != temporary || *stalled {
 			return
 		}
@@ -234,8 +230,7 @@ func tokenBeingPutInPlace(t *testing.T) (dir, temporary string, stalled *bool) {
 			t.Errorf("remove %s: %v", temporary, err)
 		}
 		time.Sleep(beyondSettle)
-	}
-	t.Cleanup(func() { betweenLookAndCount = previous })
+	})
 	return dir, temporary, stalled
 }
 
@@ -355,8 +350,7 @@ func TestJudgeTemporary_RefusesANameElsewhereHoweverLongEachAttemptTakes(t *test
 			skiptest.OutsideCI(t, "cannot make a hard link here: %v", err)
 		}
 		attempts := 0
-		previous := betweenLookAndCount
-		betweenLookAndCount = func(string) {
+		vartest.Set(t, &betweenLookAndCount, func(string) {
 			attempts++
 			if attempts == 3 {
 				// Ends a walk that would otherwise look again for ever.
@@ -365,8 +359,7 @@ func TestJudgeTemporary_RefusesANameElsewhereHoweverLongEachAttemptTakes(t *test
 				}
 			}
 			time.Sleep(beyondSettle)
-		}
-		t.Cleanup(func() { betweenLookAndCount = previous })
+		})
 
 		_, verdict, err := judgeTemporary(temporary)
 
@@ -393,13 +386,12 @@ func verdictName(verdict temporaryVerdict) string {
 func lookAs(t *testing.T, path string, look func() (fspath.Entry, error)) {
 	t.Helper()
 	previous := inspect
-	inspect = func(p string) (fspath.Entry, error) {
+	vartest.Set(t, &inspect, func(p string) (fspath.Entry, error) {
 		if p == path {
 			return look()
 		}
 		return previous(p)
-	}
-	t.Cleanup(func() { inspect = previous })
+	})
 }
 
 // Its folder's listing gives a temporary name as a regular file, but what

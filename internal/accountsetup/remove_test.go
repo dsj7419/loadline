@@ -16,6 +16,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // sharingHome is a home with an account that shares everything and has been
@@ -128,7 +129,7 @@ func TestPlanRemoval_FinishesAStepThatStoppedHalfway(t *testing.T) {
 			l := sharingHome(t)
 			before := filetest.Tree(t, l.Home)
 			var want string
-			replace(t, &rename, func(from, to string) error {
+			vartest.Set(t, &rename, func(from, to string) error {
 				err := os.Rename(from, to)
 				if err == nil && filepath.Base(from) == name {
 					want = from + " stays as it is: stopped"
@@ -185,7 +186,7 @@ func TestPlanRemoval_TakesOutWhatAnotherRunLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	want[".claude-b/my-prompts.jsonl"] = want[".claude/"+historyFile]
-	replace(t, &rename, func(from, to string) error {
+	vartest.Set(t, &rename, func(from, to string) error {
 		if strings.HasSuffix(from, ".tmp") {
 			t.Errorf("%s got another temporary name", from)
 		}
@@ -732,7 +733,7 @@ func TestApply_TakesALauncherOfSeveralNamesByItsNameAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	taken := 0
-	replace(t, &removeName, func(path string) error { taken++; return fslink.RemoveName(path) })
+	vartest.Set(t, &removeName, func(path string) error { taken++; return fslink.RemoveName(path) })
 
 	mustApply(t, steps)
 
@@ -753,7 +754,7 @@ func TestApply_KeepsAFileThatCameAtTheLastMoment(t *testing.T) {
 			}
 			step := steps[at]
 			main := filetest.Tree(t, l.Main)
-			replace(t, &rename, func(from, to string) error {
+			vartest.Set(t, &rename, func(from, to string) error {
 				replaceBy(t, from, "mine")
 				return os.Rename(from, to)
 			})
@@ -778,7 +779,7 @@ func TestApply_KeepsTheOnlyNameOfAHistory(t *testing.T) {
 	l := sharingHome(t)
 	steps := about(mustPlanRemoval(t, l).Steps, l.Folder, historyFile)
 	prompts := filetest.Tree(t, l.Main)[historyFile]
-	replace(t, &removeName, func(path string) error {
+	vartest.Set(t, &removeName, func(path string) error {
 		replaceBy(t, filepath.Join(l.Main, historyFile), "other prompts")
 		return fslink.RemoveName(path)
 	})

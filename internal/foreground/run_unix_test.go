@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/fakeclaude"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 func runLauncher(t *testing.T, cmd *exec.Cmd) (pid, code int) {
@@ -145,11 +146,10 @@ func TestRun_AFileThatMayNotRunIsPermission(t *testing.T) {
 func TestRun_GivesTheProgramItsPathAndSaysWhyItCouldNotStart(t *testing.T) {
 	var gotPath string
 	var gotArgv, gotEnv []string
-	t.Cleanup(func() { execve = syscall.Exec })
-	execve = func(path string, argv, env []string) error {
+	vartest.Set(t, &execve, func(path string, argv, env []string) error {
 		gotPath, gotArgv, gotEnv = path, argv, env
 		return syscall.E2BIG
-	}
+	})
 
 	_, err := Run("/srv/acme/bin/claude", []string{"-p", "x"}, []string{"A=1"})
 

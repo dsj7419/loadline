@@ -11,6 +11,7 @@ import (
 	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // onFirstLook runs f, for the rest of the test, just after the checks first
@@ -19,14 +20,13 @@ func onFirstLook(t *testing.T, path string, f func()) {
 	t.Helper()
 	previous := inspect
 	var once sync.Once
-	inspect = func(p string) (fspath.Entry, error) {
+	vartest.Set(t, &inspect, func(p string) (fspath.Entry, error) {
 		entry, err := previous(p)
 		if p == path {
 			once.Do(f)
 		}
 		return entry, err
-	}
-	t.Cleanup(func() { inspect = previous })
+	})
 }
 
 // profileGoingAway runs each check of a data directory whose browser profile

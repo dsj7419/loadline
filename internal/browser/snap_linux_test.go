@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // linkAt makes link lead to target, which need not exist.
@@ -108,9 +110,7 @@ func TestProfileRefusal_ABrowserFoundByItsName(t *testing.T) {
 		t.Errorf("profileRefusal = %v, want none for a browser that is no snap", err)
 	}
 
-	before := snapFolders
-	t.Cleanup(func() { snapFolders = before })
-	snapFolders = []string{bin}
+	vartest.Set(t, &snapFolders, []string{bin})
 	assertRefused(t, profileRefusal(b, profile), program)
 }
 

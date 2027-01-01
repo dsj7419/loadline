@@ -18,6 +18,7 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/porttest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 type result struct {
@@ -107,10 +108,7 @@ func dataDirApart(t *testing.T, parent string) string {
 
 func setVersion(t *testing.T, version string) {
 	t.Helper()
-
-	previous := cli.Version
-	cli.Version = version
-	t.Cleanup(func() { cli.Version = previous })
+	vartest.Set(t, &cli.Version, version)
 }
 
 func TestRun_Version(t *testing.T) {

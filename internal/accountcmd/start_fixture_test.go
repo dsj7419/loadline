@@ -91,16 +91,16 @@ var startParts = map[string]func() int{
 		return loadline(context.Background(), os.Stderr)
 	},
 	asLostPhysical: func() int {
-		defer accountcmd.LosePhysicalWorkDir(errLost)()
+		accountcmd.LosePhysicalWorkDir(errLost)
 		return loadline(context.Background(), os.Stderr)
 	},
 	asLost: func() int {
-		defer accountcmd.LosePhysicalWorkDir(errLost)()
-		defer accountcmd.LoseTypedWorkDir(errLost)()
+		accountcmd.LosePhysicalWorkDir(errLost)
+		accountcmd.LoseTypedWorkDir(errLost)
 		return loadline(context.Background(), os.Stderr)
 	},
 	asMisled: func() int {
-		defer accountcmd.SetWorkDirs(os.Getenv(physicalVar), os.Getenv(typedVar))()
+		accountcmd.SetWorkDirs(os.Getenv(physicalVar), os.Getenv(typedVar))
 		return loadline(context.Background(), os.Stderr)
 	},
 	asStuck: func() int { return interruptedAtTheDrive(nil) },

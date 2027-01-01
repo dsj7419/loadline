@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // CheckEdit exposes the check that ends every edit of the accounts, which an
@@ -24,8 +25,5 @@ func FinishEdit(t *testing.T, data []byte, want Config, home string) ([]byte, er
 // SetFinalPath replaces fspath.FinalPath for the rest of the test.
 func SetFinalPath(t *testing.T, f func(path string) (string, error)) {
 	t.Helper()
-
-	previous := finalPath
-	finalPath = f
-	t.Cleanup(func() { finalPath = previous })
+	vartest.Set(t, &finalPath, f)
 }

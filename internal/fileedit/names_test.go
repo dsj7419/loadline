@@ -11,6 +11,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/filetest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 func TestIsBackupAndTemporary(t *testing.T) {
@@ -100,9 +101,7 @@ func TestIsBackup_ReadsAStampInAnyTimeZone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := time.Local
-	time.Local = newYork
-	t.Cleanup(func() { time.Local = previous })
+	vartest.Set(t, &time.Local, newYork)
 	path := filepath.Join(t.TempDir(), "config.json")
 	filetest.Write(t, path, []byte("0"))
 

@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // A file system that takes no lock, as some network shares do not, answers
@@ -25,11 +27,9 @@ func TestLockError_TellsAFileSystemThatTakesNoLock(t *testing.T) {
 }
 
 func TestAcquire_ReportsAFileSystemThatTakesNoLock(t *testing.T) {
-	previous := lockFileEx
-	lockFileEx = func(windows.Handle, uint32, uint32, uint32, uint32, *windows.Overlapped) error {
+	vartest.Set(t, &lockFileEx, func(windows.Handle, uint32, uint32, uint32, uint32, *windows.Overlapped) error {
 		return windows.ERROR_NOT_SUPPORTED
-	}
-	t.Cleanup(func() { lockFileEx = previous })
+	})
 
 	lock, err := Acquire(context.Background(), filepath.Join(t.TempDir(), "server.lock"), 0, nil)
 

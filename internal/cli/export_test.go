@@ -13,6 +13,7 @@ import (
 	"github.com/dsj7419/loadline/internal/procwatch"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/timer"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // TrustFoldersFrom makes the check of the data directory take dir, with every
@@ -42,55 +43,42 @@ func FailAsideHousekeeping(t *testing.T, err error) {
 	t.Helper()
 
 	find, remove := asideBinaries, removeAside
-	asideBinaries = func(dataDir string) ([]string, error) {
+	vartest.Set(t, &asideBinaries, func(dataDir string) ([]string, error) {
 		found, findErr := find(dataDir)
 		return found, errors.Join(findErr, err)
-	}
-	removeAside = func(dataDir string) ([]string, error) {
+	})
+	vartest.Set(t, &removeAside, func(dataDir string) ([]string, error) {
 		removed, removeErr := remove(dataDir)
 		return removed, errors.Join(removeErr, err)
-	}
-	t.Cleanup(func() { asideBinaries, removeAside = find, remove })
+	})
 }
 
 // SetRotateLockWait replaces how long token rotate waits for the history's
 // lock on each try, for the rest of the test.
 func SetRotateLockWait(t *testing.T, wait time.Duration) {
 	t.Helper()
-
-	previous := rotateLockWait
-	rotateLockWait = wait
-	t.Cleanup(func() { rotateLockWait = previous })
+	vartest.Set(t, &rotateLockWait, wait)
 }
 
 // SetStopWait replaces how long loadline stop waits for the server it asked
 // to stop, for the rest of the test.
 func SetStopWait(t *testing.T, wait time.Duration) {
 	t.Helper()
-
-	previous := stopWait
-	stopWait = wait
-	t.Cleanup(func() { stopWait = previous })
+	vartest.Set(t, &stopWait, wait)
 }
 
 // SetServerHealthTimeout replaces how long a command gives a server to
 // answer a health check, for the rest of the test.
 func SetServerHealthTimeout(t *testing.T, timeout time.Duration) {
 	t.Helper()
-
-	previous := serverHealthTimeout
-	serverHealthTimeout = timeout
-	t.Cleanup(func() { serverHealthTimeout = previous })
+	vartest.Set(t, &serverHealthTimeout, timeout)
 }
 
 // ConnectNever has status and open wait in vain for each connection to the
 // server, as on a computer that stalls, for the rest of the test.
 func ConnectNever(t *testing.T) {
 	t.Helper()
-
-	previous := serverHTTP
-	serverHTTP = connectsNever(t)
-	t.Cleanup(func() { serverHTTP = previous })
+	vartest.Set(t, &serverHTTP, connectsNever(t))
 }
 
 // connectsNever returns a client whose connections never come about. The
@@ -117,20 +105,14 @@ func OldServerInstruction(goos string, port int) string {
 // the test.
 func SetServerSpawn(t *testing.T, spawn func(exe string, args ...string) error) {
 	t.Helper()
-
-	previous := spawnServer
-	spawnServer = spawn
-	t.Cleanup(func() { spawnServer = previous })
+	vartest.Set(t, &spawnServer, spawn)
 }
 
 // SetElevated makes install take itself to run elevated, or not, for the
 // rest of the test.
 func SetElevated(t *testing.T, elevated bool) {
 	t.Helper()
-
-	previous := isElevated
-	isElevated = func() bool { return elevated }
-	t.Cleanup(func() { isElevated = previous })
+	vartest.Set(t, &isElevated, func() bool { return elevated })
 }
 
 // AfterAsideRemoval runs after each try install makes at removing the binaries
@@ -139,12 +121,11 @@ func AfterAsideRemoval(t *testing.T, after func()) {
 	t.Helper()
 
 	remove := removeAside
-	removeAside = func(dataDir string) ([]string, error) {
+	vartest.Set(t, &removeAside, func(dataDir string) ([]string, error) {
 		removed, err := remove(dataDir)
 		after()
 		return removed, err
-	}
-	t.Cleanup(func() { removeAside = remove })
+	})
 }
 
 // CannotWatchProcesses makes every process loadline stop and install wait
@@ -153,21 +134,16 @@ func AfterAsideRemoval(t *testing.T, after func()) {
 func CannotWatchProcesses(t *testing.T) {
 	t.Helper()
 
-	previous := watchProcess
-	watchProcess = func(pid int) (*procwatch.Process, error) {
+	vartest.Set(t, &watchProcess, func(pid int) (*procwatch.Process, error) {
 		return nil, fmt.Errorf("open process %d: %w", pid, procwatch.ErrCannotWatch)
-	}
-	t.Cleanup(func() { watchProcess = previous })
+	})
 }
 
 // SetHandoverStartWait replaces how long install waits for the server it
 // starts in a hand-over to answer, for the rest of the test.
 func SetHandoverStartWait(t *testing.T, wait time.Duration) {
 	t.Helper()
-
-	previous := handoverStartWait
-	handoverStartWait = wait
-	t.Cleanup(func() { handoverStartWait = previous })
+	vartest.Set(t, &handoverStartWait, wait)
 }
 
 // HandoverStartWait is how long install waits for the server it starts in a
@@ -183,11 +159,9 @@ const ServerStartWait = serverStartWait
 func LocksUnsupported(t *testing.T) {
 	t.Helper()
 
-	previous := acquireLock
-	acquireLock = func(_ context.Context, path string, _ time.Duration, _ timer.AfterFunc) (*serverlock.Lock, error) {
+	vartest.Set(t, &acquireLock, func(_ context.Context, path string, _ time.Duration, _ timer.AfterFunc) (*serverlock.Lock, error) {
 		return nil, fmt.Errorf("lock %s: %w", path, serverlock.ErrUnsupported)
-	}
-	t.Cleanup(func() { acquireLock = previous })
+	})
 }
 
 // AfterHistoryLock runs f each time a command has taken the history's lock, or
@@ -196,10 +170,9 @@ func AfterHistoryLock(t *testing.T, f func(err error)) {
 	t.Helper()
 
 	previous := acquireLock
-	acquireLock = func(ctx context.Context, path string, wait time.Duration, after timer.AfterFunc) (*serverlock.Lock, error) {
+	vartest.Set(t, &acquireLock, func(ctx context.Context, path string, wait time.Duration, after timer.AfterFunc) (*serverlock.Lock, error) {
 		lock, err := previous(ctx, path, wait, after)
 		f(err)
 		return lock, err
-	}
-	t.Cleanup(func() { acquireLock = previous })
+	})
 }

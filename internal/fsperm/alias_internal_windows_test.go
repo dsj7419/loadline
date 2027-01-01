@@ -9,15 +9,14 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // runAs makes the judgements below take sid for the user Loadline runs as,
 // for the rest of the test.
 func runAs(t *testing.T, sid *windows.SID) {
 	t.Helper()
-	previous := currentUser
-	currentUser = func() (*windows.SID, error) { return sid.Copy() }
-	t.Cleanup(func() { currentUser = previous })
+	vartest.Set(t, &currentUser, func() (*windows.SID, error) { return sid.Copy() })
 }
 
 // A CI runner may run as the built-in Administrator, this machine's account

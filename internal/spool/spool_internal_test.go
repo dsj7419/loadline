@@ -10,6 +10,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/protocol"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // A put's file appears under its event's name only once it is whole: a drain
@@ -23,7 +24,7 @@ func TestSpool_ADrainDuringAPutSeesNoEventYet(t *testing.T) {
 		Payload: json.RawMessage(`{"session_id":"s1","hook_event_name":"Stop"}`),
 	}
 	var during []string
-	testHookBeforePublish = func() {
+	vartest.Set(t, &testHookBeforePublish, func() {
 		entries, err := os.ReadDir(s.Dir)
 		if err != nil {
 			t.Errorf("read the spool during the put: %v", err)
@@ -39,8 +40,7 @@ func TestSpool_ADrainDuringAPutSeesNoEventYet(t *testing.T) {
 		}); err != nil {
 			t.Errorf("drain during the put: %v", err)
 		}
-	}
-	t.Cleanup(func() { testHookBeforePublish = nil })
+	})
 
 	if err := s.Put(env); err != nil {
 		t.Fatalf("Put: %v", err)
@@ -76,7 +76,7 @@ func TestSpool_PutsWriteFirstToAFileTheDataDirectoryLeavesToItsWriter(t *testing
 		Payload: json.RawMessage(`{"session_id":"s1","hook_event_name":"Stop"}`),
 	}
 	var during []string
-	testHookBeforePublish = func() {
+	vartest.Set(t, &testHookBeforePublish, func() {
 		entries, err := os.ReadDir(s.Dir)
 		if err != nil {
 			t.Errorf("read the spool during the put: %v", err)
@@ -84,8 +84,7 @@ func TestSpool_PutsWriteFirstToAFileTheDataDirectoryLeavesToItsWriter(t *testing
 		for _, e := range entries {
 			during = append(during, e.Name())
 		}
-	}
-	t.Cleanup(func() { testHookBeforePublish = nil })
+	})
 
 	if err := s.Put(env); err != nil {
 		t.Fatalf("Put: %v", err)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // The path of a volume's root ends in a separator, and that of a share is as
@@ -87,9 +88,7 @@ func writeFiles(t *testing.T, paths ...string) {
 // of the test.
 func replaceReadFileID(t *testing.T, read func(windows.Handle) (FileID, error)) {
 	t.Helper()
-	previous := readFileID
-	readFileID = read
-	t.Cleanup(func() { readFileID = previous })
+	vartest.Set(t, &readFileID, read)
 }
 
 // No volume at hand gives two files IDs that differ only above their low 64
@@ -280,9 +279,7 @@ func TestReparseKind_FromTag(t *testing.T) {
 // replaceSyncRootQuestion makes SyncRoot ask proc, for the rest of the test.
 func replaceSyncRootQuestion(t *testing.T, proc *windows.LazyProc) {
 	t.Helper()
-	previous := procCfGetSyncRootInfoByPath
-	procCfGetSyncRootInfoByPath = proc
-	t.Cleanup(func() { procCfGetSyncRootInfoByPath = previous })
+	vartest.Set(t, &procCfGetSyncRootInfoByPath, proc)
 }
 
 // To call a procedure that Windows does not have would panic.
@@ -317,9 +314,7 @@ func TestSyncRoot_LeavesTheRootUnnamedWhenItCannotFindIt(t *testing.T) {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	previous := finalPath
-	finalPath = func(string) (string, error) { return "", errors.New("the file system cannot say") }
-	t.Cleanup(func() { finalPath = previous })
+	vartest.Set(t, &finalPath, func(string) (string, error) { return "", errors.New("the file system cannot say") })
 
 	for _, path := range []string{root, dir, filepath.Join(dir, "not", "made", "yet")} {
 		got, provider, under, err := SyncRoot(path)

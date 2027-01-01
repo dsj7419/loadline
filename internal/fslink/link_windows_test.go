@@ -17,6 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/skiptest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 var hardLinkRefusals = []hardLinkRefusal{
@@ -178,9 +179,7 @@ func TestLinkDir_RefusesADriveThatIsAShare(t *testing.T) {
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
 	folderAt(t, target)
 	before := filetest.Tree(t, top)
-	previous := finalPath
-	finalPath = func(string) (string, error) { return `\\server.example\share\skills`, nil }
-	t.Cleanup(func() { finalPath = previous })
+	vartest.Set(t, &finalPath, func(string) (string, error) { return `\\server.example\share\skills`, nil })
 
 	if err := LinkDir(link, target); !errors.Is(err, ErrNetworkTarget) {
 		t.Errorf("LinkDir = %v; want ErrNetworkTarget", err)
@@ -232,9 +231,7 @@ func TestLinkDir_KeepsAFilePutIntoTheFolderItMade(t *testing.T) {
 
 func replaceSetReparsePoint(t *testing.T, set func(windows.Handle, []byte) error) {
 	t.Helper()
-	previous := setReparsePoint
-	setReparsePoint = set
-	t.Cleanup(func() { setReparsePoint = previous })
+	vartest.Set(t, &setReparsePoint, set)
 }
 
 func TestLinkDir_DirectorySymlinkWhereElevated(t *testing.T) {
@@ -351,14 +348,12 @@ func TestFollowedFrom(t *testing.T) {
 		}, `D:\work\shared`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			previous := finalPath
-			finalPath = func(path string) (string, error) {
+			vartest.Set(t, &finalPath, func(path string) (string, error) {
 				if final, ok := tt.opens[path]; ok {
 					return final, nil
 				}
 				return "", fs.ErrNotExist
-			}
-			t.Cleanup(func() { finalPath = previous })
+			})
 
 			if got := followedFrom(link, target); got != tt.want {
 				t.Errorf("followedFrom = %s; want %s", got, tt.want)
@@ -633,14 +628,13 @@ func TestRemoveLink_FreesTheNameOfALinkAnotherProgramHasOpen(t *testing.T) {
 func refuseTheNewerDeletion(t *testing.T) (refused *int) {
 	t.Helper()
 	previous, refused := setFileInformation, new(int)
-	setFileInformation = func(handle windows.Handle, class uint32, buf *byte, size uint32) error {
+	vartest.Set(t, &setFileInformation, func(handle windows.Handle, class uint32, buf *byte, size uint32) error {
 		if class == windows.FileDispositionInfoEx {
 			*refused++
 			return windows.ERROR_INVALID_PARAMETER
 		}
 		return previous(handle, class, buf, size)
-	}
-	t.Cleanup(func() { setFileInformation = previous })
+	})
 	return refused
 }
 
@@ -764,8 +758,7 @@ func TestRemoveName_LeavesAFileThatTookTheName(t *testing.T) {
 	}
 	taken := false
 	previous := setFileInformation
-	t.Cleanup(func() { setFileInformation = previous })
-	setFileInformation = func(handle windows.Handle, class uint32, buf *byte, size uint32) error {
+	vartest.Set(t, &setFileInformation, func(handle windows.Handle, class uint32, buf *byte, size uint32) error {
 		if !taken {
 			taken = true
 			if err := os.Rename(second, filepath.Join(top, "moved.jsonl")); err != nil {
@@ -774,7 +767,7 @@ func TestRemoveName_LeavesAFileThatTookTheName(t *testing.T) {
 			fileAt(t, second)
 		}
 		return previous(handle, class, buf, size)
-	}
+	})
 
 	if err := RemoveName(second); err != nil || !taken {
 		t.Errorf("RemoveName = %v, and the name was taken: %v; want nil, and true", err, taken)

@@ -26,6 +26,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/outputtest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // secret is in everything in testdata/claude.json that must not come out.
@@ -114,7 +115,7 @@ func allForms(err error) string {
 func TestReadMCPServers_OnlyTheExactKey(t *testing.T) {
 	var decoded []string
 	decode := decodeServer
-	replace(t, &decodeServer, func(from *json.Decoder, server *json.RawMessage) error {
+	vartest.Set(t, &decodeServer, func(from *json.Decoder, server *json.RawMessage) error {
 		err := decode(from, server)
 		decoded = append(decoded, string(*server))
 		return err
@@ -455,7 +456,7 @@ func (f *meddledFile) Close() error { return errors.Join(f.with(closing), f.open
 func meddle(t *testing.T, with func(opened int, call fileCall) error) *int {
 	t.Helper()
 	opened, previous := 0, openStateFile
-	replace(t, &openStateFile, func(path string) (openFile, error) {
+	vartest.Set(t, &openStateFile, func(path string) (openFile, error) {
 		opened++
 		if err := with(opened, open); err != nil {
 			return nil, err
@@ -547,7 +548,7 @@ func setTime(t *testing.T, path string, at time.Time) {
 func TestReadMCPServers_TakesTheFileThatANewOneHasReplaced(t *testing.T) {
 	path := stateFileOf(t, saved(1, ""))
 	old, opened := path+".old", 0
-	replace(t, &openStateFile, func(path string) (openFile, error) {
+	vartest.Set(t, &openStateFile, func(path string) (openFile, error) {
 		opened++
 		if err := os.Rename(path, old); err != nil {
 			t.Fatal(err)
@@ -724,7 +725,7 @@ func TestReadMCPServers_HasToFindTheEndOfTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := stateFileOf(t, front+"  and more")
-	replace(t, &openStateFile, func(path string) (openFile, error) {
+	vartest.Set(t, &openStateFile, func(path string) (openFile, error) {
 		file, err := os.Open(path)
 		return smallerFile{openFile: file, info: info}, err
 	})
@@ -762,7 +763,7 @@ func TestReadMCPServers_ClosesTheFileBeforeItLooksIntoIt(t *testing.T) {
 		return nil
 	})
 	decode, first := decodeServer, []fileCall(nil)
-	replace(t, &decodeServer, func(from *json.Decoder, server *json.RawMessage) error {
+	vartest.Set(t, &decodeServer, func(from *json.Decoder, server *json.RawMessage) error {
 		if first == nil {
 			first = slices.Clone(calls)
 		}

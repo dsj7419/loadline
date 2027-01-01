@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // A file system that takes no lock, as some network shares do not, answers
@@ -27,9 +29,7 @@ func TestLockError_TellsAFileSystemThatTakesNoLock(t *testing.T) {
 }
 
 func TestAcquire_ReportsAFileSystemThatTakesNoLock(t *testing.T) {
-	previous := flock
-	flock = func(int, int) error { return unix.ENOLCK }
-	t.Cleanup(func() { flock = previous })
+	vartest.Set(t, &flock, func(int, int) error { return unix.ENOLCK })
 
 	lock, err := Acquire(context.Background(), filepath.Join(t.TempDir(), "server.lock"), 0, nil)
 
