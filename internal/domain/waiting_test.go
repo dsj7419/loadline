@@ -388,6 +388,54 @@ func TestSession_ASubagentsPromptKeepsItsDateWhenTheSessionGoesOn(t *testing.T) 
 	}
 }
 
+// hooks.md, "Notification": when the computer has slept over the reset of a usage
+// limit, Claude Code waits for Enter. agent-view.md, "List sessions as JSON", names
+// no waitingFor for that.
+func TestSession_WaitsForEnterOnceItsLimitHasReset(t *testing.T) {
+	const reason = "usage limit reset, press Enter to continue"
+	limitReset := notification(4000, "quota_auto_resume_stale")
+	stopped := applyAll(working(), hook(20, "StopFailure"), poll(25, "idle"))
+	for name, tc := range map[string]struct {
+		start  domain.Session
+		events []domain.Event
+		state  domain.State
+		since  int
+	}{
+		"its notification":                            {stopped, []domain.Event{limitReset}, domain.StateNeedsYou, 4000},
+		"its notification a second time":              {stopped, []domain.Event{limitReset, notification(4100, "quota_auto_resume_stale")}, domain.StateNeedsYou, 4000},
+		"listed as idle":                              {stopped, []domain.Event{limitReset, poll(4001, "idle"), poll(4006, "idle")}, domain.StateNeedsYou, 4000},
+		"a newer list came in first":                  {stopped, []domain.Event{poll(4001, "idle"), limitReset, poll(4006, "idle")}, domain.StateNeedsYou, 4000},
+		"Enter":                                       {stopped, []domain.Event{limitReset, hook(4010, "UserPromptSubmit")}, domain.StateWorking, 4010},
+		"Enter, which came in first":                  {stopped, []domain.Event{hook(4010, "UserPromptSubmit"), limitReset}, domain.StateWorking, 4010},
+		"Enter, known from a list alone":              {stopped, []domain.Event{limitReset, poll(4010, "busy")}, domain.StateWorking, 4010},
+		"Enter, known from a tool alone":              {stopped, []domain.Event{limitReset, poll(4005, "idle"), hook(4010, "PostToolUse")}, domain.StateWorking, 4010},
+		"Enter, known from the turn's end alone":      {stopped, []domain.Event{limitReset, hook(4010, "Stop")}, domain.StateIdle, 4010},
+		"a notification that it is idle":              {stopped, []domain.Event{limitReset, notification(4100, "idle_prompt")}, domain.StateIdle, 4100},
+		"Enter, after a newer list":                   {stopped, []domain.Event{limitReset, poll(4012, "idle"), hook(4010, "UserPromptSubmit"), poll(4017, "idle")}, domain.StateIdle, 4017},
+		"a whole turn, after a newer list":            {stopped, []domain.Event{limitReset, poll(4012, "idle"), hook(4010, "UserPromptSubmit"), hook(4011, "Stop"), poll(4017, "idle")}, domain.StateIdle, 4017},
+		"a subagent's hook, after a newer list":       {stopped, []domain.Event{limitReset, poll(4012, "idle"), inSubagent(hook(4010, "PostToolUse"))}, domain.StateNeedsYou, 4000},
+		"a hook from before, after a newer list":      {stopped, []domain.Event{limitReset, poll(4012, "idle"), hook(3990, "Stop")}, domain.StateNeedsYou, 4000},
+		"the limit again":                             {stopped, []domain.Event{limitReset, hook(4010, "StopFailure")}, domain.StateError, 4010},
+		"moved to the background":                     {stopped, []domain.Event{limitReset, liveBackground(4010, "working", "idle")}, domain.StateWorking, 4010},
+		"the end of the session":                      {stopped, []domain.Event{limitReset, sessionEnd(4010, "other")}, domain.StateEnded, 4010},
+		"resumed in another process":                  {stopped, []domain.Event{limitReset, hookFrom(newPID, sessionStart(4010, "resume")), pollFrom(newPID, poll(4011, "idle"))}, domain.StateIdle, 4011},
+		"resumed in a process that only a list names": {stopped, []domain.Event{limitReset, pollFrom(newPID, poll(4011, "idle"))}, domain.StateIdle, 4011},
+		"resumed elsewhere before it came in":         {stopped, []domain.Event{hookFrom(newPID, sessionStart(4010, "resume")), pollFrom(newPID, poll(4011, "idle")), notification(4010, "quota_auto_resume_stale")}, domain.StateError, 20},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := applyAll(tc.start, tc.events...)
+			since, wantReason := s.StateAt, ""
+			if tc.state == domain.StateNeedsYou {
+				since, wantReason = s.WaitingSince(), reason
+			}
+			if s.State != tc.state || !since.Equal(at(tc.since)) || s.WaitReason != wantReason {
+				t.Errorf("%v since %s for %q, want %v since %s for %q",
+					s.State, sinceT0(since), s.WaitReason, tc.state, sinceT0(at(tc.since)), wantReason)
+			}
+		})
+	}
+}
+
 // Claude Code calls a question a permission in its other hooks.
 func TestSession_AQuestionKeepsItsReason(t *testing.T) {
 	s := applyAll(working(), preToolUse(20, "AskUserQuestion"))

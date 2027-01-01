@@ -1295,6 +1295,7 @@ var (
 	}
 	fuzzNotifications = []string{
 		"permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input", "idle_prompt", "auth_success", "",
+		"quota_auto_resume_stale",
 	}
 	fuzzSources    = []string{"startup", "resume", "clear", "compact", "fork", ""}
 	fuzzTools      = []string{"AskUserQuestion", "Bash", ""}
@@ -1378,7 +1379,9 @@ func FuzzApply(f *testing.F) {
 	// Seeds: a prompt answered and a late PostToolUse after SessionEnd; a
 	// compaction with subagents; a permission prompt and a question, a late
 	// prompt between them, and the session in another process; a lost session
-	// that a live poll brings back.
+	// that a live poll brings back; a wait for Enter whose notification and end
+	// each come in after a newer list; that notification for a session listed as
+	// failed.
 	f.Add([]byte{
 		0, 70, 1, 0, 0, 0, 0, 80, 2, 0, 0, 0, 0, 100, 12, 4, 0, 0, 0, 90, 5, 0, 0, 0, 1, 100, 0, 0, fuzzLiveProcess, 0,
 	})
@@ -1391,6 +1394,11 @@ func FuzzApply(f *testing.F) {
 		1, 85, 1, 0, fuzzLiveProcess, 0, 1, 90, 1, 0, fuzzLiveProcess | fuzzNewProcess, 0, 0, 95, 2, 16, fuzzSubagent, 0,
 	})
 	f.Add([]byte{3, 64, 0, 0, 0, 0, 2, 90, 0, 0, 0, 0, 2, 120, 0, 0, 0, 0, 1, 130, 2, 0, fuzzLiveProcess | fuzzOnB, 0})
+	f.Add([]byte{
+		0, 70, 1, 0, fuzzLiveProcess, 0, 0, 80, 7, 0, fuzzLiveProcess, 0, 1, 92, 2, 0, fuzzLiveProcess, 0,
+		0, 90, 3, 7, fuzzLiveProcess, 0, 1, 100, 2, 0, fuzzLiveProcess, 0, 0, 95, 1, 0, fuzzLiveProcess, 0,
+	})
+	f.Add([]byte{1, 90, 4, 3, fuzzBackground, 0, 0, 80, 3, 7, 0, 0})
 
 	restored := domain.NewSession(sid, dirA, at(64))
 	restored.State, restored.Kind, restored.PID = domain.StateError, domain.KindBackground, pid
@@ -1600,13 +1608,17 @@ func onlySighting(before domain.Session, te timedEvent) bool {
 
 // staleness gives the times before which te may change neither the state
 // nor the account and process. A status line is judged against StateAt for
-// the state, but against the newest observation for the account.
+// the state, but against the newest observation for the account. So is a hook of
+// the session's own that begins or ends a wait for Enter, which no poll tells of.
 func staleness(before domain.Session, te timedEvent) (state, account time.Time) {
 	newest := before.StateAt
 	if observed := domain.ObservedAt(before); observed.After(newest) {
 		newest = observed
 	}
-	if _, isStatus := te.event.(domain.Status); isStatus {
+	h, isHook := te.event.(domain.Hook)
+	ofEnter := isHook && h.AgentID == "" && (before.WaitReason == "usage limit reset, press Enter to continue" ||
+		h.Name == "Notification" && h.NotificationType == "quota_auto_resume_stale")
+	if _, isStatus := te.event.(domain.Status); isStatus || ofEnter {
 		return before.StateAt, newest
 	}
 	return newest, newest

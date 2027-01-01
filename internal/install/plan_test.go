@@ -153,7 +153,7 @@ func TestPlan_DescribesEachHookWithItsMatcher(t *testing.T) {
 
 	want := map[string]string{
 		"hooks.Stop":         "async loadline hook",
-		"hooks.Notification": "async loadline hook for permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|idle_prompt",
+		"hooks.Notification": "async loadline hook for permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|idle_prompt|quota_auto_resume_stale",
 		"hooks.PreToolUse":   "async loadline hook for AskUserQuestion",
 	}
 	for _, c := range changes {

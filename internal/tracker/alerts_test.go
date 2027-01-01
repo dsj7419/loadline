@@ -232,6 +232,15 @@ func TestAlerts_EachPromptIsHeardOnce(t *testing.T) {
 			},
 			want: []heard{{30, 17}, {68, 48}},
 		},
+		"a session waits for Enter after its usage limit has reset": {
+			moments: []moment{
+				{10, "idle", hooks(hook(0, s1, "StopFailure"))},
+				{40, "", hooks(notifies("quota_auto_resume_stale"))},
+				{90, "busy", hooks(hook(0, s1, "UserPromptSubmit"))},
+				{100, "idle", hooks(hook(0, s1, "Stop"))},
+			},
+			want: []heard{{60, 40}},
+		},
 		"a server asks for input at once": {
 			moments: []moment{
 				{10, permission, hooks(asks("mcp__notes__add"))}, {41, input, nil}, {47, "", hooks(notifies("elicitation_dialog"))},

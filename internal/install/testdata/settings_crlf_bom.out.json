@@ -172,7 +172,7 @@
 		],
 		"Notification": [
 			{
-				"matcher": "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|idle_prompt",
+				"matcher": "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|idle_prompt|quota_auto_resume_stale",
 				"hooks": [
 					{
 						"type": "command",

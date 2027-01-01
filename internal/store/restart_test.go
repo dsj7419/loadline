@@ -753,6 +753,30 @@ func TestRestart_TheAlertKeepsTheDateOfWhatStillWaits(t *testing.T) {
 	}
 }
 
+// Claude Code names no value of claude agents for this wait, so nothing but the
+// history tells the next server of it.
+func TestRestart_ASessionThatWaitsForEnterStillDoes(t *testing.T) {
+	s, _ := openStore(t)
+	idle := func(tr *tracker.Tracker, sec int) {
+		tr.ApplyPoll(dirA, at(sec), []domain.Poll{{At: at(sec), Dir: dirA, Session: s1, PID: 4242, Status: "idle"}})
+	}
+	before := run(t, s, 60, func(tr *tracker.Tracker) {
+		tr.Apply(domain.Hook{At: at(5), Dir: dirA, Session: s1, PID: 4242, Name: "StopFailure"})
+		tr.Apply(domain.Hook{At: at(10), Dir: dirA, Session: s1, PID: 4242, Name: "Notification", NotificationType: "quota_auto_resume_stale"})
+		idle(tr, 11)
+	})
+	after := run(t, s, 120, func(tr *tracker.Tracker) { idle(tr, 120) })
+
+	if len(before.Alerts) != 1 || !before.Alerts[0].Since.Equal(at(10)) || !reflect.DeepEqual(after.Alerts, before.Alerts) {
+		t.Errorf("alerts %+v, and after the restart %+v; want one since %s, and the same", before.Alerts, after.Alerts, at(10))
+	}
+	if answered := run(t, s, 180, func(tr *tracker.Tracker) {
+		tr.Apply(domain.Hook{At: at(180), Dir: dirA, Session: s1, PID: 4242, Name: "UserPromptSubmit"})
+	}); len(answered.Alerts) != 0 {
+		t.Errorf("once it goes on: alerts %+v, want none", answered.Alerts)
+	}
+}
+
 // A blocked session without a process keeps no server up. Each server that
 // starts meanwhile shows it in the wait that has alerted already, until its
 // answer starts a process, whose hooks say so.
