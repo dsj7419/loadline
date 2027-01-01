@@ -12,12 +12,20 @@ import (
 
 const apiKeyHelper = "apiKeyHelper"
 
-// credentialVars are the variables in the env of a settings file that sign a
-// session in, and providerSwitches those that send it to a provider with a
-// sign-in of its own.
+// signInVars are the variables in the env of a settings file that sign a session
+// in, with a credential or by saying where one is: CLAUDE_CONFIG_DIR leads every
+// account to the sign-in of one. Federation needs ANTHROPIC_ORGANIZATION_ID too,
+// which does nothing by itself. providerSwitches send a session to a provider
+// with a sign-in of its own. The keys for a provider do nothing without them.
 var (
-	credentialVars   = []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"}
-	providerSwitches = []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"}
+	signInVars = []string{
+		"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN",
+		"ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID", "CLAUDE_CONFIG_DIR",
+	}
+	providerSwitches = []string{
+		"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY",
+		"CLAUDE_CODE_USE_ANTHROPIC_AWS", "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+	}
 )
 
 // SharedCredentials returns what in settings, a Claude Code settings file, signs
@@ -32,7 +40,7 @@ func SharedCredentials(settings []byte) []string {
 	root := gjson.ParseBytes(body)
 	env := lastMember(root, "env")
 	var found []string
-	for _, name := range credentialVars {
+	for _, name := range signInVars {
 		if isSetTo(lastMember(env, name)) {
 			found = append(found, name)
 		}

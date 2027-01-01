@@ -18,6 +18,18 @@ func TestSharedCredentials(t *testing.T) {
 		{"Bedrock", `{"env": {"CLAUDE_CODE_USE_BEDROCK": "1"}}`, []string{"CLAUDE_CODE_USE_BEDROCK"}},
 		{"Vertex", `{"env": {"CLAUDE_CODE_USE_VERTEX": "1"}}`, []string{"CLAUDE_CODE_USE_VERTEX"}},
 		{"Foundry", `{"env": {"CLAUDE_CODE_USE_FOUNDRY": "1"}}`, []string{"CLAUDE_CODE_USE_FOUNDRY"}},
+		{"Mantle", `{"env": {"CLAUDE_CODE_USE_MANTLE": "1"}}`, []string{"CLAUDE_CODE_USE_MANTLE"}},
+		{"Claude Platform on AWS", `{"env": {"CLAUDE_CODE_USE_ANTHROPIC_AWS": "1"}}`, []string{"CLAUDE_CODE_USE_ANTHROPIC_AWS"}},
+		{
+			"Claude Models on Google Cloud", `{"env": {"CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD": "1"}}`,
+			[]string{"CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD"},
+		},
+		{"a profile", `{"env": {"ANTHROPIC_PROFILE": "example"}}`, []string{"ANTHROPIC_PROFILE"}},
+		{
+			"federation", `{"env": {"ANTHROPIC_ORGANIZATION_ID": "example", "ANTHROPIC_FEDERATION_RULE_ID": "example"}}`,
+			[]string{"ANTHROPIC_FEDERATION_RULE_ID"},
+		},
+		{"the folder of one account", `{"env": {"CLAUDE_CONFIG_DIR": "/srv/acme/claude"}}`, []string{"CLAUDE_CONFIG_DIR"}},
 		{"a helper", `{"apiKeyHelper": "~/bin/key.sh"}`, []string{"apiKeyHelper"}},
 		{
 			"several, among others", "\ufeff" + `{"apiKeyHelper": "x", "env": {"PATH": "x", "CLAUDE_CODE_USE_VERTEX": 1, "ANTHROPIC_API_KEY": "example"}}`,
@@ -26,6 +38,10 @@ func TestSharedCredentials(t *testing.T) {
 		{"twice, the last one empty", `{"env": {"ANTHROPIC_API_KEY": "example", "ANTHROPIC_API_KEY": ""}}`, nil},
 		{"env twice", `{"env": {}, "env": {"ANTHROPIC_API_KEY": "example"}}`, []string{"ANTHROPIC_API_KEY"}},
 		{"none", `{"model": "opus", "env": {"ANTHROPIC_MODEL": "opus", "CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}}`, nil},
+		{
+			"what signs nobody in by itself", `{"forceLoginMethod": "console", "env": {"ANTHROPIC_BASE_URL": "https://gateway.example.com",
+				"ANTHROPIC_ORGANIZATION_ID": "example", "AWS_BEARER_TOKEN_BEDROCK": "example"}}`, nil,
+		},
 		{"a provider that is off", `{"env": {"CLAUDE_CODE_USE_BEDROCK": "0", "CLAUDE_CODE_USE_VERTEX": false}}`, nil},
 		{"empty ones", `{"apiKeyHelper": "", "env": {"ANTHROPIC_API_KEY": ""}}`, nil},
 		{"null", `{"apiKeyHelper": null, "env": {"ANTHROPIC_API_KEY": null}}`, nil},
