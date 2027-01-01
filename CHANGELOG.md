@@ -194,6 +194,8 @@ All notable changes to Loadline are recorded here. The format follows
 - A program built with `go install github.com/dsj7419/loadline/cmd/loadline@latest` says which version
   it is, such as `0.2.0`. It called itself `dev`, as one built with `go build` in a working copy still
   does. (#341)
+- On Windows, `loadline install`, `loadline uninstall` and `loadline doctor` show the path of the main
+  account's `settings.json` as it is written. They showed it all in lower case.
 - `loadline install` installs nothing when the `port` in `config.json` changes while it waits for your
   answer, and says to run it again. It used to move the server to the new port and point the settings
   at the old one. When the environment names no home directory, or one that is not there, it leaves
