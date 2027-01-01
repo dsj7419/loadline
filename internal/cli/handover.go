@@ -114,10 +114,10 @@ func handOver(ctx context.Context, out *console.Printer, o handoverOptions) (sto
 	switch {
 	case next.Demo:
 		return true, fmt.Errorf("the old server stopped, but a demo now has port %d, so no server can start there; "+
-			"run loadline stop, and a running session starts the server", o.port)
+			"%s", o.port, stopThenOpen(o.port, o.elevated))
 	case next.Version != Version:
 		out.Printf("Stopped the old server, but the server that now answers on port %d runs %s, not %s; "+
-			"run loadline stop, and a running session starts the new one; then reload an open dashboard.\n", o.port, serverclient.ShownVersion(next.Version), Version)
+			"%s; reload an open dashboard.\n", o.port, serverclient.ShownVersion(next.Version), Version, stopThenOpen(o.port, o.elevated))
 		return true, nil
 	}
 	switch {
@@ -228,7 +228,7 @@ func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, 
 		return target, true, nil
 	case serverctl.NotKnownOurs:
 		out.Printf("Note: the Loadline server on port %d runs %s, not %s, and was left running: it may be a demo, or belong to another installation. "+
-			"To replace it, run loadline stop, which stops it or says how to end it, and a running session starts the new one; "+
+			"To replace it, run loadline stop, which stops it or says how to end it, and the next Claude Code session starts the new one; "+
 			"if stop says that it belongs to another installation, set another port in the config, then run loadline install again.\n",
 			o.port, serverclient.ShownVersion(server.Version), Version)
 	}
@@ -279,11 +279,11 @@ func noteNotOurs(out *console.Printer, target stopTarget) {
 	out.Printf("Note: %v.\n", leftRunningError(target.port))
 	if target.holderPID != 0 {
 		out.Printf("It holds the data directory, so no other server starts while it runs. If it is yours, end its process, %d, then run loadline install again; "+
-			"a running session then starts the installed server.\n", target.holderPID)
+			"the next Claude Code session then starts the installed server.\n", target.holderPID)
 		return
 	}
 	out.Printf("If it is yours, end its process, or else set another port in the config; then run loadline install again, " +
-		"and a running session starts the installed server.\n")
+		"and the next Claude Code session starts the installed server.\n")
 }
 
 // silentTargetError says what is wrong when target does not answer: nothing,

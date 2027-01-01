@@ -179,7 +179,7 @@ func TestInstall_LeavesAServerOfAnotherInstallationAlone(t *testing.T) {
 	}
 	want := fmt.Sprintf("Note: the server on port %d did not take this installation's token: it belongs to another installation, and was left running.\n"+
 		"If it is yours, end its process, or else set another port in the config; then run loadline install again, "+
-		"and a running session starts the installed server.\n", fake.Port)
+		"and the next Claude Code session starts the installed server.\n", fake.Port)
 	if !strings.Contains(got.stdout, want) {
 		t.Errorf("stdout lacks %q:\n%s", want, got.stdout)
 	}
@@ -214,7 +214,7 @@ func TestInstall_HandsOverAServerWhoseProcessCannotBeWatched(t *testing.T) {
 // or sequences that retitle the terminal or erase the line, so it is "another
 // version".
 func TestInstall_HandsOverWhenTheNextServerAnswersAtOnce(t *testing.T) {
-	const stopIt = "run loadline stop, and a running session starts the new one; then reload an open dashboard.\n"
+	const stopIt = "run loadline stop --port %d and then loadline open; reload an open dashboard.\n"
 	longest := "0.2.0-rc.1+" + strings.Repeat("a", 53)
 	for _, tc := range []struct {
 		name, successor, says string
@@ -250,10 +250,7 @@ func TestInstall_HandsOverWhenTheNextServerAnswersAtOnce(t *testing.T) {
 			setVersion(t, "0.1.1-test")
 			_, dir, fake := handOverHome(t, func(f *servertest.Server) { f.Successor = tc.successor })
 			noStarts(t)
-			says := tc.says
-			if strings.Contains(says, "%d") {
-				says = fmt.Sprintf(says, fake.Port)
-			}
+			says := strings.ReplaceAll(tc.says, "%d", strconv.Itoa(fake.Port))
 
 			got := run(t, "install", "--config-dir", dir, "--yes")
 
@@ -484,14 +481,14 @@ func TestInstall_ElevatedNamesTheServerThatASessionHasStarted(t *testing.T) {
 			name: "of another version",
 			next: func(old *servertest.Server) { old.Successor = "0.0.9" },
 			stdout: "Stopped the old server, but the server that now answers on port %d runs 0.0.9, not 0.2.0-test; " +
-				"run loadline stop, and a running session starts the new one; then reload an open dashboard.\n",
+				"run loadline stop --port %d and then loadline open from a normal shell; reload an open dashboard.\n",
 		},
 		{
 			name: "a demo",
 			next: func(old *servertest.Server) { old.Successor, old.SuccessorDemo = "0.2.0-test", true },
 			code: 1,
 			stderr: "loadline: the old server stopped, but a demo now has port %d, so no server can start there; " +
-				"run loadline stop, and a running session starts the server\n",
+				"run loadline stop --port %d and then loadline open from a normal shell\n",
 		},
 		{
 			name: "one that says nothing yet",
@@ -543,7 +540,7 @@ func assertLeftRunning(t *testing.T, dir, says string, fakes ...*servertest.Serv
 // shown as version, but that it cannot tell for one of its own.
 func unsureNote(port int, version string) string {
 	return fmt.Sprintf("Note: the Loadline server on port %d runs %s, not 0.2.0-test, and was left running: it may be a demo, or belong to "+
-		"another installation. To replace it, run loadline stop, which stops it or says how to end it, and a running session starts the new one; "+
+		"another installation. To replace it, run loadline stop, which stops it or says how to end it, and the next Claude Code session starts the new one; "+
 		"if stop says that it belongs to another installation, set another port in the config, then run loadline install again.\n", port, version)
 }
 
@@ -644,7 +641,7 @@ func TestInstall_LeavesAServerFromAnEarlierInstallThatRefusesTheTokenAlone(t *te
 
 	want := fmt.Sprintf("Already installed.\nNote: the server on port %d did not take this installation's token: it belongs to another installation, and was left running.\n"+
 		"It holds the data directory, so no other server starts while it runs. If it is yours, end its process, %d, then run loadline install again; "+
-		"a running session then starts the installed server.\n", old.Port, old.Process.PID())
+		"the next Claude Code session then starts the installed server.\n", old.Port, old.Process.PID())
 	if got.code != 0 || got.stderr != "" || got.stdout != want {
 		t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 	}
@@ -746,7 +743,7 @@ func TestInstall_HandsTheServerOnTheOldPortOverWhenThePortChanges(t *testing.T) 
 
 		want := fmt.Sprintf("Note: the server on port %d did not take this installation's token: it belongs to another installation, and was left running.\n"+
 			"It holds the data directory, so no other server starts while it runs. If it is yours, end its process, %d, then run loadline install again; "+
-			"a running session then starts the installed server.\n", old.Port, old.Process.PID())
+			"the next Claude Code session then starts the installed server.\n", old.Port, old.Process.PID())
 		if got.code != 0 || got.stderr != "" || !strings.Contains(got.stdout, want) {
 			t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 		}
@@ -924,8 +921,8 @@ func TestInstall_SaysThatADemoHasThePortOfTheServerItStopped(t *testing.T) {
 
 			got := run(t, "install", "--config-dir", dir, "--yes")
 
-			want := fmt.Sprintf("loadline: the old server stopped, but a demo now has port %d, so no server can start there; "+
-				"run loadline stop, and a running session starts the server\n", port)
+			want := fmt.Sprintf("loadline: the old server stopped, but a demo now has port %[1]d, so no server can start there; "+
+				"run loadline stop --port %[1]d and then loadline open\n", port)
 			if got.code != 1 || got.stderr != want {
 				t.Errorf("install = %d, stderr %q; want 1 and %q", got.code, got.stderr, want)
 			}
@@ -947,8 +944,8 @@ func TestInstall_NamesAnotherVersionThatAnswersInPlaceOfTheServerItStarted(t *te
 
 	got := run(t, "install", "--config-dir", dir, "--yes")
 
-	want := fmt.Sprintf("Stopped the old server, but the server that now answers on port %d runs 0.0.9, not 0.2.0-test; "+
-		"run loadline stop, and a running session starts the new one; then reload an open dashboard.\n", port)
+	want := fmt.Sprintf("Stopped the old server, but the server that now answers on port %[1]d runs 0.0.9, not 0.2.0-test; "+
+		"run loadline stop --port %[1]d and then loadline open; reload an open dashboard.\n", port)
 	if got.code != 0 || got.stderr != "" || !strings.HasSuffix(got.stdout, want+restartNotice+"\n") {
 		t.Errorf("install = %d, stderr %q, stdout:\n%s\nwant 0 and %q", got.code, got.stderr, got.stdout, want)
 	}

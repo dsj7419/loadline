@@ -272,6 +272,10 @@ All notable changes to Loadline are recorded here. The format follows
   could not run. SECURITY.md says which setups can still differ. (#92)
 - With `--run` or `--run-b64`, `loadline tap` exits with your status-line command's code even when
   reading the status-line input fails. It used to exit with 1 then if the command had succeeded.
+- `loadline stop` says what brings the server back: a Claude Code session that starts, or a running one
+  that draws its status line. It said that any running session does so within 30 seconds. The
+  messages of install and `loadline doctor` name the next session too, or the commands to run. Install
+  used to promise it of a running session.
 - On Linux and macOS, `loadline stop` and `loadline install` count a server that has exited as
   stopped even when its parent process never reaped it, as happens in a container whose first
   process reaps nothing. They used to wait out their full time and say that it still ran. (#93)

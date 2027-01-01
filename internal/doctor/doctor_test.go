@@ -976,7 +976,7 @@ func afterStop(stop, starts string) map[string]struct {
 		holder *serverlock.Holder
 		says   func(w *world) string
 	}{
-		"nobody holds the history": {says: fixed(stop + ", and a running session starts " + starts)},
+		"nobody holds the history": {says: fixed(stop + ", and the next Claude Code session starts " + starts)},
 		"a serve --port server holds the history": {
 			holder: &serverlock.Holder{Port: 4242, PID: os.Getpid(), PortGiven: true},
 			says: func(w *world) string {
@@ -1220,7 +1220,7 @@ func TestDoctor_ShowsAnOddVersionAsAnotherVersion(t *testing.T) {
 		Name:   "server",
 		Status: doctor.Warn,
 		Detail: "running at " + wire.BaseURL(w.port) + ", on another version, not this loadline's 0.2.0: loadline install leaves it running, " +
-			"as it may be a demo, or belong to another installation; to replace it, " + stopOrEnd + ", and a running session starts the new one" + orAnotherPort,
+			"as it may be a demo, or belong to another installation; to replace it, " + stopOrEnd + ", and the next Claude Code session starts the new one" + orAnotherPort,
 	}})
 }
 

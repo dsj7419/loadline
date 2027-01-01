@@ -60,7 +60,7 @@ func runStopCommand(ctx context.Context, args []string, stdio console.IO, platfo
 		return code
 	}
 	if outcome.Kind == serverctl.Stopped {
-		return console.PrintStdout(stdio, fmt.Sprintf("Stopped the Loadline server on port %d. A running Claude Code session starts it again within 30 seconds.\n", *port))
+		return console.PrintStdout(stdio, fmt.Sprintf("Stopped the Loadline server on port %d. It comes back when a Claude Code session starts, or when a running one draws its status line.\n", *port))
 	}
 	return console.PrintStdout(stdio, noServerMessage(*port, paths.ServerLock))
 }
@@ -102,7 +102,7 @@ func noServerMessage(port int, lockPath string) string {
 	case holder.Port == port:
 		return fmt.Sprintf("No Loadline server answers on port %d.\n"+
 			"The data directory's record names process %d as the server there, which may be starting or stopping. "+
-			"If that is a loadline process and still runs in a moment, end it, and a running session starts the next server.\n", port, holder.PID)
+			"If that is a loadline process and still runs in a moment, end it, and the next Claude Code session starts the next server.\n", port, holder.PID)
 	default:
 		return fmt.Sprintf("No Loadline server is running on port %d.\n"+
 			"The Loadline server on port %d holds the data directory; stop it with loadline stop --port %d.\n", port, holder.Port, holder.Port)
