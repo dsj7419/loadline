@@ -89,16 +89,7 @@ func TestClose_GivesUpOnATransactionThatDoesNotEnd(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Open: %v", err)
 		}
-		began, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
-		go func() {
-			defer close(done)
-			_ = inTx(t.Context(), s.db, func(*sql.Tx) error {
-				close(began)
-				<-release
-				return nil
-			})
-		}()
-		<-began
+		release := s.HoldConnection(t.Context())
 		start := time.Now()
 
 		if err := s.Close(); err != nil {
@@ -108,8 +99,7 @@ func TestClose_GivesUpOnATransactionThatDoesNotEnd(t *testing.T) {
 		if waited := time.Since(start); waited != closeWait {
 			t.Errorf("Close gave up after %v, want %v", waited, closeWait)
 		}
-		close(release)
-		<-done
+		release()
 	})
 }
 
