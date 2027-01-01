@@ -109,8 +109,11 @@ func runTokenRotate(ctx context.Context, args []string, stdio console.IO, platfo
 	}
 
 	outcome := stopServer(ctx, client, nil)
-	if code, handled := stopOutcomeFailure(stdio, port, outcome); handled {
-		return code
+	// An ended ctx cuts the stop short, whatever it came to: finish says so.
+	if ctx.Err() == nil {
+		if code, handled := stopOutcomeFailure(stdio, port, outcome); handled {
+			return code
+		}
 	}
 
 	r := rotation{stdio: stdio, out: out, paths: paths, client: client, port: port, files: files}
@@ -129,8 +132,9 @@ type rotation struct {
 
 // finish takes the history's lock, swaps the token and the settings headers
 // behind it, makes certain the port serves the new token, and reports what
-// changed. When the lock cannot be taken or the swap fails, the token has not
-// changed, so it only starts the server it stopped again and reports the error.
+// changed. When it is interrupted by then, the lock cannot be taken or the swap
+// fails, the token has not changed, so it only starts the server it stopped
+// again and reports the error.
 func (r rotation) finish(ctx context.Context, stopped bool) int {
 	restart := func() {
 		if stopped {
@@ -139,6 +143,13 @@ func (r rotation) finish(ctx context.Context, stopped bool) int {
 	}
 
 	lock, lockErr := r.acquireLock(ctx, &stopped)
+	if ctx.Err() != nil {
+		if lock != nil {
+			_ = lock.Release()
+		}
+		lockErr = fmt.Errorf("token rotate was interrupted before it changed the token or the settings; the server on port %d may have stopped: "+
+			"run loadline token rotate again, or %s", r.port, openIfNoneRuns(isElevated()))
+	}
 	if lockErr != nil {
 		restart()
 		return r.out.Exit(r.stdio, console.Fail(r.stdio, lockErr))

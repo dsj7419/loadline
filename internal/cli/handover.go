@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"runtime"
 	"time"
@@ -87,7 +88,7 @@ func handOver(ctx context.Context, out *console.Printer, o handoverOptions) (sto
 		return false, err
 	}
 	if found {
-		if stoppedOld, err = stopToHandOver(ctx, out, o, target); err != nil {
+		if stoppedOld, err = stopToHandOver(ctx, out, o, target); err != nil && ctx.Err() == nil {
 			return false, err
 		}
 	}
@@ -103,6 +104,9 @@ func handOver(ctx context.Context, out *console.Printer, o handoverOptions) (sto
 	}
 	next, answers, err := nextServer(ctx, client, o.port, o.elevated, serverctl.StartOptions{Exe: o.exe, Spawn: o.spawn, After: o.after})
 	switch {
+	case errors.Is(err, context.Canceled):
+		return true, fmt.Errorf("the binary and the settings are in place, the old server stopped and the new one was started on port %d, "+
+			"but install was interrupted before it answered; run %s", o.port, openIfNoneRuns(o.elevated))
 	case err != nil:
 		return true, fmt.Errorf("the old server stopped, but the new one did not start: %w; %s", err, startAdvice(ctx, client, o))
 	case !answers:
@@ -157,6 +161,16 @@ func stopThenOpen(port int, elevated bool) string {
 		advice += " from a normal shell"
 	}
 	return advice
+}
+
+// openIfNoneRuns says how the user has a server again after a command was
+// interrupted, which cannot tell whether one runs.
+func openIfNoneRuns(elevated bool) string {
+	open := "loadline open"
+	if elevated {
+		open += " from a normal shell"
+	}
+	return open + ", which starts a server if none runs"
 }
 
 // stopTarget is the server that a hand-over asks to stop.

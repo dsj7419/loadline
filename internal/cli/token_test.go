@@ -1381,6 +1381,100 @@ func TestTokenRotate_InterruptedWhileItLooksAtThePort(t *testing.T) {
 	}
 }
 
+// unchangedByRotate is what rotate says once it is interrupted before it has
+// changed the token, where open starts a server on port.
+func unchangedByRotate(port int, open string) string {
+	return fmt.Sprintf("loadline: token rotate was interrupted before it changed the token or the settings; the server on port %d may have stopped: "+
+		"run loadline token rotate again, or %s, which starts a server if none runs\n", port, open)
+}
+
+func TestTokenRotate_InterruptedBeforeTheTokenChangesSaysThatItHasNot(t *testing.T) {
+	for name, tc := range map[string]struct {
+		edit     func(f *servertest.Server, interrupt func())
+		elevated bool
+		// held says that the history stays held once the server has stopped.
+		held bool
+		open string
+		// starts is how many servers rotate starts in place of the one it
+		// knows that it stopped, and says what it prints of that.
+		starts int
+		says   string
+	}{
+		"while the server stops": {
+			edit: func(f *servertest.Server, interrupt func()) { f.KeepsProcess, f.OnStop = true, interrupt },
+			open: "loadline open",
+		},
+		"elevated, while the server stops": {
+			edit:     func(f *servertest.Server, interrupt func()) { f.KeepsProcess, f.OnStop = true, interrupt },
+			elevated: true,
+			open:     "loadline open from a normal shell",
+		},
+		"while it waits for the data directory": {
+			edit: func(*servertest.Server, func()) {},
+			held: true, open: "loadline open", starts: 1,
+			says: "Started the server again, but token rotate was interrupted before it answered.\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, interrupt := context.WithCancel(t.Context())
+			defer interrupt()
+			cli.SetElevated(t, tc.elevated)
+			home := stopHome(t)
+			writeTokenFile(t, home)
+			dir := t.TempDir()
+			writeSettings(t, dir, headerSettings())
+			fake := servertest.Start(t, servertest.Ours([]byte(oldHeaderToken)), func(f *servertest.Server) { tc.edit(f, interrupt) })
+			writeConfigPort(t, home, fake.Port)
+			if tc.held {
+				cli.SetRotateLockWait(t, 20*time.Millisecond)
+				holdLock(t, home, serverlock.Holder{Port: fake.Port, PID: os.Getpid()})
+				cli.AfterHistoryLock(t, func(error) {
+					if fake.StopsAsked() > 0 {
+						interrupt()
+					}
+				})
+			}
+			starts := &serverStarts{}
+			cli.SetServerSpawn(t, func(exe string, args ...string) error {
+				starts.record(exe, args...)
+				return nil
+			})
+			before := readSettings(t, dir)
+
+			got := runIn(ctx, "token", "rotate", "--config-dir", dir)
+
+			if want := unchangedByRotate(fake.Port, tc.open); got.code != 1 || got.stderr != want || got.stdout != tc.says {
+				t.Errorf("token rotate = %d, stdout %q, stderr %q\nwant 1, %q and %q", got.code, got.stdout, got.stderr, tc.says, want)
+			}
+			if readTokenFile(t, home) != oldHeaderToken || readSettings(t, dir) != before {
+				t.Error("the token or the settings changed")
+			}
+			if n := len(starts.started()); n != tc.starts {
+				t.Errorf("rotate started %d servers, want %d", n, tc.starts)
+			}
+		})
+	}
+}
+
+// The server that rotate started may answer a moment later.
+func TestTokenRotate_InterruptedWhileTheNextServerStartsSaysThatItStarted(t *testing.T) {
+	_, dir, fake := rotateHome(t)
+	ctx, interrupt := context.WithCancel(t.Context())
+	defer interrupt()
+	cli.SetServerSpawn(t, func(string, ...string) error {
+		interrupt()
+		return nil
+	})
+
+	got := runIn(ctx, "token", "rotate", "--config-dir", dir)
+
+	const started = "Started the server again, but token rotate was interrupted before it answered.\nChanged the ingest token.\n"
+	wantErr := fmt.Sprintf("loadline: token rotate was interrupted before it was certain of port %d: if a server runs there now", fake.Port)
+	if got.code != 1 || !strings.HasPrefix(got.stdout, started) || !strings.HasPrefix(got.stderr, wantErr) {
+		t.Errorf("token rotate = %d, stdout:\n%s\nstderr %q\nwant 1, first %q, and %q", got.code, got.stdout, got.stderr, started, wantErr)
+	}
+}
+
 func TestTokenRotate_DoesNotClaimSuccessWhenAStartFailsAndAnOldServerRemains(t *testing.T) {
 	_, dir, fake := rotateHome(t)
 	port := fake.Port
