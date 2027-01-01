@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"testing"
-	"time"
 
 	"go.uber.org/goleak"
 
@@ -54,8 +53,3 @@ var sealedPlatform config.Platform
 const version = "0.2.0-test"
 
 var t0 = daemontest.T0
-
-// hangBound is how long a wait in these tests lasts before the run is taken to
-// have hung. It decides nothing: each wait ends as soon as what it waits for
-// holds.
-const hangBound = 30 * time.Second

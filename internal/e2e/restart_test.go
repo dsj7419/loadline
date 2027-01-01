@@ -9,6 +9,7 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/tracker"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -32,7 +33,7 @@ func TestServe_RestoresAfterRestart(t *testing.T) {
 			`"context_window":{"used_percentage":31},"rate_limits":{"seven_day":{"used_percentage":42,"resets_at":1795400000}}}`))
 	postLogs(t, m, logs)
 	var before tracker.View
-	daemontest.WaitFor(t, "the model call to count toward s1", func() bool {
+	waittest.For(t, "the model call to count toward s1", func() bool {
 		before = m.Snapshot()
 		s, ok := daemontest.SessionByID(before, s1)
 		return ok && len(s.Models) > 0 && s.State == domain.StateWorking

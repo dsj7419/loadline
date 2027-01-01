@@ -26,6 +26,7 @@ import (
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/server/servertest"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -411,7 +412,7 @@ func startsNone(t *testing.T) func(string, ...string) error {
 }
 
 func TestOpen_GivesASlowServerTimeToAnswer(t *testing.T) {
-	cli.SetServerHealthTimeout(t, hangBound)
+	cli.SetServerHealthTimeout(t, waittest.HangBound)
 	f := newOpenFixture(t)
 	f.answerHealthAfter(func(*http.Request) { time.Sleep(pastAHooksWait) })
 
@@ -426,7 +427,7 @@ func TestOpen_GivesASlowServerTimeToAnswer(t *testing.T) {
 // that every answer takes longer than a hook would wait, asking again and
 // again with a hook's limit would never hear one.
 func TestOpen_GivesTheServerItStartedTimeToAnswer(t *testing.T) {
-	cli.SetServerHealthTimeout(t, hangBound)
+	cli.SetServerHealthTimeout(t, waittest.HangBound)
 	f := newOpenFixture(t)
 	o := f.options(func(string, ...string) error {
 		f.answerHealthAfter(func(*http.Request) { time.Sleep(pastAHooksWait) })
@@ -457,13 +458,9 @@ func TestOpen_WaitsForAServerThatDoesNotAnswerYet(t *testing.T) {
 	done := make(chan openResult, 1)
 	go func() { done <- runOpen(t.Context(), o) }()
 
-	select {
-	case got := <-done:
-		if got.code != 0 || got.stderr != "" || f.opens.Count() != 1 {
-			t.Errorf("open = %d, stderr %q, and opened %d browsers; want 0 and one", got.code, got.stderr, f.opens.Count())
-		}
-	case <-time.After(hangBound):
-		t.Fatal("open did not take the server's second answer")
+	got := waittest.Receive(t, "open to take the server's second answer", done)
+	if got.code != 0 || got.stderr != "" || f.opens.Count() != 1 {
+		t.Errorf("open = %d, stderr %q, and opened %d browsers; want 0 and one", got.code, got.stderr, f.opens.Count())
 	}
 }
 
@@ -499,14 +496,10 @@ func TestOpen_StartsNothingWhileNothingAnswers(t *testing.T) {
 			f.WaitArmed(serverStartWait)
 			f.Clock.Advance(serverStartWait)
 
-			select {
-			case got := <-done:
-				want := "loadline: " + tt.want(f.Port) + "\n"
-				if got.code != 1 || got.stderr != want || f.opens.Count() != 0 {
-					t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, %q and none", got.code, got.stderr, f.opens.Count(), want)
-				}
-			case <-time.After(hangBound):
-				t.Fatal("open went on waiting after its 3 s")
+			got := waittest.Receive(t, "open to give up after its 3 s", done)
+			want := "loadline: " + tt.want(f.Port) + "\n"
+			if got.code != 1 || got.stderr != want || f.opens.Count() != 0 {
+				t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, %q and none", got.code, got.stderr, f.opens.Count(), want)
 			}
 		})
 	}

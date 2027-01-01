@@ -20,6 +20,7 @@ import (
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/server/servertest"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -51,7 +52,7 @@ func TestStatus_PrintsOneRowPerSessionAndPerAccountWithout(t *testing.T) {
 	f.Claude.SetAgents(f.DefaultDir(), `[{"sessionId":"s1","kind":"interactive","pid":101,"status":"waiting",`+
 		`"waitingFor":"permission prompt","name":"copper-lantern","cwd":"/p","startedAt":1795299000000}]`)
 	f.Start()
-	daemontest.WaitFor(t, "the poll of s1", func() bool {
+	waittest.For(t, "the poll of s1", func() bool {
 		s, ok := daemontest.SessionByID(f.Snapshot(), "s1")
 		return ok && s.State == domain.StateNeedsYou
 	})
@@ -86,7 +87,7 @@ func TestStatus_PrintsLineSeparatorsAsSpaces(t *testing.T) {
 	f.Claude.SetAgents(f.DefaultDir(), `[{"sessionId":"s1","kind":"interactive","pid":101,"status":"waiting",`+
 		`"waitingFor":"permission prompt","name":"copper\u2028lantern\u2029two","cwd":"/p","startedAt":1795299000000}]`)
 	f.Start()
-	daemontest.WaitFor(t, "the poll of s1", func() bool {
+	waittest.For(t, "the poll of s1", func() bool {
 		_, ok := daemontest.SessionByID(f.Snapshot(), "s1")
 		return ok
 	})
@@ -134,7 +135,7 @@ func statusHome(t *testing.T) int {
 // it; TestServe_GivesWhatHoldsItsPortTwoSecondsToAnswer, in package daemon,
 // pins the commands' own.
 func TestStatus_GivesASlowServerTimeToAnswer(t *testing.T) {
-	cli.SetServerHealthTimeout(t, hangBound)
+	cli.SetServerHealthTimeout(t, waittest.HangBound)
 	port := statusHome(t)
 	servertest.ServeOn(t, port, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/healthz" {
@@ -205,7 +206,7 @@ func TestStatus_NamesAnotherProgramOnThePort(t *testing.T) {
 		"it hangs up each time": func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) },
 	} {
 		t.Run(name, func(t *testing.T) {
-			cli.SetServerHealthTimeout(t, hangBound)
+			cli.SetServerHealthTimeout(t, waittest.HangBound)
 			port := statusHome(t)
 			servertest.ServeOn(t, port, answer)
 

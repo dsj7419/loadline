@@ -25,12 +25,9 @@ import (
 	"github.com/dsj7419/loadline/internal/hermetictest"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/serverclient"
+	"github.com/dsj7419/loadline/internal/waittest"
 	"github.com/dsj7419/loadline/internal/wire"
 )
-
-// hangBound is how long a wait here lasts before the run is taken to have
-// hung. It decides nothing: each wait ends as soon as what it waits for holds.
-const hangBound = 30 * time.Second
 
 // lateEnd is how long a stand-in with EndsLate keeps its process once it has
 // stopped answering: well past what install does between a stop and its own
@@ -128,7 +125,7 @@ func Start(t *testing.T, edit ...func(*Server)) *Server {
 // ServeOn answers what comes in at port with handler until the test ends.
 func ServeOn(t *testing.T, port int, handler http.HandlerFunc) {
 	t.Helper()
-	server := &http.Server{Handler: handler, ReadHeaderTimeout: hangBound}
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: waittest.HangBound}
 	listener := porttest.Listen(t, port)
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
@@ -158,7 +155,7 @@ func (s *Server) Serve(listener net.Listener) {
 	mux.HandleFunc("POST /api/stop", s.handleStop)
 	s.Port = hermetictest.PortOf(s.t, listener.Addr())
 	s.listener = listener
-	s.server = &http.Server{Handler: mux, ReadHeaderTimeout: hangBound}
+	s.server = &http.Server{Handler: mux, ReadHeaderTimeout: waittest.HangBound}
 	go func() { _ = s.server.Serve(listener) }()
 	s.t.Cleanup(func() { s.StopAnswering(context.Background()) })
 }
@@ -286,7 +283,7 @@ func (s *Server) End() {
 // answering.
 func (s *Server) StopAnswering(ctx context.Context) {
 	s.shutdown.Do(func() {
-		ctx, cancel := context.WithTimeout(ctx, hangBound)
+		ctx, cancel := context.WithTimeout(ctx, waittest.HangBound)
 		defer cancel()
 		_ = s.server.Shutdown(ctx)
 	})
@@ -298,7 +295,7 @@ func (s *Server) StopsAsked() int { return int(s.stops.Load()) }
 // Client asks the stand-in with token. It gives it far longer to answer than it
 // takes, for tests that are not about that bound.
 func (s *Server) Client(token []byte) serverclient.Client {
-	return serverclient.Client{BaseURL: wire.BaseURL(s.Port), Token: token, HealthTimeout: hangBound}
+	return serverclient.Client{BaseURL: wire.BaseURL(s.Port), Token: token, HealthTimeout: waittest.HangBound}
 }
 
 // Answers reports whether the stand-in answers health.

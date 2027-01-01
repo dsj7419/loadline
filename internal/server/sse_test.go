@@ -156,7 +156,8 @@ func decodeView(t *testing.T, data string) tracker.View {
 	return v
 }
 
-// eventually waits for cond, failing the test after five seconds.
+// eventually waits for cond, failing the test after five seconds: long before
+// the 30 s that end a write to a stalled stream unless the test sets less.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

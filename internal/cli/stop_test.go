@@ -26,24 +26,8 @@ import (
 	"github.com/dsj7419/loadline/internal/server/servertest"
 	"github.com/dsj7419/loadline/internal/serverlock"
 	"github.com/dsj7419/loadline/internal/token"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
-
-// hangBound is how long a wait in these tests lasts before the run is taken
-// to have hung. It decides nothing: each wait ends as soon as what it waits
-// for holds.
-const hangBound = 30 * time.Second
-
-func receiveWithin[T any](t *testing.T, ch <-chan T) T {
-	t.Helper()
-	select {
-	case v := <-ch:
-		return v
-	case <-time.After(hangBound):
-		t.Fatalf("nothing received within %v", hangBound)
-		var zero T
-		return zero
-	}
-}
 
 // stopHome points Loadline at a home of its own, and returns it.
 func stopHome(t *testing.T) string {
@@ -266,7 +250,7 @@ func TestRunStop_GivesABusyServerTwoSecondsToAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-	server := &http.Server{ReadHeaderTimeout: hangBound, Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+	server := &http.Server{ReadHeaderTimeout: waittest.HangBound, Handler: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		arrived := time.Now()
 		<-r.Context().Done()
 		select {
@@ -284,12 +268,7 @@ func TestRunStop_GivesABusyServerTwoSecondsToAnswer(t *testing.T) {
 	if want := fmt.Sprintf("No Loadline server is running on port %d.\n", port); got.code != 0 || got.stdout != want || got.stderr != "" {
 		t.Errorf("stop = %d, stdout %q, stderr %q; want 0 and %q", got.code, got.stdout, got.stderr, want)
 	}
-	select {
-	case d := <-held:
-		deadlinetest.AssertHeldFor(t, "stop's health check", d, 2*time.Second)
-	case <-time.After(hangBound):
-		t.Fatal("the server saw no health check end")
-	}
+	deadlinetest.AssertHeldFor(t, "stop's health check", waittest.Receive(t, "the health check to end", held), 2*time.Second)
 }
 
 // stop must not create the token: a server that starts later would take

@@ -15,6 +15,7 @@ import (
 	"github.com/dsj7419/loadline/internal/daemon"
 	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/fsperm"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
 
 // openDelay is how long a starting server gives an open dashboard to
@@ -43,7 +44,7 @@ func (f *serveFixture) passOpenDelay() {
 
 func (f *serveFixture) waitLog(want string) {
 	f.t.Helper()
-	daemontest.WaitFor(f.t, "the log to say "+want, func() bool { return strings.Contains(f.LogText(), want) })
+	waittest.For(f.t, "the log to say "+want, func() bool { return strings.Contains(f.LogText(), want) })
 }
 
 func (f *serveFixture) stampPath() string { return filepath.Join(f.Paths.DataDir, "opened.stamp") }
@@ -98,7 +99,7 @@ func TestServe_AutoOpenSkippedWhenClientReconnects(t *testing.T) {
 
 		f.passOpenDelay()
 
-		daemontest.WaitFor(t, "the dashboard to open", func() bool { return opens.Count() > 0 })
+		waittest.For(t, "the dashboard to open", func() bool { return opens.Count() > 0 })
 		urls, browsers := opens.Opened()
 		if !strings.HasPrefix(urls[0], f.url("/login?code=")) {
 			t.Fatalf("the server opened %q, want its login URL", urls[0])
@@ -137,7 +138,7 @@ func TestServe_AutoOpenUsesTheDashboardProfile(t *testing.T) {
 
 	f.passOpenDelay()
 
-	daemontest.WaitFor(t, "the dashboard to open", func() bool { return opens.Count() > 0 })
+	waittest.For(t, "the dashboard to open", func() bool { return opens.Count() > 0 })
 	r.Stop(t)
 	_, browsers := opens.Opened()
 	if want := (browser.Browser{Pref: program, AppWindow: true, ProfileDir: f.Paths.BrowserProfileDir}); browsers[0] != want {
@@ -181,7 +182,7 @@ func TestServe_AutoOpenFallsBackToTheDefaultProfileWhenTheProfileIsRefused(t *te
 
 	f.passOpenDelay()
 
-	daemontest.WaitFor(t, "the dashboard to open", func() bool { return opens.Count() > 0 })
+	waittest.For(t, "the dashboard to open", func() bool { return opens.Count() > 0 })
 	r.Stop(t)
 	_, browsers := opens.Opened()
 	if want := (browser.Browser{Pref: program, AppWindow: true}); browsers[0] != want {
@@ -204,7 +205,7 @@ func TestServe_OpensOncePerBoot(t *testing.T) {
 	opens := &daemontest.Opens{}
 	first := f.Start(opening(opens, boot))
 	f.passOpenDelay()
-	daemontest.WaitFor(t, "the first start to open the dashboard", func() bool { return opens.Count() == 1 })
+	waittest.For(t, "the first start to open the dashboard", func() bool { return opens.Count() == 1 })
 	first.Stop(t)
 	if got, want := f.stamp(), strconv.FormatInt(boot.Unix(), 10)+"\n"; got != want {
 		t.Errorf("stamp = %q, want the boot time %q", got, want)
@@ -221,7 +222,7 @@ func TestServe_OpensOncePerBoot(t *testing.T) {
 
 	f.Start(opening(opens, boot.Add(24*time.Hour)))
 	f.passOpenDelay()
-	daemontest.WaitFor(t, "the first start after a reboot to open the dashboard", func() bool { return opens.Count() == 2 })
+	waittest.For(t, "the first start after a reboot to open the dashboard", func() bool { return opens.Count() == 2 })
 }
 
 func TestServe_AFailedOpenLeavesNoStamp(t *testing.T) {
@@ -248,7 +249,7 @@ func TestServe_OpensWhenTheBootTimeIsUnknown(t *testing.T) {
 
 	f.passOpenDelay()
 
-	daemontest.WaitFor(t, "the dashboard to open", func() bool { return opens.Count() == 1 })
+	waittest.For(t, "the dashboard to open", func() bool { return opens.Count() == 1 })
 	r.Stop(t)
 	if got, want := f.stamp(), strconv.FormatInt(boot.Unix(), 10)+"\n"; got != want {
 		t.Errorf("stamp = %q, want it left as it was, %q", got, want)
@@ -265,7 +266,7 @@ func TestServe_DemoOpensAndLeavesTheStampAlone(t *testing.T) {
 
 	f.passOpenDelay()
 
-	daemontest.WaitFor(t, "the demo to open", func() bool { return opens.Count() == 1 })
+	waittest.For(t, "the demo to open", func() bool { return opens.Count() == 1 })
 	urls, _ := opens.Opened()
 	daemontest.SignIn(t, urls[0])
 	r.Stop(t)
