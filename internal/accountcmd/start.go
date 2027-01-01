@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
-	"strings"
 	"syscall"
 
 	"github.com/dsj7419/loadline/internal/claudecli"
@@ -34,14 +33,13 @@ const (
 const (
 	adviceBrokenMap = ". Fix config.json, or run claude without Loadline, on the account your shell is set to: " +
 		"command claude (bash, zsh), claude.exe (PowerShell on Windows), or claude.cmd there if npm installed it."
-	adviceNoClaude     = "; have claude on PATH, or set claudePath in config.json to its absolute path"
-	adviceWrongPath    = "; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH"
-	adviceLeadsBack    = "; set claudePath in config.json to the real claude, and restart the Loadline server if one is running"
-	adviceNoBatch      = "use Claude Code's native installer and set claudePath in config.json to its claude.exe"
-	adviceTypeIt       = "leave that argument out and type it in claude instead, or " + adviceNoBatch
-	adviceStdin        = "give the prompt on stdin, which claude -p reads"
-	adviceNoSettings   = "; put that back, or delete the link if there are none to share"
-	adviceNoPathPrefix = `write that path without the \\?\ in front, as C:\... or \\server\..., in claudePath in config.json or in the PATH entry that leads there`
+	adviceNoClaude   = "; have claude on PATH, or set claudePath in config.json to its absolute path"
+	adviceWrongPath  = "; set claudePath in config.json to the absolute path of claude, or leave it empty to use the claude on PATH"
+	adviceLeadsBack  = "; set claudePath in config.json to the real claude, and restart the Loadline server if one is running"
+	adviceNoBatch    = "use Claude Code's native installer and set claudePath in config.json to its claude.exe"
+	adviceTypeIt     = "leave that argument out and type it in claude instead, or " + adviceNoBatch
+	adviceStdin      = "give the prompt on stdin, which claude -p reads"
+	adviceNoSettings = "; put that back, or delete the link if there are none to share"
 )
 
 var (
@@ -316,9 +314,8 @@ func runClaude(p preparation, added int) (int, error) {
 // theirs alone.
 func adviseOnBatch(refused foreground.BatchError, added []string) error {
 	switch {
-	case strings.HasPrefix(refused.Program, `\\?\`):
-		return fmt.Errorf("%w; %s", &refused, adviceNoPathPrefix)
 	case refused.Arg < 0:
+		// Locate refuses such a path, but the file can come once it has looked.
 		return fmt.Errorf("%w; %s", &refused, adviceNoBatch)
 	case refused.Arg < len(added):
 		return fmt.Errorf("%w, which start adds: %s; %s", &refused, added[refused.Arg], adviceNoBatch)

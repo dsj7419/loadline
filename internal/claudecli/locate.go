@@ -7,6 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+
+	"github.com/dsj7419/loadline/internal/batchfile"
 )
 
 var (
@@ -32,10 +35,16 @@ var (
 // path that depends on the working folder is refused with
 // ErrRelativeClaudePath. A claude in the working folder, where Windows looks
 // before PATH, or one that an entry of PATH that is not absolute leads to, is
-// refused with ErrClaudeInWorkDir. The text of each says what to correct.
+// refused with ErrClaudeInWorkDir. A batch file, such as npm's claude.cmd, is
+// refused with batchfile.ErrUnsafe when cmd.exe, which runs it, would act on a
+// character in its path. The text of each says what to correct.
 func Locate(configured string) (string, error) {
 	name := cmp.Or(configured, binaryName)
 	if filepath.IsAbs(name) {
+		// This comes first: a look at the path can wait for a server.
+		if err := checkBatchPath(name); err != nil {
+			return "", err
+		}
 		if _, err := exec.LookPath(name); err != nil && isFolder(name) {
 			return "", fmt.Errorf("%w: %s; set it in the Loadline config to the absolute path of claude itself", ErrFolderClaudePath, name)
 		}
@@ -59,7 +68,23 @@ func Locate(configured string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("locate %s: %w", binaryName, err)
 	}
+	if err := checkBatchPath(found); err != nil {
+		return "", err
+	}
 	return found, nil
+}
+
+// checkBatchPath refuses the claude at path when it is a batch file whose path
+// cmd.exe would act on.
+func checkBatchPath(path string) error {
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+	file := batchfile.FileRun(path)
+	if refused, ok := errors.AsType[*batchfile.UnsafeError](batchfile.Check(file, nil)); ok && batchfile.Is(file) {
+		return adviseOn(refused)
+	}
+	return nil
 }
 
 func isFolder(path string) bool {

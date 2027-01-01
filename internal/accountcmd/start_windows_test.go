@@ -191,7 +191,7 @@ func TestStart_RefusesABatchClaudeWithUnsafeArguments(t *testing.T) {
 	t.Run("in its path", func(t *testing.T) {
 		f := newStartFixture(t)
 		f.configure(map[string]any{"claudePath": f.npmClaude(f.folder("R&D"))})
-		f.checkAdvised(f.start(f.work, "-p", "fix it!"), 125, "'&' in its path; "+native)
+		f.checkAdvised(f.start(f.work, "-p", "fix it!"), 126, "'&' in its path; set claudePath in the Loadline config to claude's own claude.exe, or have claude in a folder without that character")
 	})
 	t.Run("in the path of the settings", func(t *testing.T) {
 		f := newStartFixture(t)
@@ -205,10 +205,12 @@ func TestStart_RefusesABatchClaudeWithUnsafeArguments(t *testing.T) {
 	})
 	t.Run("a prefix that cmd.exe does not know", func(t *testing.T) {
 		f := newStartFixture(t)
-		for _, path := range []string{f.npmClaude(f.folder("npm")), `UNC\files\tools\claude.cmd`} {
+		for path, change := range map[string]string{
+			f.npmClaude(f.folder("npm")): `write that path without the \\?\ in front`,
+			`UNC\files\tools\claude.cmd`: `begin that path with \\ and the server's name in place of the \\?\UNC\`,
+		} {
 			f.configure(map[string]any{"claudePath": `\\?\` + path})
-			f.checkAdvised(f.start(f.work), 125, `'?' in its path; write that path without the \\?\ in front, as C:\... or \\server\..., `+
-				"in claudePath in config.json or in the PATH entry that leads there")
+			f.checkAdvised(f.start(f.work), 126, "'?' in its path; "+change+", in claudePath in the Loadline config or in the PATH entry that leads there")
 		}
 	})
 }

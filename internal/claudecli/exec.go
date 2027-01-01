@@ -81,9 +81,9 @@ func NewExec(cfg config.Config, home string) Exec {
 // child that exits by itself left running stays. Its exit code counts, even
 // when the timeout passes before the pipes are closed.
 //
-// A claude that Locate refuses is not run. Nor is a batch file, such as npm's
-// claude.cmd, when cmd.exe, which runs it, would act on a character in its path
-// or in args. That error wraps batchfile.ErrUnsafe, and says what to do.
+// A claude that Locate refuses is not run. Nor is a batch file when cmd.exe
+// would act on a character in args. That error wraps batchfile.ErrUnsafe too,
+// and says what to do.
 //
 // When claude exits with a non-zero code Run returns its output along with an
 // error that wraps the *exec.ExitError and quotes the stderr, cut short: some
