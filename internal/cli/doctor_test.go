@@ -424,7 +424,7 @@ func TestDoctor_SaysWhatInstallDoesWithAServerOfAnotherVersion(t *testing.T) {
 	const handsOver = "run loadline install to hand the server over"
 	const handsOverOrSays = "run loadline install, which hands the server over or says what to do instead"
 	const leaves = "loadline install leaves it running, as it may be a demo, or belong to another installation; " +
-		"to replace it, run loadline stop, which stops it or says how to end it, and a running session starts the new one; " +
+		"to replace it, run loadline stop, which stops it or says how to end it, and the next Claude Code session starts the new one; " +
 		"if stop says that it belongs to another installation, set another port in the config, then run loadline install again"
 	const refuses = "loadline install and loadline stop leave it running, as it holds a different token than this installation's: " +
 		"end its process if it is yours, "

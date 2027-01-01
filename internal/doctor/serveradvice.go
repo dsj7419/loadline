@@ -113,7 +113,7 @@ func afterStop(stop string, holder *serverlock.Holder, port int, next string) st
 	if way := makeWay(holder, port); way != "" {
 		return stop + "; " + way
 	}
-	return stop + ", and a running session starts " + next
+	return stop + ", and the next Claude Code session starts " + next
 }
 
 // recordedHolder returns the server that holds the data directory, or nil

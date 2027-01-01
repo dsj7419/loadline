@@ -64,7 +64,7 @@ func TestRunStop_ExitCodes(t *testing.T) {
 
 		got := run(t, "stop")
 
-		want := fmt.Sprintf("Stopped the Loadline server on port %d. A running Claude Code session starts it again within 30 seconds.\n", fake.Port)
+		want := fmt.Sprintf("Stopped the Loadline server on port %d. It comes back when a Claude Code session starts, or when a running one draws its status line.\n", fake.Port)
 		if got.code != 0 || got.stdout != want || got.stderr != "" {
 			t.Errorf("stop = %d, stdout %q, stderr %q; want 0 and %q", got.code, got.stdout, got.stderr, want)
 		}
@@ -327,7 +327,7 @@ func leaveRecord(t *testing.T, path string, holder serverlock.Holder) string {
 func noAnswer(port, pid int) string {
 	return fmt.Sprintf("No Loadline server answers on port %d.\n"+
 		"The data directory's record names process %d as the server there, which may be starting or stopping. "+
-		"If that is a loadline process and still runs in a moment, end it, and a running session starts the next server.\n", port, pid)
+		"If that is a loadline process and still runs in a moment, end it, and the next Claude Code session starts the next server.\n", port, pid)
 }
 
 // goneProcess returns the ID of a process that has exited.

@@ -270,7 +270,7 @@ func TestInstall_NotesAnotherInstallationsServerWithoutAHomeDirectory(t *testing
 			}
 			want := fmt.Sprintf("Note: the server on port %d did not take this installation's token: it belongs to another installation, and was left running.\n"+
 				"If it is yours, end its process, or else set another port in the config; then run loadline install again, "+
-				"and a running session starts the installed server.\n", other.Port)
+				"and the next Claude Code session starts the installed server.\n", other.Port)
 			if strings.Count(got.stdout, "Note: ") != 1 || !strings.Contains(got.stdout, want) {
 				t.Errorf("stdout does not hold %q alone of the notes:\n%s", want, got.stdout)
 			}
