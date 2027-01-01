@@ -120,7 +120,7 @@ func TestAccountsRemove_NamesEveryLinkOutOfTheFolder(t *testing.T) {
 		holds   = "left     HOME/.claude-b in place: it holds the account's sign-in, its MCP servers and its own files"
 		first   = "Before you delete it, remove these links from it, but not what they lead to, because deleting it can also delete whatever that is by then:\n"
 		search  = "these links lead to folders elsewhere, which Loadline does not search. Look there for links to HOME/.claude-b before you delete it:\n"
-		nothing = holds + ", and nothing connects it with ~/.claude or another account in config.json any more. Delete it yourself if you no longer need it.\n"
+		nothing = holds + ". Deleting it now deletes no file of ~/.claude or another account in config.json. If their settings or a CLAUDE.md name a file in it, change that first. Delete it yourself if you no longer need it.\n"
 	)
 	for _, tt := range []struct {
 		name string
