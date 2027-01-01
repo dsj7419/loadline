@@ -409,8 +409,9 @@ type instance struct {
 	srv     *server.Server
 	spool   spool.Queue
 	// configured holds the config dirs of the accounts the config names.
-	// configured, dropped, poller and prober are nil in demo mode.
+	// configured, keys, dropped, poller and prober are nil in demo mode.
 	configured []domain.ConfigDir
+	keys       *accountKeys
 	dropped    *droppedDirs
 	poller     *poll.Poller
 	prober     *accounts.Prober
@@ -470,7 +471,8 @@ func newInstance(ctx context.Context, o Options, cfg config.Config, projects *pr
 	defaultDir := config.ResolveConfigDir("", o.Home)
 	dirs, configs := accountConfigs(cfg.Accounts, o.Home)
 	s.configured = dirs
-	startDirs := slices.Concat(dirs, []domain.ConfigDir{defaultDir})
+	s.keys = newAccountKeys(dirs, config.AccountFolder, after)
+	startDirs := slices.Concat(dirs, []domain.ConfigDir{s.keys.of(defaultDir)})
 	trackerCfg.Accounts, trackerCfg.Projects = configs, projects
 	if len(cfg.Projects) > 0 {
 		// Otherwise no folder belongs to an account, whatever its path, and
@@ -514,7 +516,7 @@ func newInstance(ctx context.Context, o Options, cfg config.Config, projects *pr
 		s.prober.Observe(dir)
 	}
 
-	deps.State, deps.Kick, deps.OnDir = s.tracker, s.poller.Kick, s.noteDir
+	deps.State, deps.Kick, deps.OnDir, deps.AccountKey = s.tracker, s.poller.Kick, s.noteDir, s.keys.of
 	deps.HoldIngest = true
 	s.srv = server.New(deps)
 	s.poller.OnPoll = s.srv.NotePoll
@@ -558,8 +560,8 @@ func seedDemo(t *tracker.Tracker, now time.Time) {
 	}
 }
 
-// noteDir notes the config dir an event named: a dropped one is polled again,
-// and a new one is probed.
+// noteDir notes a config dir that an event named, or that another path leads to:
+// a dropped one is polled again, and a new one is probed.
 func (s *instance) noteDir(dir domain.ConfigDir) {
 	s.dropped.named(dir)
 	s.prober.Observe(dir)
@@ -586,6 +588,15 @@ func (s *instance) listSessions(client claudecli.Client) func(context.Context, d
 				return nil, nil
 			}
 			return nil, err
+		}
+		if key := s.keys.of(dir); key != dir {
+			// While the folder didn't answer, events and the history can have put
+			// sessions under dir. Such an event can still be under way, so dir
+			// keeps its turn. The key's poll finds out which sessions are left.
+			s.tracker.MoveSessions(dir, key)
+			s.noteDir(key)
+			s.prober.Forget(dir)
+			return nil, fmt.Errorf("%s is the account %s", dir, key)
 		}
 		polls, err := client.Agents(ctx, dir, at)
 		if err != nil && ctx.Err() == nil {
@@ -631,7 +642,7 @@ func (s *instance) run(ctx context.Context, listener net.Listener) error {
 	// port finds this one healthy, and ingest waits for it: an event applied
 	// first would replace the session it restores. The hooks spool what is
 	// refused meanwhile, for the drain below.
-	s.history = s.history.restore(ctx, s.tracker)
+	s.history = s.history.restore(ctx, s.tracker, s.keys.of)
 	// A server stopped by now takes nothing in. Its restore may have been cut
 	// short, which leaves it without a history to keep an event in. The hooks
 	// spool what it refuses, for the next server.

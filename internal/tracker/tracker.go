@@ -86,6 +86,26 @@ type Restored struct {
 	Timelines  map[domain.SessionID][]domain.Transition
 }
 
+// KeyBy puts each session under the key of its path, and leaves out what r
+// holds of an account under any other path. What was used there stays with the
+// sessions and counts for no account. key is asked once for each path, as it can
+// take time, and for those of the accounts first, in their order.
+func (r *Restored) KeyBy(key func(domain.ConfigDir) domain.ConfigDir) {
+	keys := make(map[domain.ConfigDir]domain.ConfigDir)
+	keyOf := func(dir domain.ConfigDir) domain.ConfigDir {
+		if _, asked := keys[dir]; !asked {
+			keys[dir] = key(dir)
+		}
+		return keys[dir]
+	}
+	r.Accounts = slices.DeleteFunc(r.Accounts, func(a domain.Account) bool { return keyOf(a.Dir) != a.Dir })
+	for i := range r.Sessions {
+		r.Sessions[i].Dir = keyOf(r.Sessions[i].Dir)
+	}
+	maps.DeleteFunc(r.Samples, func(dir domain.ConfigDir, _ domain.WindowSamples) bool { return keyOf(dir) != dir })
+	maps.DeleteFunc(r.ValueBases, func(dir domain.ConfigDir, _ ValueBase) bool { return keyOf(dir) != dir })
+}
+
 // sessionEntry is a session and what the tracker keeps alongside it.
 type sessionEntry struct {
 	session domain.Session
@@ -290,6 +310,21 @@ func (t *Tracker) AddAccounts(dirs []domain.ConfigDir) {
 	if added {
 		t.changed()
 	}
+}
+
+// MoveSessions puts each session of from's account under to's, which is the same
+// one by another path. What they have used counts where it did.
+func (t *Tracker) MoveSessions(from, to domain.ConfigDir) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.account(to)
+	for _, e := range t.sessions {
+		if e.session.Dir == from {
+			e.session.Dir = to
+			t.rec.SessionChanged(e.session)
+		}
+	}
+	t.changed()
 }
 
 // sameIdentity reports whether a and b describe the same owner and sign-in,

@@ -157,10 +157,11 @@ func (s *Server) readEnvelope(w http.ResponseWriter, r *http.Request, kind proto
 	return s.admitted(env), true
 }
 
-// admitted returns env as the state takes it: dated now when it is dated more
-// than maxClockAhead after now. Dated ahead, the event would make all that its
-// session observes after it look stale.
+// admitted returns env as the state takes it: under its account's key, and dated
+// now when it is dated more than maxClockAhead after now. Dated ahead, the event
+// would make all that its session observes after it look stale.
 func (s *Server) admitted(env protocol.Envelope) protocol.Envelope {
+	env.ConfigDir = string(s.accountKey(domain.ConfigDir(env.ConfigDir)))
 	if now := s.clock(); env.At.After(now.Add(maxClockAhead)) {
 		env.At = now
 	}

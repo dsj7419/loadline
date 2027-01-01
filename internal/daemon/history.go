@@ -7,6 +7,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/store"
 	"github.com/dsj7419/loadline/internal/timer"
 	"github.com/dsj7419/loadline/internal/tracker"
@@ -95,14 +96,14 @@ func retentionOf(days int) time.Duration {
 // restore gives the tracker what the history kept from earlier runs, as far
 // back as the retention reaches, which covers every total the view shows, and
 // has the tracker record to the history from then on. It returns the history
-// the server goes on with.
+// the server goes on with. accountKey returns the key of an account's path.
 //
 // That is nil when the history cannot be read, or the server is stopped
 // meanwhile. The tracker then takes each account and session it meets for
 // new, and would record it over what an earlier run kept. So nothing can
 // write to a history that was not read: only here does it get a recorder, and
 // one left unread is closed.
-func (h *history) restore(ctx context.Context, t *tracker.Tracker) *history {
+func (h *history) restore(ctx context.Context, t *tracker.Tracker, accountKey func(domain.ConfigDir) domain.ConfigDir) *history {
 	if h == nil {
 		return nil
 	}
@@ -118,6 +119,10 @@ func (h *history) restore(ctx context.Context, t *tracker.Tracker) *history {
 		h.log.Warn("history rows skipped: this version cannot read them; it leaves those of accounts and sessions as they are, and a newer loadline may be able to read them",
 			"accounts", skipped.Accounts, "sessions", skipped.Sessions, "others", skipped.Others)
 	}
+	// An account kept under another path than its key had what that path led to
+	// at the time, which can have been another account's folder. So what it used
+	// isn't the key's.
+	restored.KeyBy(accountKey)
 	// Recording begins before the restore, which records nothing itself, so
 	// that no change to what it restores goes unrecorded.
 	h.rec = h.record()

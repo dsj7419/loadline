@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -186,19 +185,13 @@ func (c Config) AccountAt(dir domain.ConfigDir, home string) (AccountSetting, bo
 }
 
 // FoldersListedTwice returns an error for each folder that several accounts
-// lead to, as AccountAt does for one. A folder that can't be looked at is not
-// the same as any other. home is as Load takes it.
-//
-// On macOS it returns none: Claude Code's sign-in is in the Keychain there,
-// under the folder's path, so two paths to a folder can be two accounts.
+// lead to, as AccountAt does for one, and none for a folder that AccountFolder
+// doesn't know. home is as Load takes it.
 func (c Config) FoldersListedTwice(home string) []error {
-	if runtime.GOOS == "darwin" {
-		return nil
-	}
 	listed := make(map[fspath.FileID][]int)
 	for i, account := range c.Accounts {
-		if folder, err := fspath.Follow(string(account.Dir(home))); err == nil {
-			listed[folder.ID] = append(listed[folder.ID], i)
+		if folder, known := AccountFolder(account.Dir(home)); known {
+			listed[folder] = append(listed[folder], i)
 		}
 	}
 	var twice []error
