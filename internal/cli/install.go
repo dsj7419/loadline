@@ -120,7 +120,7 @@ func checkAndRepairDataDir(out *console.Printer, platform config.Platform, paths
 		}
 	}
 	if dryRun {
-		return nil
+		return keptFromOwnFiles(paths)
 	}
 	// Put right before the token and the binary are read, even with nothing
 	// else to change: the doctor sends the user here for a data directory
@@ -131,6 +131,20 @@ func checkAndRepairDataDir(out *console.Printer, platform config.Platform, paths
 		out.Printf("%s\n", note)
 	}
 	return err
+}
+
+// keptFromOwnFiles returns why a dry run cannot go on when the user is kept out
+// of the installed program or the token, where an install, which secures the
+// data directory first, can read them. What else is wrong with either is for
+// planInstall, which an install comes to as well.
+func keptFromOwnFiles(paths config.Paths) error {
+	if _, err := selfinstall.ReplacesInstalled(paths.DataDir); selfinstall.SecureLetsCompare(paths.DataDir, err) {
+		return datadir.PutRightFirst(err, "loadline install")
+	}
+	if _, err := token.Read(paths.TokenFile); datadir.SecureLetsRead(paths.TokenFile, err) {
+		return datadir.PutRightFirst(err, "loadline install")
+	}
+	return nil
 }
 
 // installPlan is what an install would change, and what it takes to do it.

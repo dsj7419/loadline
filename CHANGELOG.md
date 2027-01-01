@@ -351,6 +351,9 @@ All notable changes to Loadline are recorded here. The format follows
   keep you out even when you cannot list the folder that holds it. `loadline install` now prepares
   such a directory before it reads what is already there, so one it cannot even look at no longer
   stops the install. (#90)
+- On Windows, when permissions in the data directory keep you out of `config.json`, the token or the
+  installed program, `loadline install --dry-run` says that `loadline install` puts that right first.
+  All it said was "Access is denied". (#337)
 - On Windows, when `loadline install`, the server or `loadline doctor` refuses a data directory, or
   a file of Loadline's in it, because its permissions keep you out, it names the folder or file and
   its owner, if the owner can be read, and says what to do without losing anything of yours. In some
