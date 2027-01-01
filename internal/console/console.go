@@ -10,6 +10,8 @@ import (
 	"io"
 	"regexp"
 	"strings"
+
+	"github.com/dsj7419/loadline/internal/termtext"
 )
 
 // IO carries the standard streams a command reads from and writes to.
@@ -134,8 +136,7 @@ func (p *Printer) Exit(stdio IO, code int) int {
 // PrintStdout writes text to stdout and maps a failed write to exit code 1.
 func PrintStdout(stdio IO, text string) int {
 	if _, err := io.WriteString(stdio.Out, text); err != nil {
-		_, _ = fmt.Fprintf(stdio.Err, "loadline: write output: %v\n", err)
-		return ExitFailure
+		return Fail(stdio, fmt.Errorf("write output: %w", err))
 	}
 	return ExitOK
 }
@@ -162,6 +163,11 @@ const RunAgain = "run the command again"
 
 // Fail prints err to stderr and returns the exit code to end with.
 func Fail(stdio IO, err error) int {
-	_, _ = fmt.Fprintf(stdio.Err, "loadline: %v\n", err)
+	_, _ = fmt.Fprintf(stdio.Err, "loadline: %s\n", termtext.Error(err))
 	return ExitFailure
+}
+
+// Warn prints err to stderr as a warning, for a command that goes on.
+func Warn(stdio IO, err error) {
+	_, _ = fmt.Fprintf(stdio.Err, "loadline: warning: %s\n", termtext.Error(err))
 }

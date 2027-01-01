@@ -120,7 +120,7 @@ func OpenDashboard(ctx context.Context, o OpenOptions, stdio console.IO) int {
 	// valid for goes on making the profile ready.
 	chosen, err := browser.Prepare(cfg, o.Paths)
 	if err != nil {
-		_, _ = fmt.Fprintf(stdio.Err, "loadline: warning: opening the dashboard in the browser's default profile: %v\n", err)
+		console.Warn(stdio, fmt.Errorf("opening the dashboard in the browser's default profile: %w", err))
 	}
 	code, err := loginCode(ctx, client, cfg.Port)
 	if err != nil {
