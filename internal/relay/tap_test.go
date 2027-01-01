@@ -369,12 +369,17 @@ func TestRunTap_NeverSpools(t *testing.T) {
 	}
 }
 
+// paddedInput is a status-line payload of a little over size bytes.
+func paddedInput(size int) string {
+	return `{"session_id":"s1","pad":"` + strings.Repeat("p", size) + `"}`
+}
+
 func TestRunTap_UnforwardableInputIsStillEchoed(t *testing.T) {
 	inputs := map[string]string{
 		"empty":      "",
 		"not JSON":   "status " + canary,
 		"no session": `{"model":{"display_name":"Opus 5.5"}}`,
-		"over 1 MiB": `{"session_id":"s1","pad":"` + strings.Repeat("p", 1<<20) + `"}`,
+		"over 1 MiB": paddedInput(1 << 20),
 	}
 	for name, input := range inputs {
 		t.Run(name, func(t *testing.T) {
@@ -398,26 +403,29 @@ func TestRunTap_UnforwardableInputIsStillEchoed(t *testing.T) {
 
 // What came is a whole status, so only the failed read says that more was to come.
 func TestRunTap_DoesNotForwardAnInputThatBreaksOff(t *testing.T) {
-	input := statusInput(t)
+	short, long := statusInput(t), paddedInput(1<<20)
 	for name, tt := range map[string]struct {
-		mode   relay.TapMode
-		code   int
-		stdout string
+		mode          relay.TapMode
+		input, stdout string
+		code          int
 	}{
-		"echo":                           {code: 1, stdout: input},
-		"--print":                        {mode: relay.TapMode{Print: true}, code: 1, stdout: "\n"},
-		"--run, whose command fails too": {mode: relay.TapMode{Run: runCommand("", 3)}, code: 3, stdout: runPrefix + input},
+		"echo":                           {input: short, stdout: short, code: 1},
+		"echo, over 1 MiB":               {input: long, stdout: long, code: 1},
+		"--print":                        {mode: relay.TapMode{Print: true}, input: short, stdout: "\n", code: 1},
+		"--run":                          {mode: relay.TapMode{Run: runCommand("", 0)}, input: short, stdout: runPrefix + short},
+		"--run, over 1 MiB":              {mode: relay.TapMode{Run: runCommand("", 0)}, input: long, stdout: runPrefix + long},
+		"--run, whose command fails too": {mode: relay.TapMode{Run: runCommand("", 3)}, input: short, stdout: runPrefix + short, code: 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			srv := f.serve()
-			in := io.MultiReader(strings.NewReader(input), iotest.ErrReader(errors.New("read failed")))
+			in := io.MultiReader(strings.NewReader(tt.input), iotest.ErrReader(errors.New("read failed")))
 			var stdout bytes.Buffer
 
 			code := relay.RunTap(t.Context(), in, &stdout, f.env(), f.paths, f.cfg, tt.mode)
 
 			if code != tt.code || stdout.String() != tt.stdout {
-				t.Errorf("tap = %d, %q; want %d, %q", code, stdout.String(), tt.code, tt.stdout)
+				t.Errorf("tap = %d, %.500q; want %d, %.500q", code, stdout.String(), tt.code, tt.stdout)
 			}
 			if posts := srv.received(); len(posts) != 0 {
 				t.Errorf("server received %d posts, want none", len(posts))
@@ -567,6 +575,43 @@ func TestRunTap_RunPipesStdinThroughTheCommand(t *testing.T) {
 	}
 	if posts := srv.received(); len(posts) != 1 {
 		t.Errorf("server received %d posts, want 1", len(posts))
+	}
+}
+
+// A command without an exit code of its own counts as failed, and standard error says
+// what became of it. The input is more than a pipe holds while nobody reads it.
+func TestRunTap_RunReturnsWhatBecameOfTheCommand(t *testing.T) {
+	relay.SetTapSendTimeout(t, postWindow)
+	type run struct {
+		command string
+		noShell bool
+		code    int
+	}
+	runs := map[string]run{
+		"it reads no input": {command: "exit 0"},
+		"it does not start": {command: "exit 0", noShell: true, code: 1},
+	}
+	if runtime.GOOS != "windows" {
+		runs["a signal ends it"] = run{command: "kill -KILL $$", code: 1}
+	}
+	for name, tt := range runs {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			srv := f.serve()
+			if tt.noShell {
+				t.Setenv("PATH", "")
+			}
+			var stderr bytes.Buffer
+
+			code, _ := f.tap(paddedInput(1<<19), relay.TapMode{Run: tt.command, Stderr: &stderr})
+
+			if said := strings.HasPrefix(stderr.String(), "loadline tap: run the status line: "); code != tt.code || said != (tt.code != 0) {
+				t.Errorf("tap = %d, stderr %q; want %d, and the reason only for a failure", code, stderr.String(), tt.code)
+			}
+			if posts := srv.received(); len(posts) != 1 {
+				t.Errorf("server received %d posts, want 1", len(posts))
+			}
+		})
 	}
 }
 

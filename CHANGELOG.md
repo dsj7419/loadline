@@ -254,6 +254,8 @@ All notable changes to Loadline are recorded here. The format follows
   its `cmd` on the Windows `PATH`, in an MSYS2 shell started from Git Bash, from a git alias, and
   when `.bashrc` puts another git in front. Install could write a status line there that Claude Code
   could not run. The README says which setups can still differ. (#92)
+- With `--run` or `--run-b64`, `loadline tap` exits with your status-line command's code even when
+  reading the status-line input fails. It used to exit with 1 then if the command had succeeded.
 - On Linux and macOS, `loadline stop` and `loadline install` count a server that has exited as
   stopped even when its parent process never reaped it, as happens in a container whose first
   process reaps nothing. They used to wait out their full time and say that it still ran. (#93)
