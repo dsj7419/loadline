@@ -7,8 +7,9 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
-	"github.com/dsj7419/loadline/internal/cli/daemontest"
 	"github.com/dsj7419/loadline/internal/config"
+	"github.com/dsj7419/loadline/internal/daemon"
+	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 )
 
 // The TestIntegration_ tests check a data directory that belongs to an
@@ -56,7 +57,7 @@ func serveWhereLoadlineHomePoints(t *testing.T) error {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	return cli.Serve(ctx, f.Options())
+	return daemon.Serve(ctx, f.Options())
 }
 
 // dataDirectoryLine returns doctor's line about the data directory, with its

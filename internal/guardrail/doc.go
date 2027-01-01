@@ -38,7 +38,7 @@
 // These commands show usage, take it in, or start and stop the server that
 // does. None of them chooses an account.
 //
-//   - serve is the server, which collects usage and shows it.
+//   - serve runs the server, package daemon, which collects usage and shows it.
 //   - status prints the running server's view.
 //   - open starts the server if need be, and opens the dashboard.
 //   - hook forwards a Claude Code hook event to the server.

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dsj7419/loadline/internal/cli/daemontest"
+	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/wire"
 )

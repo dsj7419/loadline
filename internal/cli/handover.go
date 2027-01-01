@@ -216,7 +216,7 @@ func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, 
 			// A hook that asks the port in the moment this takes gets no answer,
 			// as it would have a moment earlier, and starts a server. One that
 			// starts just then finds the port taken and leaves quietly
-			// (listenRefusal), as the history is still held.
+			// (daemon's listenRefusal), as the history is still held.
 			if refusal := loopback.Try(ctx, o.port); refusal != nil {
 				// A server that a hook has started since may have the port.
 				configured = client.AskPort(ctx)

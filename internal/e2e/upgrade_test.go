@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dsj7419/loadline/internal/cli/daemontest"
+	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/sessionenv"
 	"github.com/dsj7419/loadline/internal/skiptest"
