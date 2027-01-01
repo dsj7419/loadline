@@ -33,9 +33,10 @@ const (
 	newVersion     = "0.1.1-e2e-new"
 
 	// hooksBefore subagents start before the new install does, hooksDuring
-	// more from the moment no server answers, once install has asked the old
-	// one to stop, and hooksAfter once install has returned. All of them
-	// stay below the 32 running subagents a session counts.
+	// more from the moment the old server no longer answers, once install has
+	// asked it to stop, and hooksAfter once install has returned. With the one
+	// that starts while no server runs, they stay below the 32 running
+	// subagents a session counts.
 	hooksBefore = 6
 	hooksDuring = 18
 	hooksAfter  = 6
@@ -59,8 +60,9 @@ var oneShot = &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAli
 // install stops the old server, which writes all it applied before it
 // lets go of the history, starts the new binary's server, which takes the
 // history up from there and drains what the hooks spooled in between, and
-// loses no hook. Real binaries, built for the test, run in a sandbox that
-// keeps them from the machine's own Loadline and Claude Code.
+// loses no hook. Nor does it lose one that runs while no server does. Real
+// binaries, built for the test, run in a sandbox that keeps them from the
+// machine's own Loadline and Claude Code.
 func TestUpgrade_InstallHandsARunningServerOverToTheNewBinary(t *testing.T) {
 	skiptest.NotInShortRun(t, "it builds three binaries and runs them")
 	s := newSandbox(t)
@@ -139,30 +141,21 @@ func TestUpgrade_InstallHandsARunningServerOverToTheNewBinary(t *testing.T) {
 	if counted != hooksBefore+hooksDuring+hooksAfter {
 		t.Errorf("%d subagents counted, want all %d sent", counted, hooksBefore+hooksDuring+hooksAfter)
 	}
-	// The hooks held until no server answered were spooled, and drained.
-	if drained := s.drained(t); drained < 1 {
-		t.Errorf("the servers drained %d hook events spooled while none answered, want at least one", drained)
-	} else {
-		t.Logf("the servers drained %d hook events spooled while none answered", drained)
-	}
-}
 
-// drained is how many spooled events the servers' log says they drained.
-func (s *sandbox) drained(t *testing.T) int {
-	t.Helper()
-	total := 0
-	for line := range strings.Lines(string(readBytes(t, filepath.Join(s.loadlineHome, "loadline.log")))) {
-		if !strings.Contains(line, `msg="spool drained"`) {
-			continue
-		}
-		var events int
-		if _, after, ok := strings.Cut(line, " events="); ok {
-			if _, err := fmt.Sscanf(after, "%d", &events); err == nil {
-				total += events
-			}
-		}
+	// 7. Whether a hook above met no server depends on how fast each program
+	// started. This one meets none: stop says so only once the server's process
+	// has exited, and only the spool can bring the event to the next server.
+	if stopped := s.run(t, s.installed(), "stop"); !strings.HasPrefix(stopped, "Stopped ") {
+		t.Fatalf("loadline stop says %q, want the server stopped", stopped)
 	}
-	return total
+	if err := hooks.send("agent-alone"); err != nil {
+		t.Fatal(err)
+	}
+	s.start(t, s.installed(), "serve", "--no-open")
+	t.Cleanup(func() { s.stopServer(t) })
+	daemontest.WaitFor(t, "the next server to count the subagent that started while none ran", func() bool {
+		return s.subagents(t) == sent+1
+	})
 }
 
 // build builds the package pkg into out, with ldflags, for this system and
@@ -379,9 +372,8 @@ func (h *hookSender) run() {
 	for i := range hooksBefore + hooksDuring + hooksAfter {
 		switch i {
 		case hooksBefore:
-			// Held until no server answers, so that the first lands while
-			// none does.
-			if err := h.awaitSilence(); err != nil {
+			// Sooner, all of hooksDuring could be through before the hand-over.
+			if err := h.awaitStop(); err != nil {
 				h.err = err
 				return
 			}
@@ -396,12 +388,12 @@ func (h *hookSender) run() {
 	}
 }
 
-// awaitSilence waits until no server in the sandbox answers, as from the
-// moment the old server stops listening until the new one serves.
-func (h *hookSender) awaitSilence() error {
-	for deadline := time.Now().Add(commandBound); h.s.version() != ""; time.Sleep(time.Millisecond) {
+// awaitStop waits until the old server no longer answers. Whether the new one
+// does by then is not asked: on a slow machine it may.
+func (h *hookSender) awaitStop() error {
+	for deadline := time.Now().Add(commandBound); h.s.version() == oldVersion; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
-			return fmt.Errorf("a server still answered %v after the hooks before the install", commandBound)
+			return fmt.Errorf("the old server still answered %v after the hooks before the install", commandBound)
 		}
 	}
 	return nil
