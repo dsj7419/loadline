@@ -31,11 +31,13 @@ import (
 func writeClaude(t *testing.T, output string) string {
 	t.Helper()
 
-	path, script := filepath.Join(t.TempDir(), "claude"), "#!/bin/sh\necho '"+output+"'\n"
+	path := filepath.Join(t.TempDir(), "claude")
 	if runtime.GOOS == "windows" {
-		path, script = path+".cmd", "@echo off\r\necho "+output+"\r\n"
+		path += ".cmd"
+		filetest.Batch(t, path, "echo "+output)
+		return path
 	}
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+	if err := os.WriteFile(path, []byte("#!/bin/sh\necho '"+output+"'\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return path

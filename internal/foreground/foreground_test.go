@@ -15,6 +15,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/batchfile"
 	"github.com/dsj7419/loadline/internal/fakeclaude"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 func TestRun_HandsOverTheStreamsAndTheWorkingFolder(t *testing.T) {
@@ -80,7 +81,7 @@ func TestRun_RefusesAPathThatIsNotAbsolute(t *testing.T) {
 // The file is not there: the refusal comes before anything looks for it. Only
 // Windows runs a batch file through cmd.exe.
 func TestRun_ChecksBatchFilesFirst(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "claude.cmd")
+	path := filepath.Join(pathtest.Rooted("/loadline-gone"), "claude.cmd")
 
 	_, err := Run(path, []string{"-p", "a&b"}, os.Environ())
 

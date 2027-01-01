@@ -134,7 +134,7 @@ type world struct {
 // newWorld returns a world whose server is made as edit says.
 func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 	t.Helper()
-	dir := t.TempDir()
+	dir := pathtest.RealTempDir(t)
 	w := &world{
 		t:         t,
 		settings:  filepath.Join(dir, "claude", "settings.json"),
@@ -434,7 +434,7 @@ func TestDoctor_NotWired(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w := newWorld(t)
-			other := filepath.Join(t.TempDir(), "settings.json")
+			other := filepath.Join(pathtest.RealTempDir(t), "settings.json")
 			tt.prepare(w, other)
 			w.deps.SettingsFiles = []string{w.settings, other}
 
@@ -501,7 +501,7 @@ func TestDoctor_PowerShellWrapperWarns(t *testing.T) {
 func TestDoctor_DetectsTheShellOfEachFile(t *testing.T) {
 	w := newWorld(t)
 	own := `"statusLine": {"type": "command", "command": "my-status"}`
-	powerShell := filepath.Join(t.TempDir(), "settings.json")
+	powerShell := filepath.Join(pathtest.RealTempDir(t), "settings.json")
 	w.install(powerShell, `{"model": "on-powershell", `+own+`}`, claudeshell.PowerShell)
 	w.install(w.settings, `{`+own+`}`, claudeshell.Bash)
 	w.deps.SettingsFiles = []string{powerShell, w.settings}
@@ -1615,10 +1615,7 @@ func TestDoctor_SymlinkedSettingsWarn(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "settings.json")
 	fspermtest.Symlink(t, link, target)
 	w.deps.SettingsFiles = []string{link}
-	resolved, err := filepath.EvalSymlinks(target)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resolved := pathtest.RealDir(t, target)
 
 	got := w.run()
 
@@ -1796,10 +1793,7 @@ func TestSymlinked_StillWarnsFirstOfTheFileAndItsFolder(t *testing.T) {
 		}
 		fspermtest.Symlink(t, settings, target)
 		w.deps.SettingsFiles = []string{settings}
-		resolved, err := filepath.EvalSymlinks(target)
-		if err != nil {
-			t.Fatal(err)
-		}
+		resolved := pathtest.RealDir(t, target)
 
 		got := w.run()
 

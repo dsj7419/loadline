@@ -139,7 +139,7 @@ func TestStart_InAFolderOnAShare(t *testing.T) {
 func (f *startFixture) npmClaude(dir string) string {
 	f.t.Helper()
 	path := filepath.Join(dir, "claude.cmd")
-	f.write(path, "@echo off\r\n\""+filetest.FromBatch(path, claudeStandIn(f.t))+"\" %*\r\n")
+	filetest.Batch(f.t, path, `"`+filetest.FromBatch(path, claudeStandIn(f.t))+`" %*`)
 	return path
 }
 
@@ -155,12 +155,11 @@ func (f *startFixture) claudeThatStarts(dir, calls string) string {
 		f.t.Fatal(err)
 	}
 	path := filepath.Join(dir, "claude.cmd")
-	f.write(path, "@echo off\r\n"+
-		"if \"%WITHIN%\"==\"xxxxxxxxxxxx\" exit /b 99\r\n"+
+	filetest.Batch(f.t, path, "if \"%WITHIN%\"==\"xxxxxxxxxxxx\" exit /b 99\r\n"+
 		"set WITHIN=%WITHIN%x\r\n"+
 		"for %%I in (\"%CLAUDE_CONFIG_DIR%\") do echo [%%~nxI]>>\""+filetest.FromBatch(path, calls)+"\"\r\n"+
 		"set \""+strings.Join(exetest.As(f.t, asLoadline), "\"\r\nset \"")+"\"\r\n"+
-		"\""+filetest.FromBatch(path, exe)+"\" start %*\r\n")
+		"\""+filetest.FromBatch(path, exe)+"\" start %*")
 	return path
 }
 

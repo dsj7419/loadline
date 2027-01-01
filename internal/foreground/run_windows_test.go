@@ -33,21 +33,11 @@ func runClaude(t *testing.T, path string, args []string, env ...string) (int, fa
 	return code, fakeclaude.ReadReport(t, report)
 }
 
-// writeShim makes a batch file at path, and the folder it is in, that hands
-// its arguments on to the program at claude, as npm's claude.cmd does.
+// writeShim makes path a batch file that hands its arguments on to the program
+// at claude, as npm's claude.cmd does.
 func writeShim(t *testing.T, path, claude string) {
 	t.Helper()
-	writeBatch(t, path, `@"`+filetest.FromBatch(path, claude)+`" %*`)
-}
-
-func writeBatch(t *testing.T, path, line string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(line+"\r\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	filetest.Batch(t, path, `"`+filetest.FromBatch(path, claude)+`" %*`)
 }
 
 // exitCodes are exit codes that Windows programs end with.
@@ -145,7 +135,7 @@ func TestRun_ABatchFileGetsItsArguments(t *testing.T) {
 			shim, other := filepath.Join(dir, tc.folder, "claude.cmd"), filepath.Join(dir, "other.txt")
 			writeShim(t, shim, claude)
 			standIn := filepath.Join(dir, tc.standIn)
-			writeBatch(t, standIn, `@>"`+filetest.FromBatch(standIn, other)+`" echo %*`)
+			filetest.Batch(t, standIn, `>"`+filetest.FromBatch(standIn, other)+`" echo %*`)
 			// Each alone, where it is both first and last, and all together.
 			lists := [][]string{nil, promptArgs}
 			for _, arg := range promptArgs {
@@ -169,7 +159,7 @@ func TestRun_ABatchFileGetsItsArguments(t *testing.T) {
 // of the text.
 func TestRun_ABatchFileGetsEachArgumentByItsNumber(t *testing.T) {
 	shim := filepath.Join(t.TempDir(), "claude.cmd")
-	writeBatch(t, shim, `@"`+filetest.FromBatch(shim, fakeclaude.Install(t, t.TempDir()))+`" "%~1" "%~2" "%~3"`)
+	filetest.Batch(t, shim, `"`+filetest.FromBatch(shim, fakeclaude.Install(t, t.TempDir()))+`" "%~1" "%~2" "%~3"`)
 	for _, args := range [][]string{
 		{"a,b;c=d", "fix the bug", "(urgent)"},
 		{`D:\work\`, `D:\my work\`, "hello"},
@@ -322,7 +312,7 @@ func TestRun_AnExecutableRunsInAnyFolder(t *testing.T) {
 }
 
 func TestRun_AMissingBatchFileIsNamedBeforeTheFolderIs(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "claude.cmd")
+	const missing = `C:\loadline-gone\claude.cmd`
 	t.Chdir(`\\?\` + t.TempDir())
 
 	if code, err := Run(missing, nil, os.Environ()); !errors.Is(err, fs.ErrNotExist) {
@@ -359,7 +349,7 @@ func TestCmdWorksIn(t *testing.T) {
 func TestRun_ABatchFileRunsWithoutTheRegistrysAutoRun(t *testing.T) {
 	dir := t.TempDir()
 	shim, line := filepath.Join(dir, "claude.cmd"), filepath.Join(dir, "line.txt")
-	writeBatch(t, shim, `@>"`+filetest.FromBatch(shim, line)+`" echo %cmdcmdline%`)
+	filetest.Batch(t, shim, `>"`+filetest.FromBatch(shim, line)+`" echo %cmdcmdline%`)
 
 	if code, err := Run(shim, nil, os.Environ()); err != nil || code != 0 {
 		t.Fatalf("Run gave exit code %d and %v", code, err)
@@ -397,6 +387,7 @@ func TestRun_ABatchFilesLineIsNoLongerThanCmdTakes(t *testing.T) {
 // Nobody named the batch file that has the program's whole name and an
 // extension more.
 func TestRun_MissingProgramIsNotExist(t *testing.T) {
+	filetest.NeedsBatch(t)
 	t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
 	for _, tc := range []struct{ name, beside string }{
 		{name: "claude.exe"},
@@ -413,7 +404,7 @@ func TestRun_MissingProgramIsNotExist(t *testing.T) {
 			ran := filepath.Join(dir, "ran.txt")
 			if tc.beside != "" {
 				beside := filepath.Join(dir, tc.beside)
-				writeBatch(t, beside, `@>"`+filetest.FromBatch(beside, ran)+`" echo %*`)
+				filetest.Batch(t, beside, `>"`+filetest.FromBatch(beside, ran)+`" echo %*`)
 			}
 
 			code, err := Run(filepath.Join(dir, tc.name), promptArgs, os.Environ())
@@ -486,6 +477,7 @@ func TestRun_APathThatWindowsTakesAsItIs(t *testing.T) {
 }
 
 func TestRun_AFolderIsPermission(t *testing.T) {
+	filetest.NeedsBatch(t)
 	for _, name := range []string{"claude.exe", "claude.cmd"} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), name)

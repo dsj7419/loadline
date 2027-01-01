@@ -14,14 +14,13 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/batchfile"
+	"github.com/dsj7419/loadline/internal/filetest"
 )
 
 func batchFile(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "claude.cmd")
-	if err := os.WriteFile(path, nil, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	filetest.Batch(t, path, "")
 	return path
 }
 

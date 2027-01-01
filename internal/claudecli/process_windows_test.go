@@ -31,15 +31,9 @@ func processAlive(pid int) bool {
 // program is cmd.exe's child.
 func TestExec_RunKillsWhatACmdShimStarted(t *testing.T) {
 	dir := t.TempDir()
-	shim := filepath.Join(dir, "claude.cmd")
-	script := "@echo off\r\n\"%" + helperExeEnv + "%\"\r\n"
-	if err := os.WriteFile(shim, []byte(script), 0o700); err != nil {
-		t.Fatalf("write shim: %v", err)
-	}
+	shim := writeHelperShim(t, dir, "sleeper")
 	pidFile := filepath.Join(dir, "descendant.pid")
-	t.Setenv(helperExeEnv, os.Args[0])
 	t.Setenv(helperPIDEnv, pidFile)
-	t.Setenv(helperModeEnv, "sleeper")
 
 	err := runUntilDescendantStarts(t, Exec{Path: shim, DefaultDir: defaultDir}, pidFile)
 

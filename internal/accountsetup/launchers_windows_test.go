@@ -106,7 +106,11 @@ func TestLaunchers_CmdReadsArgumentsOnceMore(t *testing.T) {
 	fileAt(t, filepath.Join(l.Bin, cutOff+".cmd"), `@echo ran> "%`+cutOffVar+`%"`+"\n")
 	claude, launcher := filepath.Join(l.Bin, "claude.exe"), filepath.Join(l.Bin, "claude-work.cmd")
 	program := func(path string, args ...string) *exec.Cmd {
-		return withoutWindow(exec.CommandContext(t.Context(), path, args...)) //nolint:gosec // G204: files of the test's own
+		cmd := exec.CommandContext(t.Context(), path, args...) //nolint:gosec // G204: files of the test's own
+		// PATH leads to it. cmd.exe can drop the quote before a path, which then
+		// ends at its first blank.
+		cmd.Args[0] = filepath.Base(path)
+		return withoutWindow(cmd)
 	}
 	for _, tt := range []struct {
 		name string

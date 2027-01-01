@@ -534,7 +534,7 @@ func TestOwnerOf_ReadsTheRealOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	mine := filepath.Join(t.TempDir(), "mine")
-	if err := os.WriteFile(mine, nil, 0o600); err != nil {
+	if err := errors.Join(os.WriteFile(mine, nil, 0o600), PrivateHere(mine)); err != nil {
 		t.Fatal(err)
 	}
 	users := fspermtest.WellKnown(t, windows.WinBuiltinUsersSid)

@@ -52,10 +52,7 @@ func TestSymlinked_FollowsTheFileThroughALinkedFolderAbove(t *testing.T) {
 	elsewhere := filepath.Join(root, "elsewhere", "settings")
 	settings := filepath.Join(root, "home", ".claude", "settings.json")
 	linkFolder(t, settings, elsewhere)
-	resolved, err := filepath.EvalSymlinks(elsewhere)
-	if err != nil {
-		t.Fatal(err)
-	}
+	resolved := pathtest.RealDir(t, elsewhere)
 
 	got := doctor.Symlinked(settings)
 
@@ -128,7 +125,7 @@ func TestSymlinked_DoesNotCallACloudFileALink(t *testing.T) {
 // it, before it looks for links.
 func settingsWithTag(t *testing.T, tag uint32, kind fspath.ReparseKind) string {
 	t.Helper()
-	settings := filepath.Join(t.TempDir(), ".claude", "settings.json")
+	settings := filepath.Join(pathtest.RealTempDir(t), ".claude", "settings.json")
 	if err := os.MkdirAll(filepath.Dir(settings), 0o700); err != nil {
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/browser"
+	"github.com/dsj7419/loadline/internal/pathtest"
 )
 
 // dashboardURL has what a shell would split or act on, which must reach the
@@ -263,7 +264,7 @@ func TestCommand_ABatchFileGetsNoProfile(t *testing.T) {
 		{name: "browser.cmd.", onWindows: "browser.cmd"},
 		{name: "browser.bat . ", onWindows: "browser.bat"},
 	} {
-		dir := filepath.Join(t.TempDir(), "launchers")
+		dir := filepath.FromSlash(pathtest.Rooted("/launchers"))
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(dir, tc.name)
 			started := path

@@ -37,7 +37,7 @@ func TestShellInit_BakesTheRealExecutableNotTheShim(t *testing.T) {
 		t.Fatal(err)
 	}
 	shim := filepath.Join(f.folder("shims"), "loadline.cmd")
-	f.write(shim, "@echo off\r\n\""+filetest.FromBatch(shim, exe)+"\" %*\r\n")
+	filetest.Batch(t, shim, `"`+filetest.FromBatch(shim, exe)+`" %*`)
 
 	cmd := exec.CommandContext(t.Context(), shim, "shell-init", "bash") //nolint:gosec // G204: a file of the test's own
 	withoutWindow(cmd)

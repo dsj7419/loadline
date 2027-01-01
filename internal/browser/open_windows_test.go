@@ -37,14 +37,12 @@ func TestOpen_ABatchFileBrowserGetsTheAppWindowAloneWhateverTheProfilePath(t *te
 		{name: "named with a blank after it, which Windows drops", file: "browser.bat", pref: "browser.bat "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := launchtest.Expect(t, false)
 			// The batch file passes its arguments on to the program that
 			// reports them, as one that starts a browser passes them on.
 			dir := t.TempDir()
 			batch := filepath.Join(dir, tc.file)
-			if err := os.WriteFile(batch, []byte("@\""+filetest.FromBatch(batch, exetest.Path(t))+"\" %*\r\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			filetest.Batch(t, batch, "\""+filetest.FromBatch(batch, exetest.Path(t))+"\" %*")
+			c := launchtest.Expect(t, false)
 
 			if err := c.Started(nil, browser.Open(batchURL, browser.Browser{Pref: filepath.Join(dir, tc.pref), AppWindow: true, ProfileDir: profile})); err != nil {
 				t.Fatalf("Open: %v", err)
@@ -121,9 +119,7 @@ func TestCommand_RefusesABatchFileAnArgumentCmdWouldActOn(t *testing.T) {
 			t.Setenv("PATH", dir)
 			t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
 			path := filepath.Join(dir, tc.file)
-			if err := os.WriteFile(path, nil, 0o700); err != nil {
-				t.Fatal(err)
-			}
+			filetest.Batch(t, path, "")
 			find := nothingInstalled
 			if tc.find != nil {
 				find = tc.find(path)
@@ -200,13 +196,8 @@ func TestOpen_ABatchFileIsRefusedOrIsWhatRuns(t *testing.T) {
 			dir := t.TempDir()
 			ran, other := filepath.Join(dir, "ran.txt"), filepath.Join(dir, "other.txt")
 			batch := filepath.Join(dir, tc.folder, "browser.cmd")
-			if err := os.Mkdir(filepath.Dir(batch), 0o700); err != nil {
-				t.Fatal(err)
-			}
 			for path, log := range map[string]string{batch: ran, filepath.Join(dir, tc.standIn): other} {
-				if err := os.WriteFile(path, []byte("@>\""+filetest.FromBatch(path, log)+"\" echo %*\r\n"), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				filetest.Batch(t, path, ">\""+filetest.FromBatch(path, log)+"\" echo %*")
 			}
 
 			pref := batch
@@ -253,13 +244,8 @@ func TestOpen_AMissingBrowserIsAnErrorWhateverIsBesideIt(t *testing.T) {
 				t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
 				dir := t.TempDir()
 				ran, pref := filepath.Join(dir, "ran.txt"), filepath.Join(dir, folder, tc.pref)
-				if err := os.Mkdir(filepath.Dir(pref), 0o700); err != nil {
-					t.Fatal(err)
-				}
 				beside := filepath.Join(dir, folder, tc.beside)
-				if err := os.WriteFile(beside, []byte("@>\""+filetest.FromBatch(beside, ran)+"\" echo %*\r\n"), 0o700); err != nil {
-					t.Fatal(err)
-				}
+				filetest.Batch(t, beside, ">\""+filetest.FromBatch(beside, ran)+"\" echo %*")
 
 				reaped, err := browser.OpenBrowser(batchURL, browser.Browser{Pref: pref, AppWindow: true})
 
@@ -345,9 +331,7 @@ func TestOpen_ABatchFileHoweverItIsNamedGetsNoProfile(t *testing.T) {
 				file = "browser.cmd"
 			}
 			batch, ran := filepath.Join(dir, file), filepath.Join(dir, "ran.txt")
-			if err := os.WriteFile(batch, []byte("@>\""+filetest.FromBatch(batch, ran)+"\" echo %*\r\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			filetest.Batch(t, batch, ">\""+filetest.FromBatch(batch, ran)+"\" echo %*")
 			if err := os.Mkdir(filepath.Join(dir, "sub"), 0o700); err != nil {
 				t.Fatal(err)
 			}
@@ -356,12 +340,7 @@ func TestOpen_ABatchFileHoweverItIsNamedGetsNoProfile(t *testing.T) {
 			// in.
 			home, marker := filepath.Join(dir, "home"), filepath.Join(dir, "marker.txt")
 			standIn := filepath.Join(home, "D", "loadline", "browser.cmd")
-			if err := os.MkdirAll(filepath.Dir(standIn), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(standIn, []byte("@>\""+filetest.FromBatch(standIn, marker)+"\" echo ran\r\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			filetest.Batch(t, standIn, ">\""+filetest.FromBatch(standIn, marker)+"\" echo ran")
 			t.Setenv("USERPROFILE", home)
 			profile := filepath.Join(dir, "R&D", "loadline", "browser")
 			pref := tc.pref(t, batch)
