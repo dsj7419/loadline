@@ -5,7 +5,7 @@ import { startScriptedServer } from './scripted';
 
 type Pixel = readonly [number, number, number];
 
-// The colour of the tab icon at the point where the alert dot sits.
+// The color of the tab icon at the point where the alert dot sits.
 async function dotPixel(page: Page): Promise<Pixel> {
   return page.evaluate(async () => {
     const href = document.querySelector('link[rel="icon"]')?.getAttribute('href') ?? '';

@@ -88,7 +88,7 @@ export type ModelText = {
 /**
  * What the page says of a session's model: Opus 5.5, then · xhigh, or a dash
  * for a model not known yet. The two are apart because a row sets the effort
- * in a quieter colour.
+ * in a quieter color.
  */
 export function modelText(session: SessionView): ModelText {
   return {

@@ -46,7 +46,7 @@ export function paceInWords(rounded: number, shown: string): string {
 /**
  * How a pace stands. A pace of 1 uses the window up just as it resets. Near it
  * is worth watching; well past it, the limit comes first. It is judged as
- * shown, so two equal figures never differ in colour.
+ * shown, so two equal figures never differ in color.
  */
 export function paceTone(shown: number): Tone {
   if (shown > 1.2) {

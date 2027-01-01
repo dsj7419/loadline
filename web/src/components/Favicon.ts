@@ -3,7 +3,7 @@
 
 const size = 64;
 
-// Fixed colours: the icon sits in the browser's tab strip, not on the page,
+// Fixed colors: the icon sits in the browser's tab strip, not on the page,
 // so it does not follow the page's theme.
 const tile = '#13161b';
 const ink = '#e8eaed';

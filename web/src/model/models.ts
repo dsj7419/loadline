@@ -35,16 +35,16 @@ function usage(amount: number): number {
   return Number.isFinite(amount) && amount > 0 ? amount : 0;
 }
 
-/** The colour a model is drawn in, which the stylesheet names model-<tone>. */
+/** The color a model is drawn in, which the stylesheet names model-<tone>. */
 export type ModelTone = 'opus' | 'sonnet' | 'haiku' | 'other1' | 'other2' | 'other3';
 
 const families = ['opus', 'sonnet', 'haiku'] as const;
 const spareTones = ['other1', 'other2', 'other3'] as const;
 
 /**
- * The colour of a model: one per Claude model family, and one of three spare
- * colours for any other model. It depends on the name alone, so a model keeps
- * its colour whichever usage the page shows.
+ * The color of a model: one per Claude model family, and one of three spare
+ * colors for any other model. It depends on the name alone, so a model keeps
+ * its color whichever usage the page shows.
  */
 export function modelTone(model: string): ModelTone {
   const name = model.toLowerCase();
@@ -56,7 +56,7 @@ export function modelTone(model: string): ModelTone {
 }
 
 // A small, stable string hash (FNV-1a), enough to spread names over a few
-// colours.
+// colors.
 function hash(text: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {

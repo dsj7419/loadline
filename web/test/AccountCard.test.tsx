@@ -24,7 +24,7 @@ describe('AccountCard', () => {
     expect(screen.getByRole('meter', { name: /5-hour/i }).getAttribute('aria-valuenow')).toBe('38');
   });
 
-  it('colours the weekly gauge by its alert, and the 5-hour one, which has none, as ever', () => {
+  it('colors the weekly gauge by its alert, and the 5-hour one, which has none, as ever', () => {
     const account = accountOf({ fiveHour: { ...fiveHour, usedPct: 70 }, sevenDay: { ...week, usedPct: 70 } });
     render(<AccountCard range="today" weeklyAlertPct={60} account={account} now={signal(now)} />);
     expect(screen.getByRole('meter', { name: /weekly/i }).closest('.gauge')?.className).toBe('gauge tone-bad');
@@ -36,7 +36,7 @@ describe('AccountCard', () => {
     [75, 'warn'],
     [89.9, 'warn'],
     [90, 'bad'],
-  ])('colours the 5-hour limit and the daily budget, which have no alert setting, at %s% as %s', (pct, tone) => {
+  ])('colors the 5-hour limit and the daily budget, which have no alert setting, at %s% as %s', (pct, tone) => {
     const { unmount } = render(
       <AccountCard range="today" weeklyAlertPct={100} account={accountOf({ fiveHour: { ...fiveHour, usedPct: pct } })} now={signal(now)} />,
     );
@@ -91,8 +91,8 @@ describe('AccountCard', () => {
     expect(heard).not.toContain('99+');
   });
 
-  // The colour follows the figure shown, so equal figures always get equal
-  // colours. The inputs sit either side of a rounding edge without resting on
+  // The color follows the figure shown, so equal figures always get equal
+  // colors. The inputs sit either side of a rounding edge without resting on
   // a binary tie, except 1.25, which binary holds exactly.
   it.each<[number, string, Tone]>([
     [0.84, '×0.8', 'ok'],
@@ -106,7 +106,7 @@ describe('AccountCard', () => {
     [1.249, '×1.2', 'warn'],
     [1.25, '×1.3', 'bad'],
     [1680, '×99+', 'bad'],
-  ])('colours a pace of %s, shown as %s, as %s', (pace, shown, tone) => {
+  ])('colors a pace of %s, shown as %s, as %s', (pace, shown, tone) => {
     render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: { ...week, pace } })} now={signal(now)} />);
 
     const tones = [...screen.getByText(shown).classList].filter((name) => name.startsWith('tone-'));
@@ -235,7 +235,7 @@ describe('AccountCard', () => {
 
     expect(within(card).getByText(wholeText('Credits ≈ $6.40 of $20 used · $13.60 left'))).toBeTruthy();
     const badge = within(card).getByText('On credits');
-    // An icon and words, never colour alone.
+    // An icon and words, never color alone.
     expect(badge.querySelector('svg')).not.toBeNull();
     expect(badge.classList.contains('badge-warn')).toBe(true);
     expect(badge.closest('p')?.textContent).toBe('On credits since 17:42');

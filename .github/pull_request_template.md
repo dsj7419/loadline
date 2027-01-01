@@ -13,5 +13,5 @@
 - [ ] A test fails without this change and passes with it.
 - [ ] `make check` passes locally, or I said above what I could not run.
 - [ ] User-visible changes are recorded under `Unreleased` in `CHANGELOG.md`.
-- [ ] README, the pages in `docs/` and SECURITY.md are updated where behaviour changed.
+- [ ] README, the pages in `docs/` and SECURITY.md are updated where behavior changed.
 - [ ] One change, with Conventional Commit messages.

@@ -113,7 +113,7 @@ All notable changes to Loadline are recorded here. The format follows
 
 ### Fixed
 
-- The dashboard colours the weekly limit and a session's context bar by `alerts.weeklyPct` and
+- The dashboard colors the weekly limit and a session's context bar by `alerts.weeklyPct` and
   `alerts.contextPct`, so each turns red where its alert fires, and amber from five sixths of that.
   The percentages were fixed, whatever `config.json` said. (#137)
 - The tokens left in a session's context go by the same window as the percentage beside them. From
@@ -124,7 +124,7 @@ All notable changes to Loadline are recorded here. The format follows
 - While it reconnects, the dashboard says `Reconnecting. Showing the last update.` It used to dim the
   page, with no more than a word in the header to say why. A page that is out of date is no longer
   dimmed, which made its text hard to read; the line that says so stays in sight as you scroll.
-- The number of alerts in the dashboard's header is no longer orange, the colour of a session that
+- The number of alerts in the dashboard's header is no longer orange, the color of a session that
   waits for you, whatever the alerts are about. The **On credits** badge is amber, as its alert is,
   and no longer red. **On** beside the notifications button is easier to read.
 - The tooltip of a window's pace reads `Using 1.4 times the rate that would reach 100% at reset.` It
@@ -519,7 +519,7 @@ All notable changes to Loadline are recorded here. The format follows
   for itself, and so choose as they would in PowerShell or cmd; an MSYS2 git with its bash beside
   it still counts. If you start Claude Code from Git Bash, set `CLAUDE_CODE_GIT_BASH_PATH` in your
   settings' `env`, and Claude Code and install use Git Bash whichever terminal starts them. (#20)
-- Install recognises its own status line however its path is quoted, such as a hand-edited
+- Install recognizes its own status line however its path is quoted, such as a hand-edited
   PowerShell `&'C:/…/loadline.exe' tap`, and no longer wraps it a second time. (#21)
 - An upgrade on Windows no longer leaves the old binary behind: install and the server remove
   `bin\loadline.exe.old` once nothing runs it. (#22)
@@ -599,7 +599,7 @@ reports from those systems are welcome.
   Accounts that pay per token show their spend, estimated at list price, against an optional daily
   budget.
 - A pace for each limit window, such as `×1.4`: how fast the window is being used, as a multiple
-  of the rate that would reach 100% just as it resets, coloured by how it compares with that rate.
+  of the rate that would reach 100% just as it resets, colored by how it compares with that rate.
 - Usage credits for subscription accounts that keep working past a plan limit: an ON CREDITS badge
   while the account is on them, and a credits row with what it has spent since, estimated at list
   price, against the credits recorded in `config.json`. A spend limit that the status line reports
