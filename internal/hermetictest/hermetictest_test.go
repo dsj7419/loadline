@@ -23,7 +23,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// sealedVars are the variables Seal sets on this system.
 func sealedVars() []string {
 	vars := []string{"PATH", "GORACE", "HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", "LOADLINE_HOME"}
 	switch runtime.GOOS {
@@ -85,7 +84,6 @@ func runClaude(t *testing.T, s *hermetictest.Sealed, configDir string, args ...s
 	return cmd.ProcessState.ExitCode(), errOut.String()
 }
 
-// inside reports whether path is dir or below it.
 func inside(path, dir string) bool {
 	rel, err := filepath.Rel(dir, path)
 	return err == nil && !filepath.IsAbs(rel) && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
@@ -134,9 +132,6 @@ func TestSeal_TheStandInRecordsEachCallAndFails(t *testing.T) {
 	}
 }
 
-// Claude Code's home and Loadline's files lie in the sealed folder, and the
-// config Loadline finds there names a port other than the default and the
-// stand-in claude.
 func TestSeal_PointsTheHomeAndLoadlineAtTheSealedFolder(t *testing.T) {
 	s := seal(t)
 	dir := hermetictest.Dir(s)
@@ -189,10 +184,6 @@ func TestSeal_AddsNoExitDelayToTheOptionsOfTheRaceDetector(t *testing.T) {
 	}
 }
 
-// TestSeal_GivesAPlatformOnTheClosedPort checks that the platform a sealed
-// run hands to the commands names the sealed config's port, which nothing
-// listens on, and locates every file under the sealed folder. A command given
-// this platform reaches neither the user's server nor the user's files.
 func TestSeal_GivesAPlatformOnTheClosedPort(t *testing.T) {
 	s := seal(t)
 	dir := hermetictest.Dir(s)
@@ -288,9 +279,6 @@ func TestWriteConfig_AddsThePortAndTheStandInWhereTheConfigNamesNeither(t *testi
 	}
 }
 
-// The hook, the tap and install read a config they cannot load as the
-// defaults, default port and all, and every command reads a config whose
-// port is null so. WriteConfig leaves no such file for a test.
 func TestWriteConfig_RefusesAConfigThatReadsAsTheDefaultPort(t *testing.T) {
 	for name, contents := range map[string]string{
 		"truncated":        `{"port":`,

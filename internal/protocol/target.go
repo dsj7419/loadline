@@ -12,8 +12,8 @@ const (
 	// ellipsis stands in a target for the part of a path, or the arguments of
 	// a command, that was left behind.
 	ellipsis = "\u2026"
-	// maxTargetRunes caps a short target. Longer, it is not short, and it is
-	// dropped whole rather than cut.
+	// maxTargetRunes caps a short target. A longer one is dropped whole rather
+	// than cut.
 	maxTargetRunes = 128
 	// maxSegmentRunes caps a file-path segment before it is cut to its first
 	// maxSegmentRunes-1 runes and an ellipsis.
@@ -21,9 +21,9 @@ const (
 )
 
 // ToolInput is the part of a hook's tool_input a short target is worked out
-// from: a file tool's path, a command and a URL. Every other member — the
-// file's content, the command's arguments and a question's text among them —
-// is read past in the hook process and never kept.
+// from: a file tool's path, a command and a URL. It stays in the hook process,
+// as a command holds its arguments too. Every other member, such as the file's
+// content or a question's text, is read past and never kept.
 type ToolInput struct {
 	FilePath     string `json:"file_path"`
 	NotebookPath string `json:"notebook_path"`
@@ -34,11 +34,11 @@ type ToolInput struct {
 
 // ToolTarget is the short form of what a tool's use is about: for a file tool,
 // the file's name and the folder it is in; for a command, the program's name
-// alone; for WebFetch, the web address's host. It is a pure function of the
-// tool and its input, and it never holds file contents, command arguments or
-// assignments, a URL's user, path or query, or a question's text. Every tool
-// not named here — AskUserQuestion, WebSearch and the MCP tools among them —
-// has no target. The result is always empty or a valid short target.
+// alone; for WebFetch, the web address's host. It never holds file contents,
+// command arguments or assignments, a URL's user, path or query, or a
+// question's text. Every other tool has no target, AskUserQuestion, WebSearch
+// and the MCP tools among them. The result is always empty or a valid short
+// target.
 func ToolTarget(tool string, in ToolInput) string {
 	var target string
 	switch tool {
@@ -78,10 +78,10 @@ func validTarget(s string) bool {
 	return true
 }
 
-// fileTarget is the short form of a file path: its last two segments, joined
-// by the separator before the last one (/ if there is none), with an ellipsis
-// and that separator in front when anything — an earlier segment, a root or a
-// drive — came before them.
+// fileTarget is the short form of a file path: its last two segments, joined by
+// the separator before the last one (/ if there is none), with an ellipsis and
+// that separator in front when anything came before them: an earlier segment, a
+// root or a drive.
 func fileTarget(path string) string {
 	segments, separators := splitPath(path)
 	if len(segments) == 0 {
@@ -100,8 +100,6 @@ func fileTarget(path string) string {
 		kept = append(kept, cutSegment(segment))
 	}
 	joined := strings.Join(kept, separator)
-	// Something came before the kept segments when earlier ones remain, or a
-	// separator — a root or a drive's — leads the first kept one.
 	if first > 0 || separators[first] != 0 {
 		return ellipsis + separator + joined
 	}
@@ -131,8 +129,6 @@ func splitPath(path string) (segments []string, separators []byte) {
 	return segments, separators
 }
 
-// cutSegment returns segment unchanged, or its first maxSegmentRunes-1 runes
-// and an ellipsis when it holds more than maxSegmentRunes.
 func cutSegment(segment string) string {
 	if utf8.RuneCountInString(segment) <= maxSegmentRunes {
 		return segment
@@ -186,8 +182,8 @@ func commandTarget(pattern *regexp.Regexp, command string) string {
 // another script give no target.
 var hostChars = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
 
-// webTarget is the host of an http or https URL alone — no user, port, path or
-// query — and empty for any other scheme or a host of other characters.
+// webTarget is the host of an http or https URL, without user, port, path or
+// query.
 func webTarget(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
@@ -200,9 +196,8 @@ func webTarget(raw string) string {
 	return host
 }
 
-// emptyLongFields empties each kept member that a payload would encode in more
-// than maxHookField bytes, so a member that long gives no target, as a
-// HookInput field that long is emptied.
+// emptyLongFields is HookInput's for a ToolInput: a member that long gives no
+// target.
 func (in *ToolInput) emptyLongFields() {
 	for _, field := range []*string{&in.FilePath, &in.NotebookPath, &in.Path, &in.Command, &in.URL} {
 		if !fitsInAField(*field) {

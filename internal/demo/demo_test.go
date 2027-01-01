@@ -103,7 +103,6 @@ func TestScenario_Deterministic(t *testing.T) {
 	}
 }
 
-// The demo fills in every field the account work added to the view.
 func TestScenario_ShowsEveryNewField(t *testing.T) {
 	v := seeded(t, now)
 
@@ -144,8 +143,6 @@ func TestScenario_ShowsEveryNewField(t *testing.T) {
 		t.Error("no session is left unassigned")
 	}
 
-	// The session that needs you carries the short form of what it waits on
-	// and since when, which the view now reports.
 	waiting := sessionInState(t, v, domain.StateNeedsYou)
 	if waiting.WaitTool == "" || time.Time(waiting.WaitSince).IsZero() {
 		t.Errorf("the waiting session shows tool %q since %v, want both set", waiting.WaitTool, time.Time(waiting.WaitSince))
@@ -170,9 +167,8 @@ func TestScenario_ShowsEveryNewField(t *testing.T) {
 	}
 }
 
-// Loadline proposes no other account for a session, so its demo must not seem
-// to: the account that a misplaced session's project belongs to has no more
-// left than the one it runs on, whichever of their limits a reader compares.
+// Whichever of their limits a reader compares, or the demo would seem to advise
+// a change of account.
 func TestScenario_NoSessionHasMoreLeftOnItsProjectsAccount(t *testing.T) {
 	v := seeded(t, now)
 
@@ -541,8 +537,6 @@ func TestScenario_CallsReadFromTheCacheWhatTheirSessionShows(t *testing.T) {
 	}
 }
 
-// Claude Code names a model by its ID in model calls and by its display name
-// in the status line, and the scenario must look the same.
 func TestScenario_NamesModelsAsClaudeCodeDoes(t *testing.T) {
 	_, events, api := demo.Scenario(now)
 

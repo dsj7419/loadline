@@ -12,9 +12,8 @@ import (
 var readmeCaption = regexp.MustCompile(`showing demo data: (\w+) accounts, (\w+) sessions and (\w+) alerts\. ` +
 	`Main is at (\d+)% of its weekly limit, reached at a pace of ×(\d+\.\d), and works on usage credits`)
 
-// The README's hero image is a screenshot of `serve --demo`, and its alt
-// text says what the demo shows. Both tell the demo's current story, so the
-// counts and Main's figures in the alt text must be the ones the demo serves.
+// The README's hero image is a screenshot of `serve --demo`, and its alt text
+// says what the demo shows.
 func TestREADME_DescribesTheDemo(t *testing.T) {
 	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
 	if err != nil {

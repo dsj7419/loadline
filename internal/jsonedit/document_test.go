@@ -37,8 +37,6 @@ func TestParse_LooksForAKeyGivenTwiceInEveryElement(t *testing.T) {
 	}
 }
 
-// The new item is laid out as its neighbors are, and as the file is where it
-// has none.
 func TestAppendMember(t *testing.T) {
 	const value = `{"n":[1,{}],"s":"a: b, c"}`
 	for name, tt := range map[string]struct{ before, path, key, want string }{
@@ -174,8 +172,6 @@ func TestSet(t *testing.T) {
 	}
 }
 
-// Removing what was added last gives the bytes back. Only the space in an empty
-// object or array is lost.
 func TestAppendAndRemove_UndoEachOther(t *testing.T) {
 	const value = `{"x":[1,{"y":2}]}`
 	for before, after := range map[string]string{

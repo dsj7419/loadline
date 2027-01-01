@@ -29,8 +29,7 @@ type CreditGrant struct {
 type OnCreditsSpan struct{ From, To time.Time }
 
 // CreditCall is a model call as a credit estimate reads it: when it began,
-// which decides whether credits paid for it, and what it cost. When it ended
-// decides nothing.
+// which decides whether credits paid for it, and what it cost.
 type CreditCall struct {
 	BeganAt time.Time
 	CostUSD float64
@@ -70,7 +69,6 @@ func (c *SpanCursor) Find(at time.Time) (int, bool) {
 	return -1, false
 }
 
-// endsBy reports whether the span has ended by at.
 func endsBy(s OnCreditsSpan, at time.Time) bool {
 	return !s.To.IsZero() && !at.Before(s.To)
 }
@@ -356,8 +354,7 @@ func EstimateCredits(grants []CreditGrant, spans []OnCreditsSpan, calls []Credit
 	return estimate
 }
 
-// inTimeOrderOfCalls returns calls in time order: themselves when they are,
-// and a sorted copy otherwise.
+// inTimeOrderOfCalls is inTimeOrder for calls.
 func inTimeOrderOfCalls(calls []CreditCall) []CreditCall {
 	byTime := func(a, b CreditCall) int { return a.BeganAt.Compare(b.BeganAt) }
 	if slices.IsSortedFunc(calls, byTime) {
@@ -379,8 +376,6 @@ func (e CreditEstimate) WithReported(limit SpendLimit) CreditEstimate {
 	return e
 }
 
-// creditsLow reports whether an account has spent creditsLowShare of a
-// balance it has.
 func creditsLow(e CreditEstimate) bool {
 	return e.BalanceUSD > 0 && e.SpentUSD >= creditsLowShare*e.BalanceUSD
 }

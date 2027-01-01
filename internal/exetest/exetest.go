@@ -39,9 +39,8 @@ const (
 	partEnv   = "LOADLINE_EXETEST_PART"
 )
 
-// startPatience bounds how long Run waits for a copy to start, which on a
-// loaded machine, with an antivirus scanning the new executable, can take
-// seconds.
+// startPatience bounds the wait for a copy to start, which on a loaded machine,
+// with an antivirus scanning the new executable, can take seconds.
 const startPatience = 30 * time.Second
 
 // Hold returns at once, unless Run, Start or Serve started this process as
@@ -150,8 +149,8 @@ func writeCopy(t *testing.T, path string) []byte {
 	return binary
 }
 
-// Process is a copy of the test binary that Start started. It waits until
-// its test ends it.
+// Process is a copy of the test binary that Start or Serve started. It waits
+// until its test ends it.
 type Process struct {
 	cmd *exec.Cmd
 	// exited is closed once the copy has exited, and waited for: err is
@@ -174,8 +173,7 @@ func Start(t *testing.T) *Process {
 // PID is the copy's process ID.
 func (p *Process) PID() int { return p.cmd.Process.Pid }
 
-// End kills the copy, the process Start started and no other, and waits for
-// it to exit.
+// End kills the copy, and no other process, and waits for it to exit.
 func (p *Process) End() {
 	p.ended.Do(func() {
 		_ = p.cmd.Process.Kill()

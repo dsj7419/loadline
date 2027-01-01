@@ -67,8 +67,9 @@ func (r retention) wanted() string {
 }
 
 // retentionOf returns what value, that of daysKey, says. problem tells what is
-// wrong with one that is no number of days: nothing says what Claude Code makes of
-// it. Only a number is ever shown, as anything else can be there by mistake.
+// wrong with one that is no number of days: Claude Code's documentation does
+// not say how long it keeps transcripts then. Only a number is ever shown, as
+// anything else can be there by mistake.
 func retentionOf(value gjson.Result) (r retention, problem string) {
 	switch {
 	case !value.Exists():

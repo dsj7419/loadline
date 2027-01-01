@@ -75,8 +75,6 @@ func stillWorks(t *testing.T, local, dir string, tok []byte) {
 	}
 }
 
-// The removal fails: something holds the temporary file without sharing it
-// for deletion at the moment Ensure is done with it.
 func TestEnsureToken_LeavesAUsableTokenWhenItCannotRemoveTheTemporaryName(t *testing.T) {
 	local := localAppData(t)
 	dir := filepath.Join(local, "loadline")
@@ -112,8 +110,6 @@ func TestEnsureToken_LeavesAUsableTokenWhenItsCreatorEndsBeforeItTidiesUp(t *tes
 	stillWorks(t, local, dir, tok)
 }
 
-// A temporary name that cannot be removed right now, since something still
-// holds it, stays; Secure goes on, and doctor finds nothing.
 func TestSecure_GoesOnWhenItCannotRemoveTheTokensTemporaryName(t *testing.T) {
 	local := localAppData(t)
 	dir := filepath.Join(local, "loadline")

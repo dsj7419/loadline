@@ -66,8 +66,7 @@ const (
 )
 
 // Document is a JSON file being edited in place. Every edit splices text
-// between the bytes already there and lays it out like its neighbors, so the
-// file's formatting, key order, escapes and unrelated values all survive.
+// between the bytes already there and lays it out like its neighbors.
 type Document struct {
 	bom     bool
 	body    []byte // the JSON text after the byte-order mark

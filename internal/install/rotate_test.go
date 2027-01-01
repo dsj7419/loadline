@@ -13,9 +13,6 @@ import (
 // show it.
 const tokenPrefix = "x-loadline-token="
 
-// ReplaceToken rewrites the header value from the old token to the new one and
-// leaves every other byte as it was, whatever the file's line endings or a
-// byte-order mark.
 func TestReplaceToken_ChangesOnlyTheHeaderValue(t *testing.T) {
 	old := strings.Repeat("ab", 32)
 	fresh := strings.Repeat("cd", 32)
@@ -41,8 +38,6 @@ func TestReplaceToken_ChangesOnlyTheHeaderValue(t *testing.T) {
 	}
 }
 
-// ReplaceToken changes nothing when the header holds another token, or no
-// Loadline header at all: only the installation whose token is old is rotated.
 func TestReplaceToken_LeavesAnotherTokenOrNoneAlone(t *testing.T) {
 	old := strings.Repeat("ab", 32)
 	fresh := strings.Repeat("cd", 32)
@@ -61,8 +56,6 @@ func TestReplaceToken_LeavesAnotherTokenOrNoneAlone(t *testing.T) {
 	}
 }
 
-// Telemetry someone else configured carries no x-loadline-token header, so
-// ReplaceToken leaves it, and the whole file, alone.
 func TestReplaceToken_LeavesSomeoneElsesTelemetryAlone(t *testing.T) {
 	old := strings.Repeat("ab", 32)
 	fresh := strings.Repeat("cd", 32)

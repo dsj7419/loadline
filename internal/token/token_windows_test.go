@@ -17,10 +17,8 @@ import (
 	"github.com/dsj7419/loadline/internal/token"
 )
 
-// Rotate renames the new token over the old one, which Windows refuses while
-// another process holds the file open, as a reader or an antivirus scanner
-// does for a moment. Here a reader lets go only once Rotate has been refused a
-// few times, so that Rotate has to wait for it, however slow the computer is.
+// The reader lets go only once Rotate has been refused a few times, so that
+// Rotate has to wait for it, however slow the computer is.
 func TestRotateToken_WaitsOutAReaderThatHoldsTheFile(t *testing.T) {
 	path := filepath.Join(pathtest.RealTempDir(t), "token")
 	old, err := token.Ensure(path)
@@ -90,8 +88,6 @@ func TestRotateToken_WaitsOutAHoldOnTheNewFile(t *testing.T) {
 	}
 }
 
-// When a hold never lets go, Rotate retries until its budget runs out and then
-// returns the refusal rather than wait for ever.
 func TestRotateToken_GivesUpWhenAHoldOutlastsTheBudget(t *testing.T) {
 	path := filepath.Join(pathtest.RealTempDir(t), "token")
 	if _, err := token.Ensure(path); err != nil {
@@ -122,13 +118,13 @@ func TestRotateToken_GivesUpWhenAHoldOutlastsTheBudget(t *testing.T) {
 	}
 }
 
-// Two callers, step by step, as the concurrent test only meets them now and
-// then: the first has written its token to its temporary file and not yet
-// linked it into place when the second prepares the directory and
-// publishes a token of its own. The second leaves the first's file as it
-// is, private as the directory made it, which its list shows: the private
-// one with its entries in another order, which a rewrite would change. The
-// first then takes the token the second published.
+// Two callers, step by step, as the concurrent test meets them only now and
+// then. The first has written its token to its temporary file and not yet
+// linked it into place when the second prepares the directory and publishes a
+// token of its own. The second leaves the first's file as it is, private as the
+// directory made it, which its list shows: the private one with its entries in
+// another order, which a rewrite would change. The first then takes the token
+// the second published.
 func TestEnsureToken_LeavesTheFileAnotherCallerIsWritingAlone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "token")
 	var second []byte

@@ -123,9 +123,8 @@ func TestShares_NothingToShareIsAnEmptyMap(t *testing.T) {
 	}
 }
 
-// Costs too large to add up must not make a share infinite or NaN: the view
-// that carries it could not be encoded. The account's total stops at the
-// largest finite cost.
+// The view that carries a share could not be encoded with one that is infinite
+// or NaN.
 func TestShares_StayFiniteWhenCostsOverflow(t *testing.T) {
 	nearMax := 0.9 * math.MaxFloat64
 	spend := []domain.Spend{

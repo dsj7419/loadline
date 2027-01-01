@@ -28,7 +28,6 @@ func postToolUse(sec int, tool string) domain.Hook {
 	return h
 }
 
-// assertWaitsOn checks that s needs its user, and for what since when.
 func assertWaitsOn(t *testing.T, s domain.Session, tool string, since time.Time) {
 	t.Helper()
 	if s.State != domain.StateNeedsYou || s.WaitTool != tool || !s.WaitSince.Equal(since) {
@@ -37,8 +36,6 @@ func assertWaitsOn(t *testing.T, s domain.Session, tool string, since time.Time)
 	}
 }
 
-// assertWaitsOnNothing checks that s names neither a tool nor a time, and
-// that it is in state.
 func assertWaitsOnNothing(t *testing.T, s domain.Session, state domain.State) {
 	t.Helper()
 	if s.State != state || s.WaitTool != "" || !s.WaitSince.IsZero() {
@@ -101,9 +98,6 @@ func TestSession_AnOlderPromptNeverReplacesANewerOne(t *testing.T) {
 	}
 }
 
-// A hook that comes in after a newer poll no longer says where the session
-// stands. It still says what became of the prompt it is newer than, which the
-// session must not go on naming.
 func TestSession_AnOvertakenHookStillAnswersOrReplacesThePrompt(t *testing.T) {
 	asked := applyAll(working(), permissionRequest(20, "Bash"), waiting(40, "permission prompt"))
 	for name, tc := range map[string]struct {
@@ -185,9 +179,6 @@ func startedAt(sec int, p domain.Poll) domain.Poll {
 	return p
 }
 
-// What the session waits on goes as soon as something says that it is not, or
-// may not be, the prompt known: with a wait for another reason, and with a look
-// at the list that no longer finds the process that asked.
 func TestSession_AWaitForSomethingElseForgetsThePrompt(t *testing.T) {
 	permission := applyAll(working(), permissionRequest(20, "Bash"))
 	question := applyAll(working(), preToolUse(20, "AskUserQuestion"))
@@ -258,8 +249,6 @@ func TestSession_AnOvertakenPollForgetsAPromptItNoLongerFound(t *testing.T) {
 	}
 }
 
-// Without a prompt of its own, a wait names no tool. The time it began is
-// StateAt.
 func TestSession_AWaitThatNoPromptNamedWaitsOnNothingKnown(t *testing.T) {
 	for name, events := range map[string][]domain.Event{
 		"a notification": {notification(26, "permission_prompt")},
@@ -368,9 +357,6 @@ func TestSession_AToolThatFinishesBesideAPrompt(t *testing.T) {
 	}
 }
 
-// When the session goes on, its own prompts are over. A subagent's need not be,
-// and the poll that finds it open brings no other wait. Without polls nothing
-// tells of its end.
 func TestSession_ASubagentsPromptKeepsItsDateWhenTheSessionGoesOn(t *testing.T) {
 	listed, sub := domain.Apply(working(), poll(15, "busy")), inSubagent(permissionRequest(20, "Bash"))
 	for name, tc := range map[string]struct {
@@ -488,8 +474,6 @@ func TestSession_LeavingNeedsYouClearsTheTarget(t *testing.T) {
 	}
 }
 
-// A background session can go on or wait once its turn is over, but not on what
-// it asked in that turn.
 func TestSession_ABackgroundSessionWaitsOnNothingItsLastTurnAsked(t *testing.T) {
 	asked := applyAll(working(), liveBackground(15, "working", "busy"), permissionRequest(20, "Bash"))
 	if asked.WaitTool != "Bash" {
@@ -505,8 +489,6 @@ func TestSession_ABackgroundSessionWaitsOnNothingItsLastTurnAsked(t *testing.T) 
 	}
 }
 
-// A prompt is gone with the process that showed it, even where nothing told
-// that the process had ended.
 func TestSession_AnotherProcessWaitsOnNothingTheLastOneAsked(t *testing.T) {
 	asked := applyAll(working(), permissionRequest(20, "Bash"))
 	for name, e := range map[string]domain.Event{
@@ -576,10 +558,6 @@ func TestSession_AQuestionNamesNoText(t *testing.T) {
 	}
 }
 
-// The process shows a subagent's prompt as its own, so a poll finds it waiting,
-// but the subagent's hooks say nothing about the session's state. Which of two
-// prompts the user is asked first is not known, so with a subagent's beside it
-// the session's own may be the one that was answered.
 func TestSession_ASubagentsPromptSetsNothing(t *testing.T) {
 	for name, ask := range map[string]func(sec int) domain.Hook{
 		"a permission": func(sec int) domain.Hook { return inSubagent(permissionRequest(sec, "Edit")) },
@@ -605,8 +583,6 @@ func TestSession_ASubagentsPromptSetsNothing(t *testing.T) {
 	})
 }
 
-// A session that a store kept does not know its newest prompt, so an older one
-// that comes in again must not pass for it.
 func TestSession_ARestoredSessionTakesNoPromptOlderThanItsLastSighting(t *testing.T) {
 	restored := domain.Session{
 		ID: sid, Dir: dirA, PID: pid, State: domain.StateNeedsYou, WaitReason: "permission prompt",

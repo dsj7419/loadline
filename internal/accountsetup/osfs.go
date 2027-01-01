@@ -52,9 +52,9 @@ func (OSFS) Inspect(path string) (fspath.Entry, error) {
 	return fspath.Inspect(path)
 }
 
-// Follow is fspath.Follow. It fails where fspath.FinalPath cannot name what path
-// leads to, as on a volume that Windows gives no drive letter: no junction can be
-// made to that.
+// Follow is fspath.Follow. It fails where fspath.FinalPath cannot name what
+// path leads to, as on a volume that Windows gives no drive letter:
+// fslink.LinkDir makes no link to that.
 func (OSFS) Follow(path string) (fspath.Entry, error) {
 	if err := readsAsWritten(path); err != nil {
 		return fspath.Entry{}, err

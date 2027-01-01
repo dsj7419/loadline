@@ -70,10 +70,8 @@ func TestApply_LeavesTheModesOfWhatWasThere(t *testing.T) {
 	}
 }
 
-// The user made these links by hand, as a shell completes them. While what
-// they lead to is still to be made, only the path they hold tells where that
-// is. A link before a ".." in it is followed first, so the path cannot be
-// tidied by its text.
+// The user made these links by hand, as a shell completes them. While what they
+// lead to is still to be made, only the path they hold tells where that is.
 func TestPlan_ReadsTheTargetOfALinkThatLeadsNowhereYet(t *testing.T) {
 	for _, tt := range []struct {
 		name, target string

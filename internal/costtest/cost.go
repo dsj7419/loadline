@@ -23,7 +23,6 @@ const (
 	// take at the larger size: halfway, in proportion, to a quadratic one.
 	slack = 2
 	// rounds is how many times AssertLinear times the operation at each size.
-	// Their median holds while up to 3 of them are distorted the same way.
 	rounds = 7
 	// batch is how long timeOf goes on running an operation. Go's clock on
 	// Windows steps at the system timer's tick, which can be as coarse as

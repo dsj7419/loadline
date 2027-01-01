@@ -66,10 +66,9 @@ func TestAssertLinear_FailsAQuadraticCost(t *testing.T) {
 func constant(int) int   { return 100_000 }
 func cubic(size int) int { return size * size * size }
 
-// roundCounter tells an operation which of AssertLinear's rounds it runs in,
-// from nothing but the order AssertLinear runs the two sizes in: a round
-// times the smaller and then the larger, so the smaller running after the
-// larger begins the next round.
+// roundCounter tells an operation which of AssertLinear's rounds it runs in. A
+// round times the smaller size and then the larger, so the smaller running
+// after the larger begins the next round.
 type roundCounter struct {
 	round       int
 	afterLarger bool
@@ -85,15 +84,13 @@ func (c *roundCounter) ran(larger bool) int {
 	return c.round
 }
 
-// A time that stalls, as on a loaded machine, puts its round's proportion at
-// one end of the seven, whichever round it falls in, and the median ignores
-// up to three such rounds. A stall at the larger size raises its round's
-// proportion, so a cost that passes still passes; one at the smaller lowers
-// it, so a cost that fails still fails. Each stalled round leaves the median
-// less room for noise in the others, so the costs sit far from the limit,
-// where noise in the rounds a stall leaves alone cannot take them across it.
-// The three stalled rounds all come among the first five, so a call of five
-// rounds, whose median three stalls decide, fails those rows.
+// A stall at the larger size raises its round's proportion, so a cost that
+// passes still passes; one at the smaller lowers it, so a cost that fails still
+// fails. Each stalled round leaves the median less room for noise in the
+// others, so the costs sit far from the limit, where noise in the rounds a
+// stall leaves alone cannot take them across it. The three stalled rounds all
+// come among the first five, so a call of five rounds, whose median three
+// stalls decide, fails those rows.
 func TestAssertLinear_StallsInUpToThreeRoundsDecideNothing(t *testing.T) {
 	for _, tt := range []struct {
 		name  string

@@ -25,14 +25,9 @@ var nonReaders = []string{
 	"echo one\necho two >&2\nexit 5",
 }
 
-// TestBashForm_RealTapBeforeOriginalsThatNeverRead runs loadline's own tap,
-// as this test binary in its helper mode, in the command install makes of
-// each original, through real shells. The input is larger than a pipe holds,
-// so the tap's echo meets the closed pipe rather than fitting in its buffer.
-// Behind the tap each original must print the same on stdout and on stderr,
-// and exit the same, as on its own; under pipefail too, where the tap's exit
-// code would otherwise count. With the race detector on, or with -short, it
-// runs one shell.
+// The input is larger than a pipe holds, so the tap's echo meets the closed
+// pipe rather than fitting in its buffer. Under pipefail the tap's own exit
+// code counts as well.
 func TestBashForm_RealTapBeforeOriginalsThatNeverRead(t *testing.T) {
 	shells := availableShells()
 	if len(shells) == 0 {
@@ -47,9 +42,8 @@ func TestBashForm_RealTapBeforeOriginalsThatNeverRead(t *testing.T) {
 	o := options(claudeshell.Bash)
 	o.Exe = filepath.ToSlash(exe)
 	// The tap sends nothing of an input without a session, so it needs no
-	// server, and it must write nothing to the home it is given. Its config
-	// names a port nothing listens on all the same: the defaults' is where
-	// the user's own server may be listening.
+	// server. Its config names a port nothing listens on all the same: on the
+	// default port the user's own server may be listening.
 	loadlineHome := t.TempDir()
 	configFile := filepath.Join(loadlineHome, "config.json")
 	hermetictest.WriteConfig(t, configFile, `{}`, porttest.Free(t))

@@ -177,8 +177,6 @@ func TestDecodeLogs_TellsTheKindsOfRequestApart(t *testing.T) {
 	}
 }
 
-// A request is an ordinary one unless its own record says otherwise in a word
-// that is known.
 func TestDecodeLogs_TakesAnUnknownKindForAnOrdinaryRequest(t *testing.T) {
 	for name, body := range map[string]string{
 		"an unknown source":        export("[]", apiRequest(strAttr("query_source", "quota_check_later"))),
@@ -588,8 +586,6 @@ func TestDecodeLogs_EventTimeComesFromTheRecordOnly(t *testing.T) {
 	}
 }
 
-// A call's duration, with its time, says when the call began, so it is the
-// record's own, as its time is.
 func TestDecodeLogs_DurationComesFromTheRecordOnly(t *testing.T) {
 	resource := attrs(intAttr("duration_ms", 9_000))
 

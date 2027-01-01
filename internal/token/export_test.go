@@ -5,9 +5,7 @@ import (
 	"time"
 )
 
-// SetBeforePublish runs f, for the rest of the test, each time Ensure has
-// written a new token to its temporary file, at temp, and is about to link it
-// into place.
+// SetBeforePublish has testHookBeforePublish be f for the rest of the test.
 func SetBeforePublish(t *testing.T, f func(temp string)) {
 	t.Helper()
 
@@ -16,9 +14,7 @@ func SetBeforePublish(t *testing.T, f func(temp string)) {
 	t.Cleanup(func() { testHookBeforePublish = previous })
 }
 
-// SetRotateBudget shortens how long Rotate waits out a hold on the token file,
-// so a test can reach the give-up without waiting out the whole default
-// budget. It lasts the rest of the test.
+// SetRotateBudget has rotateBudget be budget for the rest of the test.
 func SetRotateBudget(t *testing.T, budget time.Duration) {
 	t.Helper()
 
@@ -27,9 +23,7 @@ func SetRotateBudget(t *testing.T, budget time.Duration) {
 	t.Cleanup(func() { rotateBudget = previous })
 }
 
-// SetRenameToken replaces how Rotate renames the new token over the old file,
-// so a test can drive the retry a Windows hold triggers, for the rest of the
-// test.
+// SetRenameToken has renameToken be rename for the rest of the test.
 func SetRenameToken(t *testing.T, rename func(from, to string) error) {
 	t.Helper()
 

@@ -37,12 +37,11 @@ var (
 // place.
 var testHookBeforePublish func(temp string)
 
-// Ensure returns the ingest token stored at path, creating it first when
-// the file does not exist. The token is tokenBytes random bytes, hex-encoded.
-// Creating it first makes the directory that holds it private to the user.
-// A file that holds anything else is an error, never silently replaced,
-// because replacing it would lock out every hook that already holds the old
-// token.
+// Ensure returns the ingest token stored at path, creating it first when the
+// file does not exist. The token is tokenBytes random bytes, hex-encoded, in a
+// directory that Ensure first makes private to the user. A file that holds
+// anything else is an error, never silently replaced, because replacing it
+// would lock out every hook that already holds the old token.
 //
 // It is safe to call from several processes at once: the token is written to
 // a private temporary file and then linked into place, which fails if the
@@ -73,11 +72,11 @@ func Read(path string) ([]byte, error) {
 	return readToken(path)
 }
 
-// Rotate replaces the token at path with a fresh one and returns it, writing it
-// to a temporary file beside path and renaming that over path so the old file
-// is never written through. On Windows a rename over a file a reader or
-// antivirus scanner holds open for a moment is retried for up to rotateBudget
-// (filehold.Transient). A path that is not a regular file is refused.
+// Rotate replaces the token at path with a fresh one and returns it. It renames
+// a new file over path, so that the old file is never written through. Where
+// Windows refuses that, as another program has either file open for a moment,
+// Rotate tries again for up to rotateBudget. A path that is not a regular file
+// is refused.
 func Rotate(path string) ([]byte, error) {
 	clean := filepath.Clean(path)
 	info, err := os.Lstat(clean)
@@ -138,8 +137,7 @@ func createToken(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer func() {
-		// Best effort. The token is already published by this call or by the
-		// process that won, so a leftover name only costs tidiness.
+		// Best effort: a name that stays costs only tidiness.
 		_ = os.Remove(tempPath)
 	}()
 

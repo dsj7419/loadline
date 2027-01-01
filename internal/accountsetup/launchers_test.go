@@ -259,8 +259,6 @@ func TestSameLauncher(t *testing.T) {
 	}
 }
 
-// Launchers that people made before look for claude beside themselves. That one
-// form for each system is the same, and no other path is.
 func TestSameLauncher_KnowsTheOlderClaudeLine(t *testing.T) {
 	const fullCmd, fullGitBash, fullUnix = `"%USERPROFILE%\.local\bin\claude.exe"`, `"$USERPROFILE\\.local\\bin\\claude.exe"`, `"$HOME/.local/bin/claude"`
 	const oldCmd, oldGitBash, oldUnix = `"%~dp0claude.exe"`, `"$(dirname "$0")/claude.exe"`, `"$(dirname "$0")/claude"`
@@ -321,7 +319,6 @@ func TestSameLauncher_LeavesOutEveryCommentOfOurs(t *testing.T) {
 	}
 }
 
-// A launcher that somebody made by hand counts when only its comments differ.
 func TestPlan_AdoptsReferenceShapedLaunchers(t *testing.T) {
 	f, l := fakeHome(t)
 	f.share(l)
@@ -529,8 +526,6 @@ func TestPlan_WarnsOfLaunchersWithoutTheSharedSettings(t *testing.T) {
 	}
 }
 
-// What a launcher holds does not matter to the rest, and the other way round:
-// where the folder cannot be set up, no launcher leads to it.
 func TestPlan_WritesNoLauncherBesideAConflict(t *testing.T) {
 	f, l := fakeHome(t)
 	f.share(l)

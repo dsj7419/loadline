@@ -269,9 +269,6 @@ func longMemberCases() map[string]string {
 	}
 }
 
-// Long members, well-formed and malformed, at the grammar's edges (escapes,
-// numbers, literals, brackets, commas and truncated input), each read whole,
-// a byte at a time, in halves and with an early end of input.
 func TestReadHookInput_AgreesWithEncodingJSONOnLongMembers(t *testing.T) {
 	for name, input := range longMemberCases() {
 		for readerName, reader := range readers {
@@ -280,10 +277,8 @@ func TestReadHookInput_AgreesWithEncodingJSONOnLongMembers(t *testing.T) {
 	}
 }
 
-// A member too long to keep is malformed or not exactly as encoding/json
-// would find it: malformed input is an error, never a source of fields.
-// These are the grammar's edges, which a member short enough to keep would
-// have checked again by encoding/json.
+// These are the grammar's edges. encoding/json checks a member short enough to
+// keep again, but not these.
 func TestReadHookInput_MalformedLongMemberIsAnError(t *testing.T) {
 	pad := strings.Repeat("a", maxMember+100)
 	ones := strings.Repeat("1,", maxMember)
@@ -313,8 +308,6 @@ func TestReadHookInput_MalformedLongMemberIsAnError(t *testing.T) {
 	}
 }
 
-// A well-formed long member is passed over, and its neighbors still count,
-// quote traps included.
 func TestReadHookInput_SkipsLongMembers(t *testing.T) {
 	long := strings.Repeat("y", maxMember)
 	for name, member := range map[string]string{
@@ -338,9 +331,6 @@ func TestReadHookInput_SkipsLongMembers(t *testing.T) {
 	}
 }
 
-// As in encoding/json, the last occurrence of a key wins, in any letter
-// case; when that one is too long to keep, or longer than a field may be,
-// the field is left empty.
 func TestReadHookInput_LongLastDuplicateEmptiesTheField(t *testing.T) {
 	pad := strings.Repeat("a", maxMember+100)
 	overField := strings.Repeat("a", maxField+1)
@@ -388,8 +378,6 @@ func everyField(t *testing.T, value string) string {
 	return string(b)
 }
 
-// A field longer than 4 KiB, as a payload encodes it, reads as empty, like
-// a member too long to keep, so that every HookInput fits in a payload.
 func TestReadHookInput_EmptiesFieldsTooLongForAPayload(t *testing.T) {
 	tests := []struct {
 		name, value string
@@ -411,9 +399,7 @@ func TestReadHookInput_EmptiesFieldsTooLongForAPayload(t *testing.T) {
 			fields := reflect.ValueOf(in)
 			for i := range fields.NumField() {
 				got, name := fields.Field(i).String(), fields.Type().Field(i).Name
-				// ToolTarget has its own length and content rule, checked by
-				// TestReadHookInput_DropsAnOverlongOrControlTarget, so a value
-				// of this size never survives in it.
+				// No valid short target is this long.
 				if name == "ToolTarget" {
 					continue
 				}
@@ -428,8 +414,6 @@ func TestReadHookInput_EmptiesFieldsTooLongForAPayload(t *testing.T) {
 	}
 }
 
-// Whatever ReadHookInput gives, encoded again, fits in an envelope's
-// payload, however its fields were escaped.
 func TestReadHookInput_PayloadAlwaysFits(t *testing.T) {
 	for name, value := range map[string]string{
 		"plain":             strings.Repeat("v", maxField),

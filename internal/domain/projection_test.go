@@ -9,8 +9,6 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 )
 
-// The projection tests run at t0. ago and later place a sample or a reset
-// relative to it.
 func ago(minutes int) time.Time { return t0.Add(-time.Duration(minutes) * time.Minute) }
 
 func later(hours int) time.Time { return t0.Add(time.Duration(hours) * time.Hour) }
@@ -19,10 +17,8 @@ func sampleAgo(minutes int, usedPct float64) domain.Sample {
 	return domain.Sample{At: ago(minutes), UsedPct: usedPct}
 }
 
-// near reports whether got is within 0.01 of want.
 func near(got, want float64) bool { return math.Abs(got-want) <= 0.01 }
 
-// nearTime reports whether got is within a second of want.
 func nearTime(got, want time.Time) bool { return got.Sub(want).Abs() <= time.Second }
 
 func TestProject_TooFewSamplesUnknown(t *testing.T) {
@@ -85,8 +81,6 @@ func TestProject_SteadyBurnRunsOutBeforeReset(t *testing.T) {
 	}
 }
 
-// No newer reading means that no more is known to be used, so the line goes on
-// from now, not from the newest reading.
 func TestProject_GoesOnFromNowWhenTheNewestReadingIsOld(t *testing.T) {
 	samples := []domain.Sample{sampleAgo(90, 70), sampleAgo(60, 75), sampleAgo(30, 80)}
 

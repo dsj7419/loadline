@@ -32,7 +32,6 @@ const (
 
 var t0 = time.Date(2026, time.November, 21, 18, 0, 0, 0, time.UTC)
 
-// sink is the live state the poller under test feeds.
 type sink struct {
 	mu      sync.Mutex
 	dirs    []domain.ConfigDir
@@ -124,7 +123,6 @@ func (l *lister) listed() []listCall {
 	return slices.Clone(l.calls)
 }
 
-// waitCalls waits until List has been called n times in all.
 func (l *lister) waitCalls(t *testing.T, n int) {
 	t.Helper()
 	timeout := time.After(5 * time.Second)
@@ -313,8 +311,6 @@ func TestPoller_SkipsAPollThatComesBackAfterTheContextEnded(t *testing.T) {
 	}
 }
 
-// A hook that arrives while `claude agents` runs is newer than what the
-// poll reports, so the poll is stamped with the time before it listed.
 func TestPoller_StampsEachPollWithTheTimeBeforeListing(t *testing.T) {
 	h := newHarness(dirA)
 	h.list.during = func(domain.ConfigDir) { h.clock.Advance(175 * time.Millisecond) }

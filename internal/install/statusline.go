@@ -59,8 +59,8 @@ const (
 )
 
 // wraps are the ways a bash form can enclose an original that is not a plain
-// command: install's own, then the group earlier builds wrote, which
-// uninstall still restores and install replaces.
+// command: install's own, then the group that builds before 0.1.0 wrote, which
+// uninstall restores and install replaces.
 var wraps = [...]struct{ open, close string }{
 	{wrapOpen, wrapClose},
 	{"{ ", "\n}"},
@@ -118,9 +118,9 @@ func (t tapCommand) literal(exe string, shell claudeshell.Shell) (string, string
 	case t.print || strings.TrimSpace(original) == "":
 		body = jsonedit.Escape(launcher + printSuffix)
 	case hasNoCommand(original):
-		// Only an earlier build wrapped such an original: a wrap of nothing
-		// but comments does not parse, and the print form would lose the
-		// user's lines, so it stays as it is for uninstall to restore.
+		// Only builds before 0.1.0 wrapped such an original: a wrap of nothing
+		// but comments does not parse, and the print form would lose the user's
+		// lines, so it stays as it is for uninstall to restore.
 		return "", "holds only comments, which Loadline no longer wraps; uninstall restores them"
 	case shell == claudeshell.PowerShell:
 		command := launcher + runB64Open + base64.RawURLEncoding.EncodeToString([]byte(original)) + runB64Close
@@ -381,10 +381,9 @@ func parsePipe(rest []char) (tapCommand, tapMatch) {
 	return tappedOriginal(after)
 }
 
-// tappedOriginal is a tapped command with the user's own original. Nothing
-// but blanks behind the prefix means there was no status line of the user's
-// own, so tap prints its own. Comments are the user's own lines, which an
-// earlier build wrapped, so they are kept for uninstall to restore.
+// tappedOriginal is a tapped command with the user's own original. Nothing but
+// blanks behind the prefix means there was no status line of the user's own, so
+// tap prints its own.
 func tappedOriginal(original []char) (tapCommand, tapMatch) {
 	if strings.TrimSpace(text(original)) == "" {
 		return tapCommand{print: true}, tapped
@@ -421,7 +420,6 @@ func cutText(chars []char, prefix string) ([]char, bool) {
 	return chars[i:], true
 }
 
-// trimLeadingSpace returns chars without the whitespace they start with.
 func trimLeadingSpace(chars []char) []char {
 	start := slices.IndexFunc(chars, func(c char) bool { return !unicode.IsSpace(c.r) })
 	if start < 0 {

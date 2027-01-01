@@ -32,9 +32,9 @@ func TestCopy_NeverPitchesLimitStretching(t *testing.T) {
 }
 
 // newFileLimit is the size in bytes above which a file that git does not track
-// is not read. The longest text these tests read is under a twentieth of it,
-// so what exceeds it is a log or a dump that somebody left in the folder. A
-// file git tracks is read whatever its size.
+// is not read. No text that a user reads comes near it: what exceeds it is a
+// log or a dump that somebody left in the folder. A file git tracks is read
+// whatever its size.
 const newFileLimit = 1 << 20
 
 // wordingProblems reports each phrase that the copy in files, by their paths

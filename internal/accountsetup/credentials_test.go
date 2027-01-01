@@ -23,7 +23,6 @@ func TestSharedCredentials(t *testing.T) {
 			"several, among others", "\ufeff" + `{"apiKeyHelper": "x", "env": {"PATH": "x", "CLAUDE_CODE_USE_VERTEX": 1, "ANTHROPIC_API_KEY": "example"}}`,
 			[]string{"ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_VERTEX", "apiKeyHelper"},
 		},
-		// JSON readers take the last of two.
 		{"twice, the last one empty", `{"env": {"ANTHROPIC_API_KEY": "example", "ANTHROPIC_API_KEY": ""}}`, nil},
 		{"env twice", `{"env": {}, "env": {"ANTHROPIC_API_KEY": "example"}}`, []string{"ANTHROPIC_API_KEY"}},
 		{"none", `{"model": "opus", "env": {"ANTHROPIC_MODEL": "opus", "CLAUDE_CODE_USE_POWERSHELL_TOOL": "1"}}`, nil},

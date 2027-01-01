@@ -14,16 +14,17 @@ const (
 
 // Wait is what is known of the prompts that a session waits on.
 //
-// A finished tool can't be matched to a prompt, and no hook tells of a denial.
-// So while polls come, any wait goes on when a tool finishes, and the next poll
-// tells whether something is still open. Only the end of a question, with
-// nothing open beside it, is certain. The newest wait dates the alert, even when
-// an older one is what stays open. A hook tells of each permission request,
-// question and form, the session's or a subagent's. Of any other wait only the
-// reason tells, and the next one can have the same. So there another reason is a
-// new wait, and a finished tool may have begun one, unless a hook told of the
-// newest. Once the session goes on, its own prompts are over. While polls come,
-// a subagent's may wait still, so it keeps its date.
+// A prompt has no ID to match a finished tool by, and no hook tells that the
+// user denied one. So while polls come, any wait goes on when a tool finishes,
+// and the next poll tells whether something is still open. Only the end of a
+// question, with nothing open beside it, is certain. The newest wait dates the
+// alert, even when an older one is what stays open. A hook tells of each
+// permission request, question and form, the session's or a subagent's. Of any
+// other wait only the reason tells, and the next one can have the same. So
+// there another reason is a new wait, and a finished tool may have begun one,
+// unless a hook told of the newest. Once the session goes on, its own prompts
+// are over. While polls come, a subagent's may wait still, so it keeps its
+// date.
 type Wait struct {
 	// WaitTool is the tool of the session's newest prompt, a permission
 	// request or a question, and WaitSince when it came. Both are set only in

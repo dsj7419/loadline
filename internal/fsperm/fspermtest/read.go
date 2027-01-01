@@ -14,11 +14,9 @@ const (
 )
 
 // ReadWhenPlaced reads the file at path, which a rename has just put there. For
-// a moment after the new name appears, the rename that put it there still holds
-// the file, as a virus scanner may too, and Windows refuses to open it for
-// reading; that refusal is waited out. The caller waits for the file to appear;
-// this waits out the hold. It does not return on any other error, or once the
-// patience runs out.
+// a moment after that, the rename still holds the file, as a virus scanner may
+// too, and Windows refuses to open it for reading. ReadWhenPlaced waits that
+// out, for up to readPatience. Any other error fails tb.
 func ReadWhenPlaced(tb testing.TB, path string) []byte {
 	tb.Helper()
 	deadline := time.Now().Add(readPatience)

@@ -50,7 +50,6 @@ func TestApply_RealFolders(t *testing.T) {
 	}
 }
 
-// newlineHere ends a line of a file as this system's own programs do.
 func newlineHere() string {
 	if runtime.GOOS == "windows" {
 		return "\r\n"
@@ -87,8 +86,6 @@ func usedByHand(t *testing.T) Layout {
 	return l
 }
 
-// Whatever a run was stopped after, everything is still there, and the next run
-// finishes the job.
 func TestApply_KeepsEveryFileAndGoesOnFromAnyStep(t *testing.T) {
 	for name, home := range map[string]struct {
 		make  func(t *testing.T) Layout
@@ -119,8 +116,7 @@ func TestApply_KeepsEveryFileAndGoesOnFromAnyStep(t *testing.T) {
 	}
 }
 
-// Ctrl+C lets the step under way end and begins none after it. One that comes in
-// the last step has nothing left to end.
+// One that comes in the last step has nothing left to end.
 func TestApply_AnInterruptBeginsNoFurtherStep(t *testing.T) {
 	steps := mustPlanSteps(t, newHome(t))
 	for i, during := range steps {
@@ -179,7 +175,6 @@ func TestApply_BeginsNothingOnceInterrupted(t *testing.T) {
 	filetest.WantTree(t, l.Home, before)
 }
 
-// A run can also stop within a step that takes more than one call.
 func TestApply_GoesOnAfterAStopWithinAStep(t *testing.T) {
 	stopped := errors.New("stopped")
 	for name, stop := range map[string]func(t *testing.T){
@@ -292,8 +287,6 @@ func makeFail(t *testing.T, inPlace bool, with failingFile, closed func()) {
 	})
 }
 
-// A disk can be full, or go away. What was written until then goes again, or
-// the next run would take half a file for the user's.
 func TestApply_LeavesNothingOfAFileItCouldNotWrite(t *testing.T) {
 	refused := errors.New("the disk is full")
 	for fails, with := range map[string]failingFile{
@@ -324,9 +317,6 @@ func TestApply_LeavesNothingOfAFileItCouldNotWrite(t *testing.T) {
 	}
 }
 
-// Another program can put a file of its own there, or write into the new one,
-// before what was written of it is taken away. That stays, under its name or
-// under one that the error gives.
 func TestApply_TakesAwayOnlyWhatItWrote(t *testing.T) {
 	refused := errors.New("the disk is full")
 	put := func(content string) func(t *testing.T, path string) {
@@ -383,8 +373,6 @@ func TestApply_TakesAwayOnlyWhatItWrote(t *testing.T) {
 	}
 }
 
-// An empty history is whole, however the disk answered, and Claude Code can be
-// writing its first prompt into it already. So it is neither moved nor removed.
 func TestApply_LeavesAnEmptyHistoryItCouldNotFinish(t *testing.T) {
 	refused := errors.New("the disk is full")
 	for fails, with := range map[string]failingFile{"sync": {sync: refused}, "close": {close: refused}} {
@@ -422,7 +410,6 @@ func TestApply_LeavesAnEmptyHistoryItCouldNotFinish(t *testing.T) {
 	}
 }
 
-// What cannot be taken away stays, and the error says so.
 func TestApply_SaysThatHalfAFileStays(t *testing.T) {
 	path := filepath.Join(t.TempDir(), memoryFile)
 	full, held := errors.New("the disk is full"), errors.New("the file is in use")
@@ -439,8 +426,6 @@ func TestApply_SaysThatHalfAFileStays(t *testing.T) {
 	filetest.WantTree(t, filepath.Dir(path), map[string]string{".": "a folder", memoryFile: filetest.FileOf("ne")})
 }
 
-// No file is under the name that the history gets, whatever else was moved in
-// the same second, and the step done says the name.
 func TestApply_MoveAsideGivesANameThatNoFileHas(t *testing.T) {
 	l := usedByHand(t)
 	for _, name := range []string{firstBackup, firstBackup + "-AAAAAAAAAAAAAAAAAAAAAAAAAA"} {
@@ -474,10 +459,6 @@ func TestApply_MoveAsideGivesANameThatNoFileHas(t *testing.T) {
 	}
 }
 
-// Without hard links nothing can be moved aside safely either, so an account
-// that has a history keeps it. It does too where only the main account's
-// history cannot have a name in its folder, which is on another volume. A second
-// run says the same and changes nothing.
 func TestApply_HistoryOnAFileSystemWithoutHardLinksOnlyWarns(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -534,7 +515,6 @@ func TestApply_HistoryOnAFileSystemWithoutHardLinksOnlyWarns(t *testing.T) {
 	}
 }
 
-// Whatever took a name since Plan looked keeps it, whichever step wants it.
 func TestApply_NeverOverwrites(t *testing.T) {
 	for op, step := range map[string]func(l Layout, path string) Step{
 		"MakeDir": func(_ Layout, path string) Step { return Step{Op: MakeDir, Path: path, Mode: 0o700} },
@@ -591,8 +571,6 @@ func deadLinkAt(t *testing.T, path, target string) {
 	filetest.Remove(t, target)
 }
 
-// Where no file can have a second name, a new file is written in its place, and
-// then too only where there is none.
 func TestApply_WritesOnAFileSystemWithoutHardLinks(t *testing.T) {
 	replace(t, &hardLink, func(string, string) error { return fslink.ErrHardLinkUnsupported })
 	top := t.TempDir()
@@ -647,9 +625,6 @@ func TestApply_RefusesAStepItDoesNotKnow(t *testing.T) {
 	}
 }
 
-// The user has time to answer a question between Plan and Apply, and Claude
-// Code and other runs go on meanwhile. A step that finds something else than
-// Plan did changes nothing.
 func TestApply_LooksAgain(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -741,7 +716,6 @@ func replaceBy(t *testing.T, path, content string) {
 // A program that adds a prompt by reading the history, writing a new file and
 // giving it the name can do so twice while the history is moved: once right
 // before it loses the name, and once with the read while there is no history.
-// Every prompt is in one of the files then, and the next run goes on.
 func TestApply_KeepsThePromptsOfAHistoryThatIsReplacedTwice(t *testing.T) {
 	for name, linkedFirst := range map[string]bool{
 		"the second time before the link is made": false,
@@ -804,8 +778,6 @@ func TestApply_KeepsThePromptsOfAHistoryThatIsReplacedTwice(t *testing.T) {
 	}
 }
 
-// What takes the history's place right before the rename is moved in its stead,
-// whatever it is.
 func TestApply_MoveAsideKeepsWhateverTookThePlace(t *testing.T) {
 	for name, tt := range map[string]struct {
 		come func(t *testing.T, l Layout, path string)
@@ -872,9 +844,8 @@ func TestApply_MoveAsideSaysThatTheNameStays(t *testing.T) {
 	filetest.WantTree(t, l.Home, before)
 }
 
-// The account's history stays where the shared one cannot take its place. The
-// error says which file cannot, where, and why, and no word of a name that was
-// only tried.
+// The error says which file cannot be linked, where, and why, and has no word
+// of a name that was only tried.
 func TestApply_MoveAsideSaysWhyTheHistoryStays(t *testing.T) {
 	l := usedByHand(t)
 	path, main := filepath.Join(l.Folder, historyFile), filepath.Join(l.Main, historyFile)
@@ -917,9 +888,7 @@ func TestApply_MoveAsideKeepsTheOnlyNameOfAnOlderHistory(t *testing.T) {
 	filetest.WantTree(t, l.Home, want)
 }
 
-// On Windows a junction cannot lead to a home directory on a network share. An
-// account's folder that was made for nothing goes again. One that was there, or
-// in which there is something by now, stays.
+// On Windows a junction cannot lead to a home directory on a network share.
 func TestApply_LeavesNoEmptyFolderOnANetworkShare(t *testing.T) {
 	const signIn = ".claude-b/.claude.json"
 	for _, tt := range []struct {
@@ -969,7 +938,6 @@ func TestApply_LeavesNoEmptyFolderOnANetworkShare(t *testing.T) {
 	}
 }
 
-// An account's folder that is still empty goes whatever Apply stopped at.
 func TestApply_LeavesNoEmptyFolderAfterAnotherSurprise(t *testing.T) {
 	l := newHome(t)
 	skills := filepath.Join(l.Main, "skills")
@@ -986,8 +954,6 @@ func TestApply_LeavesNoEmptyFolderAfterAnotherSurprise(t *testing.T) {
 	filetest.WantTree(t, l.Home, before)
 }
 
-// An empty folder that the same run made in the main account's stays, because
-// the account's link leads to it.
 func TestApply_LeavesAnEmptyFolderThatALinkLeadsTo(t *testing.T) {
 	l := newHome(t)
 	moveTo(t, filepath.Join(l.Main, "skills"), filepath.Join(l.Home, "skills"))
@@ -1009,7 +975,6 @@ func TestApply_LeavesAnEmptyFolderThatALinkLeadsTo(t *testing.T) {
 	}
 }
 
-// A history that is a symbolic link stays one, and so does what it leads to.
 func TestApply_LeavesAHistoryThatIsALink(t *testing.T) {
 	l := newHome(t)
 	setUp(t, l)
@@ -1028,8 +993,6 @@ func TestApply_LeavesAHistoryThatIsALink(t *testing.T) {
 	filetest.WantTree(t, l.Home, before)
 }
 
-// A link to a file can take the history's place once Plan has looked. It is the
-// user's own, and is not moved.
 func TestApply_MoveAsideLeavesALink(t *testing.T) {
 	l := usedByHand(t)
 	path, kept := filepath.Join(l.Folder, historyFile), filepath.Join(l.Home, "kept.jsonl")

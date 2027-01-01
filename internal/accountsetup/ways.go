@@ -98,7 +98,6 @@ func rootAndNames(path string) (root string, names []string) {
 	return volume + string(filepath.Separator), names
 }
 
-// passes reports whether the way goes through what has id.
 func (w way) passes(id fspath.FileID) bool {
 	return slices.ContainsFunc(w.places, func(p place) bool { return p.id == id })
 }
@@ -146,7 +145,6 @@ func waysFrom(fsys FS, links []string) ([]way, error) {
 	return ways, nil
 }
 
-// onTheWay returns the first of ways that goes through the link id.
 func onTheWay(ways []way, id fspath.FileID) (way, bool) {
 	at := slices.IndexFunc(ways, func(w way) bool { return w.passes(id) })
 	if at < 0 {

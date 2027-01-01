@@ -10,7 +10,6 @@ const HeartbeatGrace = 30 * time.Second
 // be counted on. A live session is polled every few seconds.
 const pollGrace = 30 * time.Second
 
-// endReasonLost is the EndReason of a session that vanished.
 const endReasonLost = "lost"
 
 // NewSession returns a session first seen at at, in StateStarting.
@@ -45,9 +44,9 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //     than the one the session ended in (any process, if it ended lost). A
 //     background session's own verdict applies after the end as well: it
 //     parks a finished one, and one that is blocked or working goes on.
-//   - A poll entry without a live process never moves the account. From
-//     another account it is the record the session left behind there, and
-//     changes nothing.
+//   - A poll entry without a live process never moves the account. From another
+//     account it is the record the session left behind there, and no more than
+//     a sighting.
 //   - A session has exited once it has ended, or once a poll lists it as a
 //     finished background session without a process. It runs again when a
 //     hook or a poll that is not stale names its process, or when it moves to
@@ -57,11 +56,11 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //   - An absence changes nothing on a session that has exited. Where that is
 //     only presumed (see PresumeExited), an absence past HeartbeatGrace
 //     confirms it.
-//   - WaitTool and WaitSince name the session's own newest prompt for as long
-//     as nothing speaks against its being the one the user is asked. Whatever
-//     does, an event that is otherwise stale included, clears both: naming
-//     nothing is always allowed, naming the wrong tool never is. Neither has
-//     any effect on the rest of the session.
+//   - WaitTool, WaitTarget and WaitSince name the session's own newest prompt
+//     for as long as nothing speaks against its being the one the user is
+//     asked. Whatever does, an event that is otherwise stale included, clears
+//     all three: naming nothing is always allowed, naming the wrong tool never
+//     is.
 //   - A session goes on waiting when a tool of its own finishes, until a poll
 //     tells more: see Wait.
 //   - An error lasts until a new turn: Stop, idle_prompt and an idle poll
@@ -86,9 +85,9 @@ func Apply(s Session, e Event) Session {
 type hookRule func(Session, Hook) Session
 
 // hookRules gives each hook's effect on a live session. A hook with no rule
-// leaves the state alone: SessionStart, which Claude Code also fires mid-life
-// for compact, resume and clear; the subagent hooks, which only count; and
-// any hook added after this was written.
+// leaves the state alone: SessionStart, which Claude Code also fires in the
+// middle of a session's life, after a compaction or a resume; the subagent
+// hooks, which only count; and any hook added after this was written.
 var hookRules = map[string]hookRule{
 	"UserPromptSubmit":  enter(StateWorking, ""),
 	"PermissionRequest": onPermissionRequest,
@@ -172,9 +171,6 @@ func applyOvertaken(s Session, h Hook) Session {
 	return s
 }
 
-// reopenOnStart applies a hook to an ended session. Only the session's own
-// SessionStart, newer than anything known, brings it back; any other hook is
-// a sighting and nothing more.
 func reopenOnStart(s Session, h Hook) Session {
 	if h.Name != "SessionStart" || h.AgentID != "" || s.endedBy(h.At) || s.staleAt(h.At) {
 		return s
@@ -279,9 +275,6 @@ func onPostToolUse(s Session, h Hook) Session {
 
 func onStop(s Session, h Hook) Session { return endTurn(s, h.At) }
 
-// endTurn settles a session whose turn was over at at. With its turn, the work
-// of a background session need not be: it can go on by itself, or wait for the
-// user. Only the poll tells, so until then one at work or waiting stays so.
 func endTurn(s Session, at time.Time) Session {
 	if s.Kind == KindBackground && (s.State == StateWorking || s.State == StateNeedsYou) {
 		return s.forgetWait()
@@ -289,8 +282,6 @@ func endTurn(s Session, at time.Time) Session {
 	return moveTo(s, idleUnlessError(s.State), "", at)
 }
 
-// idleUnlessError is where a session settles when its turn is over: idle,
-// unless the turn failed. The error stands until a new turn starts.
 func idleUnlessError(current State) State {
 	if current == StateError {
 		return StateError
@@ -322,8 +313,6 @@ func applyPoll(s Session, p Poll) Session {
 		return s
 	}
 	if p.PID == 0 && p.Dir != s.Dir {
-		// Without a live process the entry shows only where the session used
-		// to run: the record an account keeps after a resume under another.
 		return s
 	}
 	if !p.At.Before(s.WaitSince) && s.promptGone(p) {
@@ -490,9 +479,8 @@ func backgroundVerdict(p Poll) (verdict State, reason string, ok bool) {
 }
 
 func applyAbsent(s Session, a Absent) Session {
-	// Only the poll of the session's own account can miss it. An absence is
-	// not a sighting, so LastSeenAt stays. A session known to have exited has
-	// nothing left to lose, even when its record goes.
+	// Only the poll of the session's own account can miss it. A session known
+	// to have exited has nothing left to lose, even when its record goes.
 	if a.Dir != s.Dir || s.staleAt(a.At) || s.State == StateParked || s.Exited && !s.exitPresumed {
 		return s
 	}
@@ -518,8 +506,7 @@ func applyStatus(s Session, st Status) Session {
 	if !s.staleAt(st.At) {
 		s.Dir = st.Dir
 	}
-	// A status line shows that the session is up but not what it is doing,
-	// so it is no observation of the state and is not judged against one.
+	// Judged against StateAt alone: see Apply.
 	if s.State == StateStarting && !st.At.Before(s.StateAt) {
 		s = moveTo(s, StateIdle, "", st.At)
 	}
@@ -538,17 +525,16 @@ func applyStatus(s Session, st Status) Session {
 	return s
 }
 
-// moveTo puts the session in state, waiting for reason, as of at. StateAt
-// and the previous state change only when the state does, so a repeated
-// signal never resets the time in state. What the session waits on is
-// forgotten on that change as well, and on a repeated signal only when that
-// gives a reason the prompt known cannot have. StateNeedsYou, or another reason
-// in it, is a new wait, unless a hook tells of those: then that hook dates it.
-// Leaving StateEnded reopens the session; entering it records the end and clears
-// what is known of subagents, since none outlives its session. Entering it is
-// also the one change of state that leaves the session without a process: any
-// other is taken to come from a live one, and a poll that knows better says so
-// after.
+// moveTo puts the session in state, waiting for reason, as of at. A repeated
+// signal never resets the time in state: StateAt and prev change only with the
+// state. What the session waits on is forgotten on that change as well, and on
+// a repeated signal only when that gives a reason the prompt known cannot have.
+// StateNeedsYou, or another reason in it, is a new wait, unless a hook tells of
+// those: then that hook dates it.
+//
+// No subagent outlives its session, so its end clears them. The end is also the
+// one change of state that leaves the session without a process: any other is
+// taken to come from a live one, and a poll that knows better says so after.
 func moveTo(s Session, state State, reason string, at time.Time) Session {
 	before := s.WaitReason
 	s.WaitReason = reason
@@ -607,15 +593,14 @@ func (s Session) observed(at time.Time) Session {
 	return s
 }
 
-// forgetWait returns s with nothing known of what it waits on.
+// forgetWait returns s naming no prompt that it waits on.
 func (s Session) forgetWait() Session {
 	s.Wait = s.unnamed()
 	return s
 }
 
-// WithoutWait returns s without what it waits on, nor what was noted to tell
-// that: the part of it that no history keeps, but for the time of the newest
-// wait.
+// WithoutWait returns s without what it waits on and what was noted to tell
+// that. No history keeps these, but for the time of the newest wait.
 func (s Session) WithoutWait() Session {
 	s.Wait, s.startedUnnamed = Wait{}, false
 	return s
@@ -644,8 +629,8 @@ func (s Session) settleExited(exited bool) Session {
 	return s
 }
 
-// ListedWithoutProcess reports whether the newest poll listed s without a
-// process, and no hook has come since.
+// ListedWithoutProcess reports whether the newest poll listed s, a background
+// session, without a process, and no hook has come since.
 func (s Session) ListedWithoutProcess() bool { return s.listedWithoutProcess }
 
 // PresumeExited returns s with its process taken to have gone, for a session
@@ -656,8 +641,8 @@ func (s Session) PresumeExited() Session {
 	return s
 }
 
-// ExitPresumed reports whether Exited is only presumed. It then hides what
-// a dead process has no use for, but is no reason to forget the session.
+// ExitPresumed reports whether Exited is only presumed. That is reason enough
+// to hide what a dead process has no use for, but not to forget the session.
 func (s Session) ExitPresumed() bool { return s.exitPresumed }
 
 // Shifted returns s with every time it holds moved by d, those unset aside.

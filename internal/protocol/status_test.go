@@ -470,10 +470,9 @@ func TestStatusInput_RemarshalKeepsAReportedZeroSpend(t *testing.T) {
 	}
 }
 
-// The tap forwards only what the dashboard reads. The status line's version,
-// repository, fast mode, total duration, remaining context and cache warmth,
-// and its spend limit's share and period, stay behind with the fields Loadline
-// never mirrored.
+// The status line's version, repository, fast mode, total duration, remaining
+// context and cache warmth, and its spend limit's share and period, stay behind
+// with the fields Loadline never mirrored.
 func TestStatusInput_ForwardsOnlyWhatTheDashboardReads(t *testing.T) {
 	in := decodeStatus(t, []byte(`{
 		"session_id": "s", "version": "2.1.330", "fast_mode": true,
@@ -645,9 +644,6 @@ func FuzzDecodeStatus(f *testing.F) {
 	})
 }
 
-// A percentage reaches the view and the alert messages as it was reported,
-// so an absurd one is bounded on the way in. A reading can run a little past
-// 100%, so only what no reading could be is held back.
 func TestStatusEvent_BoundsPercentages(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

@@ -64,7 +64,6 @@ func TestApply_LeavesReadOnlyHistoriesReadOnly(t *testing.T) {
 	wantShared(t, l)
 }
 
-// Explorer marks a folder read-only that has a view of its own.
 func TestApply_ReplacesAReadOnlyEmptyFolder(t *testing.T) {
 	l := usedByHand(t)
 	path := filepath.Join(l.Folder, "skills")
