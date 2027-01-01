@@ -27,6 +27,9 @@ func OwnerName(path string) (string, error) {
 	return accountName(owner), nil
 }
 
+// RefuseSudo refuses nothing here: an elevated program still runs as the user.
+func RefuseSudo(string, ...string) error { return nil }
+
 // ForeignOwner tells who owns path when that is anyone but the user, SYSTEM,
 // Administrators or TrustedInstaller, which owns the system's own folders, or
 // returns the zero Owner when it is one of them. The owner may always change

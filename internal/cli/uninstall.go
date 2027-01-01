@@ -29,7 +29,7 @@ func runUninstall(ctx context.Context, args []string, stdio console.IO, platform
 	if err != nil {
 		return console.Fail(stdio, err)
 	}
-	files, err := settingsFiles(edit.dirs)
+	files, err := settingsFilesToWrite(flags.Name(), edit.dirs)
 	if err != nil {
 		return console.Fail(stdio, err)
 	}

@@ -49,11 +49,15 @@ func runInstall(ctx context.Context, args []string, stdio console.IO, platform c
 	if err != nil {
 		return console.Fail(stdio, err)
 	}
+	files, err := settingsFilesToWrite(flags.Name(), edit.dirs)
+	if err != nil {
+		return console.Fail(stdio, claudeDirAdvice(err))
+	}
 	out := console.NewPrinter(stdio.Out)
 	if err := checkAndRepairDataDir(out, platform, paths, edit.dryRun); err != nil {
 		return console.Fail(stdio, err)
 	}
-	plan, err := planInstall(ctx, platform, paths, edit.dirs, *port)
+	plan, err := planInstall(ctx, platform, paths, files, *port)
 	if err != nil {
 		return console.Fail(stdio, err)
 	}
@@ -157,9 +161,10 @@ type installPlan struct {
 	edits  []settingsEdit
 }
 
-// planInstall plans an install into dirs whose settings name settingsPort, or
-// the configured port when that is 0. It changes no file and prints nothing.
-func planInstall(ctx context.Context, platform config.Platform, paths config.Paths, dirs []string, settingsPort int) (*installPlan, error) {
+// planInstall plans an install into files, the settings files, which are to name
+// settingsPort, or the configured port when that is 0. It changes no file and
+// prints nothing.
+func planInstall(ctx context.Context, platform config.Platform, paths config.Paths, files []string, settingsPort int) (*installPlan, error) {
 	src, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("find the running binary: %w", err)
@@ -177,10 +182,6 @@ func planInstall(ctx context.Context, platform config.Platform, paths config.Pat
 		return nil, err
 	}
 	opts := install.Options{Exe: selfinstall.Path(paths.DataDir), Port: cmp.Or(settingsPort, cfg.Port), Token: token}
-	files, err := settingsFiles(dirs)
-	if err != nil {
-		return nil, claudeDirAdvice(err)
-	}
 	edits, err := planEdits(ctx, files, installPlanner(opts))
 	if err != nil {
 		return nil, err

@@ -295,6 +295,11 @@ All notable changes to Loadline are recorded here. The format follows
   that you may not read. They used to end with "permission denied". When one of the two folders
   belongs to root, or a folder above the data directory keeps you out, the error names it and says
   what to do. (#348)
+- On Linux and macOS, `loadline uninstall` with `sudo` could leave your `settings.json` to root, so
+  that Claude Code could no longer read it. `loadline serve --demo` with `sudo` could leave your data
+  directory to root, and then no server of yours started. Both now stop and say to run them without
+  `sudo`, and so do `loadline install`, `accounts add`, `accounts remove` and `token rotate`. To get
+  such a settings file back, run `sudo chown "$USER" ~/.claude/settings.json*`. (#412)
 - A server that is asked to stop no longer waits until a folder on a network drive answers. While
   one did not, `loadline stop` and `loadline install` used to give up on the server, and no other
   server could start until it had ended.

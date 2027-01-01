@@ -17,6 +17,7 @@ import (
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/fspath"
+	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/pathkey"
 	"github.com/dsj7419/loadline/internal/textdiff"
@@ -94,6 +95,20 @@ func claudeDirAdvice(err error) error {
 		return fmt.Errorf("%w; run claude once, and it makes one", missing)
 	}
 	return err
+}
+
+// settingsFilesToWrite is settingsFiles for command, which writes to them. It
+// fails when they would become root's (fsperm.RefuseSudo).
+func settingsFilesToWrite(command string, dirs []string) ([]string, error) {
+	files, err := settingsFiles(dirs)
+	if err != nil {
+		return nil, err
+	}
+	folders := make([]string, 0, len(files))
+	for _, file := range files {
+		folders = append(folders, filepath.Dir(file))
+	}
+	return files, fsperm.RefuseSudo(command, folders...)
 }
 
 // settingsFiles returns the settings.json in each config dir, or in ~/.claude

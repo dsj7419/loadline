@@ -135,8 +135,9 @@ variable names something it cannot use. CI runs them on every platform. To run t
   sudo rm -r /tmp/loadline-it
   ```
 
-  Add `LOADLINE_IT_SUDO=1` for the test that gives a `bin` in a temporary folder to root and takes
-  it back. It runs `sudo` itself, which must not ask for a password then.
+  Add `LOADLINE_IT_SUDO=1` for the tests that run `sudo` themselves, which must not ask for a
+  password then. They give temporary folders to root and take them back, and run Loadline as root
+  in others.
 
 ## Dependencies
 

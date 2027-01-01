@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/skiptest"
+	"github.com/dsj7419/loadline/internal/vartest"
 )
 
 // ownedByUID makes path, for the rest of the test, read as owned by uid: an
@@ -27,6 +28,46 @@ func ownedByUID(t *testing.T, path string, uid uint32) {
 		return previous(p)
 	}
 	t.Cleanup(func() { ownerOf = previous })
+}
+
+func TestRefuseSudo_RefusesRootInAFolderOfTheUserWhoCalledSudo(t *testing.T) {
+	const user, other = 54321, 54322
+	for name, tt := range map[string]struct {
+		euid   int
+		caller string // what sudo says, "" without sudo
+		owner  uint32
+		want   bool
+	}{
+		"sudo":                                {caller: "54321", owner: user, want: true},
+		"sudo, in root's folder":              {caller: "54321", owner: 0},
+		"sudo, in another user's folder":      {caller: "54321", owner: other},
+		"sudo by root":                        {caller: "0", owner: 0},
+		"root without sudo":                   {owner: user},
+		"sudo to an account that is not root": {euid: other, caller: "54321", owner: user},
+	} {
+		t.Run(name, func(t *testing.T) {
+			vartest.Set(t, &geteuid, func() int { return tt.euid })
+			t.Setenv("SUDO_UID", tt.caller)
+			roots, folder := t.TempDir(), t.TempDir()
+			ownedByUID(t, roots, 0)
+			ownedByUID(t, folder, tt.owner)
+			want := ""
+			if tt.want {
+				want = folder + " belongs to the account with user ID 54321, and with sudo its files would become root's: run loadline uninstall without sudo"
+			}
+
+			for _, last := range []string{folder, filepath.Join(folder, "not", "there yet")} {
+				got := ""
+				if err := RefuseSudo("uninstall", roots, last); err != nil {
+					got = err.Error()
+				}
+
+				if got != want {
+					t.Errorf("RefuseSudo of %s = %q, want %q", last, got, want)
+				}
+			}
+		})
+	}
 }
 
 // A folder of the user's needs every right of its owner. One of root's that the

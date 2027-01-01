@@ -160,8 +160,17 @@ func loadAccountMap(ctx context.Context, platform config.Platform) (accountMap, 
 // config.json there. It prints the note securing returns, and returns false with
 // the exit code when it refuses. A dry run secures nothing: it is refused what
 // Verify refuses, and ends when only securing would let it read the config.
-// A config file apart from the data directory needs neither.
+// A config file apart from the data directory needs neither. Before all that, it
+// refuses a command that would leave root's files in the home folder or beside the
+// config (fsperm.RefuseSudo).
 func (f changeFlags) prepareDataDir(paths config.Paths, trustFrom string, report accountReport) (int, bool) {
+	home, err := absoluteHome()
+	if err == nil {
+		err = fsperm.RefuseSudo(f.Name(), home, filepath.Dir(paths.ConfigFile))
+	}
+	if err != nil {
+		return report.endsWith(err), false
+	}
 	if !paths.ConfigInDataDir() {
 		return console.ExitOK, true
 	}
