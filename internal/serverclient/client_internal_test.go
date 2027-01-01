@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// Go's environment proxy already passes loopback addresses by, but the
-// client must not depend on that: the token rides on every request.
+// Go's environment proxy already passes loopback addresses by, but the client
+// must not depend on that: its requests carry the token.
 func TestDirectClient_NeverUsesAProxy(t *testing.T) {
 	transport, ok := direct.Transport.(*http.Transport)
 	if !ok {

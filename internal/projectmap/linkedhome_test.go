@@ -123,9 +123,6 @@ func TestSegments_InComparesTheRoot(t *testing.T) {
 	}
 }
 
-// The literal characters of a pattern count as if it began with the path the home
-// directory goes by, so the narrower of two patterns wins, whichever of the two
-// paths each begins with, and however long that is.
 func TestMap_WithLinkedHomeRanksByOnePath(t *testing.T) {
 	const short, long = "/home/example", "/var/home/example"
 	for _, tc := range []struct {

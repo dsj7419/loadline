@@ -56,30 +56,25 @@ const (
 	// chromiumKind is a Chromium-family browser, which can open an app
 	// window in a profile folder of its own.
 	chromiumKind
-	// batchFileKind is a batch file, taken to start a Chromium-family
-	// browser as any path but Firefox's is. Windows runs it through cmd.exe,
-	// which reads its command line again and acts on an & or ^ that Go
-	// quotes only in an argument that also holds a blank. So it gets no
-	// profile folder, whose path may hold either: it opens the dashboard as
-	// it did before the dashboard had a profile of its own. cmd.exe also
-	// expands a %NAME%, inside quotes too, and can take the program's name to
-	// end early. So on Windows Command itself refuses a batch file whose path
-	// or arguments hold a character cmd.exe would act on (checkBatch), rather
-	// than rely on its callers for a URL that holds none.
+	// batchFileKind is a batch file, taken to start a Chromium-family browser
+	// as any path but Firefox's is. It gets no profile folder: Windows runs it
+	// through cmd.exe, which reads its command line again, and the folder's
+	// path may hold an & or ^ that cmd.exe would act on.
 	batchFileKind
 	// firefoxKind is Firefox, which has no app window.
 	firefoxKind
 )
 
-// Command returns the program and arguments that open url in b. find
-// returns where the named browser is installed, or false when it is not; a
-// browser that is not installed gives way to the system default. The URL,
-// and the profile folder, are each always a single argument. An executable
-// gets them as they are, with no shell in between to act on the & in the
-// URL; a batch file, which Windows runs through cmd.exe, gets no profile
-// folder (batchFileKind). On Windows it is named as the file that runs
-// (batchfile.FileRun), and gives a BatchArgError when cmd.exe would act on a
-// character in that path or in the URL (checkBatch).
+// Command returns the program and arguments that open url in b. find returns
+// where the named browser is installed, or false when it is not; a browser that
+// is not installed gives way to the system default.
+//
+// The URL, and the profile folder, are each always a single argument. An
+// executable gets them as they are, with no shell in between to act on the & in
+// the URL. A batch file gets no profile folder (batchFileKind). On Windows it
+// is named as the file that runs (batchfile.FileRun), and gives a BatchArgError
+// when cmd.exe would act on a character in that path or in the URL
+// (checkBatch).
 func Command(url string, b Browser, find func(name string) (string, bool)) (name string, args []string, err error) {
 	return commandOn(runtime.GOOS, url, b, find)
 }
@@ -106,9 +101,7 @@ func commandOn(goos, url string, b Browser, find func(name string) (string, bool
 	}
 	// Only Windows runs a batch file through cmd.exe. The file that runs
 	// decides, not the kind: a browser taken for Firefox, or the system's
-	// opener, can be a batch file too. It is started by that file's own name,
-	// since cmd.exe does not find it under every name that Windows does, such
-	// as browser.cmd with a dot after it, and could then run another file.
+	// opener, can be a batch file too.
 	if file := batchfile.FileRun(name); batchfile.Is(file) {
 		if err := checkBatch(file, args); err != nil {
 			return "", nil, err
@@ -118,26 +111,20 @@ func commandOn(goos, url string, b Browser, find func(name string) (string, bool
 	return name, args, nil
 }
 
-// takesProfile reports whether Open starts b, with the browsers that find
+// takesProfile reports whether Command opens b, with the browsers that find
 // finds, as a Chromium app window: the one window that opens in ProfileDir.
-// It answers as Command decides, so that a profile folder is made ready only
-// for a browser that opens in it.
 func takesProfile(b Browser, find func(name string) (string, bool)) bool {
 	_, kind := resolve(b, find)
 	return kind == chromiumKind && b.AppWindow
 }
 
-// known reports whether pref names a browser Command can open: "auto", one
-// it knows by name, in any case, or an absolute path.
 func known(pref string) bool {
 	name := strings.ToLower(pref)
 	return filepath.IsAbs(pref) || name == autoBrowser || name == firefox || slices.Contains(chromium, name)
 }
 
-// resolve decides which program opens the dashboard for b, and how it takes
-// the URL. The program is the one locate finds; a Chromium-family one is a
-// batch file when the file it runs is one, whether b gives its path or find
-// finds it.
+// resolve is locate, and tells a batch file from the Chromium-family browser
+// that locate takes it for.
 func resolve(b Browser, find func(name string) (string, bool)) (program string, kind browserKind) {
 	program, kind = locate(b, find)
 	if kind == chromiumKind && batchfile.Is(batchfile.FileRun(program)) {
@@ -222,11 +209,10 @@ func checkBatch(program string, args []string) error {
 	return nil
 }
 
-// locate finds the program that opens the dashboard for b. A path is used
-// as it is: Firefox's, as a portable or Scoop install has it, and otherwise
-// a Chromium-family browser's. A browser named is the one find finds
-// installed. "auto", and a named browser that is not installed, give the
-// system default, which has no program of its own here.
+// locate finds the program that opens the dashboard for b. A path is used as it
+// is, and taken for a Chromium-family browser's unless it is Firefox's. "auto",
+// and a named browser that is not installed, give the system default, which has
+// no program of its own here.
 func locate(b Browser, find func(name string) (string, bool)) (program string, kind browserKind) {
 	if filepath.IsAbs(b.Pref) {
 		if isFirefox(b.Pref) {
@@ -257,9 +243,6 @@ func isFirefox(path string) bool {
 	return strings.TrimSuffix(strings.ToLower(filepath.Base(path)), ".exe") == firefox
 }
 
-// chromiumArgs are the arguments that open url in a Chromium-family
-// browser: in an app window, in b.ProfileDir with extensions kept out when it
-// is set, or in a tab of the browser as it runs.
 func chromiumArgs(url string, b Browser) []string {
 	switch {
 	case b.AppWindow && b.ProfileDir != "":

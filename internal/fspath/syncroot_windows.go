@@ -41,19 +41,18 @@ type syncRootProviderInfo struct {
 	ProviderVersion [256]uint16
 }
 
-// SyncRoot asks Windows whether path is in a folder that a cloud service,
-// such as OneDrive, keeps in sync, a sync root, and if so returns the name of
-// the service and that folder, or "" for the folder when it cannot be found
-// among those that hold path. It asks about path, or when path does
-// not exist yet, about the nearest folder above it that does, in which it
-// would be made, and finds that folder without following a link. Windows
-// answers for where that folder really is, each link on the way followed,
-// which is where whatever is made there goes.
+// SyncRoot asks Windows whether path is in a sync root, a folder that a cloud
+// service such as OneDrive keeps in sync. If so, it returns that folder and the
+// name of the service, or "" for the folder when it cannot be found among those
+// that hold path. For a path that does not exist yet it asks about the nearest
+// folder above it that does, in which it would be made, and finds that folder
+// without following a link. Windows answers for where that folder really is,
+// each link on the way followed, which is where whatever is made there goes.
 //
-// under is true only when Windows says so. When it cannot answer, err says
-// why: a file system that the cloud filter does not serve, such as exFAT or
-// a network share, answers with an error, as does a Windows without the
-// Cloud Files API. A path in no sync root is not under one, with no error.
+// under is true only when Windows says so. A path in no sync root is not under
+// one, with no error. When Windows cannot answer, err says why: so it is on a
+// file system that the cloud filter does not serve, such as exFAT or a network
+// share, and on a Windows without the Cloud Files API.
 func SyncRoot(path string) (root, provider string, under bool, err error) {
 	existing, err := nearestExisting(path)
 	if err == nil {
@@ -89,11 +88,12 @@ func syncRootInfo[T syncRootProviderInfo | uint64](name *uint16, class uintptr, 
 }
 
 // syncRootFolder names the sync root that holds existing, a folder that
-// CfGetSyncRootInfoByPath, asked about the path name, says is in one: of
-// the folders that really hold existing, the one whose file ID is the
-// root's. NTFS, the only file system the cloud filter serves, keeps that
-// 64-bit ID in the low 64 bits of a file's full ID. Each folder is looked at
-// itself, a link not followed. It returns "" when the root cannot be found.
+// CfGetSyncRootInfoByPath, asked about the path name, says is in one. Windows
+// gives the root's file ID but not its path, so this is the one with that ID
+// among the folders that really hold existing. NTFS, the only file system the
+// cloud filter serves, keeps that 64-bit ID in the low 64 bits of a file's full
+// ID. Each folder is looked at itself, a link not followed. It returns "" when
+// the root cannot be found.
 func syncRootFolder(existing string, name *uint16) string {
 	// CF_SYNC_ROOT_BASIC_INFO, which holds the ID alone.
 	var rootID uint64

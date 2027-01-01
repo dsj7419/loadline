@@ -13,7 +13,6 @@ var appExecutables = map[string]string{
 	firefox: "Firefox.app/Contents/MacOS/firefox",
 }
 
-// candidates returns where the named browser is installed, if anywhere.
 func candidates(name string) []string {
 	executable, ok := appExecutables[name]
 	if !ok {

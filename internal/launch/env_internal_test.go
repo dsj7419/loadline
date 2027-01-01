@@ -6,13 +6,7 @@ import (
 	"testing"
 )
 
-// A hook runs with its Claude Code session's environment, which carries the
-// settings file's env: the ingest token in OTEL_EXPORTER_OTLP_LOGS_HEADERS,
-// and any API key or token the user keeps there. The server a hook starts
-// runs claude for every account, and opens the browser.
-
-// sessionVars are what a session hands its hooks that belong to that session
-// or carry its Claude credentials.
+// sessionVars are some of the variables that sessionenv.Strip takes out.
 var sessionVars = map[string]string{ //nolint:gosec // G101: canaries, not credentials
 	"ANTHROPIC_API_KEY":               "sk-ant-canary",
 	"ANTHROPIC_AUTH_TOKEN":            "auth-canary",
@@ -23,11 +17,7 @@ var sessionVars = map[string]string{ //nolint:gosec // G101: canaries, not crede
 	"OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=canary",
 }
 
-// userVars are the rest of the user's environment, which a program the
-// server starts may need: a Bedrock or Vertex account's own probe reads the
-// cloud credentials, and they do nothing without CLAUDE_CODE_USE_*. Claude
-// Code on Windows finds a Git Bash installed somewhere unusual only through
-// CLAUDE_CODE_GIT_BASH_PATH.
+// userVars are some that it keeps.
 var userVars = map[string]string{ //nolint:gosec // G101: canaries, not credentials
 	"AWS_SECRET_ACCESS_KEY":          "aws-canary",
 	"GOOGLE_APPLICATION_CREDENTIALS": `C:\Users\x\gcloud.json`,

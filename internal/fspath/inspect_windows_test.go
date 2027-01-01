@@ -21,11 +21,11 @@ import (
 // itself, but not list what it holds.
 const passOnly = "0x1200a0"
 
-// inAFolderTheUserMayNotList makes path with plant, in a folder of the
-// user's, tells what it is, and then stores the list sddl on path itself and
-// one on the folder that lets the user pass through it alone. Neither list
-// gives the right to read the attributes of path then. Both folders can be
-// removed again when the test ends.
+// inAFolderTheUserMayNotList makes path with plant, in a folder of the user's,
+// and tells what it is. Then it stores the list sddl on path itself, and on the
+// folder one that lets the user pass through it alone, so that neither gives
+// the right to read the attributes of path. Both folders can be removed again
+// when the test ends.
 func inAFolderTheUserMayNotList(t *testing.T, name, sddl string, plant func(path string)) (path string, was fspath.Entry) {
 	t.Helper()
 	holder := filepath.Join(pathtest.PrivateTop(t), "holder")
@@ -50,10 +50,6 @@ func inAFolderTheUserMayNotList(t *testing.T, name, sddl string, plant func(path
 	return path, was
 }
 
-// A path in a folder the user may pass through but not list, whose own list
-// gives them nothing, does not let them read its attributes, and Inspect is
-// refused. Its owner may still read its permissions, and that is enough to
-// tell what it is: a folder, a file and how many names it has, or a link.
 func TestInspectAsOwner_TellsWhatAPathIsThatNoListLetsTheUserLookAt(t *testing.T) {
 	for name, plant := range map[string]func(t *testing.T, path string){
 		"a folder": func(t *testing.T, path string) {
@@ -105,8 +101,8 @@ func TestInspectAsOwner_TellsWhatAPathIsThatNoListLetsTheUserLookAt(t *testing.T
 	}
 }
 
-// One that does not let even its owner read its permissions, as an OWNER
-// RIGHTS entry can say, cannot be told, and the refusal names it.
+// The list's one entry, for OWNER RIGHTS, takes from the owner the right to
+// read the permissions.
 func TestInspectAsOwner_IsRefusedAPathThatGivesItsOwnerNothing(t *testing.T) {
 	path, _ := inAFolderTheUserMayNotList(t, "loadline", "D:P(A;;CC;;;OW)", func(path string) { plainEntry(t, path, true) })
 
@@ -115,9 +111,8 @@ func TestInspectAsOwner_IsRefusedAPathThatGivesItsOwnerNothing(t *testing.T) {
 	}
 }
 
-// Windows refuses every look at a file whose deletion is pending, whichever
-// right it asks for, so that a refusal can tell such a file from one that is
-// there and keeps the user out.
+// Windows refuses this file whichever right is asked for. So when its owner is
+// refused, it can be told from one that is there and keeps them out.
 func TestInspect_IsRefusedAFileThatIsBeingDeleted(t *testing.T) {
 	path := filepath.Join(pathtest.PrivateTop(t), "token")
 	plainEntry(t, path, false)

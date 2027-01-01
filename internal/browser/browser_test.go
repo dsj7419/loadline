@@ -17,10 +17,9 @@ import (
 // no server, least of all the user's own on the default port.
 const dashboardURL = "http://127.0.0.1:1/login?code=0123abcd&next=/ a"
 
-// batchURL is the URL a batch file given as the browser gets in these tests:
-// a login URL of the shape Loadline opens, its code in hex, on dashboardURL's
-// port. Unlike dashboardURL it holds nothing cmd.exe acts on, so Command
-// gives it to a batch file.
+// batchURL is the URL a batch file given as the browser gets in these tests.
+// Unlike dashboardURL it holds nothing cmd.exe acts on, so Command gives it to
+// a batch file.
 const batchURL = "http://127.0.0.1:1/login?code=0123456789abcdef"
 
 func nothingInstalled(string) (string, bool) { return "", false }
@@ -109,8 +108,6 @@ func TestCommand_AbsolutePath(t *testing.T) {
 	assertCommand(t, tab, command{name: path, args: []string{dashboardURL}})
 }
 
-// Firefox has no app mode, and AppWindow is on by default, so a Firefox
-// given by path, as a portable or Scoop install is, must never get --app=.
 func TestCommand_FirefoxByPathHasNoAppWindow(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "Mozilla Firefox")
 	for _, base := range []string{"firefox.exe", "FireFox.EXE", "firefox"} {
@@ -145,10 +142,8 @@ func TestCommand_NamesIgnoreCase(t *testing.T) {
 // whose name has a space, as many have.
 const dashboardProfile = "C:/Users/John Smith/AppData/Local/loadline/browser"
 
-// inDashboardProfile is what a Chromium app window opens url with in
-// profile, in this order and each flag an argument of its own: the profile,
-// with the pages a new profile shows first turned off, then with extensions
-// and the browser's default apps kept out of it, and then the URL.
+// inDashboardProfile is the arguments that open url as an app window in
+// profile.
 func inDashboardProfile(profile, url string) []string {
 	return []string{
 		"--user-data-dir=" + profile,
@@ -191,8 +186,6 @@ func TestCommand_ChromiumAppWindowOpensInTheDashboardProfile(t *testing.T) {
 	}
 }
 
-// Without a profile folder, an app window opens exactly as it did before
-// the dashboard had a profile of its own: in the browser's default profile.
 func TestCommand_DefaultProfileOptOut(t *testing.T) {
 	cases, find := chromiumCases(t)
 	for _, tc := range cases {
@@ -242,10 +235,7 @@ func TestCommand_FirefoxAndTheDefaultBrowserIgnoreTheProfile(t *testing.T) {
 	}
 }
 
-// The profile folder reaches a browser executable as one argument, whatever
-// its path holds: a space, a quote and an ampersand, what cmd, PowerShell
-// and sh expand or escape (% $ ! ^ `), all of which a shell would act on, or
-// letters outside ASCII.
+// What the profiles hold, a shell would act on, or are letters outside ASCII.
 func TestCommand_ProfileDirIsOneArgument(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "Chromium", "chrome.exe")
 	for _, profile := range []string{
@@ -262,11 +252,9 @@ func TestCommand_ProfileDirIsOneArgument(t *testing.T) {
 	}
 }
 
-// Windows runs a batch file through cmd.exe, which reads its command line
-// again, so a batch file given as the browser gets the arguments it got
-// before the dashboard had a profile of its own, whatever the profile folder
-// is: a profile path may hold an & or ^ that cmd.exe would act on. Windows
-// drops the dots and blanks after its name, and starts it without them.
+// A profile path may hold an & or ^ that cmd.exe would act on. Windows drops
+// the dots and blanks after the batch file's name, and Command starts it
+// without them.
 func TestCommand_ABatchFileGetsNoProfile(t *testing.T) {
 	for _, tc := range []struct{ name, onWindows string }{
 		{name: "browser.cmd", onWindows: "browser.cmd"},

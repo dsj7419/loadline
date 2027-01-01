@@ -35,8 +35,6 @@ func runningCopy(t *testing.T, path string) []byte {
 	return binary
 }
 
-// Windows refuses to overwrite an executable that is running, which is the
-// state an upgrade finds: hooks and the server run the installed copy.
 func TestSelfInstall_RenamesARunningTargetAside(t *testing.T) {
 	dataDir := t.TempDir()
 	target := filepath.Join(dataDir, "bin", "loadline.exe")
@@ -296,8 +294,6 @@ func (r *refusals) rename(from, to string) error {
 	return os.Rename(from, to)
 }
 
-// A first install renames the new copy to a name that does not exist yet,
-// so any refusal is a brief hold, such as an antivirus scan of the new copy.
 func TestSelfInstall_FirstInstallWaitsOutABriefHoldOnTheNewCopy(t *testing.T) {
 	for name, errnos := range map[string][]syscall.Errno{
 		"sharing violation": {windows.ERROR_SHARING_VIOLATION},
@@ -320,8 +316,6 @@ func TestSelfInstall_FirstInstallWaitsOutABriefHoldOnTheNewCopy(t *testing.T) {
 	}
 }
 
-// Renames to a name that does not exist yet wait out access denied too:
-// nothing at the destination can be refusing, so it is a hold on the file.
 func TestSelfInstall_WaitsOutAccessDeniedOnAFreshName(t *testing.T) {
 	denied := []syscall.Errno{windows.ERROR_ACCESS_DENIED, windows.ERROR_ACCESS_DENIED, windows.ERROR_ACCESS_DENIED}
 	tests := map[string]struct {
@@ -363,9 +357,7 @@ func TestSelfInstall_WaitsOutAccessDeniedOnAFreshName(t *testing.T) {
 	}
 }
 
-// The running binary can move aside to any of .old-1 to .old-100, so the
-// hundredth is used when it alone is free, and an upgrade that finds all of
-// them taken says so and leaves the previous binary in place.
+// An upgrade that finds every name taken leaves the previous binary in place.
 func TestSelfInstall_TriesAHundredNamesForTheRunningBinary(t *testing.T) {
 	for name, taken := range map[string]int{"the hundredth free": 99, "all taken": 100} {
 		t.Run(name, func(t *testing.T) {
@@ -402,8 +394,6 @@ func TestSelfInstall_TriesAHundredNamesForTheRunningBinary(t *testing.T) {
 	}
 }
 
-// The pause between attempts doubles, so a hold that outlasts the budget
-// costs a handful of renames rather than a busy loop.
 func TestSelfInstall_PausesLongerBeforeEachAttempt(t *testing.T) {
 	dataDir := t.TempDir()
 	selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
@@ -434,8 +424,6 @@ func TestSelfInstall_PausesLongerBeforeEachAttempt(t *testing.T) {
 	}
 }
 
-// A running .old refuses to be replaced for as long as it runs, so waiting
-// on it would only spend the budget; the next free name is tried at once.
 func TestSelfInstall_MovesPastARunningOldAtOnce(t *testing.T) {
 	dataDir := t.TempDir()
 	selfInstall(t, writeBinary(t, "loadline v1"), dataDir)
@@ -495,9 +483,6 @@ func TestSelfInstall_SaysWhereThePreviousBinaryIsWhenPuttingItBackFails(t *testi
 	}
 }
 
-// A long-lived server can outlive the upgrade that moved its binary aside.
-// Windows refuses to delete a binary while it runs, so RemoveAside leaves it
-// for a later run, and says nothing of it.
 func TestRemoveAside_KeepsABinaryThatIsRunning(t *testing.T) {
 	dataDir := t.TempDir()
 	target := filepath.Join(dataDir, "bin", "loadline.exe")
@@ -514,9 +499,6 @@ func TestRemoveAside_KeepsABinaryThatIsRunning(t *testing.T) {
 	}
 }
 
-// An antivirus scan or a starting process holds a binary for a moment, as
-// a running one holds it for good; RemoveAside leaves it for a later run
-// all the same.
 func TestRemoveAside_LeavesAHeldBinaryForLater(t *testing.T) {
 	for name, errno := range map[string]syscall.Errno{
 		"access denied":     windows.ERROR_ACCESS_DENIED,

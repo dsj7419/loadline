@@ -21,7 +21,6 @@ func TestIsNameSurrogate_TellsASymlinkFromAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A symbolic link is the only link here, and it leads to another path.
 	for path, want := range map[string]bool{link: true, file: false, dir: false} {
 		if got, err := fspath.IsNameSurrogate(path); err != nil || got != want {
 			t.Errorf("IsNameSurrogate(%s) = %v, %v; want %v", path, got, err, want)
@@ -29,7 +28,6 @@ func TestIsNameSurrogate_TellsASymlinkFromAFile(t *testing.T) {
 	}
 }
 
-// Only Windows says which folders a cloud service keeps in sync.
 func TestSyncRoot_NeverAnswersUnderHere(t *testing.T) {
 	root, provider, under, err := fspath.SyncRoot(t.TempDir())
 

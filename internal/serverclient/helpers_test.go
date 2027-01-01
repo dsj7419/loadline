@@ -28,7 +28,6 @@ var (
 	configDir = filepath.Join(os.TempDir(), "loadline-serverclient-test", ".claude")
 )
 
-// hookEnvelope returns a valid hook envelope.
 func hookEnvelope() protocol.Envelope {
 	return protocol.Envelope{
 		V:         protocol.SchemaVersion,
@@ -41,8 +40,6 @@ func hookEnvelope() protocol.Envelope {
 	}
 }
 
-// unstartedServer returns an HTTP server on a free loopback port, not yet
-// serving, and its port.
 func unstartedServer(t *testing.T) (*httptest.Server, int) {
 	t.Helper()
 	ts := httptest.NewUnstartedServer(nil)
@@ -58,7 +55,6 @@ func unstartedServer(t *testing.T) (*httptest.Server, int) {
 	return ts, port
 }
 
-// startServer serves h on a free loopback port and returns its base URL.
 func startServer(t *testing.T, h http.Handler) string {
 	t.Helper()
 	ts, _ := unstartedServer(t)
@@ -67,12 +63,9 @@ func startServer(t *testing.T, h http.Handler) string {
 	return ts.URL
 }
 
-// startHungServer serves a handler that answers, with a 200 and no body,
-// only after hold, and returns its base URL. A request is held until then,
-// or until its client gives up or the test ends, so a client that ignores
-// its deadline returns at the hold rather than holding the test. The
-// handler reads the body first: only then does the server notice a client
-// hanging up.
+// startHungServer answers each request only after hold, with a 200 and no body,
+// or not at all once its client gives up or the test ends. The handler reads
+// the body first: only then does the server notice a client hanging up.
 func startHungServer(t *testing.T, hold time.Duration) string {
 	t.Helper()
 	release := make(chan struct{})
@@ -90,7 +83,6 @@ func startHungServer(t *testing.T, hold time.Duration) string {
 	return url
 }
 
-// closedPortURL returns the base URL of a loopback port nothing listens on.
 func closedPortURL(t *testing.T) string {
 	t.Helper()
 	return wire.BaseURL(porttest.Free(t))

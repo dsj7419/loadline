@@ -130,10 +130,9 @@ func Apply(ctx context.Context, path string, original, out []byte, now time.Time
 }
 
 // withoutBackup ends an edit that failed for err, and returns what Apply does.
-// While recheck finds the file as it was, backup would only be clutter that
-// may hold a secret, so it goes. Otherwise it may be the only copy of what the
-// file held, so it stays. A backup that somebody else has removed needs no
-// word.
+// While recheck finds the file as it was, backup would only be clutter that may
+// hold a secret, so it goes. Otherwise it stays, as Apply says. A backup that
+// somebody else has removed needs no word.
 func withoutBackup(ctx context.Context, err error, backup madeFile, recheck func() error) (string, error) {
 	same := false
 	removed := cleanUp(ctx, func() error {

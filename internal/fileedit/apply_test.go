@@ -69,8 +69,6 @@ func TestApply_BackupAndAtomicRename(t *testing.T) {
 	}
 }
 
-// Settings and their backups hold the ingest token, so whatever the file's
-// mode, group and others lose every permission and the owner keeps theirs.
 func TestPrivateMode(t *testing.T) {
 	for mode, want := range map[fs.FileMode]fs.FileMode{
 		0o644: 0o600,
@@ -279,9 +277,8 @@ func TestApply_WritesThroughASymlink(t *testing.T) {
 	}
 }
 
-// A hard link is no link to follow: a settings file that shares its data
-// with a file elsewhere is written at its own name, the one it was given by,
-// and nothing is made beside the other.
+// A hard link is no link to follow: nothing is made beside the file's other
+// name.
 func TestApply_WritesAHardLinkedFileAtItsOwnName(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
@@ -424,10 +421,7 @@ func TestApply_RefusesWhenFileWasDeletedSincePlan(t *testing.T) {
 	}
 }
 
-// An editor can save the file while Apply writes its backup and the new
-// copy; the bytes are checked once more just before the rename. The backup may
-// then be the only copy of what the editor replaced, so it stays, and the
-// error says where.
+// An editor can save the file while Apply writes its backup and the new copy.
 func TestApply_RefusesAnEditJustBeforeTheRename(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
@@ -461,10 +455,8 @@ func TestApply_RefusesAnEditJustBeforeTheRename(t *testing.T) {
 // errNoRename is why a rename fails in the tests that make one fail for good.
 var errNoRename = errors.New("the disk is full")
 
-// The backup of an edit that failed has nothing to go with, and may hold a
-// secret, so it goes while the file still holds what it holds. Every older
-// backup stays, however many there are. The error gives the reason that the
-// rename gave, and calls no file read-only for being so.
+// Every older backup stays, however many there are. The error gives the reason
+// that the rename gave, and calls no file read-only for being so.
 func TestApply_AFailedEditTakesItsBackupWithIt(t *testing.T) {
 	for name, mode := range map[string]fs.FileMode{"writable": 0o600, "read-only": 0o400} {
 		t.Run(name, func(t *testing.T) {
@@ -505,9 +497,6 @@ func TestApply_AFailedEditTakesItsBackupWithIt(t *testing.T) {
 	}
 }
 
-// When an edit fails and the file no longer holds what its backup does, or
-// cannot be read, the backup may be the only copy of that: it stays, and the
-// error says where it is.
 func TestApply_AFailedEditOfAFileThatChangedKeepsItsBackup(t *testing.T) {
 	original, out := []byte(`{"model": "opus"}`), []byte(`{}`)
 	for _, tc := range []struct {
@@ -667,9 +656,7 @@ func TestReadWhenFree_ReturnsWhatTheFileHoldsOrThatThereIsNone(t *testing.T) {
 	}
 }
 
-// A temporary file that a crashed Apply left behind can hold the token, so
-// the next Apply removes those an hour old or older. Newer ones may belong to
-// an Apply still running, and other files are not Loadline's.
+// A temporary file that a crashed Apply left behind can hold the token.
 func TestApply_RemovesItsOwnOldLeftovers(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
@@ -706,9 +693,6 @@ func TestApply_RemovesItsOwnOldLeftovers(t *testing.T) {
 	}
 }
 
-// Every backup holds the token the settings held, so Apply keeps only the
-// newest three of those it made of a file. It knows its own by their names,
-// and leaves every other file alone, however alike its name.
 func TestApply_KeepsOnlyTheNewestThreeBackups(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")
@@ -834,8 +818,6 @@ func TestApply_ARefusedWriteRemovesNoBackup(t *testing.T) {
 	}
 }
 
-// A clock that was set back leaves backups that look newer than the one
-// Apply makes now, which it reports and so must keep.
 func TestApply_KeepsTheBackupItJustMade(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")

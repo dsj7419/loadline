@@ -73,11 +73,8 @@ func ownEntry(pid int) procFile {
 	return procFile{contents: fmt.Sprintf("%d (loadline) R 1 1 1 0\n", pid)}
 }
 
-// The process watched is the test's own, which signal 0 always finds, so
-// that what /proc holds decides. Only a zombie's state with no other thread
-// left, in a /proc that is this process's own, says that it has exited.
-// Anything else leaves signal 0's answer, which says at the next look if the
-// process has gone meanwhile.
+// The process watched is the test's own, which signal 0 always finds, so what
+// /proc holds decides.
 func TestExitWatch_AsksProcOfAProcessSignal0Finds(t *testing.T) {
 	own, another := ownEntry(os.Getpid()), ownEntry(os.Getpid()+1)
 	absent := procFile{err: syscall.ENOENT}
@@ -119,9 +116,8 @@ func TestExitWatch_AsksProcOfAProcessSignal0Finds(t *testing.T) {
 	}
 }
 
-// A /proc mounted with hidepid shows no process that this one may not
-// inspect, which can be one of the same user's, as one of another group is.
-// So a missing entry says nothing, and signal 0 tells when the process goes.
+// A missing entry does not say that the process has exited (zombie). Signal 0
+// tells when it goes.
 func TestExitWatch_AProcessThatProcHidesRunsUntilItIsReaped(t *testing.T) {
 	child := newChild(t)
 	// Held open by child until the test waits for it.
@@ -142,8 +138,7 @@ func TestExitWatch_AProcessThatProcHidesRunsUntilItIsReaped(t *testing.T) {
 	}
 }
 
-// A process that may not be signaled is another user's, and counts as
-// running: /proc is not asked.
+// Such a process is another user's, and counts as running: /proc is not asked.
 func TestExitWatch_AProcessThatMayNotBeSignaledRuns(t *testing.T) {
 	pid := processThatMayNotBeSignaled(t)
 	watch, err := Watch(pid)
@@ -159,10 +154,9 @@ func TestExitWatch_AProcessThatMayNotBeSignaledRuns(t *testing.T) {
 }
 
 // processThatMayNotBeSignaled returns the ID of process 1, which is another
-// user's on most systems. Where it may be signaled all the same, as by root,
-// or in a container that runs it as the user of the tests, the test is
-// skipped, except in CI (which sets CI=true), whose runners may not signal
-// it: a skip there would pass unseen.
+// user's on most systems. Outside CI the test is skipped where that process may
+// be signaled all the same, as by root, or in a container that runs it as the
+// user of the tests.
 func processThatMayNotBeSignaled(t *testing.T) int {
 	t.Helper()
 	const initPID = 1

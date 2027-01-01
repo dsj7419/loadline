@@ -52,8 +52,6 @@ func TestIsSnap(t *testing.T) {
 		},
 		{name: "a snap at the end of 40 links", program: longest, links: longestLinks, want: true},
 		{name: "a snap at the end of 41 links", program: tooLong, links: tooLongLinks},
-		// The snap command confines what it starts. The program inside a snap,
-		// started by its own path, runs as any other does.
 		{name: "a link to the program inside a snap", program: "/usr/local/bin/brave", links: map[string]string{"/usr/local/bin/brave": "/snap/brave/123/opt/brave.com/brave/brave"}},
 		{name: "a folder whose name begins with snap", program: "/snapshots/bin/chrome"},
 		{name: "a folder named snap elsewhere", program: "/srv/example/snap/bin/chrome"},

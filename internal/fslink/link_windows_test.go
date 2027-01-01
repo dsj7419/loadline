@@ -59,8 +59,6 @@ func TestLinkDir_TargetWithSpacesAndUnicode(t *testing.T) {
 	}
 }
 
-// The target is written into the junction as the system takes it, so each
-// spelling of a folder that opens it makes a junction that leads there.
 func TestLinkDir_TargetSpelledAnotherWay(t *testing.T) {
 	top := t.TempDir()
 	target := filepath.Join(top, "shared")
@@ -86,8 +84,6 @@ func TestLinkDir_TargetSpelledAnotherWay(t *testing.T) {
 	}
 }
 
-// The link is made at the path the system reads, which every other program
-// finds it by.
 func TestLinkDir_AtAPathSpelledAnotherWay(t *testing.T) {
 	for name, suffix := range map[string]string{"a trailing separator": `\`, "a trailing dot": ".", "a trailing space": " "} {
 		t.Run(name, func(t *testing.T) {
@@ -154,8 +150,7 @@ func TestLinkDir_RefusesATargetTooLongForAJunction(t *testing.T) {
 	}
 }
 
-// A junction leads to a folder on a drive of this computer alone. The names
-// say that they lead elsewhere, so no server is asked for them.
+// The names alone say that they lead elsewhere, so no server is asked for them.
 func TestLinkDir_RefusesATargetNoJunctionLeadsTo(t *testing.T) {
 	for _, tt := range []struct {
 		target string
@@ -178,8 +173,6 @@ func TestLinkDir_RefusesATargetNoJunctionLeadsTo(t *testing.T) {
 	}
 }
 
-// A drive letter can stand for a share, and so can a link on the way. Only
-// the path that the system opens shows it.
 func TestLinkDir_RefusesADriveThatIsAShare(t *testing.T) {
 	top := t.TempDir()
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
@@ -195,8 +188,7 @@ func TestLinkDir_RefusesADriveThatIsAShare(t *testing.T) {
 	filetest.WantTree(t, top, before)
 }
 
-// The folder that LinkDir makes, to turn it into a junction, goes again when
-// that fails, as on a file system without junctions.
+// LinkDir fails so on a file system without junctions.
 func TestLinkDir_RemovesTheFolderItMadeWhenItFails(t *testing.T) {
 	top := t.TempDir()
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
@@ -245,8 +237,6 @@ func replaceSetReparsePoint(t *testing.T, set func(windows.Handle, []byte) error
 	t.Cleanup(func() { setReparsePoint = previous })
 }
 
-// Windows makes a symbolic link only for an administrator or a developer, so
-// this runs in CI, and is skipped where neither is signed in.
 func TestLinkDir_DirectorySymlinkWhereElevated(t *testing.T) {
 	top := t.TempDir()
 	shared, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
@@ -312,8 +302,6 @@ func TestTarget_ReadsAJunctionPowerShellMade(t *testing.T) {
 	}
 }
 
-// The relative target of a symbolic link counts from the link's folder, and
-// one that starts with a separator from the root of that folder's volume.
 func TestResolveIn(t *testing.T) {
 	const folder = `D:\work\account`
 	for target, want := range map[string]string{
@@ -328,8 +316,7 @@ func TestResolveIn(t *testing.T) {
 	}
 }
 
-// A relative target is taken for the path the system follows the link to, from
-// what it opens for each path here.
+// opens says what the system opens for each path.
 func TestFollowedFrom(t *testing.T) {
 	const link, target = `D:\work\account\skills`, `..\shared`
 	for _, tt := range []struct {
@@ -380,9 +367,8 @@ func TestFollowedFrom(t *testing.T) {
 	}
 }
 
-// Links of other makers stand for a path that only they can read, such as a
-// symbolic link of the Windows Subsystem for Linux. Such a link is there, and
-// a link, whatever Target cannot say of it, and RemoveLink takes it out.
+// Only what made such a link, as the Windows Subsystem for Linux, can read
+// where it leads. It is a link all the same, whatever Target cannot say of it.
 func TestTarget_OfALinkWindowsCannotRead(t *testing.T) {
 	for _, tag := range []uint32{fspermtest.TagLXSymlink, fspermtest.TagThirdPartySurrogate} {
 		path := filepath.Join(t.TempDir(), "skills")
@@ -423,8 +409,8 @@ func junctionData(t *testing.T, name string) []byte {
 }
 
 // Windows follows a junction that names its target by the volume's device as it
-// follows any other. No path says where it leads, and a whole volume can be
-// named the same way, so Target gives no path for it and RemoveLink leaves it.
+// follows any other. But no path says where it leads, and a whole volume can be
+// named the same way.
 func TestJunctionThatHoldsADeviceName(t *testing.T) {
 	top := t.TempDir()
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
@@ -456,8 +442,6 @@ func TestJunctionThatHoldsADeviceName(t *testing.T) {
 	filetest.WantTree(t, top, before)
 }
 
-// What a junction holds says whether it leads to a folder, or is one that a
-// volume is mounted in.
 func TestNamesAPath(t *testing.T) {
 	const volume = `Volume{0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f}`
 	for name, want := range map[string]bool{
@@ -490,8 +474,6 @@ func TestNamesAPath(t *testing.T) {
 	}
 }
 
-// A name said to lie outside a junction's data is not read, and RemoveLink,
-// which then cannot tell what the junction is, leaves it.
 func TestFollowedName(t *testing.T) {
 	const name = `\??\D:\work\shared`
 	data := junctionData(t, name)
@@ -519,10 +501,9 @@ func TestFollowedName(t *testing.T) {
 	}
 }
 
-// The folder can be the only way to the volume, so RemoveLink leaves it. The
-// test mounts the volume without a drive letter that CI makes. While it does,
-// that volume has a name that other tests say it has not, and so it runs only
-// in the CI step that sets LOADLINE_TEST_MOUNT and runs nothing beside it.
+// The test mounts the volume without a drive letter that CI makes. While it
+// does, that volume has a name that other tests say it has not, and so it runs
+// only in the CI step that sets LOADLINE_TEST_MOUNT and runs nothing beside it.
 func TestRemoveLink_RefusesAFolderAVolumeIsMountedIn(t *testing.T) {
 	skiptest.OnlyWith(t, "LOADLINE_TEST_MOUNT", "it mounts a volume in a folder, which no other test may run beside")
 	onVolume := os.Getenv("LOADLINE_TEST_NOLETTER_DIR")
@@ -568,8 +549,8 @@ func TestRemoveLink_RefusesAFolderAVolumeIsMountedIn(t *testing.T) {
 	}
 }
 
-// Such a point is the user's own file or folder, whose data a cloud service
-// or another program may hold elsewhere, and no link to another path.
+// Each of these is the user's own file or folder, whose data a cloud service or
+// another program may hold elsewhere.
 func TestRemoveLink_RefusesACloudOrOtherReparsePoint(t *testing.T) {
 	for name, tag := range map[string]uint32{
 		"a cloud file":               fspermtest.TagOneDrive,
@@ -601,8 +582,6 @@ func TestRemoveLink_RefusesACloudOrOtherReparsePoint(t *testing.T) {
 	}
 }
 
-// What takes a link's name after RemoveLink looked at it is judged again,
-// opened, before it could be removed.
 func TestRemoveLink_RefusesWhatTookTheLinksPlace(t *testing.T) {
 	for name, make := range map[string]func(*testing.T, string){
 		"a file":              fileAt,
@@ -629,8 +608,6 @@ func TestRemoveLink_RefusesWhatTookTheLinksPlace(t *testing.T) {
 	}
 }
 
-// A virus scanner or an indexer may have the link open. Its name is free all
-// the same once RemoveLink returns, so that another link can take it.
 func TestRemoveLink_FreesTheNameOfALinkAnotherProgramHasOpen(t *testing.T) {
 	top := t.TempDir()
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
@@ -667,8 +644,6 @@ func refuseTheNewerDeletion(t *testing.T) (refused *int) {
 	return refused
 }
 
-// Some file systems know only the older way to delete an opened file. The link
-// is gone then once no other program has it open.
 func TestRemoveLink_WhereTheNewerDeletionIsUnknown(t *testing.T) {
 	top := t.TempDir()
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
@@ -694,8 +669,6 @@ func TestRemoveLink_WhereTheNewerDeletionIsUnknown(t *testing.T) {
 	filetest.WantTree(t, top, want)
 }
 
-// The read-only attribute of a link is the link's own, and does not keep it.
-// Only the older deletion refuses such a link, which then stays as it was.
 func TestRemoveLink_OfAReadOnlyLink(t *testing.T) {
 	for name, older := range map[string]bool{"the newer deletion": false, "the older deletion": true} {
 		t.Run(name, func(t *testing.T) {
@@ -748,9 +721,6 @@ func wantReadOnly(t *testing.T, path string) {
 	}
 }
 
-// Whoever made a file read-only wants it to stay as it is. The attribute is the
-// file's, so clearing it to take one name would clear it for all. Where only
-// the older deletion is known, the name stays.
 func TestRemoveName_LeavesAReadOnlyFileReadOnly(t *testing.T) {
 	for name, older := range map[string]bool{"the newer deletion": false, "the older deletion": true} {
 		t.Run(name, func(t *testing.T) {
@@ -780,8 +750,8 @@ func TestRemoveName_LeavesAReadOnlyFileReadOnly(t *testing.T) {
 	}
 }
 
-// Another file can take the name once the first has been looked at. The first
-// loses the name it was opened by, whatever that is by then.
+// What RemoveName opened loses the name that it was opened by, even when that
+// name has been changed since.
 func TestRemoveName_LeavesAFileThatTookTheName(t *testing.T) {
 	top := t.TempDir()
 	file, second := filepath.Join(top, "history.jsonl"), filepath.Join(top, "second.jsonl")

@@ -19,14 +19,9 @@ import (
 	"github.com/dsj7419/loadline/internal/rootcause"
 )
 
-// A home folder or a Claude Code config folder reached through a junction,
-// as when a profile or a dotfiles folder is moved to another drive, takes the
-// settings just as a folder reached directly does: the file the junction
-// leads to is written, and its backup goes beside it. A settings file that
-// is itself a symbolic link below such a junction is written through, and
-// its backup goes beside the link, as for a link with no junction above it.
-// Making a symbolic link takes a privilege that a junction does not, so
-// those rows skip without it, outside CI.
+// A profile or a dotfiles folder can have been moved to another drive, with a
+// junction in its place. Settings that are themselves a symbolic link below
+// that junction are written through, and the backup goes beside the link.
 func TestApply_WritesThroughAJunctionAbove(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -105,11 +100,8 @@ func TestApply_WritesThroughAJunctionAbove(t *testing.T) {
 	}
 }
 
-// Where filepath.EvalSymlinks fails at a junction and the system cannot say
-// where the file is either, as for a junction to a volume without a drive
-// letter, Apply writes nothing, and the system's reason is the one it gives:
-// EvalSymlinks' own, "The system cannot find the path specified.", would not
-// say why.
+// EvalSymlinks' own error, "The system cannot find the path specified.", would
+// not say why.
 func TestApply_GivesTheSystemsReasonWhenNeitherWayResolves(t *testing.T) {
 	root := t.TempDir()
 	configDir := filepath.Join(root, "moved", "claude")

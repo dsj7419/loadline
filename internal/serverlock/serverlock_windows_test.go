@@ -7,10 +7,6 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
-// Whoever could open the lock file could hold it, and keep every server
-// from starting. Its folder, made where it is missing, admits only the
-// user, SYSTEM and Administrators, and so does the file, whatever the folder
-// above passes down.
 func TestAcquire_TheLockFileIsPrivate(t *testing.T) {
 	above := t.TempDir()
 	fspermtest.Permissive(t, above)

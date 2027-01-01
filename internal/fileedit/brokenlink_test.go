@@ -14,10 +14,6 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
-// A settings file that is a link to a file that is gone is not an absent file:
-// reading it as one would let the write put a plain file where the link was,
-// dropping the link. ReadWhenFree refuses instead, the refusal names the link
-// and where it leads, and it does not read as a missing file.
 func TestReadWhenFree_RefusesALinkToAMissingFile(t *testing.T) {
 	link := filepath.Join(t.TempDir(), "settings.json")
 	target := filepath.Join(t.TempDir(), "gone.json")
@@ -37,8 +33,7 @@ func TestReadWhenFree_RefusesALinkToAMissingFile(t *testing.T) {
 	}
 }
 
-// A plain missing file, with no link in its place, is still reported as absent,
-// so a command that creates a settings file where none is goes on.
+// A command that creates a settings file where there is none goes by this.
 func TestReadWhenFree_StillReportsAnAbsentFile(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "settings.json")
 
@@ -48,9 +43,7 @@ func TestReadWhenFree_StillReportsAnAbsentFile(t *testing.T) {
 	}
 }
 
-// Apply inherits the refusal: a caller that passes a nil original, as one that
-// saw not-found would, is still refused, and the link is left as it is with
-// nothing written beside it.
+// A caller that took the link for an absent file passes a nil original.
 func TestApply_RefusesToReplaceALinkToAMissingFile(t *testing.T) {
 	dir := t.TempDir()
 	link := filepath.Join(dir, "settings.json")

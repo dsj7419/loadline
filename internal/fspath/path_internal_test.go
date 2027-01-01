@@ -6,9 +6,8 @@ import (
 	"testing"
 )
 
-// A path given back as it was written, because the file system cannot say where
-// it leads, would have the checks judge the wrong folders. Their messages name
-// the path, so the reason comes without it.
+// Were the path given back as it was written, the checks would judge the wrong
+// folders. Their messages name the path, so the reason comes without it.
 func TestResolved_GivesTheReasonWhenTheFileSystemCannotSay(t *testing.T) {
 	path := t.TempDir()
 	previous := finalPath
@@ -22,10 +21,6 @@ func TestResolved_GivesTheReasonWhenTheFileSystemCannotSay(t *testing.T) {
 	}
 }
 
-// An ID read in full and one read as a 64-bit index can hold the same
-// numbers and still be two different files: a volume serial number is 32 bits
-// beside an index and 64 bits beside a full ID. The two forms never compare
-// equal, nor does either equal the zero FileID, which is no file's.
 func TestFileID_FormsNeverCompareEqual(t *testing.T) {
 	const volume, index = 0x5eed, 0x0003_0000_0000_002a
 	var low [16]byte

@@ -23,12 +23,12 @@ import (
 const (
 	appName = "loadline"
 
-	// maxAnswer is as much of an answer as the client reads. The server's
-	// answers to it are a few dozen bytes.
+	// maxAnswer is the most that is read of a health answer, or of the answer
+	// to an envelope. The server's are a few dozen bytes.
 	maxAnswer = 4 << 10
-	// defaultHealthTimeout bounds Healthy unless a Client sets its own. A
-	// server on the loopback interface that is up answers in well under a
-	// millisecond, and a hook or a tap cannot wait much longer.
+	// defaultHealthTimeout bounds a health check unless a Client sets its own.
+	// A server that is up answers far sooner, and a hook or a tap cannot wait
+	// much longer.
 	defaultHealthTimeout = 150 * time.Millisecond
 )
 
@@ -53,39 +53,35 @@ var direct = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// Client posts envelopes to a Loadline server.
+// Client sends requests to a Loadline server.
 type Client struct {
 	// BaseURL is the server's address, such as wire.BaseURL(port).
 	BaseURL string
-	// Token is the ingest token. Healthy does not need it.
+	// Token is the ingest token. A health check does not need it.
 	Token []byte
 	// HTTP sends the requests. Nil means a client that never uses a proxy
 	// and follows no redirect.
 	HTTP *http.Client
-	// HealthTimeout bounds Healthy. Zero means 150 ms, which the hook and
-	// tap hot path can afford; a caller off it uses PatientTimeout.
+	// HealthTimeout bounds a health check. Zero means 150 ms, which the hook
+	// and tap hot path can afford; a caller off it uses PatientTimeout.
 	HealthTimeout time.Duration
 }
 
 // StatusError is the error of a Get or Post that the server answered with a
 // status other than 200.
 type StatusError struct {
-	// Method is the request method, such as GET.
 	Method string
 	Path   string
-	// Code is the status code, such as 401.
-	Code int
+	Code   int
 }
 
 func (e *StatusError) Error() string {
 	return fmt.Sprintf("%s %s: the server answered %s", strings.ToLower(e.Method), e.Path, statusText(e.Code))
 }
 
-// statusText names a status by its code alone, in net/http's words for it,
-// such as "401 Unauthorized", or by the number where it has none. The reason
-// phrase of the status line is the answering process's own text, and the
-// commands print a refusal: escape sequences there would act on the
-// terminal.
+// statusText names a status by its code alone, such as "401 Unauthorized". The
+// reason phrase of the status line is the answering process's own text, and the
+// commands print a refusal: escape sequences there would act on the terminal.
 func statusText(code int) string {
 	if text := http.StatusText(code); text != "" {
 		return strconv.Itoa(code) + " " + text
@@ -125,9 +121,8 @@ func (c Client) Get(ctx context.Context, path string, limit int64) ([]byte, erro
 	return c.call(ctx, http.MethodGet, path, limit)
 }
 
-// Post posts to path with the token and no body, and returns the answer,
-// which must be a 200 of at most limit bytes. The context bounds the whole
-// exchange.
+// Post posts to path with the token and no body, and returns the answer as Get
+// does.
 func (c Client) Post(ctx context.Context, path string, limit int64) ([]byte, error) {
 	return c.call(ctx, http.MethodPost, path, limit)
 }
@@ -159,8 +154,8 @@ func (c Client) call(ctx context.Context, method, path string, limit int64) ([]b
 }
 
 // Healthy reports whether a Loadline server answers at BaseURL. It gives up
-// after HealthTimeout, or sooner when ctx ends, and anything but a 200 whose
-// body, within its first 4 KiB, names the app counts as no.
+// after HealthTimeout, or sooner when ctx ends, and anything but a 200 with a
+// JSON object of up to 4 KiB that names the app counts as no.
 func (c Client) Healthy(ctx context.Context) bool {
 	_, ok := c.ServerVersion(ctx)
 	return ok
@@ -250,7 +245,6 @@ func ShownVersion(version string) string {
 	return "another version"
 }
 
-// healthTimeout is how long a server is given to say how it is.
 func (c Client) healthTimeout() time.Duration {
 	if c.HealthTimeout <= 0 {
 		return defaultHealthTimeout
@@ -280,16 +274,15 @@ func (a PortAnswer) NothingMet() bool {
 	return a == PortAnswer{} || a.IsUnclear
 }
 
-// AskPort asks what has the port at c's address. It is for a caller that is
-// to put a server there, and so must tell another program from a server that
-// waits for the history, which takes connections and leaves them be. It
-// hears more than NoteAnswer: a program that hangs up is another one too. So
-// is one that speaks before it is asked, whose words net/http drops together
-// with the connection.
+// AskPort asks what has the port at c's address. It tells another program from
+// a server that waits for the history, which takes connections and leaves them
+// be. It hears more than NoteAnswer: a program that hangs up is another one
+// too, and so is one that speaks before it is asked, whose words net/http may
+// drop together with the connection.
 //
-// A server that gives up its wait drops its connections as well, but then
-// has no port any more. So a port that hung up is asked once more, and is
-// another program's if it does so again.
+// A server that gives up its wait drops its connections as well, but then has
+// no port any more. So a port that hung up is asked once more, and is another
+// program's if it does so again.
 func (c Client) AskPort(ctx context.Context) PortAnswer {
 	answer, hungUp := c.askPortOnce(ctx)
 	if hungUp {

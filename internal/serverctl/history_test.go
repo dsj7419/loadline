@@ -64,7 +64,6 @@ func TestHistory_TellsWhoHoldsIt(t *testing.T) {
 	}
 }
 
-// Whoever asks who holds the history waits for no lock, and keeps none.
 func TestHistory_AsksForTheLockWithoutWaitingAndLetsGoOfIt(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "server.lock")
 	asked := 0
@@ -87,8 +86,8 @@ func TestHistory_AsksForTheLockWithoutWaitingAndLetsGoOfIt(t *testing.T) {
 	_ = lock.Release()
 }
 
-// Recorded goes by the file and the process it names, and leaves both the
-// file and the lock as they are.
+// Recorded is for commands that only look, so it leaves the file and the lock
+// as they are.
 func TestHistory_RecordedNamesTheServerWhoseProcessRuns(t *testing.T) {
 	gone := exetest.Start(t)
 	gone.End()

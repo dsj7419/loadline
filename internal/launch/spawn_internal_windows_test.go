@@ -26,8 +26,6 @@ func TestServerCommand_HasNoConsoleAndStartsHidden(t *testing.T) {
 	assertNullStreamsInHome(t, cmd)
 }
 
-// A windowed program told to start hidden keeps its first window hidden,
-// and the URL handler passes that on to the browser it starts.
 func TestWindowedCommand_ShowsItsWindow(t *testing.T) {
 	cmd, err := windowedCommand("rundll32", "url.dll,FileProtocolHandler", "http://127.0.0.1:8289/")
 	if err != nil {

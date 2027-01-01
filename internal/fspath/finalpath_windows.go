@@ -17,10 +17,8 @@ const (
 	volumeNameGUID = 0x1
 )
 
-// finalPath returns the path the system opens for path, each junction,
-// symbolic link and subst drive in it resolved. On a volume that has no
-// drive letter, and so no such path, it fails with ErrNoDriveLetter. Tests
-// replace it: no file system at hand fails to say.
+// finalPath is FinalPath. Tests replace it: no file system at hand fails to
+// say.
 var finalPath = func(path string) (string, error) {
 	handle, err := openFollowed(path)
 	if err != nil {

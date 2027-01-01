@@ -26,8 +26,6 @@ func TestLockError_TellsAFileSystemThatTakesNoLock(t *testing.T) {
 	}
 }
 
-// A lock flock refuses as unsupported reaches Acquire's caller as
-// ErrUnsupported.
 func TestAcquire_ReportsAFileSystemThatTakesNoLock(t *testing.T) {
 	previous := flock
 	flock = func(int, int) error { return unix.ENOLCK }

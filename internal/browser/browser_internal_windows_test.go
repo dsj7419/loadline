@@ -75,10 +75,6 @@ func TestFirstInstalled_FindsTheInstalledCopy(t *testing.T) {
 	}
 }
 
-// Windows reads a program's name as it reads any path: it drops the dots and
-// blanks at the end of a name and resolves "." and ".." folders, so a name
-// with any of them after a batch file's runs the batch file, and one after
-// an executable's runs the executable.
 func TestResolve_KnowsABatchFileByItsNameAsWindowsReadsIt(t *testing.T) {
 	dir := t.TempDir()
 	for _, file := range []string{"browser.cmd", "chrome.exe"} {
@@ -113,10 +109,6 @@ func TestResolve_KnowsABatchFileByItsNameAsWindowsReadsIt(t *testing.T) {
 	}
 }
 
-// A browser path named without its extension runs the file that PATHEXT
-// finds for it first, as exec.Command finds it, so it is a batch file only
-// when that file is one. A path that ends in an extension PATHEXT names runs
-// that file or none; one that ends in any other is looked for further.
 func TestResolve_KnowsABatchFileByTheFileWindowsRuns(t *testing.T) {
 	const usual = ".COM;.EXE;.BAT;.CMD"
 	for _, tc := range []struct {

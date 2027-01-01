@@ -24,8 +24,6 @@ func TestLockError_TellsAFileSystemThatTakesNoLock(t *testing.T) {
 	}
 }
 
-// A lock LockFileEx refuses as unsupported reaches Acquire's caller as
-// ErrUnsupported.
 func TestAcquire_ReportsAFileSystemThatTakesNoLock(t *testing.T) {
 	previous := lockFileEx
 	lockFileEx = func(windows.Handle, uint32, uint32, uint32, uint32, *windows.Overlapped) error {

@@ -104,12 +104,11 @@ func TestTakesProfile(t *testing.T) {
 	}
 }
 
-// Whoever asks TakesProfile before opening must get the answer Command acts
-// on: a profile folder made for a window that ignores it is one too many,
-// and a window started in one that was never made private is worse. The
-// flags that keep extensions out go with that profile and nowhere else: in
-// the browser's default profile they would start the user's own browser,
-// when it is not running yet, with every extension of theirs turned off.
+// A profile folder made for a window that ignores it is one too many, and a
+// window started in one that was never made private is worse. The flags that
+// keep extensions out go with that profile and nowhere else: in the browser's
+// default profile they would start the user's own browser, when it is not
+// running yet, with every extension of theirs turned off.
 func TestTakesProfile_AgreesWithCommand(t *testing.T) {
 	prefs := []string{
 		"auto", "brave", "Chrome", "edge", "firefox",
@@ -204,10 +203,9 @@ func TestCheckBatch(t *testing.T) {
 	})
 }
 
-// Go puts a program's path in quotes only for a blank or a tab in it. Without
-// them, cmd.exe takes the program's name to end at any of these characters,
-// and runs what C:\Tools names for C:\Tools(x64)\browser.cmd. With them, or
-// in an argument, it reads each as it is.
+// Go puts a program's path in quotes only for a blank or a tab in it, so
+// C:\Tools(x64)\browser.cmd has none. In quotes, or in an argument, cmd.exe
+// reads each of these characters as it is.
 func TestCheckBatch_WhatEndsAPathWithoutQuotes(t *testing.T) {
 	const url = "http://127.0.0.1:1/login?code=0123456789abcdef"
 	for _, char := range "(,;=\u0085\u00a0\u1680\u180e\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000" {
@@ -228,9 +226,6 @@ func TestCheckBatch_WhatEndsAPathWithoutQuotes(t *testing.T) {
 	}
 }
 
-// cmd.exe takes the quotes off a path that holds an @, or that an argument in
-// quotes of its own follows, and then takes the program's name to end at the
-// path's first blank. A path without quotes loses none.
 func TestCheckBatch_WhatTakesTheQuotesOffAPath(t *testing.T) {
 	const (
 		bare   = `C:\Tools\browser.cmd`
@@ -267,10 +262,8 @@ func TestCheckBatch_WhatTakesTheQuotesOffAPath(t *testing.T) {
 	}
 }
 
-// cmd.exe opens no path that begins with \\?\, the only kind that holds a
-// question mark, and after a blank in one it runs what the text before the
-// blank names. In an argument it reads one as it is, and the login URL has
-// one.
+// Only a path that begins with \\?\ holds a question mark. In an argument
+// cmd.exe reads one as it is, and the login URL has one.
 func TestCheckBatch_AQuestionMark(t *testing.T) {
 	const url = "http://127.0.0.1:1/login?code=0123456789abcdef"
 	for _, path := range []string{`C:\Tools\browser.cmd`, `C:\My Tools\browser.cmd`} {
@@ -285,7 +278,6 @@ func TestCheckBatch_AQuestionMark(t *testing.T) {
 	}
 }
 
-// assertRefusal checks that err is the refusal want.
 func assertRefusal(t *testing.T, err error, want BatchArgError) {
 	t.Helper()
 	var refused *BatchArgError
@@ -294,8 +286,6 @@ func assertRefusal(t *testing.T, err error, want BatchArgError) {
 	}
 }
 
-// Only Windows runs a batch file through cmd.exe: elsewhere a program is run
-// as it is, whatever its name and its path.
 func TestCommand_RefusesABatchFileOnWindowsAlone(t *testing.T) {
 	const url = "http://127.0.0.1:1/login?code=0123456789abcdef"
 	path := filepath.Join(t.TempDir(), "a&b", "browser.cmd")
@@ -322,9 +312,6 @@ func TestCommand_RefusesABatchFileOnWindowsAlone(t *testing.T) {
 	})
 }
 
-// cmd.exe looks for a batch file under the very text it is given, and Windows
-// under that text without the dots at its end. So Command starts a batch file
-// by the name that both find, and leaves every other program's name as it is.
 func TestCommand_NamesABatchFileAsWindowsReadsIt(t *testing.T) {
 	const url = "http://127.0.0.1:1/login?code=0123456789abcdef"
 	dir := filepath.Join(t.TempDir(), "My Tools")
@@ -345,9 +332,9 @@ func TestCommand_NamesABatchFileAsWindowsReadsIt(t *testing.T) {
 	}
 }
 
-// The refusal is printed on a terminal and written to the log. It says where
-// the character is without the argument, which holds the login code, and
-// names one that does not show by its code point.
+// The refusal is printed on a terminal and written to the log. So it leaves out
+// the argument, which holds the login code, and names a character that does not
+// show by its code point.
 func TestBatchArgError_SaysWhereTheCharacterIsAndWhatToDo(t *testing.T) {
 	for _, tc := range []struct {
 		name string

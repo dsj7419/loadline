@@ -42,8 +42,6 @@ func TestTakenForAnother_SaysWhyOfADotBeforeASeparator(t *testing.T) {
 	}
 }
 
-// GetFinalPathNameByHandle names a folder in the \\?\ form, which
-// fsperm.MovableAncestor and what it reports use without the prefix.
 func TestDOSPath_TakesOffTheExtendedLengthPrefix(t *testing.T) {
 	for in, want := range map[string]string{
 		`\\?\C:\Users\me\AppData\Local`: `C:\Users\me\AppData\Local`,
@@ -57,11 +55,6 @@ func TestDOSPath_TakesOffTheExtendedLengthPrefix(t *testing.T) {
 	}
 }
 
-// Every volume has a GUID name, but only one with a drive letter, or a folder
-// it is mounted in, has a DOS name for GetFinalPathNameByHandle to give. So a
-// volume has no drive letter only when the path on its DOS name could not be
-// had and the path on its GUID name could. When neither could, the file
-// system cannot say where the path leads at all.
 func TestNoDriveLetter(t *testing.T) {
 	refused := errors.New("the file system cannot say")
 	for _, tt := range []struct {
@@ -99,11 +92,9 @@ func replaceReadFileID(t *testing.T, read func(windows.Handle) (FileID, error)) 
 	t.Cleanup(func() { readFileID = previous })
 }
 
-// ReFS gives each file a 128-bit ID, and two files' IDs can differ only above
-// their low 64 bits. Inspect keeps the whole ID, and tells such files apart.
-// No volume at hand numbers files so, so the IDs read are rewritten: the low
-// 64 bits the same for every file, and above them, the low 64 bits the real
-// IDs differ in.
+// No volume at hand gives two files IDs that differ only above their low 64
+// bits, as ReFS can. So the IDs read are rewritten: the low 64 bits are the
+// same for every file, and above them stand those in which the real IDs differ.
 func TestInspect_TellsApartIDsThatDifferOnlyAboveTheLow64Bits(t *testing.T) {
 	dir := t.TempDir()
 	a, b := filepath.Join(dir, "token"), filepath.Join(dir, ".token-9")
@@ -153,10 +144,9 @@ func indexOf(t *testing.T, path string) FileID {
 	return indexFileID(uint64(info.VolumeSerialNumber), uint64(info.FileIndexHigh)<<32|uint64(info.FileIndexLow))
 }
 
-// NTFS gives every file its full ID: its file index widened to 128 bits,
-// beside the volume's 64-bit serial number, whose low 32 bits are the serial
-// number that comes with the index. Inspect reads that full ID there, each
-// number where FILE_ID_INFO keeps it, rather than falling back.
+// On NTFS the full ID is the file index widened to 128 bits, beside the
+// volume's 64-bit serial number, whose low 32 bits are the serial number that
+// comes with the index.
 func TestInspect_ReadsTheFullIDOnNTFS(t *testing.T) {
 	dir := t.TempDir()
 	if fileSystem := fileSystemOf(t, dir); fileSystem != "NTFS" {
@@ -173,10 +163,6 @@ func TestInspect_ReadsTheFullIDOnNTFS(t *testing.T) {
 	}
 }
 
-// The full ID comes from a call that a volume refuses when it cannot give
-// it, with an error that depends on its file system and driver. Whatever the
-// refusal, Inspect reads the file index instead, as it did before it read the
-// full ID, so it works wherever it worked then.
 func TestInspect_FallsBackToTheFileIndexWhenTheFullIDCannotBeRead(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "token")
 	writeFiles(t, file)
@@ -202,10 +188,8 @@ func TestInspect_FallsBackToTheFileIndexWhenTheFullIDCannotBeRead(t *testing.T) 
 	}
 }
 
-// ReFS, which a Dev Drive uses, numbers files with 128 bits. On a ReFS volume
-// Inspect reads every ID in full: two files differ, and a file's second name
-// has its ID. CI makes such a volume and names a folder on it in
-// LOADLINE_TEST_REFS_DIR.
+// ReFS, which a Dev Drive uses, numbers files with 128 bits. CI makes such a
+// volume and names a folder on it in LOADLINE_TEST_REFS_DIR.
 func TestInspect_OnReFS(t *testing.T) {
 	dir := reFSDir(t)
 	a, b, second := filepath.Join(dir, "token"), filepath.Join(dir, ".token-9"), filepath.Join(dir, "second")
@@ -236,9 +220,8 @@ func TestInspect_OnReFS(t *testing.T) {
 
 // reFSDir returns a new folder inside the one LOADLINE_TEST_REFS_DIR names,
 // removed when the test ends. It skips the test when the variable is unset or
-// empty. Once it is set, whoever set it means the test to run there, so a
-// folder that is missing, is not on ReFS, or cannot hold a new folder fails
-// the test rather than letting it pass untested.
+// empty. Whoever sets it means the test to run there, so a folder that will not
+// do fails the test.
 func reFSDir(t *testing.T) string {
 	t.Helper()
 	root := skiptest.OnlyWith(t, "LOADLINE_TEST_REFS_DIR", "set it to a folder on a ReFS volume, such as a Dev Drive")
@@ -264,9 +247,6 @@ func reFSDir(t *testing.T) string {
 	return dir
 }
 
-// A reparse point's tag says what kind it is. One that stands for another
-// name leads elsewhere, whoever's it is; the cloud's and deduplication's are
-// Microsoft's own; every other kind is one Loadline does not know.
 func TestReparseKind_FromTag(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -305,9 +285,7 @@ func replaceSyncRootQuestion(t *testing.T, proc *windows.LazyProc) {
 	t.Cleanup(func() { procCfGetSyncRootInfoByPath = previous })
 }
 
-// A Windows without the Cloud Files API, or with one that lacks the call,
-// keeps no folder in sync through it. SyncRoot answers not under, and says
-// why, rather than fail, or call what is not there.
+// To call a procedure that Windows does not have would panic.
 func TestSyncRoot_AnswersNotUnderWithoutTheCloudFilesAPI(t *testing.T) {
 	dir := t.TempDir()
 	for name, tt := range map[string]struct {
@@ -329,11 +307,6 @@ func TestSyncRoot_AnswersNotUnderWithoutTheCloudFilesAPI(t *testing.T) {
 	}
 }
 
-// Windows says a path is in a sync root, and names the service, but not the
-// root's path, which SyncRoot finds among the folders that really hold the
-// path. When it cannot find it, as when the path cannot be resolved, it
-// still answers under, and leaves the root unnamed rather than name a folder
-// that is not the root.
 func TestSyncRoot_LeavesTheRootUnnamedWhenItCannotFindIt(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "Cloud")
 	if err := os.Mkdir(root, 0o700); err != nil {
@@ -375,8 +348,6 @@ func fileSystemOf(t *testing.T, path string) string {
 	return windows.UTF16ToString(fileSystem[:])
 }
 
-// Resolved gives a path as fsperm.InProfile judges it: each link followed, each
-// short name in full, and the part that does not exist yet as written.
 func TestResolved(t *testing.T) {
 	root := t.TempDir()
 	long := filepath.Join(root, "a folder with a long name")
