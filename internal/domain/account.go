@@ -95,9 +95,9 @@ type APIRequest struct {
 	// began DurationMS before At.
 	DurationMS int64
 
-	// Check marks a request that Claude Code made by itself as it started, to
-	// look at the account's quota, a model or an API key. What it used counts,
-	// but it is no request of the user's.
+	// Check marks a request that Claude Code made by itself, to look at the
+	// account's quota, a model or an API key. What it used counts, but it is no
+	// request of the user's.
 	Check bool
 	// Failed marks a call whose reply broke off.
 	Failed bool

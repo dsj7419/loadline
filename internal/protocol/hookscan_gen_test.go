@@ -44,7 +44,6 @@ func (g genJSON) scalar() string {
 	}[g.r.IntN(10)]
 }
 
-// small returns a short value of any kind.
 func (g genJSON) small(depth int) string {
 	kind := g.r.IntN(6)
 	if depth > 3 {
@@ -110,17 +109,15 @@ func (g genJSON) big(size, depth int) string {
 
 // genKeys are member keys, with allowlisted ones repeated, in other letter
 // cases, escaped, and folded as encoding/json folds them. hook_event_name and
-// tool_target are among them so a random object can reach the gate that keeps
-// a target only for a permission request.
+// tool_target are among them, so that some objects keep a target.
 var genKeys = []string{
 	`"session_id"`, `"session_id"`, `"SESSION_ID"`, `"session_` + bu + `0069d"`, `"` + "\xc5\xbf" + `ession_id"`,
 	`"hoo` + "\xe2\x84\xaa" + `_event_name"`, `"cwd"`, `"tool_name"`, `"tool_response"`, `"x"`,
 	`"hook_event_name"`, `"tool_target"`, `"TOOL_TARGET"`,
 }
 
-// hookValue is a short value of the kind the gated fields carry — a permission
-// event name, a valid or invalid short target — so a random object can keep or
-// drop a tool_target.
+// hookValue is a permission event's name or a target, valid or not, so that
+// some objects keep a target and some lose it.
 func (g genJSON) hookValue() string {
 	return []string{
 		`"PermissionRequest"`, `"Stop"`, `"Notification"`,
@@ -185,8 +182,6 @@ func (g genJSON) reader(b []byte) io.Reader {
 	return readers[names[g.r.IntN(len(names))]](b)
 }
 
-// On valid JSON with members on both sides of the caps, ReadHookInput gives
-// what encoding/json gives with the caps applied.
 func TestReadHookInput_MatchesEncodingJSONAcrossTheCap(t *testing.T) {
 	g := newGen(1)
 	for range scaled(150, 40) {
@@ -199,10 +194,8 @@ func TestReadHookInput_MatchesEncodingJSONAcrossTheCap(t *testing.T) {
 	}
 }
 
-// Mutated payloads are mostly malformed, often deep inside a member too
-// long to keep: each must be an error exactly when encoding/json finds the
-// first value malformed, and give its fields otherwise. None may hang the
-// reader.
+// Mutated payloads are mostly malformed, often deep inside a member too long to
+// keep.
 func TestReadHookInput_MutatedInputMatchesEncodingJSON(t *testing.T) {
 	g := newGen(2)
 	type result struct {
@@ -226,9 +219,9 @@ func TestReadHookInput_MutatedInputMatchesEncodingJSON(t *testing.T) {
 	}
 }
 
-// scaled returns full, or reduced when the race detector or -short would
-// make full counts too slow for CI. The generator is seeded, so a reduced
-// run checks the first cases of a full one.
+// scaled returns full, or reduced when the race detector or -short would make
+// full counts too slow for CI. The generator is seeded, so a reduced run checks
+// the first cases of a full one.
 func scaled(full, reduced int) int {
 	if raceEnabled || testing.Short() {
 		return reduced

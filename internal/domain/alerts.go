@@ -51,9 +51,8 @@ type Alert struct {
 	Session SessionID
 	// Since is when the condition began, as far as Evaluate can tell: when what
 	// the session waits on was asked, when the account went on credits, and
-	// otherwise the evaluation time. The tracker keeps the first Since it saw
-	// for an alert of the other kinds that persists, and that of a needs_you
-	// alert until a newer wait has lasted as long.
+	// otherwise the evaluation time. The tracker then gives an alert that
+	// persists the date it had.
 	Since   time.Time
 	Message string
 }
@@ -81,14 +80,10 @@ type AlertInput struct {
 	Credits map[ConfigDir]CreditEstimate
 }
 
-// Evaluate returns the alerts that hold at now, most urgent first: by kind
-// (needs_you, runs_out, credits_active, credits_low, budget,
-// weekly_threshold, context_high), then the longest-standing first, then by
-// account and session so that the order never depends on how the input was
-// listed. Ended and parked sessions, and those whose process has exited,
-// raise no alerts. It is pure: Since is the evaluation time for every alert
-// but needs_you, which carries the moment the newest wait began, and
-// credits_active, which carries the moment the account went on credits.
+// Evaluate returns the alerts that hold at now, most urgent first: by kind,
+// then the longest-standing first, then by account and session, so that the
+// order never depends on how the input was listed. Ended and parked sessions,
+// and those whose process has exited, raise no alerts.
 func Evaluate(in AlertInput, cfg AlertConfig, now time.Time) []Alert {
 	var alerts []Alert
 	for _, account := range in.Accounts {
@@ -163,7 +158,6 @@ func runOutMessage(account Account, label string, in AlertInput, cfg AlertConfig
 	return "", false
 }
 
-// atLimit reports whether w is reported and at or past its limit.
 func atLimit(w *Window) bool {
 	return w != nil && w.UsedPct >= limitPct
 }
@@ -259,8 +253,6 @@ func needsYouMessage(label, waitReason string) string {
 	return fmt.Sprintf("%s needs you: %s", label, waitReason)
 }
 
-// accountLabel is the name the user gave the account, or else its directory's
-// name.
 func accountLabel(a Account) string {
 	if a.Label != "" {
 		return a.Label
@@ -268,7 +260,6 @@ func accountLabel(a Account) string {
 	return filepath.Base(string(a.Dir))
 }
 
-// shortIDLength is how much of a session ID names a session that has no name.
 const shortIDLength = 8
 
 // ShortSessionID is the start of id, which names a session that has no name.
@@ -277,7 +268,6 @@ func ShortSessionID(id SessionID) string {
 	return string(runes[:min(len(runes), shortIDLength)])
 }
 
-// sessionLabel is the session's name, or else the start of its ID.
 func sessionLabel(s Session) string {
 	if s.Name != "" {
 		return s.Name

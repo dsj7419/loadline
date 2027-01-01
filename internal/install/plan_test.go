@@ -69,7 +69,6 @@ func plan(t *testing.T, settings []byte, o install.Options) ([]byte, []install.C
 	return out, changes, warnings
 }
 
-// statusCommand returns the decoded status-line command of a settings file.
 func statusCommand(t *testing.T, settings []byte) string {
 	t.Helper()
 
@@ -149,8 +148,6 @@ func TestPlan_ReportsEachChange(t *testing.T) {
 	}
 }
 
-// A hook's change says what it adds and, for an event a matcher narrows,
-// which matcher.
 func TestPlan_DescribesEachHookWithItsMatcher(t *testing.T) {
 	_, changes, _ := plan(t, []byte(`{}`), options(claudeshell.Bash))
 
@@ -462,9 +459,8 @@ func TestPlan_StatusLineForms(t *testing.T) {
 	}
 }
 
-// A status line in the bash form, which install wrote before, must survive an
-// upgrade wherever Claude Code uses bash: rewritten into the PowerShell form, it
-// is a syntax error there.
+// A status line in the bash form must survive an upgrade wherever Claude Code
+// uses bash: rewritten into the PowerShell form, it is a syntax error there.
 func TestPlan_AnUpgradeKeepsTheWorkingStatusLine(t *testing.T) {
 	working := `"` + goldenExe + `" tap | ~/.claude/statusline.sh`
 	settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, working) + `}}`)
@@ -595,9 +591,7 @@ func TestPlan_WrapsWithAReadableNewline(t *testing.T) {
 	}
 }
 
-// Earlier builds wrapped originals in a group, which bash 3.2 runs without
-// the EXIT trap the original sets. Installing again moves the original into
-// the wrap install writes now, keeping its bytes for uninstall.
+// Builds before 0.1.0 wrapped originals in a group.
 func TestPlan_UpgradesAnEarlierBuildsGroup(t *testing.T) {
 	// As the file encodes it, with an escape few encoders write.
 	const original = `trap 'echo bye' EXIT; printf '%s\u0021' \"$(cat)\"`
@@ -631,25 +625,22 @@ func TestPlan_SkipsAnEditedLoadlineStatusLine(t *testing.T) {
 		`& "C:/x/loadline.exe" tap --run-b64 '` + b64("foo") + `' extra`,
 		`loadline tap | foo`,
 		`/opt/loadline/bin/loadline status`,
-		// Install writes nothing ahead of the program, so blanks there are
-		// a hand edit too, however much of the form they leave intact.
+		// Blanks ahead of the program are a hand edit too.
 		`  "D:/old/loadline.exe" tap | my-status`,
 		"\n\t\"C:/x/loadline.exe\" tap | ( ( a && b\n) )",
 		` & "C:/x/loadline.exe" tap --run-b64 '` + b64("foo") + `'`,
 		`&  "C:/x/loadline.exe" tap --print`,
 		`&"C:/x/loadline.exe" tap --print`,
 		`  loadline tap | foo`,
-		// Install quotes the program only in ASCII double quotes. Any other
-		// quotes come from a hand edit or a word processor.
+		// So is a quote of any other kind than the ASCII double one, which a
+		// word processor can leave.
 		`&'C:/x/loadline.exe' tap --print`,
 		`& 'C:/x/loadline.exe' tap --run-b64 '` + b64("foo") + `'`,
 		`'C:/x/loadline.exe' tap | cat`,
 		`& ‘C:/x/loadline.exe’ tap --print`,
 		`& “C:/x/loadline.exe” tap --print`,
 		`& 'C:/Users/O''Brien/loadline.exe' tap --print`,
-		// A quote left open, closed elsewhere or around part of the path
-		// still leaves a command that bash or PowerShell can read as
-		// starting with Loadline.
+		// bash or PowerShell can still read these as starting with Loadline.
 		`& ‘C:/x/loadline.exe tap --print`,
 		`'C:/x/loadline.exe tap | foo`,
 		`& 'C:/x/loadline.exe tap --run-b64 '` + b64("foo") + `'`,
@@ -683,8 +674,6 @@ func TestPlan_SkipsAnEditedLoadlineStatusLine(t *testing.T) {
 }
 
 func TestPlan_SkipsAnOriginalEndingInABackslash(t *testing.T) {
-	// Escaped or not: on Windows a doubled backslash can reach Git Bash as a
-	// single one and join the group's closing line to the command.
 	for _, original := range []string{`status.sh --wide \`, `echo a\\`, `echo a\\\`} {
 		settings := []byte(`{"statusLine": {"type": "command", "command": ` + jsonQuote(t, original) + `}}`)
 
@@ -727,9 +716,6 @@ func TestPlan_AnEmptyCommandBehindTheTapPrefixPrints(t *testing.T) {
 	}
 }
 
-// An earlier build wrapped originals that held only comments. They are the
-// user's own lines, so a new plan leaves the wrap for uninstall to undo
-// rather than turning it into the print form, which would lose them.
 func TestPlan_LeavesACommentOnlyWrapForUninstall(t *testing.T) {
 	for _, command := range []string{
 		"\"D:/old/loadline.exe\" tap | { # my status\n}",
@@ -973,11 +959,6 @@ func TestPlan_FindsOwnHandlerInsideAUserGroup(t *testing.T) {
 	}
 }
 
-// A matcher the user changed on a group that holds Loadline's handler and
-// nothing else is set back to the one install writes for the event; an event
-// install writes with no matcher loses one that was added. A group Loadline
-// shares with another handler keeps its matcher, so the user's arrangement
-// there stands.
 func TestPlan_ResetsAChangedMatcherOnLoadlineOnlyGroup(t *testing.T) {
 	loadline := `{"type": "command", "command": "` + goldenExe + `", "args": ["hook"], "async": true}`
 	settings := []byte(`{"hooks": {
@@ -1179,8 +1160,6 @@ func TestPlan_AcceptsEveryPortFromOneTo65535(t *testing.T) {
 	}
 }
 
-// The bound is on the whole command PowerShell receives: one of exactly 8000
-// characters is written, and one a character longer is not.
 func TestPlan_WritesAPowerShellFormOfExactlyTheLimit(t *testing.T) {
 	// 5942 bytes encode to 7923 base64 characters, which the call around them
 	// brings to 8000.
@@ -1202,8 +1181,6 @@ func TestPlan_WritesAPowerShellFormOfExactlyTheLimit(t *testing.T) {
 	}
 }
 
-// A file may start with a line break. Its line ending is still the one the
-// file uses, and reverting gives back its bytes.
 func TestPlan_FollowsAFileThatStartsWithALineBreak(t *testing.T) {
 	for name, newline := range map[string]string{"LF": "\n", "CRLF": "\r\n"} {
 		t.Run(name, func(t *testing.T) {
@@ -1223,7 +1200,7 @@ func TestPlan_FollowsAFileThatStartsWithALineBreak(t *testing.T) {
 }
 
 // A line of nothing but blanks, which editors can leave behind, shows no
-// indentation; the first line with content sets it.
+// indentation.
 func TestPlan_CopiesTheIndentOfTheFirstLineWithContent(t *testing.T) {
 	input := []byte("{\n    \n  \"model\": \"opus\"\n}\n")
 
@@ -1234,8 +1211,6 @@ func TestPlan_CopiesTheIndentOfTheFirstLineWithContent(t *testing.T) {
 	}
 }
 
-// Windows limits a command line to about 8000 characters in places along the
-// way, so a PowerShell form longer than that is not written.
 func TestPlan_SkipsAPowerShellOriginalTooLongToPass(t *testing.T) {
 	for length, fits := range map[int]bool{5000: true, 6000: false} {
 		original := "Write-Output '" + strings.Repeat("x", length) + "'"

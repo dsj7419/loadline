@@ -40,7 +40,7 @@ type StatusInput struct {
 	RateLimits    *StatusRateLimits    `json:"rate_limits,omitempty"`
 }
 
-// StatusModel is the model that answered last.
+// StatusModel is the session's current model.
 type StatusModel struct {
 	ID          string `json:"id,omitempty"`
 	DisplayName string `json:"display_name,omitempty"`
@@ -157,9 +157,8 @@ func optionalNumber(raw json.RawMessage) *float64 {
 	return n
 }
 
-// DecodeStatus decodes a status-line payload, which must be a JSON object.
-// Fields it does not mirror are dropped, and a field holding a value of the
-// wrong type is left empty.
+// DecodeStatus decodes a status-line payload, which must be a JSON object. A
+// field holding a value of the wrong type is left empty.
 func DecodeStatus(b []byte) (StatusInput, error) {
 	// A pointer target tells a top-level null, which decodes to nil, from {}.
 	var in *StatusInput
@@ -172,9 +171,8 @@ func DecodeStatus(b []byte) (StatusInput, error) {
 	return *in, nil
 }
 
-// StatusEvent maps a status-line payload to the domain event, stamped with
-// the envelope's time, config dir and process ID. The rate-limit windows are
-// observed at the envelope's time; a window the payload lacks is nil.
+// StatusEvent maps a status-line payload to the domain event, stamped with the
+// envelope's time, config dir and process ID.
 func StatusEvent(env Envelope, in StatusInput) (domain.Status, error) {
 	if in.SessionID == "" {
 		return domain.Status{}, errors.New("status input has no session_id")
@@ -228,9 +226,8 @@ func usableAmount(usd *float64) bool {
 	return usd != nil && !math.IsNaN(*usd) && !math.IsInf(*usd, 0) && *usd >= 0
 }
 
-// window maps a reported window. One that is absent, or whose usage is
-// unknown or impossible, is nil: unknown usage must not pass for 0%. A window without a
-// usable reset time keeps its usage and has a zero ResetsAt.
+// window maps a reported window. One that is absent, or whose usage is unknown
+// or impossible, is nil: unknown usage must not pass for 0%.
 func window(w *StatusWindow) *domain.Window {
 	if w == nil || w.UsedPercentage == nil {
 		return nil
@@ -254,7 +251,7 @@ func percentage(p float64) (float64, bool) {
 
 // unixSeconds converts a resets_at value. Zero, a negative number and a number
 // no calendar date can hold, such as a time in milliseconds, give the zero
-// time: the reset is unknown, and the line that reported it is still good.
+// time: the line that reported it is still good.
 func unixSeconds(seconds int64) time.Time {
 	if seconds <= 0 || seconds > maxResetsAt {
 		return time.Time{}
@@ -262,7 +259,6 @@ func unixSeconds(seconds int64) time.Time {
 	return time.Unix(seconds, 0).UTC()
 }
 
-// orZero returns what p points to, or the zero value when p is nil.
 func orZero[T any](p *T) T {
 	if p == nil {
 		var zero T

@@ -81,7 +81,6 @@ func TestPlan_InPlaceAccountHasNoSteps(t *testing.T) {
 	}
 }
 
-// Links count by where they lead, not by how their targets are written.
 func TestPlan_AcceptsALinkSpelledDifferently(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -141,8 +140,6 @@ func TestPlan_AcceptsALinkSpelledDifferently(t *testing.T) {
 	}
 }
 
-// While the main account's folder lacks what a link leads to, the link leads
-// nowhere, and only the path it holds tells that it is right.
 func TestPlan_AcceptsALinkToAFolderThatIsStillToBeMade(t *testing.T) {
 	l := newHome(t)
 	setUp(t, l)
@@ -197,8 +194,6 @@ func TestPlan_RepairsAnEmptyFolderWhereALinkBelongs(t *testing.T) {
 	wantShared(t, l)
 }
 
-// Each of these is somebody's, so nothing at all is done, and the user is told
-// of it in words that are true of it.
 func TestPlan_RefusesWhatItDidNotMake(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -519,7 +514,6 @@ func TestPlan_SaysWhatIsInTheWayAndWhatToDo(t *testing.T) {
 	}
 }
 
-// The order in which a system lists a folder says nothing.
 func TestPlan_NamesTheSameFileWhateverTheOrder(t *testing.T) {
 	f, l := fakeHome(t)
 	f.share(l)
@@ -533,8 +527,6 @@ func TestPlan_NamesTheSameFileWhateverTheOrder(t *testing.T) {
 	}
 }
 
-// Where the main account's folder holds a link of the user's own, that link is
-// linked to by its name, so that it can lead elsewhere later.
 func TestPlan_LinksToTheUsersOwnLinkByItsName(t *testing.T) {
 	l := newHome(t)
 	kept := filepath.Join(l.Home, "dotfiles", "skills")
@@ -595,8 +587,6 @@ func TestPlan_RelinksAnUnlinkedHistory(t *testing.T) {
 	}
 }
 
-// A history that is no ordinary file cannot have a second name. That is the
-// user's doing, and keeps nothing else from being shared.
 func TestPlan_LeavesAHistoryThatIsNoOrdinaryFile(t *testing.T) {
 	asLink := func(f *fakeFS, path, home string) {
 		f.file(filepath.Join(home, "kept.jsonl"), "a prompt")
@@ -634,7 +624,6 @@ func TestPlan_LeavesAHistoryThatIsNoOrdinaryFile(t *testing.T) {
 	}
 }
 
-// A history can be shared by a link that the user made.
 func TestPlan_AcceptsAHistorySharedByALink(t *testing.T) {
 	f, l := fakeHome(t)
 	f.share(l)
@@ -700,8 +689,6 @@ func TestPlan_LeavesAMainHistoryThatLeadsNowhere(t *testing.T) {
 	}
 }
 
-// A link of the account's to another history that is missing too is not one to
-// the main account's.
 func TestPlan_LeavesALinkToAnotherMissingHistory(t *testing.T) {
 	f, l := fakeHome(t)
 	f.share(l)
@@ -719,7 +706,6 @@ func TestPlan_LeavesALinkToAnotherMissingHistory(t *testing.T) {
 	}
 }
 
-// Where the two histories cannot be compared, neither is moved.
 func TestPlan_StopsWhereTheHistoriesCannotBeCompared(t *testing.T) {
 	f, l := fakeHome(t)
 	f.share(l)
@@ -746,8 +732,6 @@ func TestPlan_WarnsBesideAConflict(t *testing.T) {
 	}
 }
 
-// An import counts only where it clearly stands in the text. Everywhere else
-// the user is told that instructions may be missing.
 func TestPlan_WarnsOfAClaudeMdWithoutAnImportThatIsRead(t *testing.T) {
 	const line = "@~/.claude/CLAUDE.md\n"
 	for name, content := range map[string]string{
@@ -909,7 +893,6 @@ func TestPlan_WarnsOfAClaudeMdThatLinksElsewhere(t *testing.T) {
 	}
 }
 
-// What a file that cannot be read holds is not known, and not said.
 func TestPlan_WarnsOfAClaudeMdItCannotRead(t *testing.T) {
 	f, l := fakeHome(t)
 	f.share(l)
@@ -936,8 +919,6 @@ func TestPlan_RefusesWithoutTheMainAccount(t *testing.T) {
 	}
 }
 
-// A path that Plan cannot look at is no missing one, and nothing is planned
-// around it.
 func TestPlan_StopsAtWhatItCannotLookAt(t *testing.T) {
 	refused := errors.New("refused")
 	for _, at := range []func(l Layout) string{
@@ -997,8 +978,7 @@ func TestPlan_ChangesNothing(t *testing.T) {
 	}
 }
 
-// Nothing is asked about the sign-in, and no step names it. The settings are
-// read, for how long they keep transcripts.
+// The settings are read, for how long they keep transcripts.
 func TestPlan_HasNothingToDoWithTheSignIn(t *testing.T) {
 	for _, unshared := range []bool{true, false} {
 		f, l := fakeHome(t)
@@ -1086,7 +1066,7 @@ func TestOSFS_FollowsEveryLink(t *testing.T) {
 	}
 }
 
-// LinkDir can make no junction there, which would come out only once the links
+// LinkDir makes no junction there, which would come out only once the links
 // before it are made.
 func TestOSFS_DoesNotFollowToAVolumeWithoutADriveLetter(t *testing.T) {
 	replace(t, &finalPath, func(string) (string, error) { return "", fspath.ErrNoDriveLetter })

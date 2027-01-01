@@ -38,11 +38,9 @@ const (
 // in them. After a change to a line that runs, SameLauncher does not know the
 // launchers any more that were written before it.
 //
-// They name claude by its full path. There is an older form that looks for it
-// beside the launcher, and people have launchers of that form, so SameLauncher
-// knows it too. It is not written any more: after "claude-b" in quotes in
-// cmd.exe, or bash claude-b, the launcher's folder comes out as the working
-// folder, and a claude in there would run.
+// They name claude by its full path, and not by that of the launcher's folder:
+// after "claude-b" in quotes in cmd.exe, or bash claude-b, that comes out as
+// the working folder, and a claude in there would run.
 //
 // cmd.exe reads a comment too, so those here have to pass isCmdComment.
 const (
@@ -93,9 +91,9 @@ func (l Layout) LauncherName() string { return "claude-" + l.Name }
 // end of a line that runs makes it another one: sh takes it for a part of the
 // line.
 //
-// There are two forms of the line that starts claude, and they count as the same:
-// by its full path, as Launchers writes it, and beside the launcher, as in the
-// launchers that people made before Loadline did. Any other path is another
+// There are two forms of the line that starts claude, and they count as the
+// same: by its full path, as Launchers writes it, and beside the launcher, as
+// in those that people made before Loadline did. Any other path is another
 // line.
 func SameLauncher(kind LauncherKind, existing, want []byte) bool {
 	runs, _ := launcherLines(kind, existing)

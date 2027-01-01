@@ -23,11 +23,9 @@ func applyAll(s domain.Session, events ...domain.Event) domain.Session {
 
 func working() domain.Session { return applyAll(fresh(), hook(1, "UserPromptSubmit")) }
 
-// A subagent's start can reach the server after its stop: the start was
-// spooled, because the server did not answer within the hook's 300 ms, and
-// the stop was posted directly; the drain delivers the start up to ten
-// seconds later. Each hook counts whatever its age, so the count must not
-// depend on the order they arrive in.
+// A start can come in after its stop: it was spooled, because the server did
+// not answer within the hook's 300 ms, and the drain delivers it up to ten
+// seconds later.
 func TestApply_SubagentCountDoesNotDependOnArrivalOrder(t *testing.T) {
 	inOrder := applyAll(working(),
 		subagentHook(10, "SubagentStart", "agent-1"),
@@ -70,8 +68,6 @@ func TestApply_SubagentStartedTwiceCountsOnce(t *testing.T) {
 	}
 }
 
-// A session tells up to 32 running subagents apart; more at once are not
-// counted. The count then stays true to those it holds.
 func TestApply_SubagentsAreCountedUpTo32(t *testing.T) {
 	s := working()
 	for i := range 33 {
@@ -88,8 +84,6 @@ func TestApply_SubagentsAreCountedUpTo32(t *testing.T) {
 	}
 }
 
-// A session remembers the last 32 stops whose start it has not seen; the
-// start of an older one counts as a subagent that is running.
 func TestApply_UnmatchedStopsAreRememberedUpTo32(t *testing.T) {
 	s := working()
 	for i := range 33 {
@@ -106,8 +100,6 @@ func TestApply_UnmatchedStopsAreRememberedUpTo32(t *testing.T) {
 	}
 }
 
-// No subagent outlives its session: a stop that arrives after the session
-// ended and was reopened is no subagent of the new run.
 func TestApply_EndingForgetsTheSubagents(t *testing.T) {
 	s := applyAll(working(), subagentHook(10, "SubagentStart", "agent-1"), sessionEnd(20, "other"))
 	s = applyAll(s, sessionStart(30, "resume"), subagentHook(40, "SubagentStop", "agent-1"), subagentHook(41, "SubagentStart", "agent-2"))
@@ -117,8 +109,6 @@ func TestApply_EndingForgetsTheSubagents(t *testing.T) {
 	}
 }
 
-// Claude Code resumes a subagent under the ID that it had. Whatever order its
-// hooks arrive in, it runs when the newest of them is a start.
 func TestApply_ASubagentRunsWhenItsNewestHookIsAStart(t *testing.T) {
 	start := func(sec int) domain.Event { return subagentHook(sec, "SubagentStart", "agent-1") }
 	stop := func(sec int) domain.Event { return subagentHook(sec, "SubagentStop", "agent-1") }
@@ -148,7 +138,6 @@ func TestApply_ASubagentRunsWhenItsNewestHookIsAStart(t *testing.T) {
 	}
 }
 
-// A stop without an agent ID is not one of the subagents told apart by ID.
 func TestApply_AStopWithoutAnIDLeavesTheOnesWithIDs(t *testing.T) {
 	s := applyAll(working(), subagentHook(10, "SubagentStart", "agent-1"), hook(11, "SubagentStop"))
 	if s.Subagents != 1 {
@@ -161,8 +150,6 @@ func TestApply_AStopWithoutAnIDLeavesTheOnesWithIDs(t *testing.T) {
 	}
 }
 
-// A store keeps a session's subagent IDs with it, so that a session restored
-// after a restart still tells its subagents apart.
 func TestSubagentIDs_SurviveARestore(t *testing.T) {
 	before := applyAll(working(),
 		subagentHook(10, "SubagentStart", "agent-1"),

@@ -95,8 +95,6 @@ func TestPlanRemoval_TakesOutTheLinksAndTheLaunchersAlone(t *testing.T) {
 	}
 }
 
-// Whatever a removal was stopped after, the next one finishes it, and adding the
-// account again shares everything again.
 func TestPlanRemoval_GoesOnFromAnyStep(t *testing.T) {
 	steps := len(removalSteps(sharingHome(t)))
 	for done := range steps + 1 {
@@ -119,8 +117,6 @@ func TestPlanRemoval_GoesOnFromAnyStep(t *testing.T) {
 	}
 }
 
-// A step that renames a file before it removes it can stop in between. The next
-// run knows the file by its new name.
 func TestPlanRemoval_FinishesAStepThatStoppedHalfway(t *testing.T) {
 	stopped := errors.New("stopped")
 	names := []string{historyFile}
@@ -201,9 +197,6 @@ func TestPlanRemoval_TakesOutWhatAnotherRunLeft(t *testing.T) {
 	filetest.WantTree(t, l.Home, want)
 }
 
-// In each of these homes something stands where a link belongs, and it stays. It
-// is told of in words that are true of it, and nobody who follows them loses
-// anything.
 func TestPlanRemoval_LeavesWhatIsNoLinkToTheMainAccount(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -308,8 +301,6 @@ func TestPlanRemoval_LeavesALinkThatCannotBeFollowed(t *testing.T) {
 	}
 }
 
-// The main account can reach its files through the links in the account's folder,
-// from any depth in its own. Then the link stays.
 func TestPlanRemoval_LeavesWhatTheMainAccountGoesThrough(t *testing.T) {
 	for name, make := range map[string]func(f *fakeFS, l Layout) (from string){
 		"from the folder itself": func(f *fakeFS, l Layout) string {
@@ -353,8 +344,6 @@ func TestPlanRemoval_LeavesWhatTheMainAccountGoesThrough(t *testing.T) {
 	}
 }
 
-// A link that the system follows and Loadline cannot is one that could go
-// through anything.
 func TestPlanRemoval_StopsWhereItCannotTellWhereTheMainAccountGoes(t *testing.T) {
 	refused := errors.New("refused")
 	f, l := fakeHome(t)
@@ -374,8 +363,6 @@ func TestPlanRemoval_StopsWhereItCannotTellWhereTheMainAccountGoes(t *testing.T)
 	}
 }
 
-// Plan can have given the account a short time for the transcripts that it
-// shared. It goes for the account's own ones afterwards.
 func TestPlanRemoval_TellsOfAShortRetentionTimeThatStays(t *testing.T) {
 	for settings, days := range map[string]string{
 		`{"cleanupPeriodDays": 7}`: "7", `{"cleanupPeriodDays": 29}`: "29",
@@ -466,8 +453,6 @@ func TestPlanRemoval_LeavesAHistoryThatIsALinkElsewhere(t *testing.T) {
 	}
 }
 
-// The main account's folder can be on a drive that is not there. A link that
-// holds its path is still one that Loadline made.
 func TestPlanRemoval_KnowsItsLinksWithoutTheMainAccount(t *testing.T) {
 	l := sharingHome(t)
 	moveTo(t, l.Main, filepath.Join(l.Home, "kept"))
@@ -495,8 +480,6 @@ func TestPlanRemoval_WithoutTheAccountsFolder(t *testing.T) {
 	}
 }
 
-// Where the folder is not one of the account's own, the links in it are not
-// either.
 func TestPlanRemoval_RefusesAFolderThatIsNotTheAccountsOwn(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -597,7 +580,6 @@ func TestPlanRemoval_LeavesALauncherThatIsNotLoadlines(t *testing.T) {
 	}
 }
 
-// The launchers that people made before Loadline did are taken for its own.
 func TestPlanRemoval_TakesOutALauncherOfTheOlderForm(t *testing.T) {
 	f, l := fakeHome(t)
 	l.Windows = true
@@ -623,8 +605,6 @@ func TestPlanRemoval_TakesOutALauncherOfTheOlderForm(t *testing.T) {
 	}
 }
 
-// The user has time to answer a question between the plan and the steps. A step
-// that finds something else than the plan did removes nothing.
 func TestApply_LooksAgainBeforeItRemoves(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -710,7 +690,6 @@ func TestApply_LooksAgainBeforeItRemoves(t *testing.T) {
 	}
 }
 
-// The links in another folder are another account's, and the names there too.
 func TestApply_RemovesNothingFromAFolderThatIsNotTheAccounts(t *testing.T) {
 	for _, op := range []Op{RemoveLink, RemoveName} {
 		for name, take := range map[string]func(t *testing.T, l Layout){
@@ -742,7 +721,6 @@ func TestApply_RemovesNothingFromAFolderThatIsNotTheAccounts(t *testing.T) {
 	}
 }
 
-// The user can have given a launcher another name, somewhere else.
 func TestApply_TakesALauncherOfSeveralNamesByItsNameAlone(t *testing.T) {
 	l := sharingHome(t)
 	steps := about(mustPlanRemoval(t, l).Steps, l.Bin, filepath.Base(Launchers(l)[0].Path))
@@ -764,8 +742,6 @@ func TestApply_TakesALauncherOfSeveralNamesByItsNameAlone(t *testing.T) {
 	}
 }
 
-// Another program can put a file there right after the step has looked. The file
-// then has another name, and is not removed. The error gives the name.
 func TestApply_KeepsAFileThatCameAtTheLastMoment(t *testing.T) {
 	for _, op := range []Op{RemoveName, RemoveFile} {
 		t.Run(lines([]Step{{Op: op, Path: "it"}})[0], func(t *testing.T) {
@@ -821,8 +797,6 @@ func TestApply_KeepsTheOnlyNameOfAHistory(t *testing.T) {
 	}
 }
 
-// Whoever is told that nothing leads from one folder into the other any more can
-// delete the account's. So everything that does is found, at any depth.
 func TestTies(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -912,8 +886,6 @@ func TestTies(t *testing.T) {
 	}
 }
 
-// Loadline does not search the folders of somebody's own that the main account
-// leads to, so it says which they are.
 func TestTies_NamesTheFoldersThatItDoesNotSearch(t *testing.T) {
 	l := sharingHome(t)
 	mustApply(t, mustPlanRemoval(t, l).Steps)
@@ -1076,7 +1048,6 @@ func TestTies_WithOtherAccounts(t *testing.T) {
 	}
 }
 
-// What cannot be looked at could lead anywhere.
 func TestTies_SaysWhenItCannotTell(t *testing.T) {
 	refused := errors.New("refused")
 	for name, change := range map[string]func(f *fakeFS, l Layout){
@@ -1108,7 +1079,6 @@ func TestTies_SaysWhenItCannotTell(t *testing.T) {
 	}
 }
 
-// What is known to connect the folders is said beside what cannot be searched.
 func TestTies_GoesOnPastWhatItCannotSearch(t *testing.T) {
 	f, l := fakeHome(t)
 	refused, unread, denied := errors.New("refused"), errors.New("cannot be read"), errors.New("denied")

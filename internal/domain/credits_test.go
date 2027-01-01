@@ -12,7 +12,6 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 )
 
-// creditsNow is when the credit tests look at the spans.
 var creditsNow = at(10_000)
 
 func sample(sec int, usedPct float64) domain.Sample {
@@ -139,9 +138,9 @@ func TestOnCreditsSpans_OpenAndClosedOnDropOrReset(t *testing.T) {
 	}
 }
 
-// Samples already in time order, as the tracker keeps them, are read where
-// they lie: every view works out the spans of up to a month of samples, and
-// copying them each time would make the month's garbage over again.
+// Every view works out the spans of up to a month of samples, which the tracker
+// keeps in time order. To copy them each time would make the month's garbage
+// over again.
 func TestOnCreditsSpans_ReadsSamplesInTimeOrderWithoutCopyingThem(t *testing.T) {
 	samples := domain.WindowSamples{
 		FiveHour: []domain.Sample{sample(0, 40), sample(60, 70), sample(120, 99)},
@@ -155,9 +154,7 @@ func TestOnCreditsSpans_ReadsSamplesInTimeOrderWithoutCopyingThem(t *testing.T) 
 	}
 }
 
-// A window's spans are kept in room made once, whatever their number: a slice
-// grown span by span leaves several times their size behind, and a month of
-// short stretches on credits holds tens of thousands of spans.
+// A month of short stretches on credits holds tens of thousands of spans.
 func TestOnCreditsSpans_AllocatesAsOftenForManySpansAsForFew(t *testing.T) {
 	allocsFor := func(spanCount int) float64 {
 		var samples []domain.Sample
@@ -217,8 +214,6 @@ func joined(spans []domain.OnCreditsSpan) []domain.OnCreditsSpan {
 	return out
 }
 
-// The spans of both windows are the spans of each, joined where they overlap
-// or meet, whatever order the samples come in.
 func TestOnCreditsSpans_BothWindowsAreEachWindowsSpansJoined(t *testing.T) {
 	rng := seeded(77)
 	for range 5000 {
@@ -242,9 +237,6 @@ func TestOnCreditsSpans_BothWindowsAreEachWindowsSpansJoined(t *testing.T) {
 	}
 }
 
-// OnCreditsMarks keeps only the samples where a run at the limit starts or
-// ends, or changes its reset time, and the spans of what it keeps are the
-// spans of all the samples, whatever samples come after.
 func TestOnCreditsMarks_KeepsEverySpan(t *testing.T) {
 	rng := seeded(22)
 	for range 3000 {
@@ -282,9 +274,6 @@ func forgetSpans(samples []domain.Sample, oldest time.Time) []domain.OnCreditsSp
 	return domain.OnCreditsSpans(domain.WindowSamples{SevenDay: domain.ForgetOnCreditsBefore(samples, oldest)}, creditsNow)
 }
 
-// ForgetOnCreditsBefore forgets the samples before a time, but never a span
-// that runs on past it: the spans from that time on stay as they were, the
-// start of one that runs across it included.
 func TestForgetOnCreditsBefore_KeepsTheSpansFromThatTimeOn(t *testing.T) {
 	rng := seeded(55)
 	for range 3000 {
@@ -306,10 +295,9 @@ func TestForgetOnCreditsBefore_KeepsTheSpansFromThatTimeOn(t *testing.T) {
 	}
 }
 
-// Forgetting before one time and then before a later one leaves the spans
-// that forgetting before the later one does. The history forgets at its
-// retention and the tracker at its credits horizon, one after the other, and
-// a restarted tracker must hold the spans one that ran on holds.
+// The history forgets at its retention and the tracker at its credits horizon,
+// one after the other, and a restarted tracker must hold the spans one that ran
+// on holds.
 func TestForgetOnCreditsBefore_ForgettingTwiceIsForgettingOnce(t *testing.T) {
 	rng := seeded(57)
 	for range 3000 {
@@ -330,11 +318,10 @@ func TestForgetOnCreditsBefore_ASpanAcrossTheCut(t *testing.T) {
 		samples []domain.Sample
 		want    []domain.OnCreditsSpan
 	}{
-		// A span keeps its own start, which dates going on credits, even
-		// once a later sample has closed it: dated at the cut instead, it
-		// would move with every cut, and so would the start of an open span
-		// it merges into. The calls before the cut are forgotten all the
-		// same, so what the span counts does not change.
+		// A span keeps its own start, which dates going on credits: dated at
+		// the cut instead, it would move with every cut, and so would the start
+		// of an open span it merges into. The calls before the cut are
+		// forgotten all the same, so what the span counts does not change.
 		"closed since: it keeps its start": {
 			samples: []domain.Sample{full(0, 7000), sample(500, 100), sample(8000, 40)},
 			want:    []domain.OnCreditsSpan{span(0, 7000)},
@@ -366,10 +353,8 @@ func TestForgetOnCreditsBefore_ASpanAcrossTheCut(t *testing.T) {
 	}
 }
 
-// Samples that are all marks already, in time order, are returned as they
-// are. Past the projections' horizon the tracker keeps only marks, and every
-// view prunes its samples, so a view finds them as they were and copies
-// nothing.
+// Past the projections' horizon the tracker keeps only marks, and every view
+// prunes its samples.
 func TestOnCreditsMarks_ReturnsSamplesThatAreAllMarksWithoutCopyingThem(t *testing.T) {
 	marks := []domain.Sample{sample(120, 100), full(300, 900), sample(420, 20), sample(480, 100), sample(540, 99)}
 
@@ -384,9 +369,6 @@ func TestOnCreditsMarks_ReturnsSamplesThatAreAllMarksWithoutCopyingThem(t *testi
 	}
 }
 
-// Samples that are not all marks are copied once, into room made for no more
-// samples than were given: the marks are a subset of them, so any room past
-// that is left behind for nothing, in every view that prunes.
 func TestOnCreditsMarks_CopiesTheMarksOnceIntoNoMoreRoomThanTheSamples(t *testing.T) {
 	samples := []domain.Sample{sample(60, 100), sample(120, 100), full(300, 900), sample(420, 20), sample(480, 30)}
 
@@ -405,8 +387,6 @@ func TestOnCreditsMarks_CopiesTheMarksOnceIntoNoMoreRoomThanTheSamples(t *testin
 	}
 }
 
-// Forgetting copies none of the samples it keeps when no span runs across the
-// cut: each view forgets what has aged out of the credit history.
 func TestForgetOnCreditsBefore_KeepsTheRestWithoutCopyingThem(t *testing.T) {
 	for name, tc := range map[string]struct {
 		samples []domain.Sample
@@ -499,7 +479,6 @@ func TestEstimateCredits_SpanEdges(t *testing.T) {
 	}
 }
 
-// A span ends just before its To, where the next may begin.
 func TestSpanCursor_FindsTheSpanThatHoldsEachTime(t *testing.T) {
 	cursor := domain.NewSpanCursor([]domain.OnCreditsSpan{span(0, 10), span(10, 20), span(30, -1)})
 
@@ -581,7 +560,6 @@ func TestEstimateCredits_ActiveNeedsRequestInsideOpenSpan(t *testing.T) {
 	}
 }
 
-// Every call's cost counts, whether or not it is a sign of credits.
 func TestEstimateCredits_CountsTheCostOfACallThatIsNoSign(t *testing.T) {
 	got := domain.EstimateCredits([]domain.CreditGrant{grant(20, 0)}, []domain.OnCreditsSpan{span(500, -1)},
 		[]domain.CreditCall{noSignAt(700, 2)}, creditsNow)
@@ -648,18 +626,13 @@ func TestEstimateCredits_ReportedOverridesEstimate(t *testing.T) {
 	}
 }
 
-// Many short stretches on credits, a call every 5 s through them: the
-// estimate walks the calls and the spans together, where looking through the
-// spans for each call would take minutes over a month of them. Its cost is
-// held to one that grows linearly with the spans, which costtest checks on
-// any machine; BenchmarkEstimateCredits_ManySpansAndCalls measures fifty
-// thousand.
+// Looking through the spans for each call would take minutes over a month of
+// them.
 func TestEstimateCredits_OnePassOverManySpansAndCalls(t *testing.T) {
 	grants := []domain.CreditGrant{grant(1e9, -1)}
 	// Four thousand spans against sixteen thousand show a quadratic cost
-	// plainly, in seconds where fifty thousand would take minutes. The race
-	// detector slows the estimate several times over, so under it a
-	// thousand against four thousand.
+	// plainly, in seconds. The race detector slows the estimate several times
+	// over.
 	spanCount := 4000
 	if raceEnabled {
 		spanCount = 1000
@@ -677,18 +650,13 @@ func TestEstimateCredits_OnePassOverManySpansAndCalls(t *testing.T) {
 	}
 
 	costtest.AssertLinear(t, spanCount, "spans", estimate)
-	// Fifty thousand spans, untimed, for the outcome at full scale. A cost
-	// found to grow faster than linearly would take minutes over them, so
-	// they are estimated only once it is known to be linear.
+	// The outcome at full scale, untimed. A cost that grows faster than
+	// linearly would take minutes here, so it is known to be linear first.
 	if !t.Failed() {
 		estimate(50_000)
 	}
 }
 
-// BenchmarkEstimateCredits_ManySpansAndCalls measures an estimate over fifty
-// thousand short stretches on credits, as in
-// TestEstimateCredits_OnePassOverManySpansAndCalls, and two hundred thousand
-// calls through them.
 func BenchmarkEstimateCredits_ManySpansAndCalls(b *testing.B) {
 	grants := []domain.CreditGrant{grant(1e9, -1)}
 	spans, requests, now := shortStretches(50_000)
@@ -754,9 +722,7 @@ func quadraticEstimate(grants []domain.CreditGrant, spans []domain.OnCreditsSpan
 	return estimate
 }
 
-// The one-pass estimate agrees with the simple one, whatever the spans, the
-// grants and the calls, in time order or not. The costs add up exactly in any
-// order, so the sums agree to the last bit.
+// The costs add up exactly in any order, so the sums agree to the last bit.
 func TestEstimateCredits_AgreesWithLookingThroughEverySpan(t *testing.T) {
 	rng := seeded(241)
 	costs := []float64{0, 0.25, 1.5, 3.75, -1, math.NaN(), math.Inf(1), math.MaxFloat64}

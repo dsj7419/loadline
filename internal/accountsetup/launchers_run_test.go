@@ -187,7 +187,6 @@ func wantInstalled(t *testing.T, l Layout, got ran) {
 	}
 }
 
-// In sh, on Windows that of Git Bash, a launcher passes everything on as it is.
 func TestLaunchers_ShPassesOnWhatADirectCallDoes(t *testing.T) {
 	l := installedIn(t, filepath.Join(t.TempDir(), shHomeName), "b")
 	workDir := filepath.Join(t.TempDir(), "w & é (x)")

@@ -136,9 +136,6 @@ func TestClock_WaitForTimersReturnsOnceEnoughAreArmed(t *testing.T) {
 	}
 }
 
-// A timer armed before the clock moved has less than its duration left,
-// which can equal the whole duration of another kind of timer: it is not
-// one just armed. Nor is one a timer armed while the clock moved.
 func TestClock_JustArmedListsOnlyTimersWithAllTheirTimeToRun(t *testing.T) {
 	c := clocktest.New(t0)
 	c.AfterFunc(10*time.Second, func() {})
@@ -155,8 +152,6 @@ func TestClock_JustArmedListsOnlyTimersWithAllTheirTimeToRun(t *testing.T) {
 	}
 }
 
-// A computer's clock may be set back, as a time sync does, or forward. A timer
-// counts the time that passes, whatever the clock reads.
 func TestClock_SetLeavesPendingTimersTheTimeTheyHadLeft(t *testing.T) {
 	for name, step := range map[string]time.Duration{"back": -time.Hour, "forward": time.Hour} {
 		t.Run(name, func(t *testing.T) {

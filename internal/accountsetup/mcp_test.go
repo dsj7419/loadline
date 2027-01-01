@@ -91,7 +91,6 @@ func read(t *testing.T, path string) (servers map[string]MCPServer, err error) {
 	return servers, err
 }
 
-// wantServers checks that the state file at path has the servers in want.
 func wantServers(t *testing.T, path string, want map[string]string) {
 	t.Helper()
 	servers, err := read(t, path)
@@ -175,7 +174,6 @@ func TestReadMCPServers_NoServersAreNoError(t *testing.T) {
 	}
 }
 
-// Only the caller knows whether the account should have the file.
 func TestReadMCPServers_SaysThatThereIsNoFile(t *testing.T) {
 	for _, path := range []string{filepath.Join(t.TempDir(), ".claude.json"), filepath.Join(t.TempDir(), ".claude-b", ".claude.json")} {
 		opened := meddle(t, func(int, fileCall) error { return nil })
@@ -223,7 +221,6 @@ func TestReadMCPServers_AFileThatIsGoneForAMomentIsNotMissing(t *testing.T) {
 	}
 }
 
-// The user has servers there, and none would be copied without a word.
 func TestReadMCPServers_ABrokenLinkIsNotAMissingFile(t *testing.T) {
 	for name, breakIt := range map[string]func(t *testing.T, folder, path string) (link string){
 		"the file": func(t *testing.T, folder, path string) string {
@@ -335,8 +332,6 @@ func TestReadMCPServers_RefusesWhatIsNotOneObject(t *testing.T) {
 	}
 }
 
-// Whatever is wrong with the file, wherever: the error is one of a few sentences
-// and a number.
 func TestReadMCPServers_ErrorsHoldNothingOfTheFile(t *testing.T) {
 	content := stateFile(t)
 	refusals := 0
@@ -631,7 +626,6 @@ func TestReadMCPServers_GivesUpAfterThreeReads(t *testing.T) {
 	}
 }
 
-// A file can be broken or refused for a moment, while a program saves it.
 func TestReadMCPServers_ReadsAgainAfterAFailure(t *testing.T) {
 	inUse := errors.New("the file is in use")
 	for name, failing := range map[string]fileCall{
@@ -669,8 +663,7 @@ func TestReadMCPServers_ReadsAgainAfterAFailure(t *testing.T) {
 	})
 }
 
-// Somebody who is told that a file is broken may repair or delete it, and this
-// one is only half written each time that Loadline looks.
+// Somebody who is told that a file is broken may repair or delete it.
 func TestReadMCPServers_AFileThatChangesIsNotCalledBroken(t *testing.T) {
 	// cutOff is the file as one read finds it: so long, and saved in that minute.
 	// The zero cutOff is one that cannot be opened.
@@ -762,7 +755,6 @@ func TestReadMCPServers_StopsWaitingWhenTheCallerDoes(t *testing.T) {
 	}
 }
 
-// Windows lets no program put a new file in the place of one that is open.
 func TestReadMCPServers_ClosesTheFileBeforeItLooksIntoIt(t *testing.T) {
 	var calls []fileCall
 	meddle(t, func(_ int, call fileCall) error {
@@ -784,7 +776,6 @@ func TestReadMCPServers_ClosesTheFileBeforeItLooksIntoIt(t *testing.T) {
 	}
 }
 
-// What a caller prints or logs by mistake, whatever it keeps the servers in.
 func TestMCPServer_CannotBePrinted(t *testing.T) {
 	servers, err := read(t, stateFileOf(t, string(stateFile(t))))
 	if err != nil {

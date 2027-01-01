@@ -3,10 +3,9 @@ package domain
 import "math"
 
 // minValuePoints is how many points a window's usage must have risen before
-// ValuePerPct divides by them. Claude Code reports usage in whole percent, so
-// each reading may be half a point off and the rise a whole one: over five
-// points that puts the value at most some 20% out, and over fewer it would say
-// little.
+// ValuePerPct divides by them. A reading that Claude Code gives in whole
+// percent may be half a point off, and the rise a whole one: over five points
+// that puts the value at most some 20% out, and over fewer it would say little.
 const minValuePoints = 5
 
 // ValuePerPct estimates what one percent of a rate-limit window is worth at

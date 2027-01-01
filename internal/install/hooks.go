@@ -23,7 +23,6 @@ type hookEvent struct {
 	matcher string
 }
 
-// hookEvents are the events install wires, in the order it adds them.
 var hookEvents = []hookEvent{
 	{name: "SessionStart"},
 	{name: "SessionEnd"},
@@ -107,8 +106,6 @@ func isOwnHandler(handler gjson.Result, exe string) bool {
 		first.Type == gjson.String && first.Str == hookArg
 }
 
-// isHookArgs reports whether args is exactly the argument list install
-// writes.
 func isHookArgs(args gjson.Result) bool {
 	list := jsonedit.Elements(args)
 	return len(list) == 1 && list[0].Type == gjson.String && list[0].Str == hookArg

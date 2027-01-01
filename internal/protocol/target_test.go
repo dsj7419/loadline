@@ -172,8 +172,6 @@ func TestToolTarget(t *testing.T) {
 			tool: "Delete", in: protocol.ToolInput{FilePath: "notes.md"}, want: "",
 		},
 
-		// A first word that is not a clean path keeps nothing: the tail after
-		// its last separator is never taken before the whole word is judged.
 		"a PowerShell quoted path fragment": {
 			tool: "PowerShell", in: protocol.ToolInput{Command: `$t="vault/Passw0rd123 note"`}, want: "", forbid: "Passw0rd123",
 		},
@@ -196,7 +194,6 @@ func TestToolTarget(t *testing.T) {
 			tool: "Bash", in: protocol.ToolInput{Command: `>/tmp/out.txt cmd`}, want: "", forbid: "out.txt",
 		},
 
-		// Clean first words still give a target.
 		"a relative script": {
 			tool: "Bash", in: protocol.ToolInput{Command: "./run.sh"}, want: "run.sh",
 		},
@@ -250,9 +247,8 @@ func TestToolTarget(t *testing.T) {
 	}
 }
 
-// A first word holding a character outside the allowed set gives no target in
-// either shell, even with a separator behind it that an unchecked strip would
-// have leaked as a tail.
+// The separator behind such a character would let a tail of the word through,
+// were it taken before the whole word is judged.
 func TestToolTarget_ForbiddenFirstWordCharacters(t *testing.T) {
 	commands := []string{
 		"$x/secret", "=x/secret", "(x/secret", "[x/secret", "{x/secret",

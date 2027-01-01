@@ -26,9 +26,8 @@ func TestMain(m *testing.M) {
 		// Anything but the tap, such as the server a tap may start, exits at
 		// once.
 		if len(os.Args) > 1 && os.Args[1] == "tap" {
-			// The parent's seal wrote the config this tap reads, under the home
-			// it set, naming the port nothing listens on; the platform only
-			// supplies a fallback, never the default one.
+			// The parent's seal set the home that holds this tap's config,
+			// which names a port nothing listens on.
 			platform := config.Platform{Paths: config.DefaultPaths}
 			os.Exit(cli.Run(context.Background(), os.Args[1:], console.IO{In: os.Stdin, Out: os.Stdout, Err: os.Stderr}, platform))
 		}

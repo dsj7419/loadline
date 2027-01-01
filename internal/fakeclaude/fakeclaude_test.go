@@ -213,7 +213,6 @@ func assertSecondRun(t *testing.T, out string, err error) {
 	}
 }
 
-// The test binary itself is not the stand-in, whatever its environment.
 func TestInvoked_IsFalseUnderAnotherName(t *testing.T) {
 	t.Setenv(fakeclaude.ReportVar, filepath.Join(t.TempDir(), "report"))
 
@@ -222,7 +221,6 @@ func TestInvoked_IsFalseUnderAnotherName(t *testing.T) {
 	}
 }
 
-// What it was asked and could not do must fail the run, not pass for claude.
 func TestMain_FailsWhenItCannotDoWhatItIsAsked(t *testing.T) {
 	claude := fakeclaude.Install(t, t.TempDir())
 	for name, env := range map[string]string{

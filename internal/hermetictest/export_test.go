@@ -14,8 +14,7 @@ func Calls(s *Sealed) ([]Call, error) { return s.calls() }
 // FinishTo is Finish, saying what it has to say on w.
 func FinishTo(s *Sealed, code int, w io.Writer) int { return s.finish(code, w) }
 
-// TryWriteConfig is WriteConfig with claude as the stand-in, returning why
-// it wrote no config, or why the one it wrote will not do.
+// TryWriteConfig is writeConfig.
 func TryWriteConfig(path, contents string, port int, claude string) error {
 	return writeConfig(path, contents, port, claude)
 }

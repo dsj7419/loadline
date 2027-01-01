@@ -294,9 +294,8 @@ func TestRotateToken_LeavesNoTemporaryFile(t *testing.T) {
 	}
 }
 
-// Rotate renames a fresh file over the token rather than writing through the
-// one that is there, so a second, hard-linked name keeps the old token: a
-// write through the token's name would change it under every name.
+// A second, hard-linked name keeps the old token: a write through the token's
+// name would change it under every name.
 func TestRotateToken_NeverWritesThroughASecondName(t *testing.T) {
 	dir := pathtest.RealTempDir(t)
 	path := filepath.Join(dir, "token")
@@ -343,8 +342,6 @@ func TestRotateToken_RefusesATokenThatIsALink(t *testing.T) {
 	}
 }
 
-// A rename that fails with anything but a transient hold is returned at once,
-// not retried: only a hold Windows reports clears with time.
 func TestRotateToken_DoesNotRetryAnErrorThatIsNotAHold(t *testing.T) {
 	path := filepath.Join(pathtest.RealTempDir(t), "token")
 	if _, err := token.Ensure(path); err != nil {

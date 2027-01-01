@@ -19,8 +19,8 @@ import (
 // already, on a drive letter, and takes it away when the test ends. Any user
 // may make one in a folder they can create directories in, so a junction that
 // cannot be made fails the test. Only a volume that can hold no junction at
-// all, as one with FAT or exFAT, skips it, except in CI (which sets CI=true),
-// where the test must run.
+// all, as one with FAT or exFAT, skips it, except in CI, where the test must
+// run.
 //
 // The paths go to the file system as they are, and through no command line,
 // where a comma or an ampersand means something else. fslink.LinkDir would do

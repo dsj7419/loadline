@@ -159,7 +159,6 @@ func (p *planner) record(path, action, detail string) {
 	p.changes = append(p.changes, Change{Path: path, Action: action, Detail: detail})
 }
 
-// skip records a value left alone, and warns about it.
 func (p *planner) skip(path, reason, warning string) {
 	p.record(path, ActionSkip, reason)
 	p.warnings = append(p.warnings, warning)
@@ -251,7 +250,7 @@ func (p *planner) repairHandlers(path string, event hookEvent, groups gjson.Resu
 }
 
 // repairMatcher sets a group's matcher back to the one install writes for the
-// event, adding, changing or removing the key so the group matches again.
+// event, or removes it when install writes none.
 func (p *planner) repairMatcher(path string, event hookEvent, group gjson.Result) (bool, error) {
 	matcher := group.Get("matcher")
 	if event.matcher == "" {

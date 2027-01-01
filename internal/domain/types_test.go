@@ -44,7 +44,6 @@ func TestStateText_RejectsUnknown(t *testing.T) {
 		}
 	}
 
-	// The first value past the defined states is as unknown as any later one.
 	for unknown, want := range map[domain.State]string{
 		domain.StateEnded + 1: "State(8)",
 		99:                    "State(99)",
@@ -88,7 +87,6 @@ func TestKindText_RejectsUnknown(t *testing.T) {
 		}
 	}
 
-	// The first value past the defined kinds is as unknown as any later one.
 	for unknown, want := range map[domain.Kind]string{
 		domain.KindBackground + 1: "Kind(2)",
 		7:                         "Kind(7)",

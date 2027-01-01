@@ -37,7 +37,6 @@ func TestToolInputScan_IgnoresEveryOtherMember(t *testing.T) {
 	}
 }
 
-// As in encoding/json, the last occurrence of a key wins, in any letter case.
 func TestToolInputScan_LastDuplicateWins(t *testing.T) {
 	for name, tc := range map[string]struct {
 		data string
@@ -55,7 +54,6 @@ func TestToolInputScan_LastDuplicateWins(t *testing.T) {
 	}
 }
 
-// A key written with escapes is the key it decodes to.
 func TestToolInputScan_DecodesEscapedKeys(t *testing.T) {
 	bs := string([]byte{'\\', 'u'})
 	if got := scan(t, `{"file`+bs+`005fpath":"x"}`); got != (protocol.ToolInput{FilePath: "x"}) {
@@ -63,8 +61,6 @@ func TestToolInputScan_DecodesEscapedKeys(t *testing.T) {
 	}
 }
 
-// A member of the wrong type contributes nothing, and does not clear a string
-// an earlier or later occurrence set, exactly as encoding/json leaves a field.
 func TestToolInputScan_WrongTypeGivesNothing(t *testing.T) {
 	for name, tc := range map[string]struct {
 		data string
@@ -87,7 +83,6 @@ func TestToolInputScan_WrongTypeGivesNothing(t *testing.T) {
 	}
 }
 
-// A tool_input that is not an object gives no target and no error.
 func TestToolInputScan_NotAnObjectGivesNothing(t *testing.T) {
 	for _, data := range []string{`"a string"`, `42`, `[1,2,3]`, `null`, `true`} {
 		if got := scan(t, data); got != (protocol.ToolInput{}) {
@@ -96,8 +91,6 @@ func TestToolInputScan_NotAnObjectGivesNothing(t *testing.T) {
 	}
 }
 
-// A 2 MiB member between two kept ones is passed over, and the kept ones on
-// either side of it survive.
 func TestToolInputScan_KeepsMembersAroundALargeOne(t *testing.T) {
 	big := strings.Repeat("x", 2<<20)
 	data := `{"file_path":"before.go","content":"` + big + `","command":"after"}`
@@ -109,8 +102,6 @@ func TestToolInputScan_KeepsMembersAroundALargeOne(t *testing.T) {
 	}
 }
 
-// A kept member longer than a field may be reads as empty, so it gives no
-// target; one exactly at the limit is kept.
 func TestToolInputScan_DropsAMemberTooLongForAField(t *testing.T) {
 	const maxField = 4 << 10
 	atLimit := strings.Repeat("v", maxField)
@@ -205,8 +196,6 @@ func ignoreType(err error) error {
 	return err
 }
 
-// assertScanAgrees checks that the nested scan returns exactly what
-// encoding/json decodes into a ToolInput from the same object.
 func assertScanAgrees(t *testing.T, obj []byte) {
 	t.Helper()
 	got, err := protocol.ScanToolInput(obj)

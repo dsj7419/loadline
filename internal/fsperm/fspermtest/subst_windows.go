@@ -16,8 +16,8 @@ import (
 
 // Subst makes folder a drive, as the subst command does, until the test ends,
 // and returns the root of the drive, as Q:\. The drive gets a letter that
-// nothing uses. When there is none, Subst skips the test, except in CI (which
-// sets CI=true), where the test must run.
+// nothing uses. When there is none, Subst skips the test, except in CI, where
+// the test must run.
 func Subst(tb testing.TB, folder string) (root string) {
 	tb.Helper()
 	free := freeLetters(tb)

@@ -66,27 +66,17 @@ var bashFormCases = []struct {
 	{"cat 2>&1 1>/dev/null; echo done", wrappedForm},
 	{"set -o pipefail; false | cat", wrappedForm},
 	{`printf '%s\n' 'a\\b'`, wrappedForm},
-	// An EXIT trap the original sets runs when the original ends. bash 3.2,
-	// macOS's /bin/bash and /bin/sh, skips it for a group in a pipeline.
 	{"trap 'echo bye' EXIT; cat", wrappedForm},
 	{"trap 'echo bye' 0; cat", wrappedForm},
 	{"cleanup() { trap 'echo bye' EXIT; }; cleanup; cat", wrappedForm},
 	{"trap 'echo bye' EXIT; cat; exit 3", wrappedForm},
 	{"trap 'echo bye' EXIT; trap - EXIT; cat", wrappedForm},
-	// On its own, a background command reads its input from /dev/null; bash
-	// 4.4 and later give it the pipe instead inside a subshell the pipe feeds.
 	{"trap 'echo bye' EXIT; cat &\nwait", wrappedForm},
-	// A here-document would take the wrap's closing line as its own when it
-	// is not terminated, so none is wrapped.
 	{"cat <<'EOF'\nfrom a here-document\nEOF", leftAlone},
 	{"cat <<EOF\nan unterminated here-document", leftAlone},
 	{"cat <<-EOF\n\tindented\n\tEOF", leftAlone},
-	// Nothing to run, and an empty subshell is a syntax error.
 	{"# just a comment", leftAlone},
 	{"\n  # one\n\n\t# two\n", leftAlone},
-	// A trailing backslash, escaped or not, can turn the wrap's closing line
-	// into a continuation once Windows and Git Bash have passed the command
-	// along.
 	{`echo a\`, leftAlone},
 	{`echo a\\`, leftAlone},
 }
@@ -140,11 +130,9 @@ func TestUsesPowerShellWrapper(t *testing.T) {
 	}
 }
 
-// PowerShell takes each typographic quote for the ASCII quote of its kind, on
-// either side of a string, and a quote of that kind doubled inside it for one
-// such character. Loadline's launcher in any of them is still Loadline's, so
-// install and uninstall leave it alone rather than tap it a second time or
-// restore something that was never the user's own.
+// Loadline's launcher in any quotes that PowerShell takes is still Loadline's.
+// To tap it would tap twice, and to restore it would give back what was never
+// the user's own.
 func TestPlanAndRevert_LeaveLoadlineInAnyQuotes(t *testing.T) {
 	for _, launcher := range []string{
 		// Each quote opens a path and each closes one, in pairs that need not
@@ -196,13 +184,9 @@ func asciiLiteral(t *testing.T, s string) string {
 	return b.String()
 }
 
-// TestBashForm_KeepsTheOriginalsMeaning runs each original and the command
-// install makes of it through real shells, with a stand-in for tap that
-// copies stdin to stdout as tap does, and expects the same output. Starting
-// a shell per case is slow, so with the race detector on, which these
-// shells do not run under anyway, or with -short, it runs one shell and
-// every third case; TestBashForm_WrapsAllButPlainCommands still checks
-// every command.
+// Starting a shell per case is slow, so with -short, or with the race detector
+// on, which these shells do not run under anyway, this runs one shell and every
+// third case. TestBashForm_WrapsAllButPlainCommands checks every command.
 func TestBashForm_KeepsTheOriginalsMeaning(t *testing.T) {
 	shellPaths := availableShells()
 	if len(shellPaths) == 0 {
@@ -302,8 +286,6 @@ func standInHome(t *testing.T, shells []string) []string {
 	return env
 }
 
-// runShell runs command with shell -c in env, feeding it a status-line
-// payload, and returns what it printed and its exit code.
 func runShell(t *testing.T, shell string, env []string, command string) (string, int) {
 	t.Helper()
 
@@ -311,13 +293,11 @@ func runShell(t *testing.T, shell string, env []string, command string) (string,
 	return got.stdout, got.code
 }
 
-// shellRun is what a shell printed and how it exited.
 type shellRun struct {
 	stdout, stderr string
 	code           int
 }
 
-// runInShell runs shell with args in env and input on its stdin.
 func runInShell(t *testing.T, env []string, input io.Reader, shell string, args ...string) shellRun {
 	t.Helper()
 

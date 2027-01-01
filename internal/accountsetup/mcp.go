@@ -180,7 +180,6 @@ func differ(one, other fs.FileInfo) bool {
 	return one.Size() != other.Size() || !one.ModTime().Equal(other.ModTime())
 }
 
-// readServers returns the MCP servers in content, a state file's.
 func readServers(content []byte) (map[string]MCPServer, error) {
 	text := bytes.TrimPrefix(content, []byte(byteOrderMark))
 	reader := serverReader{dec: json.NewDecoder(bytes.NewReader(text)), servers: map[string]MCPServer{}}
@@ -257,7 +256,6 @@ func (r *serverReader) object(member func(key string) error) error {
 	}
 }
 
-// server reads what the MCP server name is.
 func (r *serverReader) server(name string) error {
 	if _, twice := r.servers[name]; twice {
 		return errServerTwice
@@ -290,9 +288,8 @@ func (r *serverReader) skip() error {
 }
 
 // MissingMCPServers returns the names of the MCP servers in from that to lacks,
-// in order. missing are those that claude takes. refused are the others, as a
-// terminal can show them: a file can hold a name that claude takes no more, or
-// never did.
+// in order. missing are those whose name claudecli.AddMCPServer takes. refused
+// are the others, as a terminal can show them: a state file can hold any name.
 func MissingMCPServers(from, to map[string]MCPServer) (missing, refused []string) {
 	for name := range from {
 		if _, there := to[name]; there {
@@ -318,9 +315,9 @@ func shownName(name string) string {
 	return string(shown)
 }
 
-// PlanMCP returns a step for each MCP server in from that to lacks and claude
-// takes, in order of their names. A step says the name and nothing else of the
-// server.
+// PlanMCP returns a step for each MCP server that is missing, as
+// MissingMCPServers says, in order of their names. A step says the name and
+// nothing else of the server.
 func PlanMCP(from, to map[string]MCPServer) []Step {
 	missing, _ := MissingMCPServers(from, to)
 	steps := make([]Step, 0, len(missing))

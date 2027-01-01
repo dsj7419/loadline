@@ -179,13 +179,10 @@ func TestRevert_StatusLineForms(t *testing.T) {
 		{"wrapped bash prefix", "\"/opt/loadline/bin/loadline\" tap | ( ( a && b\n) )", restored, "a && b"},
 		{"wrapped bash prefix of a subshell", "\"/opt/loadline/bin/loadline\" tap | ( ( ( a\n)\n) )", restored, "( a\n)"},
 		{"wrapped bash prefix of an earlier build's group", "\"/opt/loadline/bin/loadline\" tap | ( ( { a\n}\n) )", restored, "{ a\n}"},
-		// Earlier builds wrapped the same originals in a group.
 		{"earlier build's group", "\"/opt/loadline/bin/loadline\" tap | { a && b\n}", restored, "a && b"},
 		{"earlier build's group of a group", "\"/opt/loadline/bin/loadline\" tap | { { a\n}\n}", restored, "{ a\n}"},
 		{"earlier build's group of the wrap", "\"/opt/loadline/bin/loadline\" tap | { ( ( a\n) )\n}", restored, "( ( a\n) )"},
 		{"earlier build's group of a blank command", "\"/opt/loadline/bin/loadline\" tap | {  \n}", removed, ""},
-		// An earlier build wrapped originals that held only comments; they
-		// are the user's own lines and come back.
 		{"earlier build's group of a comment-only command", "\"/opt/loadline/bin/loadline\" tap | { # my status\n}", restored, "# my status"},
 		{"PowerShell form of a comment-only command", `& "C:/x/loadline.exe" tap --run-b64 '` + b64("# my status") + `'`, restored, "# my status"},
 		{"PowerShell form", `& "C:/x/loadline.exe" tap --run-b64 '` + b64("echo 'a' \"b\" ‘c’") + `'`, restored, "echo 'a' \"b\" ‘c’"},
@@ -208,16 +205,12 @@ func TestRevert_StatusLineForms(t *testing.T) {
 		{"blanks ahead of the PowerShell form", ` & "C:/x/loadline.exe" tap --run-b64 '` + b64("foo") + `'`, skipped, ""},
 		{"blanks after the PowerShell call", `&  "C:/x/loadline.exe" tap --print`, skipped, ""},
 		{"no blank after the PowerShell call", `&"C:/x/loadline.exe" tap --print`, skipped, ""},
-		// Install quotes the program only in ASCII double quotes.
 		{"single quotes, no blank after the PowerShell call", `&'C:/x/loadline.exe' tap --print`, skipped, ""},
 		{"single quotes in the PowerShell form", `& 'C:/x/loadline.exe' tap --run-b64 '` + b64("foo") + `'`, skipped, ""},
 		{"single quotes in the bash form", `'C:/x/loadline.exe' tap | cat`, skipped, ""},
 		{"typographic single quotes", `& ‘C:/x/loadline.exe’ tap --print`, skipped, ""},
 		{"typographic double quotes", `& “C:/x/loadline.exe” tap --print`, skipped, ""},
 		{"a doubled single quote in the path", `& 'C:/Users/O''Brien/loadline.exe' tap --print`, skipped, ""},
-		// A quote left open, closed elsewhere or around part of the path
-		// still leaves a command that bash or PowerShell can read as starting
-		// with Loadline.
 		{"a typographic single quote left open", `& ‘C:/x/loadline.exe tap --print`, skipped, ""},
 		{"a single quote left open", `'C:/x/loadline.exe tap | foo`, skipped, ""},
 		{"a single quote that closes inside the PowerShell form", `& 'C:/x/loadline.exe tap --run-b64 '` + b64("foo") + `'`, skipped, ""},
@@ -274,8 +267,6 @@ func TestRevert_StatusLineForms(t *testing.T) {
 }
 
 func TestRevert_KeepsTheOriginalEncodingInTheBashForms(t *testing.T) {
-	// Encoders differ in what they escape. The bash forms carry the user's
-	// command as the file encoded it, so a round trip restores those bytes.
 	for _, command := range []string{
 		`"bash ~/s.sh 2\u003e/dev/null \u0026\u0026 echo \/ok"`,
 		`"echo \u0027hi\u0027 \u2019there\u2019 caf\u00e9 \ud83d\ude00 \"q\" \\ \t"`,
@@ -294,9 +285,6 @@ func TestRevert_KeepsTheOriginalEncodingInTheBashForms(t *testing.T) {
 }
 
 func TestRevert_RestoresThePowerShellOriginal(t *testing.T) {
-	// The PowerShell form carries the command's text, not its encoding: a
-	// file encoded as Claude Code writes it comes back byte for byte, and
-	// any other encoding comes back as the same text.
 	tests := map[string]string{
 		`"echo 'hi' \"q\" ’there’ café 😀 \\ \t\n"`: `"echo 'hi' \"q\" ’there’ café 😀 \\ \t\n"`,
 		`"a \u003e b \/ c"`: `"a > b / c"`,
@@ -376,8 +364,6 @@ func TestRevert_LeavesTheUsersOwnEmptyHooks(t *testing.T) {
 	}
 }
 
-// Only headers that start with Loadline's own make the telemetry settings
-// Loadline's, however else they mention it.
 func TestPlanAndRevert_LeaveHeadersThatOnlyMentionLoadline(t *testing.T) {
 	for _, headers := range []string{
 		"authorization=Bearer abc,x-loadline-token=abc",

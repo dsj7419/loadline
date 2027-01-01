@@ -108,8 +108,6 @@ func TestClassify_TheMainFolderByAnotherLetterCase(t *testing.T) {
 	}
 }
 
-// What cannot be looked at is not known to be shared, and is there all the
-// same.
 func TestClassify_WhatCannotBeRead(t *testing.T) {
 	f, l := fakeHome(t)
 	f.share(l)

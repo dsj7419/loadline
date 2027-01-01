@@ -490,8 +490,6 @@ func TestHookEvent_FromFixture(t *testing.T) {
 	}
 }
 
-// The hook's reader works out the short target in the hook process, and the
-// rest of the tool's input, a 2 MiB content field among it, never leaves it.
 func TestReadClaudeHookInput_DerivesTheTargetAndDropsTheToolInput(t *testing.T) {
 	const content = 2 << 20
 	input := io.MultiReader(
@@ -510,8 +508,6 @@ func TestReadClaudeHookInput_DerivesTheTargetAndDropsTheToolInput(t *testing.T) 
 		t.Errorf("ToolTarget = %q, want the short target", in.ToolTarget)
 	}
 	out := marshal(t, in)
-	// What leaves the hook process is exactly the short kept fields; the 2 MiB
-	// content, the file path, and the tool_input around them are gone.
 	want := marshal(t, protocol.HookInput{
 		SessionID:     "s",
 		HookEventName: "PermissionRequest",
@@ -528,9 +524,6 @@ func TestReadClaudeHookInput_DerivesTheTargetAndDropsTheToolInput(t *testing.T) 
 	}
 }
 
-// A subagent's permission prompt carries an agent_id, and the dashboard never
-// shows it, so the hook works out no target for it even though it is a
-// permission request; the tool's input is still dropped.
 func TestReadClaudeHookInput_DerivesNoTargetForASubagentPrompt(t *testing.T) {
 	input := `{"session_id":"s","hook_event_name":"PermissionRequest","agent_id":"a1",` +
 		`"tool_name":"Write","tool_input":{"file_path":"/work/notes.md"}}`
@@ -543,8 +536,6 @@ func TestReadClaudeHookInput_DerivesNoTargetForASubagentPrompt(t *testing.T) {
 	}
 }
 
-// Claude Code might send its own tool_target; the hook derives its own and
-// never forwards the one it was sent.
 func TestReadClaudeHookInput_IgnoresATargetClaudeCodeSends(t *testing.T) {
 	derived := `{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"Read",` +
 		`"tool_target":"/injected/evil.sh","tool_input":{"file_path":"notes.md"}}`
@@ -558,7 +549,6 @@ func TestReadClaudeHookInput_IgnoresATargetClaudeCodeSends(t *testing.T) {
 	}
 }
 
-// A target is sent only for a permission request; no other event shows one.
 func TestReadClaudeHookInput_DerivesATargetOnlyForAPermissionRequest(t *testing.T) {
 	for _, event := range []string{"PreToolUse", "PostToolUse", "Notification", "Stop"} {
 		input := `{"session_id":"s","hook_event_name":"` + event + `","tool_name":"Write","tool_input":{"file_path":"notes.md"}}`
@@ -572,9 +562,6 @@ func TestReadClaudeHookInput_DerivesATargetOnlyForAPermissionRequest(t *testing.
 	}
 }
 
-// tool_input is found at the top level however JSON writes its key — a
-// duplicate, where the last wins; another letter case; or an escaped key — and
-// its members are read for the target and then dropped.
 func TestReadClaudeHookInput_FindsToolInputHoweverItsKeyIsWritten(t *testing.T) {
 	const head = `{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"Write",`
 	for name, body := range map[string]string{
@@ -599,9 +586,6 @@ func TestReadClaudeHookInput_FindsToolInputHoweverItsKeyIsWritten(t *testing.T) 
 	}
 }
 
-// The hook sends a target only for a permission request, so the server keeps
-// one only there; a target on any other event is forged or from another
-// version, and is dropped.
 func TestReadHookInput_DropsATargetOnANonPermissionEvent(t *testing.T) {
 	for _, event := range []string{"PreToolUse", "PostToolUse", "Notification", "Stop", "SessionStart"} {
 		raw := `{"session_id":"s","hook_event_name":"` + event + `","tool_target":"…/memory/notes.md"}`
@@ -612,7 +596,6 @@ func TestReadHookInput_DropsATargetOnANonPermissionEvent(t *testing.T) {
 	}
 }
 
-// The server re-checks the target it is sent, and keeps only a valid one.
 func TestReadHookInput_DropsAnOverlongOrControlTarget(t *testing.T) {
 	bu := string([]byte{'\\', 'u'})
 	for name, tc := range map[string]struct {

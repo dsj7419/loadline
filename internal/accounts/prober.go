@@ -23,11 +23,9 @@ const (
 	firstRetry = 5 * time.Minute
 )
 
-// Prober asks who each observed account is: once when its config dir is
-// first observed, and again on a schedule: Every after a probe that worked,
-// and sooner after one that failed, until it is forgotten. The exported
-// fields are set before Run is called and not changed after. Run, Observe
-// and Forget are safe to call concurrently.
+// Prober asks who each observed account is, as Observe, Run and Forget say. The
+// exported fields are set before Run is called and not changed after. Run,
+// Observe and Forget are safe to call concurrently.
 type Prober struct {
 	// Status asks claude who the account in dir is signed in as.
 	Status func(ctx context.Context, dir domain.ConfigDir) (claudecli.AuthStatus, error)

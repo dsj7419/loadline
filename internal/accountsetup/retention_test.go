@@ -24,9 +24,6 @@ func putSettings(f *fakeFS, path, content string) {
 	}
 }
 
-// Claude Code deletes old transcripts by the cleanupPeriodDays that a session
-// sees, and through the links these are the main account's too. A session of the
-// account can run without the shared settings, and then only its own count.
 func TestPlan_KeepsTranscriptsAsLongAsTheMainAccountDoes(t *testing.T) {
 	for _, tt := range []struct {
 		shared, own string
@@ -89,8 +86,6 @@ func TestPlan_KeepsTranscriptsAsLongAsTheMainAccountDoes(t *testing.T) {
 	}
 }
 
-// The account's own number is the longer one, and it counts for nothing any more:
-// the main account's sessions delete the transcripts of both.
 func TestPlan_TellsOfTheMainAccountsShorterTime(t *testing.T) {
 	for _, tt := range []struct{ shared, own, days, kept string }{
 		{`{"cleanupPeriodDays": 60}`, `{"cleanupPeriodDays": 365}`, "60", "365"},
@@ -117,8 +112,6 @@ func TestPlan_TellsOfTheMainAccountsShorterTime(t *testing.T) {
 	}
 }
 
-// Without the number there is no telling what a link would lay open to be
-// deleted, so none is made.
 func TestPlan_LinksNothingWhereItCannotTellHowLongTranscriptsAreKept(t *testing.T) {
 	refuse := func(err error) func(*fakeEntry) { return func(e *fakeEntry) { e.readErr = err } }
 	sets := func(value string) func(f *fakeFS, path string) {
@@ -141,7 +134,7 @@ func TestPlan_LinksNothingWhereItCannotTellHowLongTranscriptsAreKept(t *testing.
 			f.change(path, refuse(errors.New("refused")))
 		}, "cannot be read by Loadline (refused)"},
 		{"a link that leads nowhere", func(f *fakeFS, path string) { f.link(path, path+".gone") }, "cannot be read by Loadline (it is a link that leads nowhere)"},
-		// Nothing says that Claude Code reads these as a number of days.
+		// Claude Code documents a whole number of at least 1.
 		{"zero days", sets(`0`), "sets cleanupPeriodDays to 0, which is no number of days"},
 		{"less than none", sets(`-1`), "sets cleanupPeriodDays to -1, which is no number of days"},
 		{"a fraction", sets(`400.5`), "sets cleanupPeriodDays to 400.5, which is no number of days"},
@@ -186,8 +179,6 @@ func TestPlan_LinksNothingWhereItCannotTellHowLongTranscriptsAreKept(t *testing.
 // keepsAYear matches settings that keep transcripts for a year, however spaced.
 var keepsAYear = regexp.MustCompile(`"cleanupPeriodDays": ?365\b`)
 
-// Every run can end anywhere. Whatever is on the disk then, no link leads to the
-// main account's transcripts from an account that would delete them too early.
 func TestApply_LinksNoTranscriptsBeforeTheAccountKeepsThemLongEnough(t *testing.T) {
 	for name, tt := range map[string]struct {
 		make  func(t *testing.T) Layout
@@ -295,8 +286,6 @@ func TestApply_LeavesSettingsThatAreBrokenByNow(t *testing.T) {
 	}
 }
 
-// The settings can change between the plan and the links. A link to another
-// folder has nothing to do with them.
 func TestApply_LinksNoTranscriptsThatTheAccountWouldDeleteTooEarly(t *testing.T) {
 	const year = `{"cleanupPeriodDays": 365}`
 	for _, tt := range []struct {

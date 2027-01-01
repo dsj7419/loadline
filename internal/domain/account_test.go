@@ -46,7 +46,6 @@ func TestAuthKindText_RejectsUnknown(t *testing.T) {
 		}
 	}
 
-	// The first value past the defined kinds is as unknown as any later one.
 	for unknown, want := range map[domain.AuthKind]string{
 		domain.AuthThirdParty + 1: "AuthKind(4)",
 		99:                        "AuthKind(99)",

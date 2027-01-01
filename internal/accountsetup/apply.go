@@ -293,7 +293,6 @@ func temporaryBeside(path string) string {
 	return filepath.Join(filepath.Dir(path), temporaryPrefix(path)+rand.Text()+".tmp")
 }
 
-// temporaryPrefix is what the temporary names beside path begin with.
 func temporaryPrefix(path string) string { return "." + filepath.Base(path) + ".loadline-" }
 
 // create makes the file path, which must not exist, and writes content to it.

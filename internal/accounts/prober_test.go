@@ -97,7 +97,6 @@ func (a *authority) probes() []domain.ConfigDir {
 	return slices.Clone(a.calls)
 }
 
-// waitProbes waits until n probes have started in all.
 func (a *authority) waitProbes(t *testing.T, n int) {
 	t.Helper()
 	timeout := time.After(5 * time.Second)
@@ -110,7 +109,6 @@ func (a *authority) waitProbes(t *testing.T, n int) {
 	}
 }
 
-// accountLog records the accounts the prober sets.
 type accountLog struct {
 	mu    sync.Mutex
 	set   []domain.Account
@@ -132,7 +130,6 @@ func (l *accountLog) accounts() []domain.Account {
 	return slices.Clone(l.set)
 }
 
-// waitAccounts waits until n accounts have been set in all.
 func (l *accountLog) waitAccounts(t *testing.T, n int) {
 	t.Helper()
 	timeout := time.After(5 * time.Second)
@@ -248,7 +245,6 @@ func TestProber_FailureKeepsPreviousAccount(t *testing.T) {
 		t.Fatalf("set %+v after a failed probe, want only the first account", got)
 	}
 
-	// The failure does not stop the schedule: the retry comes sooner.
 	h.clock.Advance(5 * time.Minute)
 	h.settle(t, 3)
 	if got := h.log.accounts(); len(got) != 2 || got[1].Auth != domain.AuthAPIKey {
@@ -256,9 +252,6 @@ func TestProber_FailureKeepsPreviousAccount(t *testing.T) {
 	}
 }
 
-// A probe can fail for a moment, as when claude is being updated. The retry
-// comes five minutes later, then waits twice as long after each failure in
-// a row, up to the six-hour schedule a success keeps.
 func TestProber_RetriesAFailureSoonerBackingOffToThe6hSchedule(t *testing.T) {
 	h := newHarness()
 	failed := answer{err: errors.New("auth status: exit status 3")}
@@ -290,7 +283,7 @@ func TestProber_RetriesAFailureSoonerBackingOffToThe6hSchedule(t *testing.T) {
 }
 
 // Each event of a session observes its dir, so the retries of a failing one go
-// on slowing down through that. Only a dir that was forgotten starts over.
+// on slowing down through that.
 func TestProber_AFailingDirStartsOverOnlyOnceForgotten(t *testing.T) {
 	h := newHarness()
 	failed := answer{err: errors.New("auth status: exit status 3")}
@@ -434,8 +427,6 @@ func TestProber_ZeroEveryMeans6h(t *testing.T) {
 	}
 }
 
-// A dir forgotten is probed no more, however long passes, until it is
-// observed again, which probes it at once.
 func TestProber_ForgetStopsProbingUntilObservedAgain(t *testing.T) {
 	h := newHarness()
 	h.run(t)
@@ -456,7 +447,6 @@ func TestProber_ForgetStopsProbingUntilObservedAgain(t *testing.T) {
 	}
 }
 
-// A probe running when its dir is forgotten finishes and schedules nothing.
 func TestProber_ForgetDuringAProbeSchedulesNothing(t *testing.T) {
 	h := newHarness()
 	release := make(chan struct{})
@@ -508,8 +498,6 @@ func TestProber_ADirObservedAgainDuringAProbeKeepsTheLaterAnswer(t *testing.T) {
 	})
 }
 
-// Forgetting the dir whose probe is due next leaves Run waiting for the next
-// of the others.
 func TestProber_ForgetReschedulesTheWait(t *testing.T) {
 	h := newHarness()
 	h.auth.queue(dirB, answer{err: errors.New("auth status: exit status 1")})
@@ -524,7 +512,6 @@ func TestProber_ForgetReschedulesTheWait(t *testing.T) {
 	waitPending(t, h.clock, []time.Duration{every})
 }
 
-// waitPending waits until the timers pending on clock are want.
 func waitPending(t *testing.T, clock *clocktest.Clock, want []time.Duration) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

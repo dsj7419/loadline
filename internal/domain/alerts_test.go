@@ -16,8 +16,6 @@ var alertNow = at(1000)
 
 var defaultAlertConfig = domain.AlertConfig{WeeklyPct: 90, ContextPct: 85, NeedsYouAfter: 20 * time.Second}
 
-// accountWithWeekly is an account with the given label whose seven-day window
-// is usedPct used.
 func accountWithWeekly(dir domain.ConfigDir, label string, usedPct float64) domain.Account {
 	return domain.Account{
 		Dir:    dir,
@@ -26,7 +24,6 @@ func accountWithWeekly(dir domain.ConfigDir, label string, usedPct float64) doma
 	}
 }
 
-// alertSession is a session in state, which it entered at sinceSec.
 func alertSession(id domain.SessionID, dir domain.ConfigDir, state domain.State, sinceSec int) domain.Session {
 	s := domain.NewSession(id, dir, t0)
 	s.State, s.StateAt = state, at(sinceSec)
@@ -211,7 +208,6 @@ func TestEvaluate_RunsOutIgnoresAWindowThatIsSafe(t *testing.T) {
 	}
 }
 
-// limitWindow is a window used to pct, resetting at resets.
 func limitWindow(pct float64, resets time.Time) *domain.Window {
 	return &domain.Window{UsedPct: pct, ResetsAt: resets}
 }
@@ -229,10 +225,6 @@ func projectionsFor(l domain.Limits) domain.WindowProjections {
 	return p
 }
 
-// A window at or past its limit has already run out, so runs_out says the
-// account has reached it, as a fact, rather than that it is on pace to. It
-// leaves the weekly window to weekly_threshold, which already reports it.
-// A limit reached comes before one ahead.
 func TestEvaluate_AWindowAtItsLimitIsSaidToHaveReachedIt(t *testing.T) {
 	// alertNow is Saturday 09:16:40 UTC.
 	resets := alertNow.Add(48 * time.Hour)
@@ -280,10 +272,8 @@ func TestEvaluate_AWindowAtItsLimitIsSaidToHaveReachedIt(t *testing.T) {
 	}
 }
 
-// An account stopped at its 5-hour limit, with its week at 40% and no call
-// getting through, so not on credits, has nothing else to say so: neither
-// weekly_threshold, which covers the week alone, nor credits_active, which
-// needs a call made at the limit.
+// No call got through at the limit, so credits_active says nothing of it, and
+// weekly_threshold covers the week alone.
 func TestEvaluate_AnAccountAtItsFiveHourLimitStillAlerts(t *testing.T) {
 	got := evaluate(domain.AlertInput{
 		Accounts: []domain.Account{{Dir: dirA, Label: "B", Auth: domain.AuthSubscription, Limits: domain.Limits{
@@ -300,8 +290,6 @@ func TestEvaluate_AnAccountAtItsFiveHourLimitStillAlerts(t *testing.T) {
 	}
 }
 
-// While the account works on its credits, credits_active says it has
-// reached a limit; runs_out says nothing more of the windows at it.
 func TestEvaluate_NoReachedLimitAlertWhileOnCredits(t *testing.T) {
 	resets := alertNow.Add(2 * time.Hour)
 	for name, tc := range map[string]struct {
@@ -337,8 +325,6 @@ func TestEvaluate_NoReachedLimitAlertWhileOnCredits(t *testing.T) {
 	}
 }
 
-// With nothing else reporting the weekly window, runs_out says the account
-// has reached it, and names it before the 5-hour one, which it outlasts.
 func TestEvaluate_SaysTheWeeklyLimitIsReachedWhenNothingElseDoes(t *testing.T) {
 	// A threshold past the limit reports no weekly window at it.
 	cfg := domain.AlertConfig{WeeklyPct: 101, ContextPct: 85, NeedsYouAfter: 20 * time.Second}
@@ -358,9 +344,6 @@ func TestEvaluate_SaysTheWeeklyLimitIsReachedWhenNothingElseDoes(t *testing.T) {
 	}
 }
 
-// The reset reads by the clock of now's location: the time alone later the
-// same day, the weekday within the week, and the date further out. A reset
-// that is not known is left out.
 func TestEvaluate_SaysWhenAReachedLimitResets(t *testing.T) {
 	tokyo := time.FixedZone("Tokyo", 9*3600)
 	for name, tc := range map[string]struct {
@@ -387,7 +370,6 @@ func TestEvaluate_SaysWhenAReachedLimitResets(t *testing.T) {
 	}
 }
 
-// Just short of the limit, a window on pace to run out still says so.
 func TestEvaluate_RunOutAlertJustShortOfTheLimit(t *testing.T) {
 	got := evaluate(domain.AlertInput{
 		Accounts: []domain.Account{{Dir: dirA, Label: "Main", Limits: domain.Limits{
@@ -605,8 +587,7 @@ func TestAlerts_AnExitedSessionRaisesNone(t *testing.T) {
 }
 
 // The dashboard lets the user dismiss a session that has exited, and relies on
-// it that no alert is lost with it: it has none of any kind, however full its
-// context and whatever it last waited on.
+// it that no alert is lost with it.
 func TestAlerts_ASessionThatHasExitedHasNone(t *testing.T) {
 	waiting := withContext(applyAll(fresh(), liveBackground(20, "working", "waiting")), 100)
 	if got := kindsOf(evaluate(domain.AlertInput{Sessions: []domain.Session{waiting}})); !slices.Equal(got, []domain.AlertKind{domain.AlertNeedsYou, domain.AlertContextHigh}) {

@@ -26,7 +26,6 @@ var testNow = time.Date(2026, 12, 24, 20, 59, 59, 0, time.UTC)
 // something random end it, for which a plan has a *.
 const firstBackup = "history.jsonl.unlinked-20261224-205959"
 
-// settingsName is the file with the settings of an account.
 const settingsName = "settings.json"
 
 // signInFiles are the files of an account that no step may be about.
@@ -121,7 +120,6 @@ func linkAt(t *testing.T, path, target string) {
 	}
 }
 
-// moveTo gives path the name to instead.
 func moveTo(t *testing.T, path, to string) {
 	t.Helper()
 	folderAt(t, filepath.Dir(to))
@@ -217,7 +215,6 @@ func mustPlanSteps(t *testing.T, l Layout) []Step {
 	return setup.Steps
 }
 
-// mustApply applies steps, or ends the test.
 func mustApply(t *testing.T, steps []Step) Applied {
 	t.Helper()
 	applied, err := Apply(t.Context(), steps)
@@ -316,7 +313,6 @@ func (f *fakeFS) link(path, target string) {
 	f.entries[path] = fakeEntry{Entry: fspath.Entry{Link: true, Reparse: fspath.NameSurrogate, Names: 1, ID: f.newID()}, target: target}
 }
 
-// launchers puts the launchers of the account in l where they belong.
 func (f *fakeFS) launchers(l Layout) {
 	for _, launcher := range Launchers(l) {
 		f.file(launcher.Path, string(launcher.Content))

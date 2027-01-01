@@ -46,9 +46,9 @@ const (
 // statusFailed is the request_status of a call whose reply broke off.
 const statusFailed = "failed"
 
-// isCheck reports whether a query_source names one of the requests that
-// Claude Code makes as it starts, which its documentation says to leave out
-// of a count of requests.
+// isCheck reports whether a query_source names one of Claude Code's own checks:
+// the three that its documentation lists for leaving them out of a count of
+// requests.
 func isCheck(querySource string) bool {
 	switch querySource {
 	case "quota_check", "model_validation", "verify_api_key":

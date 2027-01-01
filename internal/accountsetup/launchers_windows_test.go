@@ -157,9 +157,6 @@ func powershell(t *testing.T, line string) *exec.Cmd {
 	return withoutWindow(exec.CommandContext(t.Context(), pwsh, "-NoProfile", "-NonInteractive", "-Command", line+"; exit $LASTEXITCODE")) //nolint:gosec // G204: PowerShell is from PATH, with a line of the test's own
 }
 
-// In quotes, the name of a batch file on PATH does not tell the file where it
-// is: its %~dp0 is the working folder. The same goes for the $0 of a script that
-// bash is given by its name.
 func TestLaunchers_StartNoClaudeOfTheWorkingFolder(t *testing.T) {
 	l := installedIn(t, filepath.Join(t.TempDir(), "home"), "b")
 	inBash := func(line string) func(*testing.T) *exec.Cmd {

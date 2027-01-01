@@ -16,12 +16,10 @@ import (
 // posted or spooled. Do not add a field without deciding that it can never
 // carry content.
 //
-// ToolTarget is the one exception, and the reason the two readers below
-// differ: it is not a field Claude Code sends but the short target
-// ReadClaudeHookInput works out from tool_input in the hook process, after
-// which the rest of the input is dropped. The server's ReadHookInput keeps a
-// ToolTarget only when validTarget holds, so a forged or oversized one is
-// dropped.
+// ToolTarget is the one exception, and the reason the two readers below differ:
+// Claude Code does not send it. ReadClaudeHookInput works it out from
+// tool_input in the hook process, and the server's ReadHookInput checks it
+// again.
 type HookInput struct {
 	SessionID        string `json:"session_id,omitempty"`
 	HookEventName    string `json:"hook_event_name,omitempty"`
@@ -33,26 +31,26 @@ type HookInput struct {
 	AgentType        string `json:"agent_type,omitempty"`
 	PermissionMode   string `json:"permission_mode,omitempty"`
 	Cwd              string `json:"cwd,omitempty"`
-	// ToolTarget is the short target of a permission prompt (see ToolTarget).
-	// Only ReadClaudeHookInput sets it, and only for a permission request.
+	// ToolTarget is what the function ToolTarget gives for a permission
+	// request.
 	ToolTarget string `json:"tool_target,omitempty"`
 }
 
-// permissionRequestEvent is the hook_event_name of a permission prompt, the
-// one event a short target is derived and forwarded for.
+// permissionRequestEvent is the hook_event_name of a permission prompt, the one
+// event with a short target.
 const permissionRequestEvent = "PermissionRequest"
 
-// ReadHookInput decodes the JSON object at the start of r into a HookInput,
-// as encoding/json would, in memory that does not grow with the input. A
-// hook's input can run to many megabytes of tool output, which a JSON
-// decoder would hold whole, so the object is read as a stream instead: it
-// holds a 16 KiB read buffer, the nesting of the value being read, at most
-// 10 000 levels, and the members it keeps, at most MaxPayloadBytes each and
-// 1 MiB in all. A longer member is checked and passed over unkept; as it
-// could not be forwarded anyway, its field reads as empty. So does a field
-// that a payload would encode in more than 4 KiB, which keeps every payload
-// encoded from a HookInput within MaxPayloadBytes. As in encoding/json, the
-// last occurrence of a key, in any letter case, wins.
+// ReadHookInput decodes the JSON object at the start of r into a HookInput, as
+// encoding/json would, in memory that does not grow with the input. A hook's
+// input can run to many megabytes of tool output, which a JSON decoder would
+// hold whole, so the object is read as a stream instead: it holds a 16 KiB read
+// buffer, the nesting of the value being read, at most 10 000 levels, and the
+// members it keeps, at most MaxPayloadBytes each and 1 MiB in all. A longer
+// member could not be forwarded anyway: it is checked and passed over, and its
+// field reads as empty. So does a field that a payload would encode in more
+// than 4 KiB, which keeps every payload encoded from a HookInput within
+// MaxPayloadBytes. As in encoding/json, the last occurrence of a key, in any
+// letter case, wins.
 //
 // Every field is optional, and one holding a value of the wrong type is
 // left empty. Input that encoding/json would refuse, in a kept member or a
@@ -69,10 +67,8 @@ func ReadHookInput(r io.Reader) (HookInput, error) {
 		return HookInput{}, fmt.Errorf("decode hook input: %w", err)
 	}
 	in.emptyLongFields()
-	// The hook sends a target only for a permission request, and the server
-	// keeps it in memory only and there alone, re-checking it: a target on any
-	// other event, or one that is not a valid short target, was forged or
-	// spooled by another version, and is dropped.
+	// A target on any other event, or one that is not a valid short target, was
+	// forged or comes from another version.
 	if in.HookEventName != permissionRequestEvent || !validTarget(in.ToolTarget) {
 		in.ToolTarget = ""
 	}
@@ -81,12 +77,10 @@ func ReadHookInput(r io.Reader) (HookInput, error) {
 
 // ReadClaudeHookInput is the hook process's reader. It decodes the hook's JSON
 // input as ReadHookInput does, and on top of that works out the short target
-// (ToolTarget) from tool_input before dropping the tool's input. The
-// HookInput it returns, encoded, never holds tool_input: the input leaves the
-// hook process as, at most, the short target, and only for a permission
-// request the dashboard will show — the session's own, not a subagent's, which
-// it never surfaces. Any tool_target Claude Code itself sends is ignored; the
-// hook derives its own.
+// (ToolTarget) from tool_input before dropping the tool's input. The input
+// leaves the hook process as the short target at most, and only for a
+// permission request of the session's own: the dashboard shows none of a
+// subagent's. A tool_target in the JSON is ignored.
 func ReadClaudeHookInput(r io.Reader) (HookInput, error) {
 	var tin ToolInput
 	kept, err := shortMembers(bufio.NewReaderSize(r, hookReadBuffer), &tin)
@@ -105,10 +99,9 @@ func ReadClaudeHookInput(r io.Reader) (HookInput, error) {
 	return in, nil
 }
 
-// maxHookField is the longest a HookInput field may be as a payload encodes
-// it, quotes aside. All ten fields that long, with their names, come to
-// about 40 KiB, so no hook event is refused, or spooled for good, for its
-// size.
+// maxHookField is the longest a HookInput field may be as a payload encodes it,
+// quotes aside. All fields that long, with their names, come to about 45 KiB,
+// so no hook event is refused, or spooled for good, for its size.
 const maxHookField = 4 << 10
 
 // emptyLongFields empties each field longer than maxHookField as a payload

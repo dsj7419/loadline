@@ -132,8 +132,7 @@ type Window struct {
 	ResetsAt time.Time
 }
 
-// Clone returns a copy of w, so that changing either leaves the other as it
-// was, or nil when w is nil.
+// Clone returns a copy of w, or nil when w is nil.
 func (w *Window) Clone() *Window {
 	if w == nil {
 		return nil

@@ -21,7 +21,6 @@ const (
 // t0 is when every test session is first seen.
 var t0 = time.Date(2026, 11, 21, 9, 0, 0, 0, time.UTC)
 
-// at is sec seconds after t0.
 func at(sec int) time.Time { return t0.Add(time.Duration(sec) * time.Second) }
 
 // Starting sessions.

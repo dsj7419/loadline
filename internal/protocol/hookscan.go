@@ -38,10 +38,9 @@ var (
 // brace.
 //
 // When tin is not nil, a top-level tool_input member is entered as a stream
-// rather than kept: its target members (see scanToolInputObject) are read into
-// *tin, and the member itself is left out of the result, so the tool's input
-// never leaves in the object returned. As at the top level, the last
-// tool_input wins, in any letter case.
+// rather than kept: its target members are read into *tin, and the member
+// itself is left out of the result, so that no more of the tool's input is
+// kept. As at the top level, the last tool_input wins, in any letter case.
 func shortMembers(r *bufio.Reader, tin *ToolInput) ([]byte, error) {
 	if err := expect(r, '{'); err != nil {
 		return nil, err
@@ -117,10 +116,9 @@ func isToolInputKey(key capture) bool {
 }
 
 // parseToolInput reads one tool_input value and returns the five members the
-// target is worked out from. A value that is not an object gives no target.
-// It checks the whole value's grammar as encoding/json does, while holding
-// only the kept members, so a 2 MiB member between them costs a read buffer,
-// not its own size.
+// target is worked out from. A value that is not an object gives no target. It
+// checks the whole value's grammar as encoding/json does, but holds only the
+// kept members.
 func parseToolInput(r *bufio.Reader) (ToolInput, error) {
 	first, err := nextToken(r)
 	if err != nil {
@@ -172,7 +170,6 @@ func scanToolInputObject(r *bufio.Reader, out *ToolInput) error {
 		}
 		value := capture{}
 		if field == nil || first != '"' {
-			// Not a kept string: check the grammar and keep nothing of it.
 			value.long = true
 		}
 		if err := scanValueGiven(r, first, &value); err != nil {
@@ -292,10 +289,10 @@ const (
 	wantCommaOrClose                    // after a value
 )
 
-// scanNested reads the rest of an object or array whose opening bracket,
-// first, is read, to its matching close, checking its grammar. It keeps an
-// explicit stack of the open brackets rather than recursing, and refuses
-// nesting deeper than maxHookNesting, the payload's own object counted.
+// scanNested reads the rest of an object or array whose opening bracket, first,
+// is read, to its matching close, checking its grammar. It keeps a stack of the
+// open brackets rather than recursing, as an input may nest maxHookNesting
+// deep.
 func scanNested(r *bufio.Reader, c *capture, first byte) error {
 	stack := []byte{first}
 	state := opened(first)
@@ -357,10 +354,8 @@ func opened(bracket byte) nestedState {
 	return wantValueOrClose
 }
 
-// scanString reads the rest of a string whose opening quote is read,
-// checking its escapes and that it holds no control character. It works
-// through the read buffer a slice at a time, skipping ahead over the bytes
-// that need no thought.
+// scanString reads the rest of a string whose opening quote is read, checking
+// its escapes and that it holds no control character.
 func scanString(r *bufio.Reader, c *capture) error {
 	var s stringCheck
 	for {
@@ -568,7 +563,6 @@ func nextToken(r *bufio.Reader) (byte, error) {
 	}
 }
 
-// expect reads past spaces and then want, failing on anything else.
 func expect(r *bufio.Reader, want byte) error {
 	got, err := nextToken(r)
 	if err != nil {

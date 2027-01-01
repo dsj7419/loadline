@@ -76,20 +76,15 @@ func projectEntry(folder string, dir domain.ConfigDir) projectmap.Entry {
 // each event, then RecordAPI each call. AccountConfigs holds what the
 // scenario's config says of these accounts.
 //
-// Main is the subscription its config calls Ultra; it reached its weekly
-// limit 18 minutes ago, well before the week resets, and has worked on its
-// usage credits since: about $6.20 of its $20. Work is a subscription with a
-// 5-hour window as well, both on course to stay under their limits; API is
-// billed per token, under its daily budget with spend spread over the past
-// fortnight. Between them, the windows show a pace in each of the bands the
+// Main reached its weekly limit 18 minutes ago, well before the week resets,
+// and has worked on its usage credits since: about $6.20 of its $20. Work is on
+// course to stay under both its limits, and API is billed per token, under its
+// daily budget. Between them, the windows show a pace in each of the bands the
 // page colors.
 //
-// The sessions are one waiting on a permission prompt, one working with two
-// subagents, one compacting, one idle and two background sessions whose
-// processes have gone: one parked, and one that failed too long ago to need
-// the user still. One runs on another account than its project's: neither of
-// the two is at a limit, and its project's account has no more left, so that
-// the demo doesn't seem to advise a change of account.
+// One session runs on another account than its project's: neither of the two is
+// at a limit, and its project's account has no more left, so that the demo
+// doesn't seem to advise a change of account.
 func Scenario(now time.Time) (accounts []domain.Account, events []domain.Event, api []domain.APIRequest) {
 	s := script{now: now, midnight: startOfDay(now)}
 	s.copperLantern()

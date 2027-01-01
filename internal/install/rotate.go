@@ -7,8 +7,8 @@ import (
 // ReplaceToken rewrites env.OTEL_EXPORTER_OTLP_LOGS_HEADERS from the header
 // Loadline writes with oldToken to the one for newToken, and nothing else,
 // keeping the file's other bytes, line endings and any byte-order mark. It
-// reports whether it changed anything: false when the header is missing, holds
-// another token, or is telemetry someone else owns. Unparsable settings error.
+// reports whether it changed anything: false when the header is missing or is
+// any other. Settings that cannot be edited are ErrInvalidSettings.
 func ReplaceToken(settings []byte, oldToken, newToken string) ([]byte, bool, error) {
 	doc, err := parseSettings(settings)
 	if err != nil {

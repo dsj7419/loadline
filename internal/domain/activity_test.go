@@ -299,9 +299,8 @@ func TestSession_AResumeThatNamesNoProcessForgetsTheOldOne(t *testing.T) {
 	}
 }
 
-// Its record can be removed, and then no poll lists it.
-// Claude Code can list a process before the hook of its start has run, and still
-// list it as it ends.
+// Claude Code can list a process before the hook of its start has run, and
+// still list it as it ends.
 func TestSession_AStartThatNamesNoProcessKeepsTheOneListed(t *testing.T) {
 	s := applyAll(fresh(), poll(10, "idle"), hookFrom(0, sessionStart(11, "startup")), hookFrom(0, sessionEnd(12, "prompt_input_exit")),
 		poll(13, "idle"))
@@ -311,6 +310,7 @@ func TestSession_AStartThatNamesNoProcessKeepsTheOneListed(t *testing.T) {
 	}
 }
 
+// Once its record is removed, no poll lists it.
 func TestSession_AnAbsenceChangesNothingOnceExited(t *testing.T) {
 	for name, start := range map[string]domain.Session{
 		"failed": failedAt20(),

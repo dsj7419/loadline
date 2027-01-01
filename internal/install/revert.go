@@ -74,9 +74,8 @@ func (r *reverter) hooks() error {
 	return nil
 }
 
-// hookEvent removes Loadline's handlers from one event and returns how many
-// it removed. A matcher group left without handlers goes, and so does the
-// event when it has no groups left.
+// hookEvent removes Loadline's handlers from one event, with what that empties,
+// and returns how many it removed.
 func (r *reverter) hookEvent(event string) (int, error) {
 	path := "hooks." + gjson.Escape(event)
 	groups := jsonedit.Elements(r.doc.Get(path))
