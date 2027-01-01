@@ -19,9 +19,8 @@ const (
 	childReading = "reading\n"
 
 	// childHangBound is how long a child may take to start, or to start and
-	// exit, before it is taken to have hung. It decides nothing else: each
-	// wait ends as soon as what it waits for holds. A race-enabled child on a
-	// loaded machine takes seconds.
+	// exit, before it is taken to have hung. A race-enabled child on a loaded
+	// machine takes seconds.
 	childHangBound = 30 * time.Second
 )
 
@@ -72,9 +71,7 @@ func startUnreaped(t *testing.T, child *exec.Cmd) *Process {
 	return watch
 }
 
-// A process that has exited stays a zombie until its parent waits for it,
-// and a zombie still answers signal 0. A server whose parent never waits for
-// it has stopped all the same.
+// A server whose parent never waits for it has stopped all the same.
 func TestExitWatch_AZombieHasExited(t *testing.T) {
 	child := newChild(t)
 	watch := startUnreaped(t, child)

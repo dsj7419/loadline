@@ -17,9 +17,8 @@ type Handover struct {
 	// Answer is what has Port. Left empty, it asks what is decided once
 	// nothing has it.
 	Answer serverclient.PortAnswer
-	// Holder is the server that holds the history, or nil when none is known
-	// to. How it is known is the caller's to choose: History.Holder asks the
-	// lock, and History.Recorded only reads.
+	// Holder is the server that holds the history, as History.Holder or
+	// History.Recorded gives it, or nil when none is known to.
 	Holder *serverlock.Holder
 }
 
@@ -27,25 +26,24 @@ type Handover struct {
 type Decision int
 
 const (
-	// NothingToStop means that no server has to stop. Another program on Port,
-	// or something there that says nothing, does not count as one. A demo there
-	// is the user's own doing, and stays unless install replaces the binary.
+	// NothingToStop means that no server has to stop. A demo on Port is the
+	// user's own doing, and stays unless install replaces the binary.
 	NothingToStop Decision = iota
 	// MoveHolder stops the holder, which was started on its configured port,
 	// when that is no longer the configured one: no server can start beside it.
-	// What has Port but says nothing, and does not hang up, does not prevent
-	// that: it may be a server that a hook started, which waits for the history.
+	// Something silent on Port does not prevent that: it may be a server that a
+	// hook started, which waits for the history.
 	MoveHolder
-	// StopHolder stops the holder, on Port: it names another version than the
-	// installed binary's, so it runs one from an earlier install. Decide
-	// prefers it to StopAny, as the holder can surely be asked to stop.
+	// StopHolder stops the holder, on Port, as it names another version than
+	// the installed binary's. Every server that holds the lock can be asked to
+	// stop, which is not certain of the one that StopAny stops.
 	StopHolder
 	// StopAny stops whatever server is on Port, if one is, as install replaces
 	// the binary. That may be a demo: the hooks' server needs the port.
 	StopAny
 	// PortChosen leaves the holder on the port that the user gave it with serve
-	// --port, often because the configured one cannot take a server. Nothing
-	// here tells whether it now can.
+	// --port: the configured one may not be able to take a server, which
+	// nothing here tells.
 	PortChosen
 	// PortServed leaves the holder where it is, as a demo or another Loadline
 	// server has the port that it would move to.
@@ -55,10 +53,9 @@ const (
 	PortForeign
 	// NotKnownOurs leaves a server of another version on Port alone, as it is
 	// not known to be the holder, or names a version that Loadline could not
-	// have. A demo of 0.1.1 or earlier gives the same health answer as a server
-	// but holds no history, while every server since 0.1.1 holds it and records
-	// its port. So it may be such a demo or another installation's, though also
-	// a server from 0.1.0, or one whose file system takes no lock.
+	// have. It may be another installation's, or a demo of 0.1.1 or earlier,
+	// whose health answer does not say that it is one. But it may also be a
+	// server of 0.1.0, which took no lock, or one whose file system takes none.
 	NotKnownOurs
 )
 

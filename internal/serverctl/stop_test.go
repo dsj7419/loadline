@@ -21,7 +21,6 @@ import (
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
-// stopKindNames name what can come of asking a server to stop.
 var stopKindNames = map[serverctl.Kind]string{
 	serverctl.NoServer:     "no server",
 	serverctl.Stopped:      "stopped",
@@ -32,8 +31,7 @@ var stopKindNames = map[serverctl.Kind]string{
 	serverctl.Failed:       "failed",
 }
 
-// stopServer is serverctl.Stop. It returns what came of it by name, with why
-// it failed.
+// stopServer is serverctl.Stop, with what came of it by name.
 func stopServer(ctx context.Context, client serverclient.Client, o serverctl.StopOptions) (string, error) {
 	outcome := serverctl.Stop(ctx, client, o)
 	return stopKindNames[outcome.Kind], outcome.Err
@@ -109,8 +107,6 @@ func TestStopServer_Outcomes(t *testing.T) {
 		})
 	}
 
-	// The server stops answering well before its process exits, which is
-	// what frees its binary and the history: stopped means both.
 	t.Run("a server whose process lives on", func(t *testing.T) {
 		fake := servertest.Start(t, servertest.Ours(token), func(f *servertest.Server) { f.KeepsProcess = true })
 		clock := clocktest.New(t0)
@@ -158,8 +154,6 @@ func TestStopServer_Outcomes(t *testing.T) {
 		}
 	})
 
-	// Windows may refuse to let the process be watched. Once the server is
-	// silent there is nothing more to wait for, and that is said as it is.
 	t.Run("a server whose process cannot be watched", func(t *testing.T) {
 		fake := servertest.Start(t, servertest.Ours(token), func(f *servertest.Server) { f.KeepsProcess = true })
 
@@ -168,10 +162,6 @@ func TestStopServer_Outcomes(t *testing.T) {
 		}
 	})
 
-	// Once the process the answer named has exited, the server is gone, its
-	// history closed and its lock let go of: what answers on the port is
-	// another server, as one a status line starts the moment the port is
-	// free.
 	t.Run("a port that answers on though the server's process exited", func(t *testing.T) {
 		gone := exetest.Start(t)
 		gone.End()
@@ -195,8 +185,6 @@ func TestStopServer_Outcomes(t *testing.T) {
 		}
 	})
 
-	// A process that cannot be watched is gone, as far as can be told, only
-	// once nothing answers.
 	t.Run("a server whose process cannot be watched answers past the wait", func(t *testing.T) {
 		fake := servertest.Start(t, servertest.Ours(token), func(f *servertest.Server) { f.Lingers = true })
 		clock := clocktest.New(t0)
@@ -222,9 +210,7 @@ func waitPollArmed(t *testing.T, clock *clocktest.Clock) {
 	waitFor(t, "the next check of the server", func() bool { return slices.Contains(clock.JustArmed(), serverctl.PollEvery) })
 }
 
-// Besides what came of it, Stop tells which process it waited for and whether
-// the server still answered, and it waits no longer than it was given. The
-// server here says that this test's own process is stopping, which runs on.
+// The server here says that this test's own process is stopping, which runs on.
 func TestStop_TellsWhatOutlastedTheWait(t *testing.T) {
 	const (
 		health = "GET /healthz"
@@ -242,7 +228,6 @@ func TestStop_TellsWhatOutlastedTheWait(t *testing.T) {
 		asked []string
 	}{
 		"a server that answers on": {want: serverctl.Outcome{Kind: serverctl.StillRunning, PID: pid, Answering: true}, waited: time.Minute},
-		// Silent once, it is not asked again: another server may have the port.
 		"a silent server whose process runs on": {
 			silent: true, want: serverctl.Outcome{Kind: serverctl.StillRunning, PID: pid}, waited: time.Minute, asked: []string{health, stop, health},
 		},
@@ -307,8 +292,6 @@ func TestStop_FailsWhenItsContextEndsWhileItWaits(t *testing.T) {
 	})
 }
 
-// A server that takes the request but never answers it holds neither question
-// up for more than 5 s.
 func TestStop_GivesUpOnARequestAfterFiveSeconds(t *testing.T) {
 	for name, ask := range map[string]func(ctx context.Context, client serverclient.Client) bool{
 		"asking it to stop": func(ctx context.Context, client serverclient.Client) bool {

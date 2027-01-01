@@ -29,12 +29,11 @@ type StartOptions struct {
 	Wait time.Duration
 }
 
-// Start starts the server, with --no-open so that it does not open a window
-// of its own, and waits until client finds one answering, for up to o.Wait.
-// It returns what answered says of itself, which need not be the server it
-// started: another, or a demo, may have taken the port first. Its version is
-// that program's own text, unchecked: print it through serverclient.ShownVersion.
-// Where none answers, the error is ErrNoAnswer.
+// Start starts the server and waits, for up to o.Wait, until client finds one
+// answering. That need not be the one it started: another, or a demo, may have
+// taken the port first. Its version is that program's own text, unchecked:
+// print it through serverclient.ShownVersion. Where none answers, the error is
+// ErrNoAnswer.
 func Start(ctx context.Context, client serverclient.Client, o StartOptions) (serverclient.Info, error) {
 	spawn := o.Spawn
 	if spawn == nil {
@@ -50,10 +49,9 @@ func Start(ctx context.Context, client serverclient.Client, o StartOptions) (ser
 	return server, err
 }
 
-// AwaitAnswer waits, up to wait on after, until client finds a server
-// answering. It returns what that server says of itself, and whether one
-// answered. Its version is that program's own text, unchecked: print it
-// through serverclient.ShownVersion. It fails only when ctx ends first.
+// AwaitAnswer waits on after, for up to wait, until client finds a server
+// answering, and returns what that server says of itself. Its version is
+// unchecked, as Start's is. It fails only when ctx ends first.
 func AwaitAnswer(ctx context.Context, client serverclient.Client, after timer.AfterFunc, wait time.Duration) (server serverclient.Info, answers bool, err error) {
 	waiting, cancel := context.WithCancel(ctx)
 	defer cancel()

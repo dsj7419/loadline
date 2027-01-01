@@ -90,9 +90,6 @@ func TestDetectShell(t *testing.T) {
 			want:  claudeshell.Bash,
 		},
 		{
-			// Claude Code looks only at the literal C:\Program Files\Git and
-			// C:\Program Files (x86)\Git before PATH, not where ProgramFiles
-			// points.
 			name:  "windows with Git only under a ProgramFiles on another drive",
 			goos:  "windows",
 			env:   map[string]string{"ProgramFiles": `D:\Program Files`},
@@ -100,9 +97,6 @@ func TestDetectShell(t *testing.T) {
 			want:  claudeshell.PowerShell,
 		},
 		{
-			// Claude Code looks only at the literal C:\Program Files\Git and
-			// C:\Program Files (x86)\Git before PATH, so a per-user install
-			// counts only through its git on PATH, as its installer puts it.
 			name:  "windows with Git installed for the user but not on PATH",
 			goos:  "windows",
 			env:   windowsEnv,
@@ -340,10 +334,8 @@ func onWindowsDisk(files []string) func(string) bool {
 	}
 }
 
-// Git Bash, and any other MSYS shell, puts folders of its own in front of
-// PATH, among them one with a git.exe and no bin\bash.exe beside it. Install
-// and doctor, typed there or run through Claude Code's own Bash tool, must
-// choose the shell that every other terminal, and 0.1.0, chooses on the same
+// Install and doctor, typed in Git Bash or run through Claude Code's own Bash
+// tool, must choose the shell that every other terminal chooses on the same
 // machine: a status line quoted for one shell is a syntax error under the
 // other.
 func TestDetectShell_TheTerminalInstallRunsInDoesNotChangeTheShell(t *testing.T) {
@@ -788,13 +780,11 @@ func TestDetectShell_InAnMSYSShellFindsSystem32(t *testing.T) {
 	}
 }
 
-// A machine whose only Git is MSYS2's, from pacman, and whose Windows PATH
-// does not hold MSYS2's folders: Claude Code started from PowerShell finds
-// no git there and uses PowerShell. Inside MSYS2's default shell the Windows
-// PATH is not visible, so this machine and the one whose Windows PATH holds
-// C:\msys64\usr\bin, where Claude Code uses MSYS2's bash, look the same from
-// there, and one of them must get the other's answer. Install keeps the
-// answer 0.1.0 gave: MSYS2's git, with bash beside it, counts.
+// Claude Code started from PowerShell finds no git on this machine and uses
+// PowerShell. From inside MSYS2's default shell it looks like a machine whose
+// Windows PATH holds C:\msys64\usr\bin, where Claude Code uses MSYS2's bash
+// (searchedEntries). One of the two must get the other's answer, and install
+// keeps the one that 0.1.0 gave.
 func TestDetectShell_InsideMSYS2ItsOwnGitCountsAsIn010(t *testing.T) {
 	const windowsPath = `C:\Windows\system32;C:\Windows`
 	exists := onWindowsDisk(msys2WithGit)
@@ -894,8 +884,7 @@ var noFolderEntries = []string{`\\`, `//`, `\/`, `\\\`, `\\host`, `\\host\`, `//
 
 // asksForNoFile reports whether the Windows path p opens as a share does but
 // names no file on one: the host or the share is missing, and what p goes on
-// with stands in its place. Windows cannot find such a file, and may search
-// the network for the host of \\host\git.exe for seconds before it says so.
+// with stands in its place (namesNoFolder).
 func asksForNoFile(p string) bool {
 	p = strings.ReplaceAll(p, "/", `\`)
 	if !strings.HasPrefix(p, `\\`) {

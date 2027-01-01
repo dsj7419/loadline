@@ -16,10 +16,7 @@ import (
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
-// A settings file below a home folder linked into a dotfiles repository by a
-// junction is where the system opens it. filepath.EvalSymlinks cannot say
-// where that is: it fails at the junction, which it takes for neither a
-// folder nor a link.
+// The home folder is a junction into a dotfiles repository.
 func TestFinalPath_FollowsAJunctionOnTheWay(t *testing.T) {
 	dir := t.TempDir()
 	dotfiles := filepath.Join(dir, "dotfiles", "home")
@@ -64,9 +61,6 @@ func TestInspect_TellsAJunctionFromAFolder(t *testing.T) {
 	}
 }
 
-// What a path is, and how many names a file has, is read from what its
-// folder's listing lets the user read, so even one whose own list keeps the
-// user out is told: a file with a second name, and a junction.
 func TestInspect_TellsWhatAPathIsEvenOneThatKeepsTheUserOut(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "loadline")
 	if err := fsperm.MkdirAll(root); err != nil {
@@ -129,12 +123,6 @@ func planted(tag uint32) maker {
 	}
 }
 
-// Inspect reads what kind of reparse point a path is from its tag. Every
-// kind but a deduplicated file is a link, which Loadline refuses among its
-// own files; only one that stands for another name leads to a path doctor
-// can name. A deduplicated file is the ordinary file it was. Deduplication
-// makes files alone reparse points, so a folder with its tag is of a kind
-// Loadline does not know.
 func TestInspect_SortsReparsePointsByKind(t *testing.T) {
 	targets := t.TempDir()
 	targetFile, targetFolder := filepath.Join(targets, "target.txt"), filepath.Join(targets, "target")
@@ -201,7 +189,6 @@ func TestInspect_SortsReparsePointsByKind(t *testing.T) {
 	}
 }
 
-// testProvider names the cloud service of the sync roots the tests register.
 const testProvider = "Example Drive"
 
 // syncRootIn makes a folder in parent and registers it as a sync root of
@@ -214,11 +201,8 @@ func syncRootIn(t *testing.T, parent string) string {
 	return root
 }
 
-// Windows says a path is in a sync root by where it is, not by anything the
-// cloud service did to it: the root itself, a folder made there that the
-// service never turned into a placeholder, and a path not made yet there,
-// which would be made in that folder, are all under it. SyncRoot names the
-// root and the service.
+// Windows goes by where a path is, not by anything the cloud service did to it,
+// such as turning it into a placeholder.
 func TestSyncRoot_AnswersForAFolderTheEngineHasNotConverted(t *testing.T) {
 	root := syncRootIn(t, t.TempDir())
 	plain := filepath.Join(root, "plain")
@@ -233,8 +217,8 @@ func TestSyncRoot_AnswersForAFolderTheEngineHasNotConverted(t *testing.T) {
 	}
 }
 
-// A folder in no sync root is not under one, whatever Windows answers for
-// it, which depends on whether the cloud filter serves its volume.
+// What Windows answers here depends on whether the cloud filter serves the
+// volume, so there can be an error too.
 func TestSyncRoot_AnswersNotUnderForAFolderInNoSyncRoot(t *testing.T) {
 	dir := t.TempDir()
 	for _, path := range []string{dir, filepath.Join(dir, "not", "made", "yet")} {
@@ -246,10 +230,6 @@ func TestSyncRoot_AnswersNotUnderForAFolderInNoSyncRoot(t *testing.T) {
 	}
 }
 
-// Windows answers for where a path really is, each link on the way followed,
-// which is where the files of a data directory there would go: a junction
-// from outside a sync root into it is under the root, and one from inside it
-// out of it is not.
 func TestSyncRoot_AnswersForWhereALinkLeads(t *testing.T) {
 	base := t.TempDir()
 	root := syncRootIn(t, base)

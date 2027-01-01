@@ -61,9 +61,9 @@ func unlink(path string) error {
 	}
 }
 
-// saysHardLinkUnsupported reports whether err, from os.Link, says that the
-// file system cannot make the hard link. Linux and macOS give EPERM for one
-// that has none.
+// saysHardLinkUnsupported reports whether err, from os.Link, says that the file
+// system cannot make the hard link. On one that has none, Linux gives EPERM and
+// macOS ENOTSUP.
 func saysHardLinkUnsupported(err error) bool {
 	return errors.Is(err, syscall.EXDEV) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ENOTSUP)
 }

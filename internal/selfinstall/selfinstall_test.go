@@ -342,7 +342,6 @@ func TestAsideBinaries_FindsWhatRemoveAsideRemovesAndChangesNothing(t *testing.T
 	assertUntouched(t, others)
 }
 
-// Before anything is installed there is no bin folder, and nothing to do.
 func TestRemoveAside_FindsNothingWithoutABinFolder(t *testing.T) {
 	dataDir := t.TempDir()
 
@@ -356,7 +355,6 @@ func TestRemoveAside_FindsNothingWithoutABinFolder(t *testing.T) {
 	}
 }
 
-// A bin folder that is a link leads to files that are not Loadline's.
 func TestRemoveAside_RefusesABinFolderThatIsALink(t *testing.T) {
 	dataDir := t.TempDir()
 	elsewhere := t.TempDir()
@@ -380,8 +378,6 @@ func TestRemoveAside_RefusesABinFolderThatIsALink(t *testing.T) {
 	}
 }
 
-// A removal that fails for another reason than a running binary is
-// reported, once the rest are removed.
 func TestRemoveAside_ReportsWhatItCannotRemoveAndRemovesTheRest(t *testing.T) {
 	dataDir := t.TempDir()
 	target := filepath.Join(dataDir, "bin", binaryName())
@@ -411,9 +407,6 @@ func TestRemoveAside_ReportsWhatItCannotRemoveAndRemovesTheRest(t *testing.T) {
 	}
 }
 
-// An install and a server that start together both look for the binaries
-// an upgrade moved aside. One removes each, and the other finds it gone,
-// which is what it wanted: no failure, and nothing it removed.
 func TestRemoveAside_TakesABinaryRemovedMeanwhileForNoFailure(t *testing.T) {
 	dataDir := t.TempDir()
 	target := filepath.Join(dataDir, "bin", binaryName())

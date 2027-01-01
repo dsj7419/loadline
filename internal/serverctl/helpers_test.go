@@ -18,10 +18,8 @@ import (
 	"github.com/dsj7419/loadline/internal/serverlock"
 )
 
-// The run is sealed, so that a test that loses its port or its server, as a
-// mutant of the code under test can make it, reaches nothing of the user's. A
-// copy of the test binary that stands in for a server's process waits until its
-// test ends it.
+// The run is sealed, so that a test that loses its port or its server reaches
+// nothing of the user's.
 func TestMain(m *testing.M) {
 	hermetictest.StandIn()
 	exetest.Hold()
@@ -40,7 +38,6 @@ const hangBound = 30 * time.Second
 
 var t0 = time.Date(2026, time.November, 21, 18, 0, 0, 0, time.UTC)
 
-// healthy is a server's health answer.
 const healthy = `{"app":"loadline","version":"0.1.1"}`
 
 // scripted is a server without a port, for a test whose time is synctest's.
@@ -66,8 +63,6 @@ func answerOK(body string) *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
 }
 
-// waitFor waits until cond holds, and fails the test if it does not within
-// hangBound.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(hangBound); !cond(); time.Sleep(5 * time.Millisecond) {
@@ -120,7 +115,6 @@ func leaveLock(t *testing.T, path string, record serverlock.Holder, held bool) {
 	}
 }
 
-// readLock returns what the lock's file at path holds.
 func readLock(t *testing.T, path string) string {
 	t.Helper()
 	contents, err := os.ReadFile(path)

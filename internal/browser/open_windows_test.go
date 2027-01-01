@@ -19,15 +19,10 @@ import (
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
-// A browser given by path may be a batch file that starts the real browser
-// with flags of the user's own. Windows runs a batch file through cmd.exe,
-// which reads its command line again, and Go quotes an argument only when it
-// holds a blank: a profile path such as C:\Users\R&D\...\browser would end the
-// batch file's arguments at the & and start the rest as a command of its own.
-// So a batch file gets the one argument it got before the dashboard had a
-// profile of its own, --app=<url>, whole, which holds nothing cmd.exe acts on.
-// That holds however the config names it: by the file Windows runs, not by
-// how the name is written.
+// Go quotes an argument only when it holds a blank, so a profile path such as
+// C:\Users\R&D\...\browser would end the batch file's arguments at the &, and
+// cmd.exe would start the rest as a command of its own. That is so however the
+// config names the batch file.
 func TestOpen_ABatchFileBrowserGetsTheAppWindowAloneWhateverTheProfilePath(t *testing.T) {
 	profile := filepath.Join(t.TempDir(), "R&D", "loadline", "browser")
 	for _, tc := range []struct {
@@ -63,8 +58,6 @@ func TestOpen_ABatchFileBrowserGetsTheAppWindowAloneWhateverTheProfilePath(t *te
 	}
 }
 
-// assertBatchRefused checks that Command refused a batch file with want, and
-// gave no program to start.
 func assertBatchRefused(t *testing.T, name string, args []string, err error, want browser.BatchArgError) {
 	t.Helper()
 	var refused *browser.BatchArgError
@@ -77,9 +70,7 @@ func assertBatchRefused(t *testing.T, name string, args []string, err error, wan
 }
 
 // cmd.exe expands a %NAME%, inside quotes too, so a URL that held one would
-// send the variable's value to whatever the browser asks for the page. What
-// counts is the file that Windows runs: a browser taken for Firefox, or the
-// system's own opener, can be a batch file as well.
+// send the variable's value to whatever the browser asks for the page.
 func TestCommand_RefusesABatchFileAnArgumentCmdWouldActOn(t *testing.T) {
 	const url = "http://127.0.0.1:1/login?code=%PATH%"
 	for _, tc := range []struct {
@@ -291,15 +282,9 @@ func TestOpen_AMissingBrowserIsAnErrorWhateverIsBesideIt(t *testing.T) {
 	}
 }
 
-// Windows reads a program's name as it reads any path, without the dots and
-// blanks at its end and without a "." folder after it, so browser.cmd\. runs
-// browser.cmd, through cmd.exe. That cuts a profile path such as
-// C:\Users\R&D\... at the & and runs the rest as a command of its own, from
-// the home directory. So a batch file gets no profile however the config
-// names it. Each row names one batch file another way, with a profile under
-// R&D; a stand-in where the text after the & leads leaves a mark if cmd.exe
-// runs it. Some names start nothing at all; the rows whose batch file runs
-// say so.
+// Each row names one batch file another way, with a profile under R&D; a
+// stand-in where the text after the & leads leaves a mark if cmd.exe runs it.
+// Some names start nothing at all; the rows whose batch file runs say so.
 func TestOpen_ABatchFileHoweverItIsNamedGetsNoProfile(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -368,7 +353,7 @@ func TestOpen_ABatchFileHoweverItIsNamedGetsNoProfile(t *testing.T) {
 			}
 			// The text after the & in the profile path below names
 			// D\loadline\browser, from the home directory the browser starts
-			// in: a stand-in there leaves a mark if cmd.exe runs it.
+			// in.
 			home, marker := filepath.Join(dir, "home"), filepath.Join(dir, "marker.txt")
 			standIn := filepath.Join(home, "D", "loadline", "browser.cmd")
 			if err := os.MkdirAll(filepath.Dir(standIn), 0o700); err != nil {

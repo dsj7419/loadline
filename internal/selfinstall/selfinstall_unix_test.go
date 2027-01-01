@@ -15,9 +15,6 @@ import (
 	"github.com/dsj7419/loadline/internal/selfinstall"
 )
 
-// On Unix a copy that has lost its execute bit cannot be run, so install
-// treats it as different even when its bytes match: Plan reports the
-// replacement, and Install puts an executable binary back.
 func TestSelfInstall_ReplacesANonExecutableBinary(t *testing.T) {
 	dataDir := t.TempDir()
 	src := writeBinary(t, "loadline v1")
@@ -42,10 +39,6 @@ func TestSelfInstall_ReplacesANonExecutableBinary(t *testing.T) {
 	}
 }
 
-// Unix replaces a binary that is running, so a rename it refuses has some
-// other cause, which moving the installed binary aside would not cure. The
-// refusal is reported, and the installed binary never leaves its place, not
-// even for a moment: hooks run it.
 func TestReplaceFile_OnUnixARefusedRenameIsAnError(t *testing.T) {
 	dataDir := t.TempDir()
 	selfInstall(t, writeBinary(t, "loadline v1"), dataDir)

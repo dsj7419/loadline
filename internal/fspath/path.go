@@ -18,21 +18,18 @@ var ErrNoDriveLetter = errors.New("the volume has no drive letter")
 
 // Entry is what Inspect tells of a path itself.
 type Entry struct {
-	// Link reports a symbolic link, or on Windows a junction or any other
-	// reparse point but a deduplicated file, which opening the path would
-	// follow somewhere else, or may: Loadline cannot tell where a reparse
-	// point of a kind it does not know leads.
+	// Link reports a symbolic link, and on Windows a junction and every other
+	// reparse point but a deduplicated file. One of a kind that Loadline does
+	// not know may lead somewhere else too, so it counts as a link.
 	Link bool
-	// Reparse is the kind of reparse point the path is, which says what
-	// kind of link it is: on systems other than Windows, a symbolic link is
-	// a NameSurrogate.
+	// Reparse is the kind of reparse point the path is. On systems other than
+	// Windows, a symbolic link is a NameSurrogate.
 	Reparse ReparseKind
 	// Tag is the reparse point's tag, which names its kind to Windows, or 0.
-	Tag uint32
-	// Folder reports a folder.
+	Tag    uint32
 	Folder bool
-	// Names is how many names the file has: more than one when it was hard
-	// linked, and it is then also wherever its other names are.
+	// Names is how many names the file has. One with more than one is hard
+	// linked, and is also wherever its other names are.
 	Names uint64
 	// ID tells the file from every other on the machine: two names with
 	// the same ID are names of one file.
@@ -85,8 +82,8 @@ const (
 )
 
 // FullFileID is the ID of a file as Windows gives it in FILE_ID_INFO: the
-// 64-bit serial number of its volume and its 128-bit ID there. Inspect makes
-// each full ID with it, and a test that stands in for Inspect can too.
+// 64-bit serial number of its volume and its 128-bit ID there. It is exported
+// for tests that stand in for Inspect.
 func FullFileID(volume uint64, id [16]byte) FileID {
 	return FileID{form: fullID, volume: volume, id: id}
 }
@@ -104,9 +101,8 @@ func indexFileID(volume, index uint64) FileID {
 // (notDir). Windows says so of a path on a drive or a share that is away too.
 func SaysNotThere(err error) bool { return errors.Is(err, fs.ErrNotExist) || notDir(err) }
 
-// Exists reports whether path is there, and returns any failure to look at it
-// other than its simply not being there (SaysNotThere), which means it is not
-// made yet.
+// Exists reports whether path is there. It returns any failure to look at path
+// other than that nothing is there (SaysNotThere).
 func Exists(path string) (bool, error) {
 	_, err := os.Stat(path)
 	switch {
@@ -119,11 +115,12 @@ func Exists(path string) (bool, error) {
 	}
 }
 
-// FinalPath returns the path the system opens for path, which must exist:
-// every link on the way followed, on Windows each junction and subst drive
-// too, and each name in its long form. On Windows it comes without the \\?\
-// prefix, a path on a share as \\server\share\…, and on a volume that has no
-// drive letter, and so no such path, FinalPath fails with ErrNoDriveLetter.
+// FinalPath returns the path the system opens for path, which must exist: every
+// link on the way followed, on Windows each junction and subst drive too, and
+// each name in its long form. On Windows it comes without the \\?\ prefix, a
+// path on a share as \\server\share\…. A volume without a drive letter has no
+// such path, and FinalPath fails there with ErrNoDriveLetter.
+//
 // filepath.EvalSymlinks cannot stand in for it on Windows: it fails at a
 // junction on the way, which it takes for neither a folder nor a link.
 func FinalPath(path string) (string, error) { return finalPath(path) }

@@ -43,11 +43,8 @@ func TestMain(m *testing.M) {
 	goleak.VerifyTestMain(m)
 }
 
-// heldPort is the port the holder process records.
 const heldPort = 8289
 
-// hold takes the lock at path, records itself as serving heldPort, creates
-// ready, and waits to be ended.
 func hold(path, ready string) int {
 	lock, err := serverlock.Acquire(context.Background(), path, 0, nil)
 	if err != nil {
@@ -138,9 +135,8 @@ func receive(t *testing.T, done <-chan acquired) acquired {
 	}
 }
 
-// Two servers in one process stand in for two processes in the tests of
-// the server, so the lock must keep two opens of the file apart wherever it
-// is taken, not only two processes.
+// The tests of the server run two servers in one process, so two opens of the
+// file must keep each other out there too.
 func TestAcquire_TwoOpensInOneProcessExcludeEachOther(t *testing.T) {
 	path := lockPath(t)
 	first := acquire(t, path)
@@ -153,10 +149,9 @@ func TestAcquire_TwoOpensInOneProcessExcludeEachOther(t *testing.T) {
 	release(t, acquire(t, path))
 }
 
-// holdUntilReleased takes the lock at path for the test and returns what
-// lets go of it, once: the test calls it, or the test's cleanup does when
-// the test stops before then, so that no open of the lock file outlives a
-// failing run.
+// holdUntilReleased takes the lock at path and returns what lets go of it,
+// which the test's cleanup calls too, so that no open of the lock file outlives
+// a failing run.
 func holdUntilReleased(t *testing.T, path string) (letGo func()) {
 	t.Helper()
 	lock := acquire(t, path)
@@ -166,10 +161,9 @@ func holdUntilReleased(t *testing.T, path string) (letGo func()) {
 	return letGo
 }
 
-// endWait, as a test's cleanup, ends the Acquire behind done, which waits
-// up to wait on clock, if a failing run left it waiting: once the wait has
-// passed it gives up, or takes the lock, which is let go of here. An
-// Acquire that has returned leaves no timer pending.
+// endWait, as a test's cleanup, ends the Acquire behind done if a failing run
+// left it waiting, and lets go of the lock if it took it. An Acquire that has
+// returned leaves no timer pending.
 func endWait(t *testing.T, clock *clocktest.Clock, done <-chan acquired, wait time.Duration) {
 	t.Helper()
 	var got acquired
@@ -187,10 +181,9 @@ func endWait(t *testing.T, clock *clocktest.Clock, done <-chan acquired, wait ti
 	}
 }
 
-// A server waiting for another to finish shutting down tries again every
-// 50 ms, as Acquire promises: soon enough to take over at once, and seldom
-// enough not to spin on the lock meanwhile. It takes the lock once the
-// holder lets go of it.
+// The 50 ms between two tries are written out here, so that the test holds
+// Acquire to them: soon enough to take over at once, and seldom enough not to
+// spin on the lock.
 func TestAcquire_WaitsUntilTheHolderReleases(t *testing.T) {
 	path := lockPath(t)
 	letGo := holdUntilReleased(t, path)
@@ -248,9 +241,9 @@ func TestAcquire_GivesUpWithErrHeldAfterWait(t *testing.T) {
 	}
 }
 
-// A server stopped while it waits, as by Ctrl+C, has nothing left to wait
-// for: Acquire returns with none of the wait gone by, and leaves neither a
-// timer nor an open of the file behind.
+// A server can be stopped while it waits, as by Ctrl+C. Acquire then returns
+// with none of the wait gone by, and leaves neither a timer nor an open of the
+// file behind.
 func TestAcquire_ReturnsWhenItsContextEndsDuringTheWait(t *testing.T) {
 	path := lockPath(t)
 	letGo := holdUntilReleased(t, path)
@@ -279,10 +272,9 @@ func TestAcquire_ReturnsWhenItsContextEndsDuringTheWait(t *testing.T) {
 	release(t, acquire(t, path))
 }
 
-// A caller that does not wait asks whether the lock is held, and its
-// context has no part in the answer. The context and the wait are both over
-// from the start here, so a choice between the two would go either way:
-// asked this often, it would give the context's error at least once.
+// The context and the wait are both over from the start here, so a choice
+// between the two would go either way: asked this often, it would give the
+// context's error at least once.
 func TestAcquire_WithNoWaitAHeldLockIsErrHeldWhateverTheContext(t *testing.T) {
 	for name, after := range map[string]timer.AfterFunc{
 		"on the wall clock": nil,
@@ -314,8 +306,6 @@ func TestAcquire_WithNoWaitAHeldLockIsErrHeldWhateverTheContext(t *testing.T) {
 	}
 }
 
-// The context bounds the wait alone: a lock that is free is taken, and what
-// to do with it once the context has ended is the caller's to decide.
 func TestAcquire_TakesAFreeLockWhateverTheContext(t *testing.T) {
 	ended, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -361,8 +351,6 @@ func startHolder(t *testing.T, path string) (holder *exec.Cmd, end func()) {
 	}
 }
 
-// A server that crashes, or is ended, leaves no lock behind for the next
-// to wait out: the system lets go of a process's lock when it ends.
 func TestAcquire_TheSystemReleasesTheLockOfAProcessThatEnds(t *testing.T) {
 	path := lockPath(t)
 	_, end := startHolder(t, path)
@@ -379,9 +367,6 @@ func TestAcquire_TheSystemReleasesTheLockOfAProcessThatEnds(t *testing.T) {
 	release(t, lock)
 }
 
-// A server that cannot start names the one that holds the lock, as that
-// one recorded itself in the lock's file. The record must be readable while
-// the lock is held, from another process, which is when it is read.
 func TestReadHolder_ReadsTheRecordOfAHolderInAnotherProcess(t *testing.T) {
 	path := lockPath(t)
 	holder, _ := startHolder(t, path)
@@ -393,8 +378,8 @@ func TestReadHolder_ReadsTheRecordOfAHolderInAnotherProcess(t *testing.T) {
 	}
 }
 
-// Each record replaces what the file held, and reads back whole while the
-// lock is held.
+// The second record is the shorter one, so that what is left of the first would
+// show.
 func TestLock_RecordReplacesWhatTheFileHeld(t *testing.T) {
 	path := lockPath(t)
 	lock := acquire(t, path)
@@ -410,8 +395,7 @@ func TestLock_RecordReplacesWhatTheFileHeld(t *testing.T) {
 	}
 }
 
-// A record written before holders said whether they were given their port
-// names one that serves the port it was configured with.
+// A record leaves portGiven out when it is false.
 func TestReadHolder_ARecordThatDoesNotSayReadsAsTheConfiguredPort(t *testing.T) {
 	path := lockPath(t)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -426,8 +410,6 @@ func TestReadHolder_ARecordThatDoesNotSayReadsAsTheConfiguredPort(t *testing.T) 
 	}
 }
 
-// Once let go of, the lock's file names no holder: a record left there
-// would name a server that is gone.
 func TestLock_ReleaseClearsTheRecord(t *testing.T) {
 	path := lockPath(t)
 	lock := acquire(t, path)
@@ -442,9 +424,7 @@ func TestLock_ReleaseClearsTheRecord(t *testing.T) {
 	}
 }
 
-// The file is read while its holder may be writing it, and a server from
-// before holders recorded themselves leaves it empty: whatever it holds
-// that is not a whole record names no holder.
+// The file can be read while its holder writes it.
 func TestReadHolder_NamesNoHolderFromAFileWithoutARecord(t *testing.T) {
 	for name, contents := range map[string]string{
 		"an empty file":            "",
@@ -482,8 +462,6 @@ func TestReadHolder_NamesNoHolderFromAFileWithoutARecord(t *testing.T) {
 	})
 }
 
-// A record names its holder whatever TCP port it serves, from the lowest to
-// the highest, and whatever its process.
 func TestReadHolder_NamesAHolderOnAnyTCPPort(t *testing.T) {
 	for name, want := range map[string]serverlock.Holder{
 		"the lowest port":   {Port: 1, PID: 4242},
@@ -500,8 +478,6 @@ func TestReadHolder_NamesAHolderOnAnyTCPPort(t *testing.T) {
 	}
 }
 
-// A file is read as a record only up to the size a record may take, blanks
-// after it included; a longer one names no holder, however it begins.
 func TestReadHolder_ReadsAFileOnlyUpToTheSizeOfARecord(t *testing.T) {
 	const record = `{"port":61234,"pid":4242}`
 	for name, tc := range map[string]struct {
@@ -523,8 +499,6 @@ func TestReadHolder_ReadsAFileOnlyUpToTheSizeOfARecord(t *testing.T) {
 	}
 }
 
-// writeLockFile writes contents as the lock's file, in a folder of the
-// test's own, and returns its path.
 func writeLockFile(t *testing.T, contents string) string {
 	t.Helper()
 	path := lockPath(t)

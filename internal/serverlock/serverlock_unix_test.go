@@ -8,9 +8,6 @@ import (
 	"testing"
 )
 
-// Whoever could open the lock file could hold it, and keep every server
-// from starting. Its folder, made where it is missing, has mode 0700, and
-// the file 0600, even one another program left open to others.
 func TestAcquire_TheLockFileIsPrivate(t *testing.T) {
 	t.Run("made", func(t *testing.T) {
 		path := lockPath(t)

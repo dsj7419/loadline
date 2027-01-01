@@ -1,19 +1,19 @@
-// Package serverlock keeps two Loadline servers from holding the history
-// at once. A server stops answering well before it exits: it closes its
-// listener first and writes and closes the history only at the end of its
-// shutdown. A server started meanwhile, by an upgrade, a hook or a status
-// line, could bind the port and read a history the old one has not finished
-// writing, and SQLite takes no lock between the two that would stop it. Each
-// server therefore holds an exclusive lock on a file in the data directory
-// from before it opens the history until it has closed it.
+// Package serverlock keeps two Loadline servers from holding the history at
+// once. A server that stops closes its listener first, and writes and closes
+// the history only at the end of its shutdown. One started meanwhile, by an
+// upgrade, a hook or a status line, could bind the port and read a history the
+// old one has not finished writing, and SQLite takes no lock between the two
+// that would stop it. Each server therefore holds an exclusive lock on a file
+// in the data directory from before it opens the history until it has closed
+// it.
 //
-// The lock is the system's, on an open file, so it goes with the process:
-// a server that crashes or is ended leaves nothing behind for the next to
-// wait out.
+// The lock is the system's, on an open file, so it goes with the process: a
+// server that crashes or is ended leaves nothing behind for the next to wait
+// out.
 //
-// The server that holds the lock records its port and process in the file,
-// so that a server that cannot start, install, the doctor and loadline stop
-// can name it: it may serve another port than the one now configured.
+// The server that holds the lock records its port and process in the file, so
+// that a server that cannot start, install, the doctor and loadline stop can
+// name it: it may serve another port than the one now configured.
 package serverlock
 
 import (
@@ -56,14 +56,14 @@ type Lock struct {
 	file *os.File
 }
 
-// Acquire takes the exclusive lock on the file at path, creating the file,
-// and its folder, private to the user. Another open of the file, in this
-// process or another, holds it off: Acquire tries again every 50 ms while
-// the lock is held, until wait has passed, and then returns ErrHeld. The
-// tries and the wait run on after. When ctx ends during the wait, Acquire
-// returns its error at once. ctx bounds the wait alone: a free lock is
-// taken, and a held one is ErrHeld to a caller that does not wait, even
-// once ctx has ended.
+// Acquire takes the exclusive lock on the file at path, creating the file, and
+// its folder, private to the user. Another open of the file, in this process or
+// another, holds it off. While the lock is held, Acquire tries again, on after,
+// until wait has passed, and then returns ErrHeld, or ctx's error once that
+// ends.
+//
+// ctx bounds the wait alone: a free lock is taken, and a held one is ErrHeld to
+// a caller that does not wait, even once ctx has ended.
 func Acquire(ctx context.Context, path string, wait time.Duration, after timer.AfterFunc) (*Lock, error) {
 	file, err := open(path)
 	if err != nil {
@@ -119,9 +119,8 @@ type Holder struct {
 	Port int `json:"port"`
 	// PID is its process.
 	PID int `json:"pid"`
-	// PortGiven says it was given its port, as serve --port gives it,
-	// rather than taking the configured one. A record that does not say
-	// names a server on its configured port.
+	// PortGiven says that serve --port gave it that port, rather than the
+	// config. A record leaves it out when it is false.
 	PortGiven bool `json:"portGiven,omitempty"`
 }
 
@@ -150,16 +149,14 @@ func (l *Lock) write(record []byte) error {
 	return nil
 }
 
-// ReadHolder returns the record the file at path holds, or false when it
-// holds no whole one: the server that holds the lock has yet to write it,
-// or came before servers recorded themselves, or the last holder cleared it
-// with Release. A record can outlive its holder: one that ends without
-// Release, as a server that crashes or is ended does, leaves its record
-// behind once the system has let go of its lock. So the record names the
-// server that holds the lock only while the lock is held, and a caller that
-// acts on it checks that it is before it reads. One that only names the
-// server, and may not take the lock to find out, goes by whether the
-// recorded process still runs.
+// ReadHolder returns the record the file at path holds, or false when it holds
+// no whole one.
+//
+// A holder that ends without Release, as a server that crashes or is ended
+// does, leaves its record behind. So the record names the server that holds the
+// lock only while the lock is held, and a caller that acts on it checks that it
+// is before it reads. One that only names the server, and may not take the lock
+// to find out, goes by whether the recorded process still runs.
 func ReadHolder(path string) (Holder, bool) {
 	file, err := os.Open(filepath.Clean(path))
 	if err != nil {

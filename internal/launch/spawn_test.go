@@ -48,8 +48,8 @@ func TestSpawnDetached_StartsTheProgramAndReturnsAtOnce(t *testing.T) {
 	}
 }
 
-// A hook's standard streams are pipes that Claude Code reads to their end.
-// A server that kept them would hold the hook open for as long as it runs.
+// A hook's standard streams are pipes, and a server that kept them would hold
+// the hook up after it has exited.
 func TestSpawnDetached_KeepsNoneOfTheSpawnersStreams(t *testing.T) {
 	c := launchtest.Expect(t, true)
 	t.Setenv(launchtest.HelperEnv, launchtest.AsSpawner)
@@ -100,10 +100,8 @@ func TestSpawnDetached_FailsForAMissingProgram(t *testing.T) {
 	}
 }
 
-// A browser may run on for a while after it has said it is exiting, as any
-// program does on a loaded machine, so a test's end waits on reaped rather than
-// on the browser saying so. That holds only if reaped is closed once the reaper
-// has waited for the browser, and never before.
+// A test's end waits on reaped rather than on the browser saying that it is
+// exiting, since any program can run on for a while then.
 func TestStartWindowed_ClosesReapedOnlyOnceTheBrowserHasExited(t *testing.T) {
 	// Registered first, so that it runs last, once the child's own cleanup
 	// has waited on reaped. This browser lingers past goleak's retries, so a
@@ -118,9 +116,8 @@ func TestStartWindowed_ClosesReapedOnlyOnceTheBrowserHasExited(t *testing.T) {
 
 	c.Read(t)
 	c.WaitExit(t)
-	// With LingerEnv, the browser runs on once it has said it is exiting, so
-	// nothing can have reaped it yet: a reaped already closed was closed
-	// without waiting for it.
+	// With LingerEnv, the browser still runs here, so a reaped already closed
+	// was closed without waiting for it.
 	select {
 	case <-c.Reaped:
 		t.Fatalf("reaped was closed while %s still runs", c.Process())

@@ -20,9 +20,9 @@ import (
 	"github.com/dsj7419/loadline/internal/launch"
 )
 
-// The tests start this test binary again in place of a server or a browser.
-// HelperEnv tells the copy which part to play; it inherits the variable,
-// as a spawned server inherits its spawner's environment.
+// HelperEnv tells a copy of the test binary which part to play. The copy
+// inherits the variable, as a spawned server inherits its spawner's
+// environment.
 const (
 	HelperEnv = "LOADLINE_LAUNCH_HELPER"
 	// reportEnv names the file a reporter writes what it saw of itself to.
@@ -50,16 +50,14 @@ const (
 	// goleak to find.
 	lingerAfterExit = 2 * time.Second
 	// ReapLimit is how long a test waits for a browser it opened to exit and be
-	// reaped before it takes it to hang. It decides nothing else: each wait ends
-	// as soon as the browser is gone.
+	// reaped before it takes it to hang.
 	ReapLimit = 30 * time.Second
 )
 
 // Main is the TestMain of a package whose tests start its test binary again. In
 // such a copy it plays the copy's part and ends the process. Otherwise it runs
-// the tests, and the run is sealed: claude on PATH is a stand-in that fails the
-// run, and the home directory, in which the browser and the server start, is
-// temporary.
+// the tests, sealed by hermetictest.Seal, which also makes the home directory
+// that the browser and the server start in a temporary one.
 func Main(m *testing.M) {
 	hermetictest.StandIn()
 	switch os.Getenv(HelperEnv) {
@@ -129,9 +127,8 @@ func writeReport(path string, report Report) error {
 	return publish(path, data)
 }
 
-// publish writes data to path whole or not at all: to a file beside it,
-// closed, and then renamed into place. Whoever finds path finds all of it,
-// written and closed.
+// publish writes data to a file beside path and renames it into place, so that
+// whoever finds path finds all of it, written and closed.
 func publish(path string, data []byte) error {
 	if err := os.WriteFile(path+".tmp", data, 0o600); err != nil { //nolint:gosec // G703: path is a file in the parent test's temp dir
 		return err
@@ -140,9 +137,6 @@ func publish(path string, data []byte) error {
 }
 
 // readPublished waits for a file that publish puts at path, and reads it.
-// For a moment after the new name appears, the rename that put it there
-// still holds the file, as a virus scanner may too, and Windows refuses to
-// open it for reading; that refusal is waited out.
 func readPublished(t *testing.T, path, what string) []byte {
 	t.Helper()
 	waitForFile(t, path, what)
@@ -253,11 +247,9 @@ func (c *Child) WaitExit(t *testing.T) {
 	waitForFile(t, c.report+".exit", "the started program to exit")
 }
 
-// WaitReaped waits until the reaper of a child opened as a browser has
-// waited for it, and reports whether it has. The child can run on for a
-// while after it has written that it is exiting, and a test that ended
-// first would leave the reaper behind, for goleak to find once the
-// package's tests are done.
+// WaitReaped waits until the reaper of a child opened as a browser has waited
+// for it, and reports whether it has. A test that ended first would leave the
+// reaper behind, for goleak to find once the package's tests are done.
 func (c *Child) WaitReaped(t *testing.T) bool {
 	t.Helper()
 	c.reapWaited = true

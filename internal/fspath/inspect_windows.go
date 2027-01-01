@@ -12,15 +12,13 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// notDir never adds to what fs.ErrNotExist already covers here: a file where
-// a folder belongs makes Windows answer ERROR_PATH_NOT_FOUND, which os.Stat
-// gives as fs.ErrNotExist, so Exists reads such a path as not made yet.
+// notDir adds nothing here. For a file where a folder belongs Windows answers
+// ERROR_PATH_NOT_FOUND, which Go takes for fs.ErrNotExist.
 func notDir(error) bool { return false }
 
-// IsNameSurrogate reports whether path itself is a link that stands for
-// another path, such as a symbolic link or a junction, which can be followed
-// to say where it leads. A cloud file, a deduplicated file and a reparse
-// point of a kind Loadline does not know are none.
+// IsNameSurrogate reports whether path itself is a link that stands for another
+// path, such as a symbolic link or a junction, and so can be followed to say
+// where it leads.
 func IsNameSurrogate(path string) (bool, error) {
 	entry, err := Inspect(path)
 	return entry.Reparse == NameSurrogate, err
@@ -37,8 +35,8 @@ const (
 	// reparseTagCloudNumber.
 	reparseTagCloud       = 0x9000001A
 	reparseTagCloudNumber = 0xF000
-	// reparseTagOneDrive is IO_REPARSE_TAG_ONEDRIVE, which OneDrive gave its
-	// files before it kept them through the cloud filter.
+	// reparseTagOneDrive is IO_REPARSE_TAG_ONEDRIVE. Microsoft lists it as not
+	// used, but a file that has it is OneDrive's all the same.
 	reparseTagOneDrive = 0x80000021
 	// reparseTagDedup is IO_REPARSE_TAG_DEDUP.
 	reparseTagDedup = 0x80000013
@@ -57,12 +55,12 @@ func reparseKind(tag uint32) ReparseKind {
 	return OtherReparse
 }
 
-// Inspect tells what path itself is, a link not followed. It reads the
-// path's attributes alone, which the folder that holds it lets its lister
-// read, so that a file or a link whose own list keeps the user out is read
-// too. In a folder that the user may list, only a deletion still pending
-// refuses it. In one that they may not, that list alone counts, and
-// InspectAsOwner tells what a path is whose list keeps them out.
+// Inspect tells what path itself is, a link not followed. It reads the path's
+// attributes alone. Whoever may list the folder that holds the path may read
+// them, so a file or a link whose own list keeps the user out is read too, and
+// only a deletion still pending refuses it. In a folder that the user may not
+// list, the path's own list alone counts, and InspectAsOwner tells what a path
+// is whose list keeps them out.
 func Inspect(path string) (Entry, error) {
 	handle, err := OpenItself(path, windows.FILE_READ_ATTRIBUTES)
 	if err != nil {
@@ -76,7 +74,6 @@ func Inspect(path string) (Entry, error) {
 	return entry, nil
 }
 
-// follow is Follow.
 func follow(path string) (Entry, error) {
 	handle, err := openFollowed(path)
 	if err != nil {
@@ -114,12 +111,12 @@ func entryOf(handle windows.Handle) (Entry, error) {
 	}, nil
 }
 
-// InspectAsOwner is Inspect for a path in a folder that the user may not
-// list, which then does not let them read the path's attributes. It takes the
-// right to read the path's permissions instead, which its owner has whatever
-// its access list says, unless an OWNER RIGHTS entry says otherwise, and asks
-// nothing that takes the right to read its attributes. A path that is being
-// deleted it is refused, as Inspect is.
+// InspectAsOwner is Inspect for a path in a folder that the user may not list,
+// whose own list does not let them read its attributes. It asks for the right
+// to read the path's permissions instead, and does nothing that takes more. The
+// path's owner has that right whatever the list says, unless an OWNER RIGHTS
+// entry says otherwise. Like Inspect, it is refused a path that is being
+// deleted.
 func InspectAsOwner(path string) (Entry, error) {
 	handle, err := OpenItself(path, windows.READ_CONTROL)
 	if err != nil {
@@ -244,11 +241,10 @@ var readFileID = func(handle windows.Handle) (FileID, error) {
 
 // fileIDByHandle reads the ID of the file handle is open on in full, as
 // FILE_ID_INFO, which infoEx, GetFileInformationByHandleEx, gives. A volume
-// that cannot give it refuses with an error that depends on its file system
-// and driver, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED and
+// that cannot give it refuses with an error that depends on its file system and
+// driver, ERROR_INVALID_PARAMETER, ERROR_NOT_SUPPORTED and
 // ERROR_INVALID_FUNCTION among them. So any refusal falls back to the file
-// index, from GetFileInformationByHandle, the call Inspect has already made
-// on the same handle for the rest of what it tells.
+// index.
 func fileIDByHandle(handle windows.Handle, infoEx func(windows.Handle, uint32, *byte, uint32) error) (FileID, error) {
 	var full fileIDInfo
 	//nolint:gosec // G103: infoEx fills exactly the FILE_ID_INFO it is given, of the size it is told
@@ -263,8 +259,9 @@ func fileIDByHandle(handle windows.Handle, infoEx func(windows.Handle, uint32, *
 }
 
 // OpenItself opens path itself, a link not followed, asking for access and
-// nothing else. CreateFile asks for SYNCHRONIZE besides, which only a
-// file's own list can grant.
+// nothing else. CreateFile would ask for SYNCHRONIZE besides, which only a
+// file's own list can grant, and for the right to read the attributes, which
+// InspectAsOwner does without.
 func OpenItself(path string, access uint32) (windows.Handle, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {

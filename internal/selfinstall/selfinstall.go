@@ -198,11 +198,11 @@ var rename = os.Rename
 // loader of a hook that has just started from the old one.
 var renameBudget = 2 * time.Second
 
-// replaceFile renames temp over target. Windows refuses to replace a binary
-// that is running, for as long as it runs, so a refusal is not worth waiting
-// out: target is moved aside instead, and temp takes its place. Elsewhere
-// (movesRunningBinaryAside) a refusal has a cause that moving target aside
-// would not cure, so it is returned, and target stays where hooks run it.
+// replaceFile renames temp over target. Windows (movesRunningBinaryAside)
+// refuses to replace a running binary for as long as it runs, so target is
+// moved aside without a wait, and temp takes its place. Elsewhere a refusal has
+// a cause that moving target aside would not cure, so it is returned, and
+// target stays where hooks run it.
 func replaceFile(temp, target string) error {
 	err := rename(temp, target)
 	if err == nil {
@@ -258,8 +258,9 @@ func asideName(target string, n int) string {
 // process to let go of target.
 func moveAside(target string, deadline time.Time) (string, error) {
 	aside := asideName(target, 0)
-	// A running .old refuses to be replaced for good, so only a sharing or
-	// lock violation, which comes from a hold on target, is worth waiting out.
+	// Windows answers access denied for as long as the older .old runs. A
+	// sharing violation comes from a hold on target, which is worth waiting
+	// out.
 	err := renameRetrying(target, aside, deadline, filehold.IsSharingViolation)
 	if err == nil {
 		return aside, nil

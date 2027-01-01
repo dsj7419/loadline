@@ -11,13 +11,11 @@ import (
 	"github.com/dsj7419/loadline/internal/launch/launchtest"
 )
 
-// wantServerHidden: the server is told to start hidden, so that not even a
-// console window flashes.
 const wantServerHidden = true
 
-// A process object lives as long as any handle to it is open, and its ID
-// stays taken until then. So once the program has exited, its ID names no
-// process unless something still holds it.
+// A process's ID stays taken for as long as any handle to it is open. So once
+// the program has exited, its ID names no process unless something still holds
+// it.
 func TestSpawnDetached_KeepsNoHandleToTheProgram(t *testing.T) {
 	c := launchtest.Expect(t, false)
 	if err := launch.SpawnDetached(exetest.Path(t)); err != nil {

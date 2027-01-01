@@ -24,10 +24,8 @@ func Prepare(cfg config.Config, paths config.Paths) (Browser, error) {
 		return b, err
 	}
 	// PrepareBrowserProfile judges the profile alone, and Make the data
-	// directory that holds it: no link, nothing but Loadline's files, and
-	// private. A server made it as it started, but loadline open may not
-	// have, and it may have changed since; Make changes nothing that is
-	// private already.
+	// directory that holds it. A server made that ready as it started, but
+	// loadline open may not have, and it may have changed since.
 	if err := datadir.Make(paths.DataDir); err != nil {
 		return b, err
 	}

@@ -13,7 +13,6 @@ import (
 	"github.com/dsj7419/loadline/internal/serverctl"
 )
 
-// Start is through as soon as a server answers, whichever that is.
 func TestStart_ReturnsWhatAnswers(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		began := time.Now()

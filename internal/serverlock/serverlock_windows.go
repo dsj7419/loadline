@@ -15,10 +15,9 @@ const maxPID = math.MaxUint32
 // hand refuses locks.
 var lockFileEx = windows.LockFileEx
 
-// lockedByte is where the lock is taken: far past the holder's record,
-// since Windows keeps other handles from reading a range one holds locked,
-// and the record is there for others to read. A lock past the end of a
-// file is allowed; SQLite takes its locks at this offset too.
+// lockedByte is where the lock is taken: far past the holder's record, since
+// Windows keeps other handles from reading a range one holds locked, and the
+// record is there for others to read. A lock past the end of a file is allowed.
 const lockedByte = 1 << 30
 
 // lock takes the exclusive lock on lockedByte of file, or returns errLocked

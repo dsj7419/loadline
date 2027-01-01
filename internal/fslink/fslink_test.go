@@ -77,8 +77,6 @@ func TestLinkDir_WritesLandInTheTarget(t *testing.T) {
 	}
 }
 
-// Whatever has the link's name already stays as it is, a link that leads
-// somewhere else included, even when it leads nowhere any more.
 func TestLinkDir_RefusesAnExistingPath(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -158,10 +156,8 @@ func TestTarget_OfAJunctionAndASymlink(t *testing.T) {
 	}
 }
 
-// A relative target counts from the folder that holds the link. A path that
-// goes through another link names that folder by another name, above which there
-// is another folder with the target's name. Target says where the system
-// follows the link to.
+// A path that goes through another link names the folder that holds the link by
+// another name, above which there is another folder with the target's name.
 func TestTarget_OfARelativeSymlink(t *testing.T) {
 	top := t.TempDir()
 	holder := filepath.Join(top, "real", "account")
@@ -288,8 +284,6 @@ func TestRemoveLink_RefusesARealFolder(t *testing.T) {
 	filetest.WantTree(t, top, before)
 }
 
-// A folder can take a link's name after RemoveLink looked at it. It stays,
-// even when it is empty.
 func TestRemoveLink_LeavesAFolderThatTookTheLinksPlace(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -414,7 +408,6 @@ func TestHardLink_SameFile(t *testing.T) {
 	}
 }
 
-// SameFile follows no link: a link to a folder is not that folder.
 func TestSameFile_OfALinkAndItsTarget(t *testing.T) {
 	top := t.TempDir()
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
@@ -439,8 +432,6 @@ func TestHardLink_RefusesAnExistingPath(t *testing.T) {
 	filetest.WantTree(t, top, before)
 }
 
-// A folder has one name, and a hard link to a link would be a second link on
-// some systems and a name of its target on others.
 func TestHardLink_RefusesATargetThatIsNoOrdinaryFile(t *testing.T) {
 	top := t.TempDir()
 	folder, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
@@ -491,8 +482,7 @@ type hardLinkRefusal struct {
 	unsupported bool
 }
 
-// A relative path, the empty one too, names whatever the working folder makes
-// of it. Here each would name something the call could act on.
+// Here each relative path would name something that the call could act on.
 func TestEveryCall_RefusesARelativePath(t *testing.T) {
 	top := t.TempDir()
 	folderAt(t, filepath.Join(top, "shared"))

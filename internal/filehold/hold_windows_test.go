@@ -16,9 +16,6 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
-// Every way of looking at a file whose deletion is pending is refused in a
-// way Transient takes for one that may pass, and once the file is gone, the
-// answer is that it does not exist, which is no refusal.
 func TestTransient_IsHowWindowsRefusesAFileBeingDeleted(t *testing.T) {
 	going := filepath.Join(t.TempDir(), ".token-1234")
 	filetest.Write(t, going, []byte("x"))
@@ -61,10 +58,9 @@ func TestTransient_TakesOnlyARefusalThatMayPass(t *testing.T) {
 	}
 }
 
-// Held takes the three ways Windows refuses to rename over, or open, a file
-// another process holds: a sharing violation, a lock violation and the access
-// denied a rename over a file a reader holds open fails with. It leaves every
-// other error alone.
+// To rename over a file that another program has open fails with access denied.
+// To rename that file itself fails with a sharing violation, unless the program
+// shares it for deletion.
 func TestHeld_TakesEveryRefusalThatComesFromAHold(t *testing.T) {
 	for name, tt := range map[string]struct {
 		err  error

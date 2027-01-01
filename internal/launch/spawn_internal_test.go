@@ -6,9 +6,6 @@ import (
 	"testing"
 )
 
-// assertNullStreamsInHome checks that cmd runs in the home directory, which
-// holds no project open, with nothing of its caller's standard streams:
-// exec gives a nil stream the null device.
 func assertNullStreamsInHome(t *testing.T, cmd *exec.Cmd) {
 	t.Helper()
 	if cmd.Stdin != nil || cmd.Stdout != nil || cmd.Stderr != nil {

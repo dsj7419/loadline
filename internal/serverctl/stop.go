@@ -72,11 +72,11 @@ type StopOptions struct {
 }
 
 // Stop asks the server at client's address to stop, with client's token, and
-// waits, for up to o.Wait, until the process its answer named has exited
-// (awaitStop): a server stops answering well before it has written the history
-// and let go of its binary. It goes by what the server answers, never by its
-// version: one without the route refuses the request with 404 or 405, and one
-// of another installation with 401.
+// waits, for up to o.Wait, until its process has exited: a server stops
+// answering well before it has written the history and let go of its binary. It
+// goes by what the server answers, never by its version: one without the route
+// refuses the request with 404 or 405, and one of another installation with
+// 401.
 func Stop(ctx context.Context, client serverclient.Client, o StopOptions) Outcome {
 	if !client.Healthy(ctx) {
 		return Outcome{Kind: NoServer}
@@ -101,16 +101,16 @@ const (
 	// TokenUnknown means the server gave no clear answer: it did not respond,
 	// timed out, or failed, so what token it holds is not known.
 	TokenUnknown TokenAnswer = iota
-	// TokenTaken means the server answered, so it holds this token.
+	// TokenTaken means the server took the token, so it holds the same one.
 	TokenTaken
 	// TokenRefused means the server refused this token with 401, so it holds
 	// another, as a server of another installation does.
 	TokenRefused
 )
 
-// AskToken asks the server at client's address what it makes of client's
-// token, and stops nothing to find out: it asks for the server's diagnostics,
-// which every version gives for its own token alone.
+// AskToken asks the server at client's address what it makes of client's token.
+// It stops nothing to find out: it asks for the server's diagnostics, which
+// every version gives for its own token alone.
 func AskToken(ctx context.Context, client serverclient.Client) TokenAnswer {
 	ctx, cancel := context.WithTimeout(ctx, stopAskTimeout)
 	defer cancel()
@@ -118,9 +118,8 @@ func AskToken(ctx context.Context, client serverclient.Client) TokenAnswer {
 	return TokenAnswerOf(err)
 }
 
-// TokenAnswerOf reads what a diagnostics request's error says the server made
-// of the token: no error means it took it, a 401 that it refused it, and
-// anything else — a timeout, a hang-up, a 500 — that the answer is unknown.
+// TokenAnswerOf tells from err, which a request for a server's diagnostics
+// gave, what the server made of the token.
 func TokenAnswerOf(err error) TokenAnswer {
 	var refused *serverclient.StatusError
 	switch {
@@ -152,14 +151,12 @@ func askToStop(ctx context.Context, client serverclient.Client) (int, error) {
 	return answer.PID, nil
 }
 
-// awaitStop waits, for up to o.Wait, until the process pid has exited: with
-// it, the server has written the history and let go of its binary and its
-// lock, and whatever answers on the port then is another server, as one a
-// status line starts the moment the port is free. The process is watched
-// from the start, while it surely runs, so that no other process that takes
-// its ID later is taken for it. One the system will not let be watched is
-// taken to run on, as one that may not be signaled is on Unix: once the
-// server is silent, there is nothing more to learn of it.
+// awaitStop waits, for up to o.Wait, until the process pid has exited. With it,
+// the server has written the history and let go of its binary and its lock, and
+// whatever answers on the port then is another server. The process is watched
+// from the start, while it surely runs, so that no other process that takes its
+// ID later is taken for it. Where the system does not let it be watched, the
+// wait ends once the server is silent: there is nothing more to learn of it.
 func awaitStop(ctx context.Context, client serverclient.Client, pid int, o StopOptions) Outcome {
 	process, err := o.Watch.Start(pid)
 	switch {

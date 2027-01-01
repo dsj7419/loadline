@@ -61,9 +61,8 @@ func hold(t *testing.T, path string, access, share uint32) *os.File {
 	return file
 }
 
-// Windows refuses to replace a file while any program has it open, whatever
-// that program does with it and however it shares it. One that shares it with
-// nobody, or that is itself renaming it, keeps Apply from reading it as well.
+// A program that shares the file with nobody, or that is itself renaming it,
+// keeps Apply from reading it as well.
 func TestApply_WaitsUntilTheFileIsLetGo(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
@@ -222,9 +221,7 @@ func onlyTemporary(t *testing.T, dir string) string {
 	return found[0]
 }
 
-// Windows gives the same answer for a file that a program keeps open and for
-// one that the user has no right to replace, so the error names both. Such an
-// edit leaves nothing behind, neither its backup nor its new file.
+// Such an edit leaves nothing behind, neither its backup nor its new file.
 func TestApply_GivesUpOnAFileItMayNotReplace(t *testing.T) {
 	for name, keep := range map[string]func(t *testing.T, path string){
 		"never let go": func(t *testing.T, path string) {
@@ -279,9 +276,6 @@ func TestApply_GivesUpOnAFileItMayNotReplace(t *testing.T) {
 	}
 }
 
-// Whoever has the file open may be about to write to it. Apply looks at the
-// file before every try, so it leaves what they wrote alone, and stops there.
-// Its backup is then the only copy of what the file held.
 func TestApply_StopsWhenTheFileChangesBetweenTwoTries(t *testing.T) {
 	original, edited := []byte(`{"model": "opus"}`), []byte(`{"model": "sonnet"}`)
 	for _, tc := range []struct {
@@ -368,8 +362,6 @@ func TestApply_StopsWhenTheFileChangesBetweenTwoTries(t *testing.T) {
 	}
 }
 
-// A file that cannot be read once the tries are over may hold anything, so the
-// backup stays and the error says where.
 func TestApply_KeepsTheBackupOfAFileItCannotReadAgain(t *testing.T) {
 	path := filepath.Join(pathtest.RealTempDir(t), "settings.json")
 	original := []byte(`{"model": "opus"}`)
@@ -418,8 +410,6 @@ func mayNotOpen(t *testing.T, path string) {
 	t.Cleanup(func() { fspermtest.SetAccessList(t, path, fmt.Sprintf("D:P(A;;FA;;;%s)", sid)) })
 }
 
-// A backup that Apply cannot remove from beside a file that is as it was may
-// hold a secret, so the error names it, and says that it can go.
 func TestApply_NamesABackupItCannotRemove(t *testing.T) {
 	for name, keep := range map[string]func(t *testing.T, path string){
 		"a virus scanner has it open": func(t *testing.T, path string) {
@@ -471,8 +461,6 @@ func TestApply_NamesABackupItCannotRemove(t *testing.T) {
 	}
 }
 
-// Windows refuses to replace a read-only file however long one waits, so
-// Apply says so at once and leaves the file read-only.
 func TestApply_DoesNotWaitForAReadOnlyFile(t *testing.T) {
 	dir := pathtest.RealTempDir(t)
 	path := filepath.Join(dir, "settings.json")
@@ -511,9 +499,8 @@ func TestApply_DoesNotWaitForAReadOnlyFile(t *testing.T) {
 	}
 }
 
-// A program that had the file open to read it may be about to write it back,
-// and an edit made between the two would cost one of them its change. So the
-// next try leaves it the time to write, however many came before.
+// However many tries came before, the next one leaves a program that had the
+// file open the time to write it back.
 func TestApply_LeavesAReaderTimeToWriteTheFileBack(t *testing.T) {
 	for _, tries := range []int{1, 2, 6} {
 		t.Run(fmt.Sprintf("after %d refused", tries), func(t *testing.T) {
@@ -742,8 +729,6 @@ func TestReadWhenFree_WaitsForAFileMovedAsideToBeWrittenAnew(t *testing.T) {
 	}
 }
 
-// Only a read that was refused makes ReadWhenFree wait, not a file that is
-// free or not there.
 func TestReadWhenFree_DoesNotWaitWhereNoProgramHoldsTheFile(t *testing.T) {
 	dir := t.TempDir()
 	free := filepath.Join(dir, "settings.json")
@@ -760,7 +745,6 @@ func TestReadWhenFree_DoesNotWaitWhereNoProgramHoldsTheFile(t *testing.T) {
 	}
 }
 
-// An interrupt ends that wait for the other program's write as well.
 func TestReadWhenFree_AnInterruptEndsTheTimeItLeavesAReader(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	filetest.Write(t, path, []byte(`{"model": "opus"}`))
@@ -780,8 +764,6 @@ func TestReadWhenFree_AnInterruptEndsTheTimeItLeavesAReader(t *testing.T) {
 	}
 }
 
-// Nothing has been written when the first read fails, and the error says so
-// and what to do.
 func TestReadWhenFree_SaysWhatToDoAboutAFileItMayNotRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	original := []byte(`{"model": "opus"}`)
@@ -813,8 +795,6 @@ func TestReadWhenFree_SaysWhatToDoAboutAFileItMayNotRead(t *testing.T) {
 	}
 }
 
-// A virus scanner looks at a new file as soon as it is there, for a moment,
-// which may be just when the edit fails and wants to remove it.
 func TestApply_RemovesItsFilesOnceAScannerHasLookedAtThem(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -874,9 +854,7 @@ func TestApply_RemovesItsFilesOnceAScannerHasLookedAtThem(t *testing.T) {
 	}
 }
 
-// The new file holds the whole new text and any secret in it. When a program
-// never lets go of it, the error blames that file, not the one that Apply was
-// to replace, and says that it stays.
+// The error blames the new file, not the one that Apply was to replace.
 func TestApply_NamesANewFileItCannotRemove(t *testing.T) {
 	for name, original := range map[string][]byte{
 		"over a file":         []byte(`{"model": "opus"}`),
@@ -923,8 +901,6 @@ func TestApply_NamesANewFileItCannotRemove(t *testing.T) {
 	}
 }
 
-// Apply cannot tell whether a file that it may not open is the one it made, so
-// it leaves that one and names it.
 func TestApply_NamesANewFileItMayNotOpen(t *testing.T) {
 	dir := pathtest.RealTempDir(t)
 	path := filepath.Join(dir, "settings.json")
@@ -950,8 +926,6 @@ func TestApply_NamesANewFileItMayNotOpen(t *testing.T) {
 	}
 }
 
-// A new file that stays beside one that changed is named together with the
-// backup of what that one held.
 func TestApply_NamesBothFilesThatStay(t *testing.T) {
 	dir := pathtest.RealTempDir(t)
 	path := filepath.Join(dir, "settings.json")
@@ -979,11 +953,10 @@ func TestApply_NamesBothFilesThatStay(t *testing.T) {
 	}
 }
 
-// A settings file reached through a junction is the real file to another
-// program, so Apply names the real path where it acts on the file (the replace
-// error) and the path it was given where it speaks of that file to the person
-// (the backup it names and returns). This pins the two spellings, which a
-// temporary folder of one spelling cannot tell apart.
+// To another program, settings reached through a junction are the real file. So
+// Apply names the real path where it acts on the file (the replace error), and
+// the path it was given where it speaks of that file to the person (the
+// backup). A temporary folder of one spelling cannot tell the two apart.
 func TestApply_NamesTheRealFileButTheGivenBackupThroughAJunction(t *testing.T) {
 	root := pathtest.RealTempDir(t)
 	realDir := filepath.Join(root, "real")
@@ -1150,8 +1123,7 @@ func cleansUpBelowALink(t *testing.T, below string) {
 	}
 }
 
-// Someone can save the file while Apply still waits to remove its backup. By
-// then that is the only copy of what the file held, so it stays.
+// Someone can save the file while Apply still waits to remove its backup.
 func TestApply_KeepsTheBackupOfAFileThatChangesWhileItCleansUp(t *testing.T) {
 	path := filepath.Join(pathtest.RealTempDir(t), "settings.json")
 	original, theirs := []byte(`{"model": "opus"}`), []byte(`{"model": "sonnet"}`)

@@ -27,15 +27,12 @@ import (
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
-// received is one request a test server saw.
 type received struct {
 	method, path string
 	header       http.Header
 	body         []byte
 }
 
-// recorder is a test server handler that records each request and answers
-// with status.
 type recorder struct {
 	status int
 
@@ -155,10 +152,10 @@ func TestClient_SendFailsWhenNothingListens(t *testing.T) {
 	}
 }
 
-// deadlineRecorder is an HTTP transport that answers no request: it notes
-// how long each one had left before its deadline as it was made, and fails
-// it. In a synctest bubble, whose clock stands still while nothing waits,
-// that is exactly the bound the request was made with.
+// deadlineRecorder is an HTTP transport that answers no request: it notes how
+// long each one had left before its deadline as it was made, and fails it. In a
+// synctest bubble, whose clock stands still while anything runs, that is
+// exactly the bound the request was made with.
 type deadlineRecorder struct {
 	mu   sync.Mutex
 	left []time.Duration
@@ -180,7 +177,6 @@ func (r *deadlineRecorder) RoundTrip(req *http.Request) (*http.Response, error) 
 	return nil, errNotSent
 }
 
-// assertBound fails t unless exactly one request was made, bounded by want.
 func (r *deadlineRecorder) assertBound(t *testing.T, want time.Duration) {
 	t.Helper()
 	r.mu.Lock()
@@ -190,7 +186,6 @@ func (r *deadlineRecorder) assertBound(t *testing.T, want time.Duration) {
 	}
 }
 
-// Send bounds its post by its caller's context, and by nothing of its own.
 func TestClient_SendPostsWithTheContextsDeadline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var rec deadlineRecorder
@@ -206,8 +201,6 @@ func TestClient_SendPostsWithTheContextsDeadline(t *testing.T) {
 	})
 }
 
-// Against a server that holds its post, Send returns once the context's
-// deadline has passed, and no later than a little after.
 func TestClient_SendStopsAtTheDeadline(t *testing.T) {
 	const deadline = 400 * time.Millisecond
 	// The answer comes, but long after Send should have given up on it.
@@ -245,7 +238,6 @@ func TestClient_SendDoesNotFollowRedirects(t *testing.T) {
 	}
 }
 
-// A large answer is not read to its end: the client reads a few KiB at most.
 func TestClient_SendReadsLittleOfTheAnswer(t *testing.T) {
 	endless := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
@@ -266,8 +258,7 @@ func TestClient_SendReadsLittleOfTheAnswer(t *testing.T) {
 	}
 }
 
-// Healthy and ServerVersion take the same answers for a Loadline server's,
-// and ServerVersion gives the version that answer names.
+// Healthy and ServerVersion take the same answers for a Loadline server's.
 func TestClient_Healthy(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -361,8 +352,6 @@ func TestClient_ServerInfoAgainstTheServer(t *testing.T) {
 	}
 }
 
-// Whatever answers on a port names its version, up to 4 KiB of its own text,
-// which install and the doctor print.
 func TestShownVersion(t *testing.T) {
 	longest := "0.2.0-rc.1+" + strings.Repeat("a", 53)
 	for _, tt := range []struct {
@@ -405,9 +394,6 @@ func TestClient_HealthyAgainstTheServer(t *testing.T) {
 	}
 }
 
-// A Loadline server that waits for the history takes connections and says
-// nothing, so whatever says anything on a port is another program, though it
-// may not speak HTTP.
 func TestNoteAnswer(t *testing.T) {
 	page := func(status int, body string) string {
 		return startServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -449,8 +435,6 @@ func TestClient_UnhealthyWhenNothingListens(t *testing.T) {
 	}
 }
 
-// Healthy bounds its check by the Client's HealthTimeout, or by the default
-// without one, exactly.
 func TestClient_HealthyBoundsItsCheckByItsTimeout(t *testing.T) {
 	for name, tt := range map[string]struct{ healthTimeout, want time.Duration }{
 		"by default":                      {want: serverclient.DefaultHealthTimeout},
@@ -471,7 +455,6 @@ func TestClient_HealthyBoundsItsCheckByItsTimeout(t *testing.T) {
 	}
 }
 
-// Healthy bounds itself, so a hung server cannot hold the caller.
 func TestClient_HealthyGivesUpOnAHungServer(t *testing.T) {
 	const deadline = 400 * time.Millisecond
 	// The answer comes, but long after Healthy should have given up on it.
@@ -486,17 +469,14 @@ func TestClient_HealthyGivesUpOnAHungServer(t *testing.T) {
 	}
 }
 
-// A Client without a HealthTimeout, such as the hook's check on SessionStart
-// that a server answers, waits 150 ms at most, as the plan sets it: the hot
-// path can afford no more.
+// The hook that runs as a session starts checks that a server answers, and the
+// hot path can afford no more than this.
 func TestClient_DefaultHealthTimeoutIs150ms(t *testing.T) {
 	if serverclient.DefaultHealthTimeout != 150*time.Millisecond {
 		t.Errorf("Healthy waits %v by default, want 150ms", serverclient.DefaultHealthTimeout)
 	}
 }
 
-// A caller off the hot path, such as the doctor, can wait longer for a busy
-// server than a hook can.
 func TestClient_HealthTimeoutLetsHealthyWaitLonger(t *testing.T) {
 	slow := startServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -551,11 +531,6 @@ func TestClient_GetFailsUnlessTheServerAnswers200(t *testing.T) {
 	}
 }
 
-// A command prints the status a refusal came with, and the reason phrase of
-// its status line is the answering process's own text: one that took the
-// port may write escape sequences, a carriage return or a bidirectional
-// override there, which act on the terminal, or simply a lie. The client
-// names the status by its code alone, in net/http's words for it.
 func TestClient_NamesARefusalByItsCodeAlone(t *testing.T) {
 	hostile := "\x1b]0;title set by the port's holder\a\x1b[2K\rStopped the Loadline server.\u202e"
 	for _, tc := range []struct {
@@ -581,16 +556,14 @@ func TestClient_NamesARefusalByItsCodeAlone(t *testing.T) {
 	}
 }
 
-// startStatusLineServer answers every request on a free loopback port with
-// statusLine, as a process that took the port may: Go's own server writes a
-// reason phrase of its own. It returns the base URL.
+// startStatusLineServer answers every request with statusLine, as a process
+// that took the port may: Go's own server writes a reason phrase of its own.
 func startStatusLineServer(t *testing.T, statusLine string) string {
 	t.Helper()
 	return startRawServer(t, statusLine+"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
 }
 
-// startRawServer reads each request on a free loopback port, writes answer
-// as it is, and hangs up. It returns the base URL.
+// startRawServer reads each request, writes answer as it is, and hangs up.
 func startRawServer(t *testing.T, answer string) string {
 	t.Helper()
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -704,8 +677,6 @@ func TestClient_PostGetsALoginCodeFromTheServer(t *testing.T) {
 
 // Install stops the running server for the one that is to have a port, so a
 // program that has it must not pass for a server that waits for the history.
-// Such a server neither says anything nor hangs up, until it gives up, and
-// then nothing has the port.
 func TestAskPort(t *testing.T) {
 	page := func(status int, body string) string {
 		return startServer(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -770,10 +741,9 @@ func TestAskPort(t *testing.T) {
 	}
 }
 
-// When the time given is up, no answer tells nothing: neither that the port is
-// free, while no connection came about, as on a computer that stalls, nor
-// that another program hung up. The clock stands still between the waits
-// here, so every limit set for one ask ends at the same instant.
+// In a synctest bubble every limit set for one ask ends at the same instant. So
+// a second limit within the ask could end first, and a timeout pass for a
+// refusal or a hang-up.
 func TestAskPort_TellsATimeoutFromARefusalAndAHangUp(t *testing.T) {
 	for name, tt := range map[string]struct {
 		connects bool
@@ -807,8 +777,8 @@ func TestAskPort_TellsATimeoutFromARefusalAndAHangUp(t *testing.T) {
 	}
 }
 
-// hangUpOnce starts a server that hangs up on its first request without a
-// byte, and answers each later one with body. It returns its URL.
+// hangUpOnce starts a server that hangs up on its first request without a byte,
+// and answers each later one with body.
 func hangUpOnce(t *testing.T, body string) string {
 	t.Helper()
 	var asked atomic.Bool
@@ -820,7 +790,6 @@ func hangUpOnce(t *testing.T, body string) string {
 	}))
 }
 
-// at asks at url, in the test's own context.
 func at(url string) func(*testing.T) (context.Context, string) {
 	return func(t *testing.T) (context.Context, string) {
 		t.Helper()
@@ -828,7 +797,6 @@ func at(url string) func(*testing.T) (context.Context, string) {
 	}
 }
 
-// listen returns a listener on a free loopback port.
 func listen(t *testing.T) net.Listener {
 	t.Helper()
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")

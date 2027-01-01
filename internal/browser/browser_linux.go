@@ -13,7 +13,6 @@ var pathCommands = map[string]string{
 	firefox: "firefox",
 }
 
-// candidates returns the command that runs the named browser, if any.
 func candidates(name string) []string {
 	command, ok := pathCommands[name]
 	if !ok {

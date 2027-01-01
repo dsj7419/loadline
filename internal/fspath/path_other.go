@@ -11,10 +11,8 @@ import (
 	"syscall"
 )
 
-// notDir reports a failure to look at a path that comes of a file lying where
-// a folder was expected (ENOTDIR). Like fs.ErrNotExist, it means the path is
-// not made yet; Go maps only ENOENT to fs.ErrNotExist, so Exists tests for it
-// on its own.
+// notDir reports a failure to look at a path that comes from a file lying where
+// a folder was expected. Go maps only ENOENT to fs.ErrNotExist.
 func notDir(err error) bool { return errors.Is(err, syscall.ENOTDIR) }
 
 // finalPath returns path with every symbolic link in it followed. Tests
@@ -30,7 +28,6 @@ var finalPath = func(path string) (string, error) {
 // Inspect tells what path itself is, a link not followed.
 func Inspect(path string) (Entry, error) { return look(path, os.Lstat) }
 
-// follow is Follow.
 func follow(path string) (Entry, error) { return look(path, os.Stat) }
 
 // look tells what stat, os.Lstat or os.Stat, finds at path.

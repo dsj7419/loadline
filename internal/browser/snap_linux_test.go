@@ -14,7 +14,6 @@ func linkAt(t *testing.T, link, target string) {
 	}
 }
 
-// folderAt makes the folder path, with those above it.
 func folderAt(t *testing.T, path string) {
 	t.Helper()
 	if err := os.MkdirAll(path, 0o700); err != nil {
@@ -33,7 +32,6 @@ func assertRefused(t *testing.T, err error, program string) {
 	}
 }
 
-// Snap goes by where a folder really is, whichever links lead there.
 func TestProfileRefusal_WhereTheProfileIs(t *testing.T) {
 	const home = "home"
 	for _, tc := range []struct {
@@ -80,8 +78,6 @@ func TestProfileRefusal_WhereTheProfileIs(t *testing.T) {
 	}
 }
 
-// Without a home directory to judge by, the profile counts as out of reach: the
-// dashboard then opens at least.
 func TestProfileRefusal_WithoutAnAbsoluteHomeDirectory(t *testing.T) {
 	for name, home := range map[string]string{"none": "", "a relative one": "home"} {
 		t.Run(name, func(t *testing.T) {
@@ -98,7 +94,6 @@ func TestProfileRefusal_WithoutAnAbsoluteHomeDirectory(t *testing.T) {
 	}
 }
 
-// A browser that is found by its name is judged as one given by its path.
 func TestProfileRefusal_ABrowserFoundByItsName(t *testing.T) {
 	bin := t.TempDir()
 	program := filepath.Join(bin, "google-chrome")

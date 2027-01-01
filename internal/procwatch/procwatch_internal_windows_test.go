@@ -12,8 +12,6 @@ func openProcessAnswers(err error) func(uint32, bool, uint32) (windows.Handle, e
 	return func(uint32, bool, uint32) (windows.Handle, error) { return 0, err }
 }
 
-// A process Windows will not let be watched is told apart from a failure,
-// keeping the cause.
 func TestWatchExit_AProcessThatCannotBeOpenedIsUnwatched(t *testing.T) {
 	process, err := watch(4242, openProcessAnswers(windows.ERROR_ACCESS_DENIED))
 
@@ -22,7 +20,6 @@ func TestWatchExit_AProcessThatCannotBeOpenedIsUnwatched(t *testing.T) {
 	}
 }
 
-// A process Windows knows nothing of has exited.
 func TestWatchExit_AProcessWindowsDoesNotKnowHasExited(t *testing.T) {
 	process, err := watch(4242, openProcessAnswers(windows.ERROR_INVALID_PARAMETER))
 	if err != nil {

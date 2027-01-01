@@ -16,10 +16,8 @@ import (
 // wantServerHidden: Unix has no window to hide.
 const wantServerHidden = false
 
-// A browser that has exited stays a zombie, holding its process ID, until
-// the process that started it waits for it, and the server that opened it
-// may run for hours. A zombie still answers signal 0, so only a reaped
-// browser is gone to it.
+// A zombie still answers signal 0, so only a browser that has been reaped is
+// gone to it.
 func TestStartWindowed_LeavesNoZombie(t *testing.T) {
 	c := launchtest.Expect(t, false)
 	if err := c.Started(launch.StartWindowed(exetest.Path(t))); err != nil {
