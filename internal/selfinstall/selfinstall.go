@@ -321,8 +321,14 @@ var remove = os.Remove
 // later run without a word. Any other failure is returned, once the rest
 // are removed, for the caller to report: this is housekeeping, which never
 // makes an install or a server fail.
+//
+// It also removes the copies that killed installs left behind, which nothing
+// ever ran, and says nothing of them.
 func RemoveAside(dataDir string) ([]string, error) {
 	found, err := Aside(dataDir)
+	if err == nil {
+		removeCopiesLeftBehind(filepath.Dir(installTarget(dataDir)))
+	}
 	failures := []error{err}
 	var removed []string
 	for _, path := range found {
@@ -338,4 +344,16 @@ func RemoveAside(dataDir string) ([]string, error) {
 		}
 	}
 	return removed, errors.Join(failures...)
+}
+
+// removeCopiesLeftBehind removes the files that an install killed while it
+// copied the program (copyToTemp) left in bin, as far as it can: one it cannot
+// remove is left to the next run.
+func removeCopiesLeftBehind(bin string) {
+	entries, _ := os.ReadDir(bin)
+	for _, entry := range entries {
+		if datadir.LeftBehind(entry) {
+			_ = os.Remove(filepath.Join(bin, entry.Name()))
+		}
+	}
 }

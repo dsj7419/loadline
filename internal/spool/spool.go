@@ -16,7 +16,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
@@ -41,9 +40,6 @@ const (
 	// and tempSuffix before it publishes it under its final name.
 	tempPrefix = ".put-"
 	tempSuffix = ".tmp"
-	// orphanAge is how old a put's temporary file must be to count as left
-	// behind by a put that never finished. A put takes milliseconds.
-	orphanAge = time.Hour
 )
 
 var (
@@ -224,7 +220,7 @@ func (s Queue) scan() (files []spooled, orphans []string, err error) {
 		if !entry.Type().IsRegular() {
 			continue
 		}
-		if isOrphan(entry) {
+		if datadir.LeftBehind(entry) {
 			orphans = append(orphans, entry.Name())
 			continue
 		}
@@ -236,17 +232,6 @@ func (s Queue) scan() (files []spooled, orphans []string, err error) {
 		return cmp.Or(cmp.Compare(a.at, b.at), strings.Compare(a.suffix, b.suffix))
 	})
 	return files, orphans, nil
-}
-
-// isOrphan reports whether entry is a put's temporary file older than any
-// put that is still running could have made.
-func isOrphan(entry fs.DirEntry) bool {
-	name := entry.Name()
-	if !strings.HasPrefix(name, tempPrefix) || !strings.HasSuffix(name, tempSuffix) {
-		return false
-	}
-	info, err := entry.Info()
-	return err == nil && time.Since(info.ModTime()) > orphanAge
 }
 
 // remove deletes the named files, as far as it can: one that another process

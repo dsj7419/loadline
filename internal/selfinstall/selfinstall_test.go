@@ -324,6 +324,48 @@ func TestRemoveAside_RemovesOnlyTheBinariesAnUpgradeMovedAside(t *testing.T) {
 	assertUntouched(t, others)
 }
 
+// An install that is killed while it copies leaves its copy behind. A young one
+// may be another install's, which is still writing it.
+func TestRemoveAside_RemovesTheOldCopyOfAKilledInstall(t *testing.T) {
+	dataDir := t.TempDir()
+	bin := filepath.Join(dataDir, "bin")
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	made := func(name string, age time.Duration) {
+		t.Helper()
+		path := filepath.Join(bin, name)
+		if err := os.WriteFile(path, []byte("a copy"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		then := time.Now().Add(-age)
+		if err := os.Chtimes(path, then, then); err != nil {
+			t.Fatal(err)
+		}
+	}
+	made(".loadline-1001.tmp", time.Hour+time.Minute)
+	made(".loadline-1002.tmp", time.Hour-time.Minute)
+	made("notes.tmp", 48*time.Hour)
+	made(binaryName(), 48*time.Hour)
+
+	removed, err := selfinstall.RemoveAside(dataDir)
+
+	if err != nil || len(removed) != 0 {
+		t.Errorf("RemoveAside = %q, %v; want no binary of an upgrade and no error", removed, err)
+	}
+	entries, err := os.ReadDir(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var left []string
+	for _, entry := range entries {
+		left = append(left, entry.Name())
+	}
+	if want := []string{".loadline-1002.tmp", binaryName(), "notes.tmp"}; !slices.Equal(left, want) {
+		t.Errorf("bin holds %q, want %q", left, want)
+	}
+}
+
 // A dry run of install names what RemoveAside would remove, and must not
 // remove it.
 func TestAsideBinaries_FindsWhatRemoveAsideRemovesAndChangesNothing(t *testing.T) {
