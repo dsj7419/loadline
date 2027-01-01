@@ -14,8 +14,8 @@ type AlertKind string
 const (
 	// AlertNeedsYou is a session that has waited on the user too long.
 	AlertNeedsYou AlertKind = "needs_you"
-	// AlertRunsOut is an account that has reached a limit no other alert
-	// reports, or whose usage is on pace to hit one before the window resets.
+	// AlertRunsOut is an account that has reached a limit and isn't on usage
+	// credits, or whose usage is on pace to hit one before the window resets.
 	AlertRunsOut AlertKind = "runs_out"
 	// AlertCreditsActive is an account at a plan limit that keeps working on
 	// usage credits.
@@ -26,7 +26,7 @@ const (
 	// AlertBudget is an account that has spent its daily budget.
 	AlertBudget AlertKind = "budget"
 	// AlertWeeklyThreshold is an account whose weekly usage is at or over the
-	// configured percentage.
+	// configured percentage, with no AlertRunsOut for a weekly limit reached.
 	AlertWeeklyThreshold AlertKind = "weekly_threshold"
 	// AlertContextHigh is a session whose context window is nearly full.
 	AlertContextHigh AlertKind = "context_high"
@@ -114,7 +114,7 @@ func appendAccountAlerts(alerts []Alert, account Account, in AlertInput, cfg Ale
 		return Alert{Kind: kind, Dir: account.Dir, Since: now, Message: message}
 	}
 
-	if message, reachedAt, ok := runOut(account, label, in, cfg, now); ok {
+	if message, reachedAt, ok := runOut(account, label, in, now); ok {
 		runsOut := alert(AlertRunsOut, message)
 		if !reachedAt.IsZero() {
 			runsOut.Since, runsOut.Dated = reachedAt, true
@@ -126,38 +126,34 @@ func appendAccountAlerts(alerts []Alert, account Account, in AlertInput, cfg Ale
 		alerts = append(alerts, alert(AlertBudget,
 			fmt.Sprintf("%s has spent $%.2f today, reaching its $%.2f daily budget", label, in.SpendToday[account.Dir], budget)))
 	}
-	if weekly := account.Limits.SevenDay; weeklyThresholdReached(weekly, cfg) {
+	// Of a limit reached, runs_out tells already, except on credits.
+	weekly, onCredits := account.Limits.SevenDay, in.Credits[account.Dir].Active
+	if weekly != nil && weekly.UsedPct >= cfg.WeeklyPct && (onCredits || !atLimit(weekly)) {
 		alerts = append(alerts, alert(AlertWeeklyThreshold,
 			fmt.Sprintf("%s is at %.0f%% of its weekly limit", label, weekly.UsedPct)))
 	}
 	return alerts
 }
 
-func weeklyThresholdReached(weekly *Window, cfg AlertConfig) bool {
-	return weekly != nil && weekly.UsedPct >= cfg.WeeklyPct
-}
-
 // runOut is what the runs_out alert says of the account, if anything, and since
 // when a limit that it says is reached has been, zero when that is unknown.
-// A limit the account has reached is said as a fact, unless another alert
-// says it already: credits_active, while the account works on its usage
-// credits, or weekly_threshold, of the weekly window. Otherwise it names the
-// limit the account is on pace to reach before it resets. A limit reached
-// comes before one ahead, and of two reached, the weekly one, which holds
-// longer.
-func runOut(account Account, label string, in AlertInput, cfg AlertConfig, now time.Time) (message string, reachedAt time.Time, ok bool) {
+// A limit the account has reached is said as a fact, unless credits_active
+// says it already, while the account works on its usage credits. Otherwise it
+// names the limit the account is on pace to reach before it resets. A limit
+// reached comes before one ahead, and of two reached, the weekly one, which
+// holds longer.
+func runOut(account Account, label string, in AlertInput, now time.Time) (message string, reachedAt time.Time, ok bool) {
 	limits, samples := account.Limits, in.Samples[account.Dir]
 	onCredits := in.Credits[account.Dir].Active
 	for _, w := range []struct {
-		name     string
-		window   *Window
-		samples  []Sample
-		reported bool
+		name    string
+		window  *Window
+		samples []Sample
 	}{
-		{"weekly", limits.SevenDay, samples.SevenDay, onCredits || weeklyThresholdReached(limits.SevenDay, cfg)},
-		{"5-hour", limits.FiveHour, samples.FiveHour, onCredits},
+		{"weekly", limits.SevenDay, samples.SevenDay},
+		{"5-hour", limits.FiveHour, samples.FiveHour},
 	} {
-		if atLimit(w.window) && !w.reported {
+		if atLimit(w.window) && !onCredits {
 			message = fmt.Sprintf("%s has reached its %s limit%s", label, w.name, resetClause(w.window.ResetsAt, now))
 			return message, atLimitSince(w.samples), true
 		}
