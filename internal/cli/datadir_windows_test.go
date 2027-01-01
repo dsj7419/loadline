@@ -458,6 +458,41 @@ func TestInstall_DryRunSaysThatInstallRepairsTheConfig(t *testing.T) {
 	}
 }
 
+// Install compares the installed program with the running one and reads the
+// token, both once it has secured the data directory.
+func TestInstall_DryRunSaysThatInstallRepairsItsOwnFiles(t *testing.T) {
+	for _, tc := range []struct{ name, file, reading string }{
+		{name: "the token", file: "token", reading: "read token file"},
+		{name: "the program", file: "bin/loadline.exe", reading: "read %s"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := sharedHome(t)
+			install := []string{"install", "--config-dir", t.TempDir()}
+			if first := run(t, append(install, "--yes")...); first.code != 0 {
+				t.Fatalf("install = %d, stderr %q", first.code, first.stderr)
+			}
+			path := filepath.Join(home, filepath.FromSlash(tc.file))
+			keepFromTheUser(t, path)
+			_, denied := os.ReadFile(path)
+			list := fspermtest.AccessList(t, path).String()
+
+			got := run(t, append(install, "--dry-run")...)
+
+			want := fmt.Sprintf("loadline: %s: %v; loadline install puts this right first, or says what keeps you out\n",
+				strings.ReplaceAll(tc.reading, "%s", path), denied)
+			if got.code != 1 || got.stderr != want || got.stdout != "" {
+				t.Errorf("the dry run = %d, stdout %q, stderr:\n%s\nwant 1, nothing, and:\n%s", got.code, got.stdout, got.stderr, want)
+			}
+			if now := fspermtest.AccessList(t, path).String(); now != list {
+				t.Errorf("%s is %s after the dry run, want it as it was: %s", path, now, list)
+			}
+			if again := run(t, append(install, "--yes")...); again.code != 0 {
+				t.Errorf("install = %d, stderr %q; want it to put %s right", again.code, again.stderr, tc.name)
+			}
+		})
+	}
+}
+
 // A denial on the data directory that Loadline cannot take off is passed down
 // to the config in it, too. Install refuses that directory whatever the config
 // holds, so a dry run must not say that install puts the config right.
