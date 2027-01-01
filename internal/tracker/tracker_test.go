@@ -1930,3 +1930,57 @@ func TestTracker_HasOpenIn(t *testing.T) {
 		t.Errorf("%s holds only an ended session, but HasOpenIn says yes", dirA)
 	}
 }
+
+func TestTracker_OpenUnseenFor(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	h.clock.Set(at(10))
+	want := func(dir domain.ConfigDir, sec int, want bool) {
+		t.Helper()
+		if got := h.tr.OpenUnseenFor(dir, time.Duration(sec)*time.Second); got != want {
+			t.Errorf("%s has open sessions, and none seen for %d s: %t, want %t", dir, sec, got, want)
+		}
+	}
+	want(dirA, 1, false)
+	h.tr.Apply(hook(1, s1, "SessionStart"))
+	h.tr.Apply(hook(5, s2, "SessionStart"))
+	want(dirA, 6, false)
+	want(dirA, 5, true)
+	want(dirB, 5, false)
+	// Listed once more as they were, they are seen later than they last changed.
+	h.tr.ApplyPoll(dirA, at(6), []domain.Poll{busyPoll(6, s1), busyPoll(6, s2)})
+	h.tr.ApplyPoll(dirA, at(7), []domain.Poll{busyPoll(7, s1), busyPoll(7, s2)})
+	want(dirA, 4, false)
+	inB := hook(8, "in-b", "SessionStart")
+	inB.Dir = dirB
+	h.tr.Apply(inB)
+	want(dirA, 3, true)
+	h.tr.Apply(sessionEnd(9, s2, "prompt_input_exit"))
+	want(dirA, 3, true)
+	h.tr.Apply(sessionEnd(9, s1, "prompt_input_exit"))
+	want(dirA, 1, false)
+}
+
+// Nobody needs to take a view for a session to age out.
+func TestTracker_HasLostIn(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	h.tr.Apply(hook(0, s1, "SessionStart"))
+	inB := hook(0, s2, "SessionStart")
+	inB.Dir = dirB
+	h.tr.Apply(inB)
+	ended := sessionEnd(1, s2, "prompt_input_exit")
+	ended.Dir = dirB
+	h.tr.Apply(ended)
+	if h.tr.HasLostIn(dirA) {
+		t.Error("an open session counts as lost")
+	}
+	h.clock.Set(at(hour))
+	h.tr.ApplyPoll(dirA, at(hour), nil)
+	if !h.tr.HasLostIn(dirA) || h.tr.HasLostIn(dirB) {
+		t.Errorf("lost in the account whose poll misses a session: %t, in the one whose session has ended: %t; want the first alone",
+			h.tr.HasLostIn(dirA), h.tr.HasLostIn(dirB))
+	}
+	h.clock.Set(at(hour).Add(24 * time.Hour))
+	if h.tr.HasLostIn(dirA) {
+		t.Error("a session that was lost a day ago still counts")
+	}
+}

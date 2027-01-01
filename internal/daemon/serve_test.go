@@ -1111,8 +1111,13 @@ func TestServe_ADeletedDirWithALiveSessionListsNothing(t *testing.T) {
 	if s, _ := daemontest.SessionByID(f.Snapshot(), "s1"); s.State != domain.StateEnded || !s.Lost {
 		t.Errorf("s1 is %v (lost %t) with its dir gone and no status line for over a minute, want ended and lost", s.State, s.Lost)
 	}
+	f.Clock.Advance(f.nextPollIn())
+	f.nextPollIn() // the dir is dropped
+	f.MakeDirs(b)
+	f.Clock.Advance(f.nextPollIn())
+	f.nextPollIn()
 	if got := f.callsFor(b, daemontest.AgentsCommand); got != polls {
-		t.Errorf("claude ran %d more times for the deleted dir, want none", got-polls)
+		t.Errorf("claude ran %d more times for the deleted dir, want none, also once it is back", got-polls)
 	}
 	if log := f.LogText(); !strings.Contains(log, fmt.Sprintf(`msg="config dir not found; claude is not run for it" subject=%s `, b)) {
 		t.Errorf("the log does not say that the deleted dir was not found:\n%s", log)
@@ -1179,41 +1184,15 @@ func TestServe_ADirThatCannotBeLookedAtKeepsItsSessions(t *testing.T) {
 // back in its place, lists it as working. The dir is polled every so often.
 func wantKeptWhileAway(t *testing.T, waiting, working string, every time.Duration) {
 	t.Helper()
-	f := newServeFixture(t)
-	// With the default dir missing, every poll on the clock is one of b, and
-	// every warning is about it.
-	if err := os.Remove(string(f.DefaultDir())); err != nil {
-		t.Fatal(err)
-	}
-	b := f.Dir(".claude-b")
-	f.MakeDirs(b)
-	f.WriteConfig(`{"accounts":[{"configDir":"~/.claude-b"}],"idleExitMinutes":0}`)
-	f.Claude.SetAgents(b, waiting)
-	f.Start()
-	daemontest.WaitFor(t, "s1 waiting", func() bool {
-		s, ok := daemontest.SessionByID(f.Snapshot(), "s1")
-		return ok && s.State == domain.StateNeedsYou
-	})
-	f.WaitArmed(every)
-
-	aside := string(b) + "-aside"
-	if err := os.Rename(string(b), aside); err != nil {
-		t.Fatal(err)
-	}
-	fspermtest.LinkAway(t, string(b))
+	f, b := serveWaiting(t, waiting, every)
+	putBack := takeAway(t, b)
 	polls := f.callsFor(b, daemontest.AgentsCommand)
 	for end := f.Clock.Now().Add(90 * time.Second); f.Clock.Now().Before(end); {
 		f.Clock.Advance(f.nextPollIn())
 	}
 	f.nextPollIn() // the last poll has come back
 
-	view := f.Snapshot()
-	if s, _ := daemontest.SessionByID(view, "s1"); s.State != domain.StateNeedsYou || s.Lost {
-		t.Errorf("s1 is %v (lost %t) after 90 s in which nobody could look, want it waiting still", s.State, s.Lost)
-	}
-	if !slices.ContainsFunc(view.Alerts, func(a tracker.AlertView) bool { return a.Kind == domain.AlertNeedsYou && a.Session == "s1" }) {
-		t.Errorf("the alerts are %+v, want the one of s1 among them", view.Alerts)
-	}
+	wantWaiting(t, f.Snapshot())
 	if got := f.callsFor(b, daemontest.AgentsCommand); got != polls {
 		t.Errorf("claude ran %d more times for a dir that cannot be looked at, want none", got-polls)
 	}
@@ -1225,18 +1204,125 @@ func wantKeptWhileAway(t *testing.T, waiting, working string, every time.Duratio
 		t.Errorf("the log calls the dir not found, which nobody knows:\n%s", log)
 	}
 
-	if err := os.Remove(string(b)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(aside, string(b)); err != nil {
-		t.Fatal(err)
-	}
+	putBack()
 	f.Claude.SetAgents(b, working)
 	f.Clock.Advance(f.nextPollIn())
 	daemontest.WaitFor(t, "the next poll to find s1 at work", func() bool {
 		s, _ := daemontest.SessionByID(f.Snapshot(), "s1")
 		return s.State == domain.StateWorking
 	})
+}
+
+// A drive may never come back, and nobody could dismiss a session that waits on
+// it. One that does come back has its sessions still.
+func TestServe_ASessionIsLostOnceItsDirHasBeenAwayForADay(t *testing.T) {
+	const waiting = `[{"sessionId":"s1","kind":"interactive","pid":4242,"status":"waiting","waitingFor":"permission prompt","cwd":"/x","startedAt":1795299000000}]`
+	lost := func(t *testing.T) (f *serveFixture, b domain.ConfigDir, putBack func()) {
+		t.Helper()
+		f, b = serveWaiting(t, waiting, poll.DefaultFast)
+		putBack = takeAway(t, b)
+
+		// The clock jumps, as it does while a PC sleeps, and the poll that was due
+		// 5 s on comes 5 s after that.
+		f.Clock.Set(f.Clock.Now().Add(24*time.Hour - 2*poll.DefaultFast))
+		f.Clock.Advance(poll.DefaultFast)
+		next := f.nextPollIn()
+		wantWaiting(t, f.Snapshot())
+		f.Clock.Advance(next)
+		f.nextPollIn()
+
+		view := f.Snapshot()
+		if s, _ := daemontest.SessionByID(view, "s1"); s.State != domain.StateEnded || !s.Lost || len(view.Alerts) != 0 {
+			t.Fatalf("s1 is %v (lost %t) after a day in which nobody could look, alerts %+v; want it ended, lost, and none", s.State, s.Lost, view.Alerts)
+		}
+		f.Clock.Advance(poll.DefaultSlow)
+		f.nextPollIn()
+		return f, b, putBack
+	}
+
+	t.Run("and is back with the dir while it is shown", func(t *testing.T) {
+		f, _, putBack := lost(t)
+		putBack()
+		f.Clock.Advance(poll.DefaultSlow)
+		f.WaitArmed(poll.DefaultFast)
+		f.Clock.Advance(time.Minute)
+		wantWaiting(t, f.Snapshot())
+	})
+
+	t.Run("and is back with its next event after that", func(t *testing.T) {
+		f, b, putBack := lost(t)
+		f.Clock.Set(f.Clock.Now().Add(24 * time.Hour))
+		f.Clock.Advance(poll.DefaultSlow)
+		f.nextPollIn()
+		putBack()
+		polls := f.callsFor(b, daemontest.AgentsCommand)
+		f.Clock.Advance(poll.DefaultSlow)
+		f.nextPollIn()
+		if got := f.callsFor(b, daemontest.AgentsCommand); got != polls {
+			t.Errorf("claude ran %d more times for a dir with no lost session to show, want none until an event names it", got-polls)
+		}
+
+		f.Hook(b, "s1", "PreToolUse")
+		f.passDebounce(1)
+		daemontest.WaitFor(t, "a poll to find s1 waiting", func() bool {
+			s, _ := daemontest.SessionByID(f.Snapshot(), "s1")
+			return s.State == domain.StateNeedsYou
+		})
+	})
+}
+
+// serveWaiting starts a server for which claude lists agents in the dir b, and
+// returns once s1 among them waits. Every poll on the clock is one of b, each
+// every after the one before, and every warning is about it.
+func serveWaiting(t *testing.T, agents string, every time.Duration) (f *serveFixture, b domain.ConfigDir) {
+	t.Helper()
+	f = newServeFixture(t)
+	if err := os.Remove(string(f.DefaultDir())); err != nil {
+		t.Fatal(err)
+	}
+	b = f.Dir(".claude-b")
+	f.MakeDirs(b)
+	f.WriteConfig(`{"accounts":[{"configDir":"~/.claude-b"}],"idleExitMinutes":0}`)
+	f.Claude.SetAgents(b, agents)
+	f.Start()
+	daemontest.WaitFor(t, "s1 waiting", func() bool {
+		s, ok := daemontest.SessionByID(f.Snapshot(), "s1")
+		return ok && s.State == domain.StateNeedsYou
+	})
+	f.WaitArmed(every)
+	return f, b
+}
+
+// takeAway takes dir out of reach, as a drive that goes away does, until putBack
+// is called.
+func takeAway(t *testing.T, dir domain.ConfigDir) (putBack func()) {
+	t.Helper()
+	aside := string(dir) + "-aside"
+	if err := os.Rename(string(dir), aside); err != nil {
+		t.Fatal(err)
+	}
+	fspermtest.LinkAway(t, string(dir))
+	return func() {
+		t.Helper()
+		if err := os.Remove(string(dir)); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(aside, string(dir)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// wantWaiting fails the test unless s1 waits for the user in view, with an alert
+// that says so.
+func wantWaiting(t *testing.T, view tracker.View) {
+	t.Helper()
+	if s, _ := daemontest.SessionByID(view, "s1"); s.State != domain.StateNeedsYou || s.Lost {
+		t.Errorf("s1 is %v (lost %t), want it waiting", s.State, s.Lost)
+	}
+	if !slices.ContainsFunc(view.Alerts, func(a tracker.AlertView) bool { return a.Kind == domain.AlertNeedsYou && a.Session == "s1" }) {
+		t.Errorf("the alerts are %+v, want the one of s1 among them", view.Alerts)
+	}
 }
 
 // The tracker moves its times back when the system clock is set back, and

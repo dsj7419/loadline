@@ -435,27 +435,45 @@ func (t *Tracker) KnownDirs() []domain.ConfigDir {
 }
 
 // HasLive reports whether any session keeps the server awake: one that is open,
-// in a process as far as is known, and not hidden. A hidden one can live on, but
+// in a process as far as is known, and not aged out. An aged one can live on, but
 // only a sign of life settles that, and one that is dead would otherwise keep
 // the server up for good. It needs no more than the polls a server without a
 // live session makes, the first of them at once. A blocked session can be
 // without a process for days, and the hooks of the next one start the server
 // again.
-func (t *Tracker) HasLive() bool { return t.anyShown(runs) }
+func (t *Tracker) HasLive() bool {
+	return t.anyShown(func(s domain.Session, _ time.Time) bool { return runs(s) })
+}
 
 // HasOpenIn reports whether any session of dir's account is open, in a process
 // or without one, and so would be missed by a poll that no longer lists it.
 func (t *Tracker) HasOpenIn(dir domain.ConfigDir) bool {
-	return t.anyShown(func(s domain.Session) bool { return s.Dir == dir && isOpen(s) })
+	return t.anyShown(func(s domain.Session, _ time.Time) bool { return isOpenIn(s, dir) })
 }
 
-// anyShown reports whether match accepts any session that is not hidden.
-func (t *Tracker) anyShown(match func(domain.Session) bool) bool {
+// OpenUnseenFor reports whether dir's account has open sessions, and none of
+// them was seen for d.
+func (t *Tracker) OpenUnseenFor(dir domain.ConfigDir, d time.Duration) bool {
+	return t.HasOpenIn(dir) && !t.anyShown(func(s domain.Session, now time.Time) bool {
+		return isOpenIn(s, dir) && now.Sub(s.LastSeenAt) < d
+	})
+}
+
+// HasLostIn reports whether any session of dir's account was lost and has not
+// aged out.
+func (t *Tracker) HasLostIn(dir domain.ConfigDir) bool {
+	return t.anyShown(func(s domain.Session, _ time.Time) bool { return s.Dir == dir && s.Lost })
+}
+
+func isOpenIn(s domain.Session, dir domain.ConfigDir) bool { return s.Dir == dir && isOpen(s) }
+
+// anyShown reports whether match accepts any session that has not aged out.
+func (t *Tracker) anyShown(match func(s domain.Session, now time.Time) bool) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := t.now()
 	for _, e := range t.sessions {
-		if match(e.session) && !isHidden(e.session, now) {
+		if match(e.session, now) && !isAgedOut(e.session, now) {
 			return true
 		}
 	}

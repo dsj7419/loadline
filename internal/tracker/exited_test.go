@@ -195,21 +195,29 @@ func TestTracker_ARestoredRecentFailureTakesWhatItsRecordSays(t *testing.T) {
 	}
 }
 
-// Without a poll to settle it, one shown after a restart is hidden once its
-// failure is a day old, as it would have expired then.
+// One shown after a restart is hidden once its failure is a day old, whether or
+// not a poll has settled that its process is gone.
 func TestTracker_ARestoredFailureIsHiddenOnceItIsADayOld(t *testing.T) {
-	h := newHarness(t, tracker.Config{})
-	failed := restoredSession(s1, domain.StateError, at(-23*hour))
-	failed.Kind = domain.KindBackground
-	h.tr.Restore(tracker.Restored{Sessions: []domain.Session{failed}})
+	for name, polls := range map[string]func(*tracker.Tracker){
+		"no poll":              func(*tracker.Tracker) {},
+		"a poll that lacks it": func(tr *tracker.Tracker) { tr.ApplyPoll(dirA, at(5), nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, tracker.Config{})
+			failed := restoredSession(s1, domain.StateError, at(-23*hour))
+			failed.Kind = domain.KindBackground
+			h.tr.Restore(tracker.Restored{Sessions: []domain.Session{failed}})
+			polls(h.tr)
 
-	h.clock.Set(at(hour - 1))
-	if live, got := h.tr.HasLive(), h.session(s1); !live || !got.Exited {
-		t.Errorf("a second short of a day: live %t, exited %t; want it shown as exited, and live", live, got.Exited)
-	}
-	h.clock.Set(at(hour))
-	if live, got := h.tr.HasLive(), sessionIDs(h.tr.Snapshot()); live || len(got) != 0 {
-		t.Errorf("a day after it failed: live %t, sessions %v; want neither", live, got)
+			h.clock.Set(at(hour - 1))
+			if live, got := h.tr.HasLive(), h.session(s1); !live || !got.Exited {
+				t.Errorf("a second short of a day: live %t, exited %t; want it shown as exited, and live", live, got.Exited)
+			}
+			h.clock.Set(at(hour))
+			if live, got := h.tr.HasLive(), sessionIDs(h.tr.Snapshot()); live || len(got) != 0 {
+				t.Errorf("a day after it failed: live %t, sessions %v; want neither", live, got)
+			}
+		})
 	}
 }
 
