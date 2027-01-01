@@ -213,7 +213,7 @@ func replaceFile(temp, target string) error {
 	case errors.Is(statErr, fs.ErrNotExist):
 		// A first install. Nothing is at target, so a refusal can only be a
 		// brief hold, such as a scan of the new copy.
-		if err := renameRetrying(temp, target, time.Now().Add(renameBudget), filehold.Held); err != nil {
+		if err := renameRetrying(temp, target, time.Now().Add(renameBudget), filehold.Transient); err != nil {
 			return fmt.Errorf("install %s: %w", target, err)
 		}
 		return nil
@@ -229,9 +229,9 @@ func replaceFile(temp, target string) error {
 		return fmt.Errorf("install %s: %w", target, errors.Join(err, asideErr))
 	}
 	// Nothing is at target now, so a refusal can only be a brief hold.
-	if err := renameRetrying(temp, target, deadline, filehold.Held); err != nil {
+	if err := renameRetrying(temp, target, deadline, filehold.Transient); err != nil {
 		// Put the previous binary back so the hooks that run it keep working.
-		if rollbackErr := renameRetrying(aside, target, time.Now().Add(renameBudget), filehold.Held); rollbackErr != nil {
+		if rollbackErr := renameRetrying(aside, target, time.Now().Add(renameBudget), filehold.Transient); rollbackErr != nil {
 			return fmt.Errorf("install %s: %w; the previous binary is left at %s, as putting it back failed: %w",
 				target, err, aside, rollbackErr)
 		}
@@ -272,7 +272,7 @@ func moveAside(target string, deadline time.Time) (string, error) {
 		}
 		// Nothing holds a name that does not exist yet, so any refusal here
 		// is a brief hold on target.
-		if renameErr := renameRetrying(target, candidate, deadline, filehold.Held); renameErr != nil {
+		if renameErr := renameRetrying(target, candidate, deadline, filehold.Transient); renameErr != nil {
 			return "", errors.Join(err, renameErr)
 		}
 		return candidate, nil
@@ -330,7 +330,7 @@ func RemoveAside(dataDir string) ([]string, error) {
 		switch {
 		case err == nil:
 			removed = append(removed, path)
-		case filehold.Held(err), errors.Is(err, fs.ErrNotExist):
+		case filehold.Transient(err), errors.Is(err, fs.ErrNotExist):
 			// Held, or gone already: an install and a server that start
 			// together both remove these, and one finds the other was first.
 		default:

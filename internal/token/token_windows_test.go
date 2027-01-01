@@ -59,10 +59,9 @@ func TestRotateToken_WaitsOutAReaderThatHoldsTheFile(t *testing.T) {
 	}
 }
 
-// A rename over the token can fail with a lock violation, which filehold.Held
-// names but Transient does not. Rotate must retry past it, as it would a
-// sharing or access-denied refusal, and then replace the token.
-func TestRotateToken_WaitsOutALockViolation(t *testing.T) {
+// A scanner that looks at the new token's file keeps it from being renamed, and
+// Windows then answers with a sharing violation.
+func TestRotateToken_WaitsOutAHoldOnTheNewFile(t *testing.T) {
 	path := filepath.Join(pathtest.RealTempDir(t), "token")
 	old, err := token.Ensure(path)
 	if err != nil {
@@ -71,20 +70,20 @@ func TestRotateToken_WaitsOutALockViolation(t *testing.T) {
 	var calls atomic.Int32
 	token.SetRenameToken(t, func(from, to string) error {
 		if calls.Add(1) == 1 {
-			return windows.ERROR_LOCK_VIOLATION
+			return windows.ERROR_SHARING_VIOLATION
 		}
 		return os.Rename(from, to)
 	})
 
 	got, err := token.Rotate(path)
 	if err != nil {
-		t.Fatalf("Rotate did not retry past the lock violation: %v", err)
+		t.Fatalf("Rotate did not retry past the sharing violation: %v", err)
 	}
 	if bytes.Equal(got, old) {
 		t.Error("Rotate returned the old token, want a new one")
 	}
 	if calls.Load() < 2 {
-		t.Errorf("Rotate renamed %d times, want it to retry after the lock violation", calls.Load())
+		t.Errorf("Rotate renamed %d times, want it to retry after the sharing violation", calls.Load())
 	}
 	if onDisk := fspermtest.ReadWhenPlaced(t, path); !bytes.Equal(onDisk, got) {
 		t.Errorf("token file holds %q, Rotate returned %q", onDisk, got)
@@ -102,7 +101,7 @@ func TestRotateToken_GivesUpWhenAHoldOutlastsTheBudget(t *testing.T) {
 	var calls atomic.Int32
 	token.SetRenameToken(t, func(string, string) error {
 		calls.Add(1)
-		return windows.ERROR_LOCK_VIOLATION
+		return windows.ERROR_ACCESS_DENIED
 	})
 
 	start := time.Now()
