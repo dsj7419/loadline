@@ -518,6 +518,44 @@ func TestOpen_StartsNothingOnceInterrupted(t *testing.T) {
 	}
 }
 
+func TestOpen_InterruptedWhileItWaitsSaysForWhat(t *testing.T) {
+	t.Run("for the server that it started", func(t *testing.T) {
+		f := newOpenFixture(t)
+		ctx, interrupt := context.WithCancel(t.Context())
+		defer interrupt()
+
+		got := runOpen(ctx, f.options(func(string, ...string) error {
+			interrupt()
+			return nil
+		}))
+
+		want := fmt.Sprintf("loadline: a server was started on port %d, but loadline open was interrupted before it answered; run loadline open again\n", f.Port)
+		if got.code != 1 || got.stderr != want || f.opens.Count() != 0 {
+			t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, %q and none", got.code, got.stderr, f.opens.Count(), want)
+		}
+	})
+	t.Run("for what has the port already", func(t *testing.T) {
+		cli.SetServerHealthTimeout(t, pastAHooksWait)
+		f := newOpenFixture(t)
+		porttest.Listen(t, f.Port)
+		ctx, interrupt := context.WithCancel(t.Context())
+		defer interrupt()
+		o := f.options(startsNone(t))
+		o.After = f.Clock.AfterFunc
+		done := make(chan openResult, 1)
+		go func() { done <- runOpen(ctx, o) }()
+
+		f.WaitArmed(serverStartWait)
+		interrupt()
+
+		got := waittest.Receive(t, "open to end once interrupted", done)
+		want := fmt.Sprintf("loadline: loadline open was interrupted while it waited for an answer on port %d, and started nothing; run loadline open again\n", f.Port)
+		if got.code != 1 || got.stderr != want || f.opens.Count() != 0 {
+			t.Errorf("open = %d, stderr %q, and opened %d browsers; want 1, %q and none", got.code, got.stderr, f.opens.Count(), want)
+		}
+	})
+}
+
 func TestOpen_FailsWhenTheServerCannotStart(t *testing.T) {
 	f := newOpenFixture(t)
 
