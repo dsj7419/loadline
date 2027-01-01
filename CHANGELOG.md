@@ -317,6 +317,10 @@ All notable changes to Loadline are recorded here. The format follows
   address, plan and organization, the next time the server starts. Its card used to come back at each
   start, even when `config.json` had never listed it or did so no longer. `~/.claude` and an account
   that `config.json` lists keep their cards, and any other has one again once it is used. (#371)
+- What the server deletes from its history is now overwritten in the history's files once the server
+  has stopped. It used to stay readable in `loadline.db` until the space was needed again. Until the
+  server stops, or the next one does after it was ended hard, `loadline.db` and `loadline.db-wal` can
+  still hold it. Now and then SQLite misses a copy from when it rearranged the file.
 - On Windows, `loadline install` no longer refuses a data directory in a folder you can list when
   the only right its permissions deny you is reading its attributes. It lets you back in and makes
   the directory private, as the server already did, and `loadline doctor` says that it will. (#90)

@@ -30,10 +30,12 @@ const maxCount int64 = math.MaxInt64
 // connOptions configure every connection: up to busyTimeout of waiting for
 // another connection's lock; the syncs that write-ahead logging needs to
 // survive a crash of the process, though a power cut may undo the last
-// commits; foreign keys enforced; and write transactions that take the
-// write lock as they begin, so that one never fails partway for want of it.
+// commits; foreign keys enforced; write transactions that take the write lock
+// as they begin, so that one never fails partway for want of it; and what is
+// deleted overwritten, as it would stay readable in the file otherwise. FAST, the
+// cheaper form of that, leaves the pages that a prune empties as they were.
 // Write-ahead logging itself is a property of the file, which migrate sets.
-const connOptions = "?_txlock=immediate&_busy_timeout=5000&_foreign_keys=1&_synchronous=NORMAL"
+const connOptions = "?_txlock=immediate&_busy_timeout=5000&_foreign_keys=1&_synchronous=NORMAL&_pragma=secure_delete(ON)"
 
 const (
 	// busyTimeout is connOptions' _busy_timeout.

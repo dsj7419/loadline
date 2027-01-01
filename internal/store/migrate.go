@@ -112,8 +112,9 @@ var migrations = []string{
 
 	PRAGMA user_version = 3;`,
 
-	// A session's name is no longer kept (see upsertSessionSQL). SQLite leaves
-	// what it deletes in the file, so the table asks Rebuild to clear it out.
+	// A session's name is no longer kept (see upsertSessionSQL). Versions before
+	// this step left what they deleted in the file, so the table asks Rebuild to
+	// clear it out.
 	`ALTER TABLE sessions DROP COLUMN name;
 	CREATE TABLE rebuild_pending (pending INTEGER) STRICT;
 
