@@ -431,13 +431,22 @@ func TestIngest_EventTimeAheadOfTheServerClockIsTakenAsNow(t *testing.T) {
 	}
 }
 
+// Each body breaks off after all that its route needs, so only the failed read says that
+// it is not whole.
 func TestIngest_UnreadableBodyIsABadRequest(t *testing.T) {
-	h := newHarness(t)
-	r := hookRequest(nil)
-	r.Body = io.NopCloser(io.MultiReader(bytes.NewReader([]byte(`{"v":1,`)), failingReader{}))
+	for name, r := range map[string]*http.Request{
+		"hook":   hookRequest(hookEnvelope(t, eventID(1))),
+		"status": statusRequest(statusEnvelope(t, eventID(1))),
+		"logs":   logsRequest(logsExport(apiRequestRecord("s1", "m", 1))),
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			r.Body = io.NopCloser(io.MultiReader(r.Body, failingReader{}))
 
-	assertJSONError(t, h.do(r), http.StatusBadRequest)
-	h.assertNothingApplied(t)
+			assertJSONError(t, h.do(r), http.StatusBadRequest)
+			h.assertNothingApplied(t)
+		})
+	}
 }
 
 func TestIngest_DuplicateEventIDAppliedOnce(t *testing.T) {
