@@ -195,7 +195,7 @@ func inOneLine(err error) string {
 }
 
 // sayWhatIsLeft ends the command with where the account's folder is. That it can
-// be deleted is only said when a look at the accounts' folders shows that nothing
+// be deleted is only said when a look at the accounts' folders finds no link that
 // needs it: people link more than Loadline does.
 func (r accountRemoval) sayWhatIsLeft(report accountReport) {
 	const holds = "in place: it holds the account's sign-in, its MCP servers and its own files"
@@ -233,7 +233,7 @@ func (r accountRemoval) sayWhatIsLeft(report accountReport) {
 	case len(found.Out) > 0:
 		report.line("left     %s %s.", r.layout.Folder, holds)
 	default:
-		report.line("left     %s %s, and nothing connects it with ~/.claude or another account in config.json any more. Delete it yourself if you no longer need it.",
+		report.line("left     %s %s. Deleting it now deletes no file of ~/.claude or another account in config.json. If their settings or a CLAUDE.md name a file in it, change that first. Delete it yourself if you no longer need it.",
 			r.layout.Folder, holds)
 	}
 	if len(found.Elsewhere) > 0 && (len(found.Ties) > 0 || err != nil) {
