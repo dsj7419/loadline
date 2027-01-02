@@ -225,12 +225,12 @@ func (t *Tracker) ApplyPoll(dir domain.ConfigDir, at time.Time, polls []domain.P
 	t.changed()
 }
 
-// GiveUp ends the open sessions of dir, as nobody could look at them by at, nor
-// was there any sign of them. The next one brings a session back.
-func (t *Tracker) GiveUp(dir domain.ConfigDir, at time.Time) {
+// GiveUp ends the sessions of dir that gave no sign for domain.UnheardAfter, as
+// nobody can look at them. The next sign brings a session back.
+func (t *Tracker) GiveUp(dir domain.ConfigDir) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.miss(domain.Absent{At: notAhead(at, t.now()), Dir: dir, Unheard: true}, nil)
+	t.miss(domain.Absent{At: t.now(), Dir: dir, Unheard: true}, nil)
 	t.changed()
 }
 
@@ -497,14 +497,13 @@ func (t *Tracker) HasLive() bool {
 // HasOpenIn reports whether any session of dir's account is open, in a process
 // or without one, and so would be missed by a poll that no longer lists it.
 func (t *Tracker) HasOpenIn(dir domain.ConfigDir) bool {
-	return t.anyShown(func(s domain.Session, _ time.Time) bool { return isOpenIn(s, dir) })
+	return t.anyShown(func(s domain.Session, _ time.Time) bool { return s.Dir == dir && isOpen(s) })
 }
 
-// OpenUnseenFor reports whether dir's account has open sessions, and none of
-// them was seen for d.
-func (t *Tracker) OpenUnseenFor(dir domain.ConfigDir, d time.Duration) bool {
-	return t.HasOpenIn(dir) && !t.anyShown(func(s domain.Session, now time.Time) bool {
-		return isOpenIn(s, dir) && now.Sub(s.LastSeenAt) < d
+// Unheard reports whether GiveUp would end any session of dir.
+func (t *Tracker) Unheard(dir domain.ConfigDir) bool {
+	return t.anyShown(func(s domain.Session, now time.Time) bool {
+		return !s.Lost && domain.Apply(s, domain.Absent{At: now, Dir: dir, Unheard: true}).Lost
 	})
 }
 
@@ -513,8 +512,6 @@ func (t *Tracker) OpenUnseenFor(dir domain.ConfigDir, d time.Duration) bool {
 func (t *Tracker) HasLostIn(dir domain.ConfigDir) bool {
 	return t.anyShown(func(s domain.Session, _ time.Time) bool { return s.Dir == dir && s.Lost })
 }
-
-func isOpenIn(s domain.Session, dir domain.ConfigDir) bool { return s.Dir == dir && isOpen(s) }
 
 // anyShown reports whether match accepts any session that has not aged out.
 func (t *Tracker) anyShown(match func(s domain.Session, now time.Time) bool) bool {

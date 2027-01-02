@@ -190,12 +190,13 @@ Claude Code keeps a background session in its own list, too. `claude rm <id>`, r
 account, takes it off, along with a worktree that Claude made for it if that is safe to delete.
 `claude agents --json --all` prints the `id`.
 
-### A folder that can't be reached
+### An account that gives no answer
 
 While an account's config folder can't be reached, for example on a network drive that is away, its
-sessions stay as they were. After 24 hours without a sign of any of them, they move to **Ended**,
-marked **lost**. The next event of such a session brings it back. On macOS and Linux, a drive that
-isn't mounted looks like a deleted folder, and the sessions of a deleted folder end.
+sessions stay as they were. So do those of an account for which `claude agents` fails. After 24 hours
+without a sign of it, a session moves to **Ended**, marked **lost**. Its next event brings it back. On
+macOS and Linux, a drive that isn't mounted looks like a deleted folder, and the sessions of a deleted
+folder end.
 
 ### Context
 

@@ -1228,16 +1228,18 @@ func TestServe_ASessionIsLostOnceItsDirHasBeenAwayForADay(t *testing.T) {
 		f, b = serveWaiting(t, waiting, poll.DefaultFast)
 		putBack = takeAway(t, b)
 
-		// The clock jumps, as it does while a PC sleeps, and the poll that was due
-		// 5 s on comes 5 s after that.
-		f.Clock.Set(f.Clock.Now().Add(24*time.Hour - 2*poll.DefaultFast))
-		f.Clock.Advance(poll.DefaultFast)
-		next := f.nextPollIn()
+		// The clock jumps, as it does while a PC sleeps. The drive has some minutes
+		// to be back.
+		f.Clock.Set(f.Clock.Now().Add(24 * time.Hour))
+		for range 3 * time.Minute / poll.DefaultFast {
+			f.Clock.Advance(f.nextPollIn())
+		}
 		wantWaiting(t, f.Snapshot())
-		f.Clock.Advance(next)
-		f.nextPollIn()
-
-		view := f.Snapshot()
+		next, view := f.nextPollIn(), f.Snapshot()
+		for end := f.Clock.Now().Add(5 * time.Minute); len(view.Alerts) > 0 && f.Clock.Now().Before(end); {
+			f.Clock.Advance(next)
+			next, view = f.nextPollIn(), f.Snapshot()
+		}
 		if s, _ := daemontest.SessionByID(view, "s1"); s.State != domain.StateEnded || !s.Lost || len(view.Alerts) != 0 {
 			t.Fatalf("s1 is %v (lost %t) after a day in which nobody could look, alerts %+v; want it ended, lost, and none", s.State, s.Lost, view.Alerts)
 		}

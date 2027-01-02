@@ -1067,7 +1067,7 @@ func TestApply_AnEventAfterTheLoss(t *testing.T) {
 		"its end":              {sessionEnd(loss+10, "logout"), wantEnded(loss+10, "logout"), lost},
 		"its start":            {sessionStart(loss+10, "resume"), wantIn(domain.StateStarting, loss+10), wantIn(domain.StateStarting, loss+10)},
 		"a list with it":       {poll(loss+10, "busy"), wantIn(domain.StateWorking, loss+10), wantIn(domain.StateWorking, loss+10)},
-		"no list again":        {unheard(loss + 10), nobodyLooked, lost},
+		"no list again":        {unheard(loss + 90000), nobodyLooked, lost},
 		"a hook from the loss": {hook(loss, "PermissionRequest"), nobodyLooked, lost},
 		"a hook from before":   {hook(loss-10, "PermissionRequest"), nobodyLooked, lost},
 		"a line from the loss": {status(loss), nobodyLooked, lost},
@@ -1125,6 +1125,9 @@ func TestApply_LastSeenAt(t *testing.T) {
 		{"hook after the end still counts as a sighting", endedAt(20), hook(30, "Stop"), at(30)},
 		{"older event never moves it back", seenAt(fresh(), 40), hook(20, "Stop"), at(40)},
 		{"absence is not a sighting", fresh(), absent(100), t0},
+		{"its process in another account is a sighting", fresh(), pollOnB(poll(20, "busy")), at(20)},
+		{"its old record in another account is none", fresh(), pollOnB(background(20, "stopped")), t0},
+		{"its record in its own account is a sighting", fresh(), background(20, "blocked"), at(20)},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1322,9 +1325,9 @@ func TestApply_HookFillsPID(t *testing.T) {
 // Fuzzing decodes the input into a sequence of small events, fuzzEventSize
 // bytes each: event type, time in seconds after t0, two selectors, flags and
 // a process start time, which picks a subagent hook's agent ID instead. Times
-// go up to 255 s and arrive in any order, so the sequences cover stale,
-// duplicate and out-of-order delivery as well as both sides of the heartbeat
-// grace.
+// go up to 255 s, or a day and 255 s, and arrive in any order, so the sequences
+// cover stale, duplicate and out-of-order delivery as well as both sides of the
+// heartbeat grace and of the time until a session is given up.
 const fuzzEventSize = 6
 
 const (
@@ -1334,6 +1337,7 @@ const (
 	fuzzBackground
 	fuzzNamed
 	fuzzNewProcess
+	fuzzDayLater
 )
 
 var (
@@ -1370,6 +1374,9 @@ func fuzzEvents(data []byte) []timedEvent {
 	for ; len(data) >= fuzzEventSize; data = data[fuzzEventSize:] {
 		kind, when, first, second, flags, started := data[0], at(int(data[1])), data[2], data[3], data[4], data[5]
 
+		if flags&fuzzDayLater != 0 {
+			when = when.Add(domain.UnheardAfter)
+		}
 		dir := dirA
 		if flags&fuzzOnB != 0 {
 			dir = dirB
@@ -1440,8 +1447,11 @@ func FuzzApply(f *testing.F) {
 	})
 	// A session that nobody could look at, and its next hooks; then one whose next
 	// hook comes in after a newer list.
-	f.Add([]byte{3, 64, 0, 0, 0, 0, 2, 120, 0, 0, fuzzNamed, 0, 0, 130, 2, 16, fuzzLiveProcess, 0, 0, 140, 12, 4, 0, 0})
-	f.Add([]byte{2, 97, 0, 0, fuzzNamed, 0, 1, 200, 3, 0, 0, 0, 0, 98, 6, 0, 0, 0})
+	f.Add([]byte{
+		3, 64, 0, 0, 0, 0, 2, 120, 0, 0, fuzzNamed | fuzzDayLater, 0,
+		0, 130, 2, 16, fuzzLiveProcess | fuzzDayLater, 0, 0, 140, 12, 4, fuzzDayLater, 0,
+	})
+	f.Add([]byte{2, 97, 0, 0, fuzzNamed | fuzzDayLater, 0, 1, 200, 3, 0, fuzzDayLater, 0, 0, 98, 6, 0, fuzzDayLater, 0})
 	f.Add([]byte{
 		0, 70, 2, 16, fuzzLiveProcess, 0, 0, 80, 4, 0, fuzzLiveProcess, 0, 0, 75, 2, 16, fuzzLiveProcess, 0,
 		1, 85, 1, 0, fuzzLiveProcess, 0, 1, 90, 1, 0, fuzzLiveProcess | fuzzNewProcess, 0, 0, 95, 2, 16, fuzzSubagent, 0,

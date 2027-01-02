@@ -41,12 +41,18 @@ type oneFolder struct {
 	takes time.Duration
 	// fails has every run fail.
 	fails atomic.Bool
+	// hangs, when set, has every run hang until it is closed, as a look at a
+	// folder can whose drive is away.
+	hangs atomic.Pointer[chan struct{}]
 	// ran is how often claude ran for each path, and probed how often of those
 	// it was asked for the sign-in.
 	ran, probed map[domain.ConfigDir]int
 }
 
 func (c *oneFolder) Run(_ context.Context, dir domain.ConfigDir, args ...string) ([]byte, error) {
+	if back := c.hangs.Load(); back != nil {
+		<-*back
+	}
 	if c.fails.Load() {
 		return nil, errors.New("claude fails")
 	}
@@ -92,7 +98,11 @@ type slowLink struct {
 	// late is for how long from the start a look at the link takes too long.
 	late   time.Duration
 	claude *oneFolder
+	// slept is how far the clock has gone ahead while the PC slept.
+	slept atomic.Int64
 }
+
+func (f *slowLink) now() time.Time { return time.Now().Add(time.Duration(f.slept.Load())) }
 
 // withSlowLink calls run in a bubble, once the server is ready. edit, when set,
 // is called before the server runs.
@@ -113,7 +123,7 @@ func withSlowLink(t *testing.T, edit, run func(*slowLink)) {
 		ready := make(chan struct{})
 		o := Options{
 			Paths: config.Paths{DataDir: dir, SpoolDir: filepath.Join(dir, "spool"), DBFile: filepath.Join(dir, "loadline.db")},
-			Home:  filepath.Join(dir, "home"), NoOpen: true, Runner: f.claude,
+			Home:  filepath.Join(dir, "home"), NoOpen: true, Runner: f.claude, Clock: f.now,
 			Ready: func(string) {
 				time.Sleep(2 * folderLookTimeout) // A late look has ended by then.
 				close(ready)
@@ -153,7 +163,7 @@ func withSlowLink(t *testing.T, edit, run func(*slowLink)) {
 // prompt is the event of a session that begins to work, by the link.
 func (f *slowLink) prompt(session string) protocol.Envelope {
 	return protocol.Envelope{
-		V: protocol.SchemaVersion, ID: fmt.Sprintf("%016x", time.Now().UnixNano()), Kind: protocol.KindHook, At: time.Now(),
+		V: protocol.SchemaVersion, ID: fmt.Sprintf("%016x", time.Now().UnixNano()), Kind: protocol.KindHook, At: f.now(),
 		ConfigDir: string(f.link), Payload: json.RawMessage(fmt.Sprintf(`{"session_id":%q,"hook_event_name":"UserPromptSubmit"}`, session)),
 	}
 }
@@ -296,7 +306,7 @@ func TestInstance_SessionsOnTheCardOfASlowLinkWhoseDriveIsAway(t *testing.T) {
 
 			time.Sleep(domain.UnheardAfter - time.Minute)
 			f.assertS1("within a day", f.link, domain.StateWorking)
-			time.Sleep(3 * time.Minute)
+			time.Sleep(6 * time.Minute)
 			f.assertS1("after a day", f.link, domain.StateEnded)
 		})
 	})
@@ -319,6 +329,73 @@ func TestInstance_SessionsOnTheCardOfASlowLinkWhoseDriveIsAway(t *testing.T) {
 			time.Sleep(time.Minute)
 			f.assertS1("killed after that", f.work, domain.StateEnded)
 		})
+	})
+}
+
+// Whatever keeps an account from giving a list, its sessions end after a day, and
+// are back with their next event. A server that nothing else uses can end too.
+func TestInstance_SessionsOfAnAccountWithoutAListEndAfterADay(t *testing.T) {
+	for name, silence := range map[string]func(*oneFolder) (end func()){
+		"claude fails": func(c *oneFolder) func() {
+			c.fails.Store(true)
+			return func() {}
+		},
+		"a poll never comes back": func(c *oneFolder) func() {
+			back := make(chan struct{})
+			c.hangs.Store(&back)
+			return func() { close(back) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			withSlowLink(t, func(f *slowLink) {
+				f.late, f.poller.Fast = 0, time.Minute
+				f.claude.agents = busy
+			}, func(f *slowLink) {
+				f.take(f.prompt("s1"))
+				time.Sleep(time.Minute)
+				f.assertS1("listed", f.work, domain.StateWorking)
+				defer silence(f.claude)()
+
+				time.Sleep(domain.UnheardAfter - 2*time.Minute)
+				f.assertS1("within a day", f.work, domain.StateWorking)
+				time.Sleep(7 * time.Minute)
+				f.assertS1("after a day", f.work, domain.StateEnded)
+				if f.tracker.HasLive() {
+					t.Error("a session that was given up keeps the server running")
+				}
+
+				f.take(f.prompt("s1"))
+				time.Sleep(time.Hour)
+				f.assertS1("heard again", f.work, domain.StateWorking)
+			})
+		})
+	}
+}
+
+// When a PC wakes up after days, every sign is old. The drive, or claude, has some
+// minutes to be back, each time anew, also when it was away before the PC slept.
+func TestInstance_SessionsOutliveALongSleep(t *testing.T) {
+	withSlowLink(t, func(f *slowLink) {
+		f.late = 0
+		f.claude.agents = busy
+	}, func(f *slowLink) {
+		f.take(f.prompt("s1"))
+		for _, awayBefore := range []time.Duration{0, 5 * time.Minute} {
+			time.Sleep(time.Hour)
+			f.claude.fails.Store(true)
+			time.Sleep(awayBefore)
+			f.slept.Add(int64(3 * 24 * time.Hour))
+			time.Sleep(3 * time.Minute)
+			f.assertS1(fmt.Sprintf("three minutes awake, without a list, nor for %v before", awayBefore), f.work, domain.StateWorking)
+			f.claude.fails.Store(false)
+		}
+
+		time.Sleep(time.Hour)
+		f.assertS1("listed again", f.work, domain.StateWorking)
+		f.slept.Add(int64(3 * 24 * time.Hour))
+		f.claude.fails.Store(true)
+		time.Sleep(5 * time.Minute)
+		f.assertS1("five minutes awake, without a list", f.work, domain.StateEnded)
 	})
 }
 

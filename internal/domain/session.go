@@ -10,8 +10,8 @@ const HeartbeatGrace = 30 * time.Second
 // be counted on. A live session is polled every few seconds.
 const pollGrace = 30 * time.Second
 
-// UnheardAfter is how long an account's open sessions may go without a sign of
-// any of them, while no list of them can be had, before they count as ended.
+// UnheardAfter is how long a session may go without a sign of it, while no list of
+// its account can be had, before it counts as ended.
 const UnheardAfter = 24 * time.Hour
 
 // The reasons of a loss: a list lacked the session, or none was to be had for
@@ -36,7 +36,8 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 // These rules hold for every event:
 //
 //   - A Hook, Poll or Status is a sighting: LastSeenAt moves forward to its
-//     time, never back. An Absent is not. LastActivityAt moves in the same
+//     time, never back. An Absent is not, nor is the record that a session left
+//     behind in another account: see below. LastActivityAt moves in the same
 //     way with every Hook and Status, but with a Poll only when the poll
 //     changes the state: being listed is nothing the session did.
 //   - The newest observation wins. An event older than the session's last
@@ -59,8 +60,8 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //     line, as one first seen then. One that a list lacked isn't: Claude Code
 //     may never list it, and it would come and go with each of its hooks.
 //   - A poll entry without a live process never moves the account. From another
-//     account it is the record the session left behind there, and no more than
-//     a sighting.
+//     account it is the record the session left behind there, and changes
+//     nothing: that one can stay for good.
 //   - A session has exited once it has ended, or once a poll lists it as a
 //     finished background session without a process. It runs again when a
 //     hook or a poll that is not stale names its process, or when it moves to
@@ -351,11 +352,11 @@ func onSessionEnd(s Session, h Hook) Session {
 }
 
 func applyPoll(s Session, p Poll) Session {
-	s.LastSeenAt = latest(s.LastSeenAt, p.At)
-	if s.endedBy(p.At) {
+	if p.PID == 0 && p.Dir != s.Dir {
 		return s
 	}
-	if p.PID == 0 && p.Dir != s.Dir {
+	s.LastSeenAt = latest(s.LastSeenAt, p.At)
+	if s.endedBy(p.At) {
 		return s
 	}
 	if !p.At.Before(s.WaitSince) && s.promptGone(p) {
@@ -528,6 +529,9 @@ func applyAbsent(s Session, a Absent) Session {
 	// Only the poll of the session's own account can miss it. A session known
 	// to have exited has nothing left to lose, even when its record goes.
 	if a.Dir != s.Dir || s.staleAt(a.At) || s.State == StateParked || s.Exited && !s.exitPresumed {
+		return s
+	}
+	if a.Unheard && a.At.Sub(s.LastSeenAt) < UnheardAfter {
 		return s
 	}
 	s = s.observed(a.At)

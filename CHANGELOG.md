@@ -324,10 +324,12 @@ All notable changes to Loadline are recorded here. The format follows
   on no account's card. Nothing changes on macOS, where each path can have a sign-in of its own.
   (#208)
 - A session of an account whose folder can't be reached for a moment, such as on a network drive, is
-  no longer shown as lost, and keeps its alert when it waits for you. Once there has been no sign of
-  any of the account's open sessions for 24 hours, they are shown as lost. The next event of such a
-  session brings it back, with its alert. On Linux and macOS, the folder of a drive that isn't mounted
-  can't be told from a deleted one. (#350)
+  no longer shown as lost, and keeps its alert when it waits for you. After 24 hours without a sign of
+  it, it is shown as lost. Its next event brings it back, with its alert. On Linux and macOS, the
+  folder of a drive that isn't mounted can't be told from a deleted one. (#350)
+- A session is shown as lost after 24 hours without a sign of it, too, when `claude agents` fails for
+  its account each time, or when the account's folder never answers, as on a network drive whose
+  server is gone. Its alert used to stay for good. (#351)
 - On Linux and macOS, install reports a rename that the system refuses with the binary it could not
   replace and the reason, instead of trying to move the installed binary aside. (#93)
 - On macOS and Linux, `loadline install` replaces the installed binary when it has lost its execute

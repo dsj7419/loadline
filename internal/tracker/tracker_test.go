@@ -2028,64 +2028,65 @@ func TestTracker_HasOpenIn(t *testing.T) {
 	}
 }
 
-func TestTracker_OpenUnseenFor(t *testing.T) {
-	h := newHarness(t, tracker.Config{})
-	h.clock.Set(at(10))
-	want := func(dir domain.ConfigDir, sec int, want bool) {
-		t.Helper()
-		if got := h.tr.OpenUnseenFor(dir, time.Duration(sec)*time.Second); got != want {
-			t.Errorf("%s has open sessions, and none seen for %d s: %t, want %t", dir, sec, got, want)
-		}
-	}
-	want(dirA, 1, false)
-	h.tr.Apply(hook(1, s1, "SessionStart"))
-	h.tr.Apply(hook(5, s2, "SessionStart"))
-	want(dirA, 6, false)
-	want(dirA, 5, true)
-	want(dirB, 5, false)
-	// Listed once more as they were, they are seen later than they last changed.
-	h.tr.ApplyPoll(dirA, at(6), []domain.Poll{busyPoll(6, s1), busyPoll(6, s2)})
-	h.tr.ApplyPoll(dirA, at(7), []domain.Poll{busyPoll(7, s1), busyPoll(7, s2)})
-	want(dirA, 4, false)
-	inB := hook(8, "in-b", "SessionStart")
-	inB.Dir = dirB
-	h.tr.Apply(inB)
-	want(dirA, 3, true)
-	h.tr.Apply(sessionEnd(9, s2, "prompt_input_exit"))
-	want(dirA, 3, true)
-	h.tr.Apply(sessionEnd(9, s1, "prompt_input_exit"))
-	want(dirA, 1, false)
-}
-
+// Each session is given up for itself, a day after the last sign of it, and
+// Unheard finds those that are to be.
 func TestTracker_GiveUp(t *testing.T) {
+	const day = 86400
 	h := newHarness(t, tracker.Config{})
 	h.tr.Apply(hook(0, s1, "PermissionRequest"))
-	h.tr.Apply(hook(50, s2, "PermissionRequest"))
-	inB := hook(0, "in-b", "PermissionRequest")
-	inB.Dir = dirB
-	h.tr.Apply(inB)
-
+	h.tr.Apply(hook(50, s2, "UserPromptSubmit"))
+	h.tr.Apply(onDir(hook(0, "in-b", "PermissionRequest"), dirB))
+	// The record that s1 left behind in another account is no sign of it.
 	h.clock.Set(at(60))
+	record := backgroundRecord(60, s1, "blocked", time.Time{})
+	record.Dir = dirB
+	h.tr.ApplyPoll(dirB, at(60), []domain.Poll{record, {At: at(60), Dir: dirB, Session: "in-b", PID: pidB, Status: "waiting"}})
 	h.ticker.fire()
-	h.clock.Set(at(61))
+
+	giveUp := func(sec int, found bool, wantS1, wantS2 domain.State) {
+		t.Helper()
+		h.clock.Set(at(sec))
+		if got := h.tr.Unheard(dirA); got != found {
+			t.Errorf("at %d s: an unheard session found %t, want %t", sec, got, found)
+		}
+		h.tr.GiveUp(dirA)
+		if h.tr.Unheard(dirA) {
+			t.Errorf("at %d s: an unheard session is found after all were given up", sec)
+		}
+		for id, want := range map[domain.SessionID]domain.State{s1: wantS1, s2: wantS2, "in-b": domain.StateNeedsYou} {
+			if got := h.session(id); got.State != want || got.Lost != (want == domain.StateEnded) {
+				t.Errorf("at %d s: %s is %v, lost %t; want it %v, and lost only if ended", sec, id, got.State, got.Lost, want)
+			}
+		}
+	}
+	giveUp(day-1, false, domain.StateNeedsYou, domain.StateWorking)
 	views, unsubscribe := h.subscribe()
 	defer unsubscribe()
-	h.tr.GiveUp(dirA, at(40))
+	giveUp(day, true, domain.StateEnded, domain.StateWorking)
 	if s, _ := findSession(receive(t, views), s1); !s.Lost {
 		t.Errorf("the page is shown s1 %v, want it lost", s.State)
 	}
-	if got := h.session(s1); got.State != domain.StateEnded || !got.Lost || !got.StateAt.Equal(at(40)) {
-		t.Errorf("s1 is %v since %s, lost %t; want it ended and lost at %s", got.State, got.StateAt, got.Lost, at(40))
-	}
-	for _, id := range []domain.SessionID{s2, "in-b"} {
-		if got := h.session(id); got.State != domain.StateNeedsYou {
-			t.Errorf("%s is %v, want it waiting: it has asked since, or is in another account", id, got.State)
-		}
-	}
 
-	h.tr.Apply(hook(62, s1, "PermissionRequest"))
-	if got := h.session(s1); got.State != domain.StateNeedsYou || got.Lost {
-		t.Errorf("s1 is %v, lost %t, once it has asked again; want it waiting", got.State, got.Lost)
+	// Nobody looked at s2 when s1 was given up, so what it asked just before counts.
+	h.tr.Apply(hook(day-1, s2, "PermissionRequest"))
+	h.tr.Apply(hook(day+1, s1, "PermissionRequest"))
+	giveUp(2*day-2, false, domain.StateNeedsYou, domain.StateNeedsYou)
+	giveUp(2*day-1, true, domain.StateNeedsYou, domain.StateEnded)
+}
+
+// A session can ask between the look that finds it and the giving up.
+func TestTracker_GiveUpLeavesASessionThatHasJustAsked(t *testing.T) {
+	const day = 86400
+	h := newHarness(t, tracker.Config{})
+	h.tr.Apply(hook(0, s1, "Stop"))
+	h.clock.Set(at(day))
+	if !h.tr.Unheard(dirA) {
+		t.Fatal("no session is found a day after the last sign of it")
+	}
+	h.tr.Apply(hook(day, s1, "PermissionRequest"))
+	h.tr.GiveUp(dirA)
+	if got := h.session(s1); got.State != domain.StateNeedsYou {
+		t.Errorf("s1 is %v, want it waiting", got.State)
 	}
 }
 

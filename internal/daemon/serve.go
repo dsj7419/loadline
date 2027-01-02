@@ -592,9 +592,6 @@ func (s *instance) listSessions(client claudecli.Client) func(context.Context, d
 				// claude would list no session in it, once it had created it.
 				return nil, nil
 			}
-			if s.tracker.OpenUnseenFor(dir, domain.UnheardAfter) {
-				s.tracker.GiveUp(dir, at)
-			}
 			return nil, err
 		}
 		if key := s.keys.of(dir); key != dir {
@@ -678,6 +675,7 @@ func (s *instance) run(ctx context.Context, listener net.Listener) error {
 		background.start("looking up the accounts", func() { s.prober.Run(work) })
 		background.start("reading spooled events", func() { s.drainEvery(work) })
 		background.start("deleting old history", func() { s.history.pruneEvery(work) })
+		background.start("looking for sessions without a sign", func() { s.giveUpUnheard(work) })
 	}
 	background.start("opening the dashboard", func() { s.openDashboard(work) })
 	if s.idleAfter > 0 {
