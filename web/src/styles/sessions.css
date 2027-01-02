@@ -186,7 +186,7 @@
 
 @keyframes waiting-flash {
   from {
-    background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+    background: color-mix(in srgb, var(--accent) 9%, var(--panel));
   }
 }
 

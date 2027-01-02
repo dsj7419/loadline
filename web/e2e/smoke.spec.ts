@@ -107,6 +107,11 @@ for (const colorScheme of ['dark', 'light'] as const) {
       expect(await seriousViolations(page)).toEqual([]);
     });
 
+    test('axe finds none as a row lights up for a new prompt', async ({ dashboard: page }) => {
+      await holdFlash(page.getByRole('listitem').filter({ has: page.getByRole('button', { name: waitingSession }) }));
+      expect(await seriousViolations(page)).toEqual([]);
+    });
+
     test('axe finds none with a dismissed session shown', async ({ dashboard: page }) => {
       await page.getByRole('button', { name: 'Dismiss release-notes' }).click();
       await page.getByRole('button', { name: 'Show dismissed sessions' }).click();
@@ -149,6 +154,21 @@ async function animationsFinished(element: Locator): Promise<void> {
       .getAnimations({ subtree: true })
       .filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity);
     await Promise.allSettled(finite.map(async (animation) => animation.finished));
+  });
+}
+
+// Lights row up as a new prompt does, and holds it at its brightest.
+async function holdFlash(row: Locator): Promise<void> {
+  await row.evaluate((node) => {
+    node.classList.add('waiting-changed');
+    const flashes = node.getAnimations();
+    if (flashes.length !== 1) {
+      throw new Error(`the row has ${flashes.length} animations, want its flash alone`);
+    }
+    for (const flash of flashes) {
+      flash.pause();
+      flash.currentTime = 0;
+    }
   });
 }
 
