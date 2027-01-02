@@ -86,6 +86,39 @@ type SpendLimit struct {
 	ResetsAt          time.Time
 }
 
+// spendReportStands is how long a spend limit stands at most without a newer
+// status line reporting it again.
+const spendReportStands = time.Hour
+
+// SpendReport is a spend limit that a status line reported at At. The zero value
+// stands at no time.
+type SpendReport struct {
+	SpendLimit
+	At time.Time
+	// LowSince is when the first of the reports came that, like this one and all
+	// in between, show most of the limit spent. It is zero when this one doesn't.
+	LowSince time.Time
+}
+
+// StandsAt reports whether r still tells at now what is spent. It ends with its
+// period: what is spent after that counts for the next one.
+func (r SpendReport) StandsAt(now time.Time) bool {
+	return now.Before(r.At.Add(spendReportStands)) && (r.ResetsAt.IsZero() || now.Before(r.ResetsAt))
+}
+
+// Then returns the report of limit that a status line at at, after r, made.
+func (r SpendReport) Then(limit SpendLimit, at time.Time) SpendReport {
+	next := SpendReport{SpendLimit: limit, At: at}
+	switch {
+	case !mostlySpent(limit.UsedUSD, limit.LimitUSD):
+	case r.StandsAt(at) && !r.LowSince.IsZero():
+		next.LowSince = r.LowSince
+	default:
+		next.LowSince = at
+	}
+	return next
+}
+
 // CreditSource says where a CreditEstimate's figures come from.
 type CreditSource string
 
@@ -112,6 +145,9 @@ type CreditEstimate struct {
 	// a call began inside it, which only credits would have paid for.
 	Active bool
 	Source CreditSource
+	// LowSince is when a spend limit's own reports began to show most of it
+	// spent, and zero when they don't or the figures are not theirs.
+	LowSince time.Time
 }
 
 // OnCreditsSpans returns the stretches of time the account spent at a limit,
@@ -382,13 +418,15 @@ func inTimeOrderOfCalls(calls []CreditCall) []CreditCall {
 // a status line reported, which are better than any estimate. Both figures
 // come from the report, never one from each source. Whether the account is
 // on credits still comes from its usage, which the report says nothing of.
-func (e CreditEstimate) WithReported(limit SpendLimit) CreditEstimate {
-	e.BalanceUSD, e.SpentUSD = limit.LimitUSD, limit.UsedUSD
-	e.RemainingUSD = max(0, limit.LimitUSD-limit.UsedUSD)
-	e.Source = CreditSourceReported
+func (e CreditEstimate) WithReported(r SpendReport) CreditEstimate {
+	e.BalanceUSD, e.SpentUSD = r.LimitUSD, r.UsedUSD
+	e.RemainingUSD = max(0, r.LimitUSD-r.UsedUSD)
+	e.Source, e.LowSince = CreditSourceReported, r.LowSince
 	return e
 }
 
-func creditsLow(e CreditEstimate) bool {
-	return e.BalanceUSD > 0 && e.SpentUSD >= creditsLowShare*e.BalanceUSD
+// mostlySpent reports whether so much of balance is spent that it raises a
+// credits_low alert.
+func mostlySpent(spentUSD, balanceUSD float64) bool {
+	return balanceUSD > 0 && spentUSD >= creditsLowShare*balanceUSD
 }

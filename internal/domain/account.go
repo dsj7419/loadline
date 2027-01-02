@@ -63,6 +63,7 @@ type Account struct {
 	Label, Email, Plan, Org string
 	Auth                    AuthKind
 	Limits                  Limits
+	Spend                   SpendReport
 	ProbedAt                time.Time
 }
 

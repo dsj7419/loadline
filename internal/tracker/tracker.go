@@ -381,7 +381,7 @@ func (t *Tracker) Restore(s Restored) {
 		if _, known := t.accounts[a.Dir]; known {
 			continue
 		}
-		t.accounts[a.Dir] = restoredAccount(a)
+		t.accounts[a.Dir] = restoredAccount(a, now)
 	}
 	for dir, samples := range s.Samples {
 		entry, _ := t.accountEntry(dir)
@@ -705,7 +705,9 @@ func (t *Tracker) observeStatus(st domain.Status, session *sessionEntry) {
 		freshAs = session.responses.freshAs(st.Dir, st.PID)
 	}
 	t.observeLimits(st.Dir, st.Limits, freshAs)
-	t.account(st.Dir).credits.observe(st.SpendLimit, st.At)
+	if entry := t.account(st.Dir); entry.observeSpend(st.SpendLimit, st.At) {
+		t.rec.AccountChanged(entry.account, nil)
+	}
 }
 
 // observeLimits applies a status line's rate limits, as fresh as freshAs, to

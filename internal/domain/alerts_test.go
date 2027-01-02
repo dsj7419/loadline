@@ -553,6 +553,10 @@ func TestEvaluate_CreditsActiveAndLow(t *testing.T) {
 			credits: domain.CreditEstimate{BalanceUSD: 20, SpentUSD: 16, RemainingUSD: 4},
 			want:    []alertKey{{domain.AlertCreditsLow, dirA, "", alertNow.Sub(t0)}},
 		},
+		"80% spent of a reported limit": {
+			credits: domain.CreditEstimate{BalanceUSD: 20, SpentUSD: 16, RemainingUSD: 4, Source: domain.CreditSourceReported, LowSince: at(300)},
+			want:    []alertKey{{domain.AlertCreditsLow, dirA, "", 300 * time.Second}},
+		},
 		"spent past the balance, while on credits": {
 			credits: domain.CreditEstimate{BalanceUSD: 20, SpentUSD: 23, OnCreditsSince: onSince, Active: true},
 			want: []alertKey{

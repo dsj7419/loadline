@@ -92,6 +92,23 @@ func TestTracker_CreditsLowAlert(t *testing.T) {
 	}
 }
 
+// Until its first report, the alert was of the credits that were estimated.
+func TestTracker_ASpendLimitsAlertIsDatedByItsReports(t *testing.T) {
+	h := newSubscribedHarness(t, tracker.Config{Accounts: twentyDollars, Alerts: defaultAlerts})
+	h.tr.Apply(weekly(0, 100))
+	h.tr.RecordAPI(request(at(30), s1, "Opus 5.5", 19))
+	h.clock.Set(at(40))
+	if low := alertsOfKind(h.tr.Snapshot(), domain.AlertCreditsLow); len(low) != 1 {
+		t.Fatalf("credits_low alerts %+v at $19 of $20, want one", low)
+	}
+
+	h.tr.Apply(spendLimitLine(60, 45, 50))
+
+	if low := alertsOfKind(h.tr.Snapshot(), domain.AlertCreditsLow); len(low) != 1 || !low[0].Since.Equal(at(60)) {
+		t.Errorf("credits_low alerts %+v, want one since %s", low, at(60))
+	}
+}
+
 func TestView_ShowsOnCreditsForASubscriptionWithNothingRecorded(t *testing.T) {
 	h := newSubscribedHarness(t, tracker.Config{Alerts: defaultAlerts})
 	h.tr.Apply(weekly(0, 99))
@@ -200,10 +217,11 @@ func TestTracker_AnOlderReportDeliveredLateIsStale(t *testing.T) {
 
 	h.clock.Set(at(70))
 	h.tr.Apply(spendLimitLine(45, 1, 2))
+	h.tr.Apply(spendLimitLine(60, 1, 2))
 
 	want := tracker.CreditsView{BalanceUSD: 500, SpentUSD: 314.25, RemainingUSD: 185.75, Days: 30, Source: domain.CreditSourceReported}
 	if got := h.account(dirA).Credits; got == nil || *got != want {
-		t.Errorf("credits %+v, want %+v: the report observed at %v is the newest", got, want, at(60))
+		t.Errorf("credits %+v, want %+v: the first report observed at %v is the newest", got, want, at(60))
 	}
 }
 

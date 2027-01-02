@@ -60,7 +60,7 @@ type AccountView struct {
 	// BudgetUSD is the daily budget, or 0 for none.
 	BudgetUSD float64 `json:"budgetUSD"`
 	// Credits is null unless a status line reported a spend limit that still
-	// stands (see reportedAsOf), or the account is a subscription, and the
+	// stands (see domain.SpendReport), or the account is a subscription, and the
 	// owner recorded usage credits for it or it is on credits now.
 	Credits *CreditsView `json:"credits"`
 	// ValuePerPct is null unless the account is a subscription, a reading of

@@ -8,10 +8,6 @@ import (
 	"github.com/dsj7419/loadline/internal/domain"
 )
 
-// reportedFor is how long a reported spend limit stands at most without a
-// newer status line reporting it again.
-const reportedFor = time.Hour
-
 // creditHistory is how far back the tracker holds what credit estimates read.
 func (t *Tracker) creditHistory() time.Duration {
 	return time.Duration(t.cfg.HistoryDays) * 24 * time.Hour
@@ -28,10 +24,6 @@ type accountCredits struct {
 	// kept from one view to the next, so that a view does not allocate a
 	// fresh copy of every call it counts.
 	held []domain.CreditCall
-	// reported is the spend limit of the newest status line that reported
-	// one, at reportedAt.
-	reported   *domain.SpendLimit
-	reportedAt time.Time
 }
 
 // recordCall adds call in its place in time order. Calls come in as they end,
@@ -42,26 +34,22 @@ func (c *accountCredits) recordCall(call domain.CreditCall) {
 	c.calls = slices.Insert(c.calls, i, call)
 }
 
-// observe takes the spend limit a status line at at reported. A line that
-// reports none is no news of it, and one older than the last is stale.
-func (c *accountCredits) observe(l *domain.SpendLimit, at time.Time) {
-	if l == nil || !at.After(c.reportedAt) {
-		return
+// observeSpend takes the spend limit a status line at at reported, and returns
+// whether it was news. A line that reports none is no news of it, and one older
+// than the last is stale.
+func (a *accountEntry) observeSpend(l *domain.SpendLimit, at time.Time) bool {
+	if l == nil || !at.After(a.account.Spend.At) {
+		return false
 	}
-	reported := *l
-	c.reported, c.reportedAt = &reported, at
+	a.account.Spend = a.account.Spend.Then(*l, at)
+	return true
 }
 
-// reportedAsOf returns the reported spend limit while it still stands at now.
-// It ends with its period: what is spent after that counts for the next one.
-func (c *accountCredits) reportedAsOf(now time.Time) (domain.SpendLimit, bool) {
-	if c.reported == nil || !now.Before(c.reportedAt.Add(reportedFor)) {
-		return domain.SpendLimit{}, false
-	}
-	if resets := c.reported.ResetsAt; !resets.IsZero() && !now.Before(resets) {
-		return domain.SpendLimit{}, false
-	}
-	return *c.reported, true
+// datedSpend returns r with its times as date gives them. The limit's reset time
+// is the service's, and stays as those of an account's windows do.
+func datedSpend(r domain.SpendReport, date func(time.Time) time.Time) domain.SpendReport {
+	r.At, r.LowSince = date(r.At), date(r.LowSince)
+	return r
 }
 
 // prune forgets the calls that began before oldest, and those that began
@@ -80,13 +68,11 @@ func (c *accountCredits) prune(spans []domain.OnCreditsSpan, horizon, oldest tim
 	c.calls = kept
 }
 
-// shift moves the times of the calls and the report by d. The limit's reset
-// time stays, as those of an account's windows do.
+// shift moves the times of the calls by d.
 func (c *accountCredits) shift(d time.Duration) {
 	for i := range c.calls {
 		c.calls[i].BeganAt = c.calls[i].BeganAt.Add(d)
 	}
-	c.reportedAt = shifted(c.reportedAt, d)
 }
 
 // creditEstimate returns the account's credits as of now, and whether the
@@ -101,8 +87,8 @@ func (a *accountEntry) creditEstimate(grants []domain.CreditGrant, now time.Time
 		spans := domain.OnCreditsSpans(a.samples, now)
 		estimate = domain.EstimateCredits(grants, spans, a.credits.callsIn(spans), now)
 	}
-	if reported, standing := a.credits.reportedAsOf(now); standing {
-		return estimate.WithReported(reported), true
+	if spend := a.account.Spend; spend.StandsAt(now) {
+		return estimate.WithReported(spend), true
 	}
 	if subscription && len(grants) > 0 {
 		return estimate, true

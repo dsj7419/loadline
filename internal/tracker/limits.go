@@ -45,8 +45,11 @@ type heldReading struct {
 
 // restoredAccount is an account a store kept. Its windows' readings date
 // from when it was last observed, the latest they can have been taken. How
-// fresh they are is not kept, so it is unknown.
-func restoredAccount(a domain.Account) *accountEntry {
+// fresh they are is not kept, so it is unknown. A spend limit reported in the
+// future is from before the clock was set right: it would outlast its hour, and no
+// report would count until then.
+func restoredAccount(a domain.Account, now time.Time) *accountEntry {
+	a.Spend = datedSpend(a.Spend, func(at time.Time) time.Time { return earlier(at, now) })
 	// The tracker shares no window its caller can change.
 	a.Limits.FiveHour, a.Limits.SevenDay = a.Limits.FiveHour.Clone(), a.Limits.SevenDay.Clone()
 	taken := heldReading{takenAt: a.Limits.ObservedAt}

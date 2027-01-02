@@ -113,6 +113,11 @@ func fullAccount(dir domain.ConfigDir) domain.Account {
 			SevenDay:   &domain.Window{UsedPct: 61.25, ResetsAt: at(4 * 86400)},
 			ObservedAt: at(-30),
 		},
+		Spend: domain.SpendReport{
+			SpendLimit: domain.SpendLimit{UsedUSD: 41.5, LimitUSD: 50, ResetsAt: at(2 * 86400)},
+			At:         at(-45),
+			LowSince:   at(-300),
+		},
 		ProbedAt: at(-600),
 	}
 }
@@ -1007,6 +1012,24 @@ func TestSQLite_LeavesOutAValueBaseThatIsNotFinite(t *testing.T) {
 	}
 }
 
+func TestSQLite_LeavesOutAnAccountWithAnAmountThatIsNotFinite(t *testing.T) {
+	for _, column := range []string{"five_hour_pct", "seven_day_pct", "spend_used_usd", "spend_limit_usd"} {
+		t.Run(column, func(t *testing.T) {
+			s, path := openStore(t)
+			must(t, s.UpsertAccount(t.Context(), fullAccount(dirA)))
+			must(t, s.UpsertAccount(t.Context(), fullAccount(dirB)))
+			execDB(t, rawDB(t, path), `UPDATE accounts SET `+column+` = 9e999 WHERE dir = '`+string(dirA)+`'`)
+
+			got, skipped, err := s.Load(t.Context(), at(0))
+			must(t, err)
+
+			if want := []domain.Account{fullAccount(dirB)}; !reflect.DeepEqual(got.Accounts, want) || skipped != (store.Skipped{Accounts: 1}) {
+				t.Errorf("accounts %+v, skipped %+v, want %+v and the other one skipped", got.Accounts, skipped, want)
+			}
+		})
+	}
+}
+
 func TestSQLite_MigrationsIdempotent(t *testing.T) {
 	s, path := openStore(t)
 	must(t, s.UpsertSession(t.Context(), sessionAt(s1, domain.StateWorking, 0)))
@@ -1068,7 +1091,7 @@ func TestOpen_RefusesANewerSchema(t *testing.T) {
 func TestOpen_LeavesANewerDatabaseAsItIs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "loadline.db")
 	db := rawDB(t, path)
-	if _, err := db.ExecContext(t.Context(), "PRAGMA journal_mode = DELETE; CREATE TABLE future (x); PRAGMA user_version = 7"); err != nil {
+	if _, err := db.ExecContext(t.Context(), "PRAGMA journal_mode = DELETE; CREATE TABLE future (x); PRAGMA user_version = 8"); err != nil {
 		t.Fatal(err)
 	}
 	must(t, db.Close())

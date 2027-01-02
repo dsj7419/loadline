@@ -51,8 +51,9 @@ type Alert struct {
 	Session SessionID
 	// Since is when the condition began, where Dated says that Evaluate can tell:
 	// when what the session waits on was asked, when the account went on credits
-	// or reached its limit. Otherwise it is the evaluation time, and the tracker
-	// gives an alert that persists the date it had.
+	// or reached its limit, or when its spend limit was first reported as mostly
+	// spent. Otherwise it is the evaluation time, and the tracker gives an alert
+	// that persists the date it had.
 	Since   time.Time
 	Dated   bool
 	Message string
@@ -194,12 +195,16 @@ func appendCreditAlerts(alerts []Alert, dir ConfigDir, label string, credits Cre
 			Message: fmt.Sprintf("%s is using usage credits", label),
 		})
 	}
-	if creditsLow(credits) {
-		message := fmt.Sprintf("%s has used about $%.2f of its $%.2f in usage credits", label, credits.SpentUSD, credits.BalanceUSD)
-		if credits.Source == CreditSourceReported {
-			message = fmt.Sprintf("%s has used $%.2f of its $%.2f spend limit", label, credits.SpentUSD, credits.BalanceUSD)
+	if mostlySpent(credits.SpentUSD, credits.BalanceUSD) {
+		low := Alert{
+			Kind: AlertCreditsLow, Dir: dir, Since: now,
+			Message: fmt.Sprintf("%s has used about $%.2f of its $%.2f in usage credits", label, credits.SpentUSD, credits.BalanceUSD),
 		}
-		alerts = append(alerts, Alert{Kind: AlertCreditsLow, Dir: dir, Since: now, Message: message})
+		if credits.Source == CreditSourceReported {
+			low.Since, low.Dated = credits.LowSince, true
+			low.Message = fmt.Sprintf("%s has used $%.2f of its $%.2f spend limit", label, credits.SpentUSD, credits.BalanceUSD)
+		}
+		alerts = append(alerts, low)
 	}
 	return alerts
 }
