@@ -4,6 +4,7 @@ package console
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -141,15 +142,52 @@ func PrintStdout(stdio IO, text string) int {
 	return ExitOK
 }
 
-// Confirm asks question and reports whether the answer was y or yes.
-func Confirm(out *Printer, in io.Reader, question string) (bool, error) {
-	out.Printf("%s [y/N] ", question)
+// Confirm reports whether to do what out has shown. Unless yes, it asks question
+// and takes y or yes for an answer. If it is not to be done, Confirm says so: on
+// out after any other answer, and otherwise in its error, as when ctx has ended.
+func Confirm(ctx context.Context, out *Printer, in io.Reader, question string, yes bool) (bool, error) {
+	if !yes {
+		out.Printf("%s [y/N] ", question)
+	}
+	// Nobody can agree to what could not be shown.
 	if err := out.Err(); err != nil {
 		return false, fmt.Errorf("write output: %w", err)
 	}
-	line, err := bufio.NewReader(in).ReadString('\n')
-	if err != nil && !errors.Is(err, io.EOF) {
+	var err error
+	if !yes {
+		yes, err = readYes(ctx, out, in)
+	}
+	switch {
+	case ctx.Err() != nil:
+		return false, errors.New("interrupted; none of this was done, so " + RunAgain)
+	case err != nil:
 		return false, fmt.Errorf("read the answer: %w", err)
+	case !yes:
+		out.Printf("None of this was done.\n")
+	}
+	return yes, nil
+}
+
+// readYes reports whether the next line of in is y or yes. It waits no longer than
+// ctx. A read from a terminal or a pipe cannot be called off on every system, so
+// one that still waits then is left to end with the process: a command that is
+// interrupted reads nothing more.
+func readYes(ctx context.Context, out *Printer, in io.Reader) (bool, error) {
+	var line string
+	var err error
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		line, err = bufio.NewReader(in).ReadString('\n')
+	}()
+	select {
+	case <-ctx.Done():
+		out.Printf("\n")
+		return false, nil
+	case <-read:
+	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, err
 	}
 	if !strings.HasSuffix(line, "\n") {
 		out.Printf("\n")

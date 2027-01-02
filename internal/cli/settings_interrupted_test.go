@@ -79,7 +79,7 @@ func TestEditingSettings_StopsAtAnInterruptBeforeTheNextFile(t *testing.T) {
 		},
 		{
 			name: "uninstall before the first", command: "uninstall",
-			says: "interrupted; not changed: FIRST, SECOND; run the command again",
+			says: "interrupted; none of this was done, so run the command again",
 		},
 		{
 			name: "uninstall between two", command: "uninstall", at: "Updated ", changed: true,

@@ -252,7 +252,7 @@ type reviewOptions struct {
 // them. When the command should stop instead, because there is nothing to
 // change, the run is dry or the user declines, it returns false with the
 // exit code.
-func review(out *console.Printer, stdio console.IO, edits []settingsEdit, o reviewOptions) (int, bool) {
+func review(ctx context.Context, out *console.Printer, stdio console.IO, edits []settingsEdit, o reviewOptions) (int, bool) {
 	showChanges(out, o.binaryPath, o.binary)
 	for _, e := range edits {
 		show(out, e)
@@ -262,25 +262,19 @@ func review(out *console.Printer, stdio console.IO, edits []settingsEdit, o revi
 	}
 
 	switch {
-	case out.Err() != nil:
-		// Nobody saw the changes, so they must not be made.
-		return out.Exit(stdio, console.ExitFailure), false
 	case upToDate(o.binary, edits):
 		out.Printf("%s\n", o.nothingToDo)
 		return out.Exit(stdio, console.ExitOK), false
 	case o.dryRun:
 		out.Printf("Dry run: nothing was written.\n")
 		return out.Exit(stdio, console.ExitOK), false
-	case o.yes:
-		return console.ExitOK, true
 	}
 
-	yes, err := console.Confirm(out, stdio.In, "Apply these changes?")
+	yes, err := console.Confirm(ctx, out, stdio.In, "Apply these changes?", o.yes)
 	if err != nil {
 		return console.Fail(stdio, err), false
 	}
 	if !yes {
-		out.Printf("Nothing was changed.\n")
 		return out.Exit(stdio, console.ExitFailure), false
 	}
 	return console.ExitOK, true

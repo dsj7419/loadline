@@ -136,7 +136,7 @@ func (p *planner) retention() error {
 			return err
 		}
 		if problem != "" {
-			p.conflict(path, "%s, so Loadline cannot tell how long transcripts are kept. Nothing was changed. Put that right and re-run.", problem)
+			p.conflict(path, "%s, so Loadline cannot tell how long transcripts are kept. Put that right and re-run.", problem)
 			continue
 		}
 		says[path] = r

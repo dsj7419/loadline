@@ -260,7 +260,7 @@ func (p *planner) leadsToAFolder(path string) bool {
 	}
 	switch {
 	case err != nil:
-		p.conflict(path, "cannot be opened by Loadline (%v). Nothing was changed.", err)
+		p.conflict(path, "cannot be opened by Loadline (%v).", err)
 		return false
 	case !led.Folder:
 		p.conflict(path, "is not a folder. "+movedByHand)

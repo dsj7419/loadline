@@ -93,7 +93,7 @@ func TestAccountsAdd_SetsUpAnAccountThatSharesTheMainOne(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Errorf("add = %d, stderr %q; want 0 and none", got.code, got.stderr)
 	}
-	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), nothing is changed yet:\n"+
+	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), not done yet:\n"+
 		f.newAccountSteps()+f.configAdded()+mcpSteps+
 		twoServersLine+"This account has the MCP servers dock, harbor now.\n"+signInsLine+
 		"ready    "+folder+". Next: run claude-b and sign in with this account's email.\n"+configReadLine)
@@ -162,7 +162,7 @@ func TestAccountsAdd_DryRunListsTheMCPServersAndWritesNothing(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Errorf("add = %d, stderr %q; want 0 and none", got.code, got.stderr)
 	}
-	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), nothing is changed yet:\n"+
+	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), not done yet:\n"+
 		f.newAccountSteps()+f.configAdded()+mcpSteps+"Dry run: nothing was written.\n")
 	f.wantTree(before)
 	if calls := f.mcpCalls(); len(calls) > 0 {
@@ -178,7 +178,7 @@ func TestAccountsAdd_AsksFirst(t *testing.T) {
 		if got.code != 1 || got.stderr != "" {
 			t.Errorf("%q: add = %d, stderr %q; want 1 and none", answer, got.code, got.stderr)
 		}
-		wantHas(t, "stdout", got.stdout, mcpSteps+"Apply these changes? [y/N] ", "Nothing was changed.\n")
+		wantHas(t, "stdout", got.stdout, mcpSteps+"Apply these changes? [y/N] ", "None of this was done.\n")
 		f.wantTree(before)
 	}
 
@@ -207,8 +207,8 @@ func TestAccountsAdd_TakesNoAnswerThatIsNone(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	got := f.runIn(ctx, readerFunc(func(p []byte) (int, error) { cancel(); return copy(p, "y\n"), io.EOF }), "add", "b", "--purpose", "x")
-	if got.code != 1 || got.stderr != "loadline: interrupted; nothing was changed, so run the command again\n" {
-		t.Errorf("interrupted, add = %d, stderr %q; want 1 and that nothing was changed", got.code, got.stderr)
+	if got.code != 1 || got.stderr != "loadline: interrupted; none of this was done, so run the command again\n" {
+		t.Errorf("interrupted, add = %d, stderr %q; want 1 and that none of it was done", got.code, got.stderr)
 	}
 	f.wantTree(before)
 
@@ -257,7 +257,7 @@ func TestAccountsAdd_RepairsWhatIsMissing(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Errorf("add = %d, stderr %q; want 0 and none", got.code, got.stderr)
 	}
-	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), nothing is changed yet:\n"+
+	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), not done yet:\n"+
 		"  linked   skills\n  created  "+launcher+"\n"+closeSessionsLine+
 		"ready    "+f.path(".claude-b")+". To use it, run claude-b. If it has no sign-in yet, sign in there with this account's email.\n")
 	f.wantTree(whole)
@@ -298,7 +298,7 @@ func TestAccountsAdd_RefusesWhatItDidNotMake(t *testing.T) {
 		if got.code != 1 {
 			t.Errorf("add %q = %d; want 1", args, got.code)
 		}
-		mustEqual(t, "stdout", got.stdout, "Nothing was changed.\n")
+		mustEqual(t, "stdout", got.stdout, "No account was changed.\n")
 		mustEqual(t, "stderr", got.stderr, ""+
 			"loadline: "+f.path(".claude-b/skills")+" already exists and is not a link to "+f.path(".claude/skills")+
 			": it is a folder that holds mine.md. Move it aside and re-run.\n"+
@@ -340,7 +340,7 @@ func TestAccountsAdd_AdoptsTheReferenceSetup(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Errorf("add = %d, stderr %q; want 0 and none", got.code, got.stderr)
 	}
-	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), nothing is changed yet:\n"+
+	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), not done yet:\n"+
 		"  config   \"B\" changed in "+f.configFile()+"\n"+
 		"ready    "+f.path(".claude-b")+". To use it, run claude-b. If it has no sign-in yet, sign in there with this account's email.\n"+configReadLine)
 	cfg := f.config()
@@ -407,7 +407,7 @@ func TestAccountsAdd_RefusesAConfigWithAKeyTwice(t *testing.T) {
 
 	got := f.run("", "add", "b", "--purpose", "x", "--yes")
 
-	if want := (result{code: 1, stderr: "loadline: " + f.configFile() + ": the top level has the key \"accounts\" more than once: Loadline goes by the last one. Nothing was changed\n"}); got != want {
+	if want := (result{code: 1, stderr: "loadline: " + f.configFile() + ": the top level has the key \"accounts\" more than once: Loadline goes by the last one. No account was changed\n"}); got != want {
 		t.Errorf("add = %+v; want %+v", got, want)
 	}
 	f.wantTree(before)
@@ -444,7 +444,7 @@ func TestAccountsAdd_Labels(t *testing.T) {
 			got := f.run("", append([]string{"add", "b", "--purpose", "x", "--no-mcp", "--yes"}, tt.args...)...)
 
 			if tt.refused != "" {
-				mustEqual(t, "stderr", got.stderr, "loadline: "+f.configFile()+": "+tt.refused+". Nothing was changed\n")
+				mustEqual(t, "stderr", got.stderr, "loadline: "+f.configFile()+": "+tt.refused+". No account was changed\n")
 				if got.code != 1 {
 					t.Errorf("add = %d; want 1", got.code)
 				}
@@ -754,7 +754,7 @@ func TestAccountsAdd_SaysWhenItCannotTellWhichServersTheAccountHas(t *testing.T)
 // A claude that cannot take the servers is found out before the account is made,
 // whether or not there is a question to answer.
 func TestAccountsAdd_RefusesAClaudeTooOldForTheServers(t *testing.T) {
-	const updateFirst = "loadline: this claude is 2.1.326, and adding MCP servers takes 2.1.327 or later. Nothing was changed. " +
+	const updateFirst = "loadline: this claude is 2.1.326, and adding MCP servers takes 2.1.327 or later. No account was changed. " +
 		"Update Claude Code and run the command again; --no-mcp leaves the servers out\n"
 	f := newAccountsFixture(t)
 	t.Setenv(claudeVersionVar, "2.1.326 (Claude Code)")

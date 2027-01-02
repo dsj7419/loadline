@@ -24,8 +24,10 @@ Every command says how it is used with `-h`, but for `start`, which hands `-h` o
 `hook` and `tap` have their own.
 
 **Questions:** `install`, `uninstall`, `accounts add` and `accounts remove` show what they are about
-to do and ask first. `--dry-run` shows it and stops there. `--yes` doesn't ask. If you say no, none
-of it is done, and the exit code is 1.
+to do and ask first. `--dry-run` shows it and stops there. `--yes` doesn't ask. If you say no or
+press Ctrl+C, none of it is done, and the exit code is 1. What Loadline [puts right by
+itself](../SECURITY.md#what-loadline-puts-right-by-itself) in its data directory comes before the
+question, and stays.
 
 ## start
 

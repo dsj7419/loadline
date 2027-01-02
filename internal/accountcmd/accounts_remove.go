@@ -80,8 +80,10 @@ func planAccountRemoval(m accountMap, layout accountsetup.Layout) (accountRemova
 		return r, m.refused(err, "")
 	}
 	r.others = m.accountsBeside(layout)
-	r.Removal, err = accountsetup.PlanRemoval(layout, accountsetup.OSFS{})
-	return r, err
+	if r.Removal, err = accountsetup.PlanRemoval(layout, accountsetup.OSFS{}); err != nil {
+		return r, fmt.Errorf("%s: %w", unchanged, err)
+	}
+	return r, nil
 }
 
 func (r accountRemoval) carryOut(ctx context.Context, report accountReport, dryRun, yes bool) int {
@@ -124,7 +126,7 @@ func (r accountRemoval) carryOut(ctx context.Context, report accountReport, dryR
 		}
 		return report.exit(console.ExitOK)
 	case len(r.Steps) == 0 && !r.editsConfig():
-		report.out.Printf(unchangedLine)
+		report.out.Printf(unchanged + ".\n")
 		return report.exit(console.ExitFailure)
 	}
 	if code, ok := report.agreed(ctx, "Remove these?", yes); !ok {

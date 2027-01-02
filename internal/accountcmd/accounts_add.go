@@ -178,7 +178,7 @@ func planAccountAddition(m accountMap, layout accountsetup.Layout, entry config.
 	}
 	if len(a.setup.Conflicts) > 0 {
 		report.conflicts(a.setup.Conflicts)
-		report.out.Printf(unchangedLine)
+		report.out.Printf(unchanged + ".\n")
 		return a, false, nil
 	}
 	a.edited, a.change, err = config.AddAccount(m.file.Content, entry, m.home)

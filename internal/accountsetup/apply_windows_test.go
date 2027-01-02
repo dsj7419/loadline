@@ -132,7 +132,7 @@ func TestPlan_NeverTellsToRemoveARealFolder(t *testing.T) {
 
 			setup := mustPlan(t, l)
 
-			want := Setup{Conflicts: []Conflict{{Path: path, Problem: "cannot be opened by Loadline (open " + path + ": Access is denied.). Nothing was changed."}}}
+			want := Setup{Conflicts: []Conflict{{Path: path, Problem: "cannot be opened by Loadline (open " + path + ": Access is denied.)."}}}
 			if !reflect.DeepEqual(setup, want) {
 				t.Errorf("Plan = %+v; want %+v", setup, want)
 			}

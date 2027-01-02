@@ -99,11 +99,11 @@ func (r *remover) folder() (bool, error) {
 	case err != nil || !found:
 		return false, err
 	case leadToOne(r.fsys, r.Folder, r.Main):
-		return false, fmt.Errorf("%s leads to %s, the main account's folder. Nothing was changed", r.Folder, r.Main)
+		return false, fmt.Errorf("%s leads to %s, the main account's folder", r.Folder, r.Main)
 	case entry.Link:
-		return false, fmt.Errorf("%s is a link, and what it leads to can be another account's: the account's folder itself belongs there. Nothing was changed", r.Folder)
+		return false, fmt.Errorf("%s is a link, and what it leads to can be another account's: the account's folder itself belongs there", r.Folder)
 	case !entry.Folder:
-		return false, fmt.Errorf("%s is not a folder. Nothing was changed", r.Folder)
+		return false, fmt.Errorf("%s is not a folder", r.Folder)
 	}
 	return true, nil
 }
@@ -118,7 +118,7 @@ func (r *remover) takeOut(path, target string, entry fspath.Entry) error {
 		links, _ := linksIn(r.fsys, r.Main)
 		var err error
 		if r.ways, err = waysFrom(r.fsys, links); err != nil {
-			return fmt.Errorf("%w. Nothing was changed", err)
+			return err
 		}
 	}
 	if w, needed := onTheWay(r.ways, entry.ID); needed {

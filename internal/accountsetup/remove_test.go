@@ -536,23 +536,23 @@ func TestPlanRemoval_RefusesAFolderThatIsNotTheAccountsOwn(t *testing.T) {
 			t.Helper()
 			moveTo(t, l.Folder, filepath.Join(l.Home, "kept"))
 			linkAt(t, l.Folder, l.Main)
-		}, "FOLDER leads to MAIN, the main account's folder. Nothing was changed"},
+		}, "FOLDER leads to MAIN, the main account's folder"},
 		{"the folder that the main one leads to", func(t *testing.T, l Layout) {
 			t.Helper()
 			moveTo(t, l.Folder, filepath.Join(l.Home, "kept"))
 			moveTo(t, l.Main, l.Folder)
 			linkAt(t, l.Main, l.Folder)
-		}, "FOLDER leads to MAIN, the main account's folder. Nothing was changed"},
+		}, "FOLDER leads to MAIN, the main account's folder"},
 		{"a link to another account's", func(t *testing.T, l Layout) {
 			t.Helper()
 			moveTo(t, l.Folder, l.Main+"-c")
 			linkAt(t, l.Folder, l.Main+"-c")
-		}, "FOLDER is a link, and what it leads to can be another account's: the account's folder itself belongs there. Nothing was changed"},
+		}, "FOLDER is a link, and what it leads to can be another account's: the account's folder itself belongs there"},
 		{"a file", func(t *testing.T, l Layout) {
 			t.Helper()
 			moveTo(t, l.Folder, filepath.Join(l.Home, "kept"))
 			fileAt(t, l.Folder, "mine")
-		}, "FOLDER is not a folder. Nothing was changed"},
+		}, "FOLDER is not a folder"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			l := sharingHome(t)

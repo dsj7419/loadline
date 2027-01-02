@@ -115,7 +115,7 @@ func TestInstall_SaysNothingOfPATHWhenItInstallsNothing(t *testing.T) {
 		t.Errorf("a dry run = %+v\nwant %+v", got, want)
 	}
 	if got, want := runWithInput(t, "n\n", "install", "--config-dir", dir),
-		(result{code: 1, stdout: change + "Apply these changes? [y/N] Nothing was changed.\n"}); got != want {
+		(result{code: 1, stdout: change + "Apply these changes? [y/N] None of this was done.\n"}); got != want {
 		t.Errorf("a declined install = %+v\nwant %+v", got, want)
 	}
 	t.Run("a failed one", func(t *testing.T) {
@@ -127,8 +127,8 @@ func TestInstall_SaysNothingOfPATHWhenItInstallsNothing(t *testing.T) {
 		}, cli.SealedPlatform)
 		got := result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 		want := result{
-			code: 1, stdout: change + "Apply these changes? [y/N] ",
-			stderr: "loadline: interrupted; nothing was installed, so run the command again\n",
+			code: 1, stdout: change + "Apply these changes? [y/N] \n",
+			stderr: "loadline: interrupted; none of this was done, so run the command again\n",
 		}
 		if got != want {
 			t.Errorf("install = %+v\nwant %+v", got, want)

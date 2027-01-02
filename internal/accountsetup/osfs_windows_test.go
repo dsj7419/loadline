@@ -231,7 +231,7 @@ func TestPlanRemoval_StopsAtALinkOfTheMainAccountThroughANameThatEndsInABlank(t 
 
 		got, err := PlanRemoval(l, OSFS{})
 
-		want := "cannot tell where " + link + " leads: " + takenFor(blank, filepath.Join(l.Home, "acct")) + ". Nothing was changed"
+		want := "cannot tell where " + link + " leads: " + takenFor(blank, filepath.Join(l.Home, "acct"))
 		if err == nil || err.Error() != want || !reflect.DeepEqual(got, Removal{}) {
 			t.Errorf("PlanRemoval = %+v, %v; want only the error %q", got, err, want)
 		}
@@ -303,7 +303,7 @@ func TestPlanRemoval_StopsAtALinkOfTheMainAccountWhoseOwnNameEndsInABlank(t *tes
 
 	got, err := PlanRemoval(l, OSFS{})
 
-	want := "cannot tell where " + link + " leads: " + takenFor(link, filepath.Join(l.Main, "mine")) + ". Nothing was changed"
+	want := "cannot tell where " + link + " leads: " + takenFor(link, filepath.Join(l.Main, "mine"))
 	if err == nil || err.Error() != want || !reflect.DeepEqual(got, Removal{}) {
 		t.Errorf("PlanRemoval = %+v, %v; want only the error %q", got, err, want)
 	}
