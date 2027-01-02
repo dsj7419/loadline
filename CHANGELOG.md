@@ -503,7 +503,9 @@ All notable changes to Loadline are recorded here. The format follows
   off from the folder above. (#90)
 - On Windows, an empty data directory or a spool that other users of the computer could write to is
   now made anew when Loadline secures it, and hook events waiting in such a spool are dropped. One
-  that cannot be made anew is refused, with what to do. The default location is not affected.
+  that cannot be made anew is refused, with what to do. Two runs of Loadline that come to an empty
+  data directory at the same moment, such as an install beside a server or a hook, both go on with
+  the new one. The default location is not affected. (#355)
 - On Windows, a browser given as a batch file is refused when its path holds a character that
   `cmd.exe`, which runs it, can act on, as a folder named `R&D`, `Tools(x64)` or `100%` does.
   Before, from a folder such as the first two, the dashboard did not open and Loadline did not say

@@ -70,3 +70,14 @@ func IsNameSurrogate(path string) (bool, error) {
 // SyncRoot never says path is in a folder that a cloud service keeps in
 // sync: only Windows tells which folders those are.
 func SyncRoot(string) (root, provider string, under bool, err error) { return "", "", false, nil }
+
+func removeFolder(path string, id FileID) error {
+	now, err := Inspect(path)
+	switch {
+	case err != nil:
+		return err
+	case now.ID != id:
+		return fmt.Errorf("another has its place: %w", fs.ErrNotExist)
+	}
+	return os.Remove(path)
+}

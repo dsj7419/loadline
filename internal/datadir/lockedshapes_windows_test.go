@@ -19,6 +19,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/deadlinetest"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 	"github.com/dsj7419/loadline/internal/pathtest"
@@ -324,8 +325,14 @@ func TestLockedShapes_NoRefusalIsABareAccessDenied(t *testing.T) {
 				}
 				before := list()
 
-				got := askAll(dir, top)
+				var got []answer
+				waited := deadlinetest.Waited(t, func() { got = askAll(dir, top) })
 
+				// Windows answers alike for a directory that gives its owner nothing and
+				// for one that is being removed, which each way into it waits for.
+				if mayGo := tt.list == ownerGetsNothing && strings.Contains(place, "cannot"); waited > 0 != mayGo {
+					t.Errorf("the answers took a wait of %v; want one: %t", waited, mayGo)
+				}
 				wantRefused := tt.want == refused || tt.want == takenWhereListed && strings.Contains(place, "cannot")
 				if !wantRefused {
 					// Nothing, where the user may list the directory as it is.

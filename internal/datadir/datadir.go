@@ -53,13 +53,30 @@ const movableAdvice = ", and with it replace the binary every hook runs; " +
 // is set, stops below top, which it trusts with every folder above it.
 func Secure(dir, top string) (droppedSpoolEvents int, err error) {
 	dir = filepath.Clean(dir)
-	if err := letBackIn(dir); err != nil {
-		return 0, err
-	}
-	if err := Verify(dir, top); err != nil {
-		return 0, err
-	}
-	return makeReporting(dir)
+	err = judgedAnew(dir, func() (err error) {
+		if err := letBackIn(dir); err != nil {
+			return err
+		}
+		if err := verify(dir, top); err != nil {
+			return err
+		}
+		passDown, err := makeDirPrivate(dir)
+		if err != nil {
+			return err
+		}
+		// Judged once more, with the folders above, now that it is private, and
+		// before anything in it changes.
+		if err := ownedByUser(dir); err != nil {
+			return err
+		}
+		if err := problemError(movable(dir, top)); err != nil {
+			return err
+		}
+		dropped, err := makeContentPrivate(dir, passDown)
+		droppedSpoolEvents += dropped
+		return err
+	})
+	return droppedSpoolEvents, err
 }
 
 // SecureIfPresent secures dir as Secure does when it is there, and returns
@@ -149,26 +166,35 @@ func droppedSpoolNote(dropped int) string {
 // Windows passes a new access list on a folder down to everything in it,
 // those files among them.
 func Make(dir string) error {
-	_, err := makeReporting(dir)
-	return err
+	dir = filepath.Clean(dir)
+	again := false
+	return judgedAnew(dir, func() error {
+		passDown, err := makeDirPrivate(dir)
+		// A later try can be at another folder than the first.
+		if err == nil && again {
+			err = ownedByUser(dir)
+		}
+		again = true
+		if err != nil {
+			return err
+		}
+		_, err = makeContentPrivate(dir, passDown)
+		return err
+	})
 }
 
-// makeReporting is Make, and returns how many waiting hook events it dropped
-// when it made a spool that others could write to anew (remakeFolderIfExposed).
-func makeReporting(dir string) (droppedSpoolEvents int, err error) {
-	dir = filepath.Clean(dir)
+// makeDirPrivate lets the user back into dir, judges what it holds, and makes dir
+// alone private, or creates it. passDown reports that dir was made private in place, so
+// that what it holds has not got its list yet.
+func makeDirPrivate(dir string) (passDown bool, err error) {
 	if err := letBackIn(dir); err != nil {
-		return 0, err
+		return false, err
 	}
-	problem, err := contentProblem(dir)
-	if err != nil {
-		return 0, err
-	}
-	if problem != "" {
-		return 0, errors.New(problem)
+	if err := problemError(contentProblem(dir)); err != nil {
+		return false, err
 	}
 	if err := fsperm.MkdirAll(dir); err != nil {
-		return 0, fmt.Errorf("create the data directory: %w", err)
+		return false, fmt.Errorf("create the data directory: %w", err)
 	}
 	// Nothing is passed down to what the walk has not judged: a list passed
 	// down would go through a folder that keeps the user out until then to a
@@ -179,24 +205,24 @@ func makeReporting(dir string) (droppedSpoolEvents int, err error) {
 	// list reaches nothing else, and a folder once the walk is through what
 	// it holds, which its list reaches.
 	private, err := fsperm.DirPrivate(dir)
-	if err != nil {
-		return 0, err
+	if err != nil || private {
+		return false, err
 	}
-	if !private {
-		// An empty data directory that others could write to, as a first
-		// install may find, is made anew rather than private in place, so that
-		// a handle opened before leads to a folder that is gone. One that is
-		// already Loadline's has files in it and is repaired in place.
-		remade, err := remakeEmptyFolder(dir, dir)
-		if err != nil {
-			return 0, err
-		}
-		if remade {
-			private = true
-		} else if err := fsperm.PrivateHere(dir); err != nil {
-			return 0, err
-		}
+	// An empty data directory that others could write to, as a first
+	// install may find, is made anew rather than private in place, so that
+	// a handle opened before leads to a folder that is gone. One that is
+	// already Loadline's has files in it and is repaired in place.
+	remade, err := remakeEmptyFolder(dir, dir)
+	if err != nil || remade {
+		return false, err
 	}
+	return true, fsperm.PrivateHere(dir)
+}
+
+// makeContentPrivate makes what dir, private itself by now, holds private too, last by
+// passing its list down if passDown says so. It returns how many waiting hook events it
+// dropped when it made a spool that others could write to anew (remakeFolderIfExposed).
+func makeContentPrivate(dir string, passDown bool) (droppedSpoolEvents int, err error) {
 	dropped := 0
 	unlocked := map[string]bool{}
 	found, err := ownPaths(dir, &repair{
@@ -234,7 +260,7 @@ func makeReporting(dir string) (droppedSpoolEvents int, err error) {
 	}
 	// What the walk could not judge may be a file elsewhere too, which the list
 	// passed down would reach: it is left for the next run.
-	if private || found.unjudged {
+	if !passDown || found.unjudged {
 		return dropped, nil
 	}
 	// Last, as well as everything above, what other Loadline processes
@@ -324,6 +350,11 @@ func clearOwnEntries(path string) error {
 // then, and Secure judges both once it has.
 func Verify(dir, top string) error {
 	dir = filepath.Clean(dir)
+	return judgedAnew(dir, func() error { return verify(dir, top) })
+}
+
+// verify is one try of Verify.
+func verify(dir, top string) error {
 	problem, regainable, err := lockout(dir)
 	if err == nil && problem == "" && !regainable {
 		problem, err = refusal(dir, top)
@@ -347,8 +378,17 @@ func Verify(dir, top string) error {
 // is reported with what install would refuse to make it for, judged from the
 // folders above it that exist, or, when install would make it, is an error
 // that matches fs.ErrNotExist. It changes nothing.
-func Check(dir, top string) (string, error) {
+func Check(dir, top string) (problem string, err error) {
 	dir = filepath.Clean(dir)
+	_ = judgedAnew(dir, func() error {
+		problem, err = check(dir, top)
+		return problemError(problem, err)
+	})
+	return problem, err
+}
+
+// check is one try of Check.
+func check(dir, top string) (string, error) {
 	// A dir that Windows does not let the user look at is locked, and one
 	// that is a link is refused as that: lockout and refusal tell.
 	if _, err := lookAt(dir); err != nil && !filehold.Transient(err) {
@@ -635,8 +675,30 @@ func ownerProblem(dir, path string) (string, error) {
 	case err != nil || owner == (fsperm.Owner{}):
 		return "", err
 	}
+	return ownedProblem(dir, path, owner), nil
+}
+
+// ownedByUser refuses dir, the data directory, when it belongs to someone else. When
+// that can't be told, as while dir is not there, dir is judged anew (passingError).
+func ownedByUser(dir string) error {
+	owner, err := foreignOwner(dir)
+	switch {
+	case err != nil:
+		return passingError{err}
+	case owner != (fsperm.Owner{}):
+		return errors.New(ownedProblem(dir, dir, owner))
+	}
+	return nil
+}
+
+// ownedProblem refuses path, dir, the data directory, itself (movableProblem) or one
+// of Loadline's files or folders in it, since it belongs to owner.
+func ownedProblem(dir, path string, owner fsperm.Owner) string {
+	if path == dir {
+		return movableProblem(dir, fsperm.MovableByOwner(dir, owner))
+	}
 	return path + " belongs to " + owner.Name + ", who can always change who may read or replace it, " +
-		"which Loadline's own files must not allow: remove it, then run loadline install" + takeBackDataDir(owner, dir, path), nil
+		"which Loadline's own files must not allow: remove it, then run loadline install" + takeBackDataDir(owner, dir, path)
 }
 
 // rotateTokenHint follows the call to run loadline install for a file in the
@@ -656,19 +718,24 @@ func exposed(path string, exposure func(string) (string, error)) (string, error)
 }
 
 // movable reports dir, or a folder above it, that someone else could move
-// aside, and what to do about it, or "" when there is none. To an account
-// this computer no longer has, it offers to take that folder back: dir as
-// takeBackDataDir does, and a folder above it alone (takeBack).
+// aside (movableProblem), or "" when there is none.
 func movable(dir, top string) (string, error) {
 	found, err := movableAncestor(dir, top)
 	if err != nil || found.Problem == "" {
 		return "", err
 	}
+	return movableProblem(dir, found), nil
+}
+
+// movableProblem reports found, dir or a folder above it, and what to do about it. To
+// an account this computer no longer has, it offers to take that folder back: dir as
+// takeBackDataDir does, and a folder above it alone (takeBack).
+func movableProblem(dir string, found fsperm.Movable) string {
 	// MovableAncestor names dir as given, made absolute, and every folder
 	// above it, or among those that really hold it, otherwise.
 	offer := takeBack(found.Owner, found.Folder, false)
 	if abs, err := filepath.Abs(dir); err == nil && found.Folder == abs {
 		offer = takeBackDataDir(found.Owner, found.Folder, found.Folder)
 	}
-	return found.Problem + movableAdvice + fsperm.CloseAdvice(found) + offer, nil
+	return found.Problem + movableAdvice + fsperm.CloseAdvice(found) + offer
 }

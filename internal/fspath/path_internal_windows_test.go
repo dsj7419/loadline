@@ -187,6 +187,25 @@ func TestInspect_FallsBackToTheFileIndexWhenTheFullIDCannotBeRead(t *testing.T) 
 	}
 }
 
+func TestRemoveFolder_KeepsAFolderWhoseIDCannotBeRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "loadline")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	judged, err := Inspect(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replaceReadFileID(t, func(windows.Handle) (FileID, error) { return FileID{}, windows.ERROR_NOT_SUPPORTED })
+
+	if err := RemoveFolder(path, judged.ID); !errors.Is(err, windows.ERROR_NOT_SUPPORTED) {
+		t.Errorf("RemoveFolder = %v; want it to fail as the read of the ID does", err)
+	}
+	if there, err := Exists(path); err != nil || !there {
+		t.Errorf("afterwards %s is there: %t, %v; want it kept", path, there, err)
+	}
+}
+
 // ReFS, which a Dev Drive uses, numbers files with 128 bits. CI makes such a
 // volume and names a folder on it in LOADLINE_TEST_REFS_DIR.
 func TestInspect_OnReFS(t *testing.T) {

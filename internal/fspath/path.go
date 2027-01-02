@@ -1,10 +1,13 @@
 // Package fspath tells what really stands at a path: the kind of file, folder or
-// link, where it leads, and whether a cloud service keeps it in sync.
+// link, where it leads, and whether a cloud service keeps it in sync. It removes
+// only a folder that its caller has looked at (RemoveFolder) and, on Windows, what
+// its caller has open (DeleteOpened).
 package fspath
 
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -131,6 +134,17 @@ func FinalPath(path string) (string, error) { return finalPath(path) }
 // (TakenForAnother). Whether two paths lead to one file, their IDs tell, where
 // os.SameFile compares only half of the number that ReFS gives a file.
 func Follow(path string) (Entry, error) { return follow(path) }
+
+// RemoveFolder removes the empty folder at path if its ID is id, as Inspect told
+// it. When another folder has its place, it fails with fs.ErrNotExist: on Windows
+// it removes only what it has opened and looked at, elsewhere by name after the
+// look.
+func RemoveFolder(path string, id FileID) error {
+	if err := removeFolder(path, id); err != nil {
+		return fmt.Errorf("remove %s: %w", path, err)
+	}
+	return nil
+}
 
 // Resolved returns path, made absolute, as the system resolves it: every
 // link in it followed and, on Windows, each short 8.3 name in its long form
