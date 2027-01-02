@@ -32,6 +32,12 @@ type accountEntry struct {
 // windowReadings holds a heldReading for each rate-limit window.
 type windowReadings struct{ FiveHour, SevenDay heldReading }
 
+// freshAs returns the latest that the response behind each window can have come,
+// which a store keeps: after a restart, no older reading is to replace it.
+func (r windowReadings) freshAs() domain.WindowTimes {
+	return domain.WindowTimes{FiveHour: r.FiveHour.freshAs.to, SevenDay: r.SevenDay.freshAs.to}
+}
+
 // heldReading is what the tracker knows of the reading behind a window it
 // holds, beyond the window itself.
 type heldReading struct {
@@ -39,21 +45,24 @@ type heldReading struct {
 	// again leaves it, so it dates how long the window has stood as it is.
 	takenAt time.Time
 	// freshAs is when the newest response came that the process behind the
-	// reading was known to have got, zero when none was (see responseClock).
-	freshAs time.Time
+	// reading had got (see responseClock).
+	freshAs freshness
 }
 
 // restoredAccount is an account a store kept. Its windows' readings date
-// from when it was last observed, the latest they can have been taken. How
-// fresh they are is not kept, so it is unknown. A spend limit reported in the
-// future is from before the clock was set right: it would outlast its hour, and no
-// report would count until then.
+// from when it was last observed, the latest they can have been taken. A spend
+// limit reported in the future, or a response that came then, is from before the
+// clock was set right: the limit would outlast its hour, and no response would be
+// newer until then.
 func restoredAccount(a domain.Account, now time.Time) *accountEntry {
 	a.Spend = datedSpend(a.Spend, func(at time.Time) time.Time { return earlier(at, now) })
 	// The tracker shares no window its caller can change.
 	a.Limits.FiveHour, a.Limits.SevenDay = a.Limits.FiveHour.Clone(), a.Limits.SevenDay.Clone()
-	taken := heldReading{takenAt: a.Limits.ObservedAt}
-	return &accountEntry{account: a, readings: windowReadings{FiveHour: taken, SevenDay: taken}}
+	reading := func(freshAs time.Time) heldReading {
+		freshAs = earlier(freshAs, now)
+		return heldReading{takenAt: a.Limits.ObservedAt, freshAs: freshness{from: freshAs, to: freshAs}}
+	}
+	return &accountEntry{account: a, readings: windowReadings{FiveHour: reading(a.FreshAs.FiveHour), SevenDay: reading(a.FreshAs.SevenDay)}}
 }
 
 // windowState is one of an account's windows as the tracker holds it.
@@ -77,9 +86,9 @@ func (a *accountEntry) sevenDay() windowState {
 // reports (see responseClock.freshAs). A line observed no later than the limits
 // held is older news. Each window is judged on its own, and the limits are
 // observed afresh when the line was news of either. It returns whether a
-// window's values moved, as opposed to being observed afresh, and the windows
-// that gained a sample.
-func (a *accountEntry) observe(l domain.Limits, freshAs time.Time) (moved bool, sampled domain.Limits) {
+// window's values or its freshness moved, as opposed to being observed afresh,
+// and the windows that gained a sample.
+func (a *accountEntry) observe(l domain.Limits, freshAs freshness) (moved bool, sampled domain.Limits) {
 	held := a.account.Limits
 	if (l.FiveHour == nil && l.SevenDay == nil) || !l.ObservedAt.After(held.ObservedAt) {
 		return false, domain.Limits{}
@@ -92,7 +101,9 @@ func (a *accountEntry) observe(l domain.Limits, freshAs time.Time) (moved bool, 
 	a.account.Limits = domain.Limits{FiveHour: fiveHour.held, SevenDay: sevenDay.held, ObservedAt: l.ObservedAt}
 	a.readings = windowReadings{FiveHour: fiveHour.reading, SevenDay: sevenDay.reading}
 	a.samples = domain.WindowSamples{FiveHour: fiveHour.samples, SevenDay: sevenDay.samples}
-	moved = !sameWindow(held.FiveHour, fiveHour.held) || !sameWindow(held.SevenDay, sevenDay.held)
+	fresh := a.readings.freshAs()
+	moved = !sameWindow(held.FiveHour, fiveHour.held) || !sameWindow(held.SevenDay, sevenDay.held) || fresh != a.account.FreshAs
+	a.account.FreshAs = fresh
 	return moved, domain.Limits{FiveHour: fiveHourSampled, SevenDay: sevenDaySampled, ObservedAt: l.ObservedAt}
 }
 
@@ -105,16 +116,19 @@ func (a *accountEntry) observe(l domain.Limits, freshAs time.Time) (moved bool, 
 // line's reading is news whichever way it moves, which takes in a reset that
 // kept its reset time, and a staler line is no news of the window at all. When
 // neither line is the fresher, the window decides (see takes and
-// standsUnreported).
-func (w windowState) observe(reading *domain.Window, at, freshAs time.Time) (next windowState, news bool, sampled *domain.Window) {
+// standsUnreported), and the reading it takes is no older than the one before.
+func (w windowState) observe(reading *domain.Window, at time.Time, freshAs freshness) (next windowState, news bool, sampled *domain.Window) {
 	if unexpired(w.held, at) != nil {
-		switch compareFreshness(freshAs, w.reading.freshAs) {
+		held := w.reading.freshAs
+		switch compareFreshness(freshAs, held) {
 		case -1:
 			return w, false, nil
 		case 1:
 			if reading != nil {
 				return w.take(reading, at, freshAs)
 			}
+		default:
+			freshAs.from = later(freshAs.from, held.from)
 		}
 	}
 	if reading == nil {
@@ -128,7 +142,7 @@ func (w windowState) observe(reading *domain.Window, at, freshAs time.Time) (nex
 
 // take returns the window with reading, from a line observed at at, as
 // fresh as freshAs, held in place of the window's last.
-func (w windowState) take(reading *domain.Window, at, freshAs time.Time) (next windowState, news bool, sampled *domain.Window) {
+func (w windowState) take(reading *domain.Window, at time.Time, freshAs freshness) (next windowState, news bool, sampled *domain.Window) {
 	next = w
 	next.held = reading.Clone() // the caller can still change reading
 	next.reading.freshAs = freshAs

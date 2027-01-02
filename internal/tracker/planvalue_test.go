@@ -475,7 +475,7 @@ func TestTracker_RecordsALatestReadingOnceForEachResponse(t *testing.T) {
 		w.line(weekly(sec, 45))
 	}
 
-	want := valueBase{dir: dirA, base: counted(reading{10, 5, 30}, reading{701, 700, 45}, 4, 0), alone: true}
+	want := valueBase{dir: dirA, base: counted(reading{10, 5, 30}, reading{701, 700, 45}, 4, 0)}
 	if got := w.rec.valueBases()[before:]; len(got) != 1 || got[0] != want {
 		t.Errorf("199 lines after one response recorded %+v, want %+v once", got, want)
 	}

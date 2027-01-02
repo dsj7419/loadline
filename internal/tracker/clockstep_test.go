@@ -2,6 +2,7 @@ package tracker_test
 
 import (
 	"log/slog"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -275,6 +276,58 @@ func TestTracker_ClockSetBackKeepsSinceWhenASpendLimitIsLow(t *testing.T) {
 	want := domain.SpendReport{SpendLimit: domain.SpendLimit{UsedUSD: 45, LimitUSD: 50}, At: at(0), LowSince: at(-60)}
 	if got := accounts[len(accounts)-1].Spend; got != want {
 		t.Errorf("recorded the report %+v, want %+v", got, want)
+	}
+}
+
+// What came after the step is newer than all that a process can have heard while
+// no server ran before it.
+func TestTracker_ClockSetBackAfterARestartKeepsReadingsInOrder(t *testing.T) {
+	h, _ := newSteppingHarness(t)
+	h.clock.Set(at(hour))
+	h.tr.Restore(keptBefore(5, hour-50, saidBefore(s2, 22, 10, hour-50, 5)))
+	shownWeekly(h, processLine(hour+5, s1, 11, 60, 4))
+
+	h.clock.Set(at(0))
+	h.tr.Snapshot()
+
+	_, accounts, _, _ := h.rec.recorded()
+	if got := accounts[len(accounts)-1].FreshAs.SevenDay; !got.Equal(at(-55)) {
+		t.Errorf("recorded the week as of a response at %s, want %s", got, at(-55))
+	}
+	moved := []tracker.ProcessReport{saidBefore(s1, 11, 60, 0, 4), saidBefore(s2, 22, 10, -55, 5)}
+	moved[0].RespondedAt = time.Time{}
+	if got := h.rec.processes[len(h.rec.processes)-2:]; !reflect.DeepEqual(got, moved) {
+		t.Errorf("recorded\n got %+v\nwant %+v", got, moved)
+	}
+	shownWeekly(h, processLine(10, s2, 22, 10, 5))
+	if got := time.Time(h.account(dirA).SevenDay.ObservedAt); !got.Equal(at(10)) {
+		t.Errorf("the week was observed at %s, want %s, by the process that it is from", got, at(10))
+	}
+	shownWeekly(h, processLine(20, s2, 22, 12, 6))
+	for _, line := range []domain.Status{processLine(25, s1, 11, 60, 100), processLine(30, s3, 33, 60, 100)} {
+		if got := shownWeekly(h, line); got != 6 {
+			t.Errorf("shown %v%% once the process %d said 100%%, want the 6%% of the response after the step", got, line.PID)
+		}
+	}
+	if got := shownWeekly(h, processLine(40, s1, 11, 62, 7)); got != 7 {
+		t.Errorf("shown %v%% after the next response, want its 7%%", got)
+	}
+}
+
+// What a store kept can be dated ahead, when the clock was set back while no
+// server ran. The next responses count all the same.
+func TestTracker_RestoredResponsesFromTheFutureHoldUpNoNewer(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	h.tr.Restore(keptBefore(5, 2*hour, saidBefore(s1, 11, 60, 2*hour, 4)))
+
+	for i, line := range []domain.Status{
+		processLine(10, s1, 11, 60, 4), processLine(20, s2, 22, 10, 5), processLine(30, s2, 22, 12, 6),
+		processLine(40, s1, 11, 62, 7), processLine(50, s2, 22, 14, 3),
+	} {
+		want := []float64{5, 5, 6, 7, 3}[i]
+		if got := shownWeekly(h, line); got != want {
+			t.Errorf("shown %v%% after line %d, want %v%%", got, i+1, want)
+		}
 	}
 }
 

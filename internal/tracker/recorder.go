@@ -16,11 +16,11 @@ type Recorder interface {
 	// was set back and its times moved to match.
 	SessionChanged(domain.Session)
 	// AccountChanged reports an account when it is first seen, each time
-	// who it belongs to or a window's values change or its spend limit is
-	// reported, and after the clock was set back and its times moved to match.
-	// A probe that finds the account as it was, or a status line that reports
-	// the same windows again, is not reported: LimitSampled carries how fresh
-	// the windows are.
+	// who it belongs to, a window's values or the response behind them change or
+	// its spend limit is reported, and after the clock was set back and its times
+	// moved to match. A probe that finds the account as it was, or a status line
+	// that repeats what the last response said, is not reported: LimitSampled
+	// carries when the windows were observed.
 	// counted is the account's value base when it changed with the account,
 	// or nil when it did not. The two are to be kept together or not at all:
 	// a base beside a window that has started over since would be measured
@@ -34,8 +34,11 @@ type Recorder interface {
 	// call does not count toward it. The two are to be kept together or not at
 	// all, as a call in one alone would be counted twice or never.
 	UsageRecorded(dir domain.ConfigDir, r domain.APIRequest, counted *ValueBase)
-	// ValueBaseSet reports the value base of the account in dir when a newer
-	// reading changed it and left the account's windows as they were.
+	// ProcessReported reports what a process of a session last said in its status
+	// line, each time that changes, and after the clock was set back.
+	ProcessReported(r ProcessReport)
+	// ValueBaseSet reports the value base of the account in dir when a reading
+	// changed it and the account's windows did not take that reading.
 	ValueBaseSet(dir domain.ConfigDir, base ValueBase)
 }
 
@@ -53,6 +56,9 @@ func (NopRecorder) LimitSampled(domain.ConfigDir, domain.Limits) {}
 
 // UsageRecorded implements Recorder.
 func (NopRecorder) UsageRecorded(domain.ConfigDir, domain.APIRequest, *ValueBase) {}
+
+// ProcessReported implements Recorder.
+func (NopRecorder) ProcessReported(ProcessReport) {}
 
 // ValueBaseSet implements Recorder.
 func (NopRecorder) ValueBaseSet(domain.ConfigDir, ValueBase) {}

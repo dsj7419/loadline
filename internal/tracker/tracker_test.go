@@ -129,12 +129,19 @@ type valueBase struct {
 }
 
 type fakeRecorder struct {
-	mu       sync.Mutex
-	sessions []domain.Session
-	accounts []domain.Account
-	samples  []limitSample
-	usage    []usageRecord
-	bases    []valueBase
+	mu        sync.Mutex
+	sessions  []domain.Session
+	accounts  []domain.Account
+	samples   []limitSample
+	usage     []usageRecord
+	bases     []valueBase
+	processes []tracker.ProcessReport
+}
+
+func (r *fakeRecorder) ProcessReported(p tracker.ProcessReport) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.processes = append(r.processes, p)
 }
 
 func (r *fakeRecorder) SessionChanged(s domain.Session) {

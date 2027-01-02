@@ -218,14 +218,16 @@ const (
 	upsertAccountSQL = `INSERT INTO accounts (
 		dir, label, email, plan, org, auth, probed_at,
 		five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at, limits_observed_at,
+		five_hour_fresh_as, seven_day_fresh_as,
 		spend_at, spend_used_usd, spend_limit_usd, spend_resets_at, spend_low_since
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (dir) DO UPDATE SET
 		label = excluded.label, email = excluded.email, plan = excluded.plan, org = excluded.org,
 		auth = excluded.auth, probed_at = excluded.probed_at,
 		five_hour_pct = excluded.five_hour_pct, five_hour_resets_at = excluded.five_hour_resets_at,
 		seven_day_pct = excluded.seven_day_pct, seven_day_resets_at = excluded.seven_day_resets_at,
 		limits_observed_at = excluded.limits_observed_at,
+		five_hour_fresh_as = excluded.five_hour_fresh_as, seven_day_fresh_as = excluded.seven_day_fresh_as,
 		spend_at = excluded.spend_at, spend_used_usd = excluded.spend_used_usd, spend_limit_usd = excluded.spend_limit_usd,
 		spend_resets_at = excluded.spend_resets_at, spend_low_since = excluded.spend_low_since`
 
@@ -251,6 +253,14 @@ const (
 		resets_at = excluded.resets_at, at = excluded.at, used_pct = excluded.used_pct,
 		latest_at = excluded.latest_at, latest_fresh_as = excluded.latest_fresh_as, latest_used_pct = excluded.latest_used_pct,
 		spend_usd = excluded.spend_usd, waiting_usd = excluded.waiting_usd`
+
+	setProcessSQL = `INSERT INTO session_processes (
+		session, pid, api_ms, responded_at, five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	ON CONFLICT (session, pid) DO UPDATE SET
+		api_ms = excluded.api_ms, responded_at = excluded.responded_at,
+		five_hour_pct = excluded.five_hour_pct, five_hour_resets_at = excluded.five_hour_resets_at,
+		seven_day_pct = excluded.seven_day_pct, seven_day_resets_at = excluded.seven_day_resets_at`
 )
 
 // upsertSession stores the session as it now stands, and a state change when
@@ -335,6 +345,7 @@ func upsertAccount(ctx context.Context, tx *sql.Tx, a domain.Account) error {
 	if _, err := tx.ExecContext(ctx, upsertAccountSQL,
 		a.Dir, a.Label, a.Email, a.Plan, a.Org, auth, millis(a.ProbedAt),
 		fiveHourPct, fiveHourResets, sevenDayPct, sevenDayResets, millis(a.Limits.ObservedAt),
+		millis(a.FreshAs.FiveHour), millis(a.FreshAs.SevenDay),
 		millis(a.Spend.At), a.Spend.UsedUSD, a.Spend.LimitUSD, millis(a.Spend.ResetsAt), millis(a.Spend.LowSince),
 	); err != nil {
 		return fmt.Errorf("store account %s: %w", a.Dir, err)
@@ -383,6 +394,16 @@ func setValueBase(ctx context.Context, tx *sql.Tx, dir domain.ConfigDir, base tr
 	return nil
 }
 
+func setProcess(ctx context.Context, tx *sql.Tx, r tracker.ProcessReport) error {
+	fiveHourPct, fiveHourResets := windowColumns(r.FiveHour)
+	sevenDayPct, sevenDayResets := windowColumns(r.SevenDay)
+	if _, err := tx.ExecContext(ctx, setProcessSQL, r.Session, r.PID, r.APIDurationMS, millis(r.RespondedAt),
+		fiveHourPct, fiveHourResets, sevenDayPct, sevenDayResets); err != nil {
+		return fmt.Errorf("store a process of session %s: %w", r.Session, err)
+	}
+	return nil
+}
+
 func addUsage(ctx context.Context, tx *sql.Tx, dir domain.ConfigDir, r domain.APIRequest) error {
 	if _, err := tx.ExecContext(ctx, addUsageSQL,
 		minuteOf(r.At), r.Session, r.Model, dir, r.Input, r.Output, r.CacheRead, r.CacheWrite, r.CostUSD,
@@ -397,6 +418,7 @@ const (
 	selectAccountsSQL = `SELECT
 		dir, label, email, plan, org, auth, probed_at,
 		five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at, limits_observed_at,
+		five_hour_fresh_as, seven_day_fresh_as,
 		spend_at, spend_used_usd, spend_limit_usd, spend_resets_at, spend_low_since
 	FROM accounts `
 	accountSQL = selectAccountsSQL + `WHERE dir = ?`
@@ -434,6 +456,10 @@ const (
 	FROM usage_minutes WHERE minute >= ? ORDER BY rowid`
 
 	loadValueBasesSQL = `SELECT dir, resets_at, at, used_pct, latest_at, latest_fresh_as, latest_used_pct, spend_usd, waiting_usd FROM value_bases`
+
+	loadProcessesSQL = `SELECT
+		session, pid, api_ms, responded_at, five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at
+	FROM session_processes`
 )
 
 // Skipped counts the rows Load left out because this version cannot read
@@ -447,8 +473,8 @@ type Skipped struct {
 
 // Load returns what a new run of the tracker needs: every account and value
 // base, the sessions that have not ended, or were seen or ended at or after
-// since, with their last 50 state changes, and the samples and usage from since
-// on. Each window's samples begin with the one that Prune keeps for a span on
+// since, with their last 50 state changes, what the processes of each session last
+// reported, and the samples and usage from since on. Each window's samples begin with the one that Prune keeps for a span on
 // credits open at since, so the spans come back the same whether or not a prune
 // came first. Usage comes in the order its minutes were first written, in which
 // the tracker sums it.
@@ -488,6 +514,9 @@ func (s *SQLite) Load(ctx context.Context, since time.Time) (restored tracker.Re
 	if r.ValueBases, err = l.valueBases(ctx); err != nil {
 		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
 	}
+	if r.Processes, err = l.processes(ctx); err != nil {
+		return tracker.Restored{}, Skipped{}, fmt.Errorf("load history: %w", err)
+	}
 	return r, l.skipped, nil
 }
 
@@ -521,11 +550,12 @@ func (l *loader) accounts(ctx context.Context, query string, args ...any) ([]dom
 	err := l.each(ctx, &l.skipped.Accounts, "accounts", query, func(rows *sql.Rows) error {
 		var a domain.Account
 		var auth string
-		var probedAt, fiveHourResets, sevenDayResets, observedAt, spendAt, spendResets, spendLowSince sql.NullInt64
+		var probedAt, fiveHourResets, sevenDayResets, observedAt, fiveHourFresh, sevenDayFresh sql.NullInt64
+		var spendAt, spendResets, spendLowSince sql.NullInt64
 		var fiveHourPct, sevenDayPct, spendUsed, spendLimit sql.NullFloat64
 		if err := rows.Scan(&a.Dir, &a.Label, &a.Email, &a.Plan, &a.Org, &auth, &probedAt,
 			&fiveHourPct, &fiveHourResets, &sevenDayPct, &sevenDayResets, &observedAt,
-			&spendAt, &spendUsed, &spendLimit, &spendResets, &spendLowSince); err != nil {
+			&fiveHourFresh, &sevenDayFresh, &spendAt, &spendUsed, &spendLimit, &spendResets, &spendLowSince); err != nil {
 			return err
 		}
 		if err := a.Auth.UnmarshalText([]byte(auth)); err != nil {
@@ -540,6 +570,7 @@ func (l *loader) accounts(ctx context.Context, query string, args ...any) ([]dom
 		if err := finite(fiveHourPct.Float64, sevenDayPct.Float64, spendUsed.Float64, spendLimit.Float64); err != nil {
 			return err
 		}
+		a.FreshAs = domain.WindowTimes{FiveHour: fromMillis(fiveHourFresh), SevenDay: fromMillis(sevenDayFresh)}
 		a.Spend = domain.SpendReport{
 			SpendLimit: domain.SpendLimit{UsedUSD: spendUsed.Float64, LimitUSD: spendLimit.Float64, ResetsAt: fromMillis(spendResets)},
 			At:         fromMillis(spendAt),
@@ -727,6 +758,24 @@ func (l *loader) valueBases(ctx context.Context) (map[domain.ConfigDir]tracker.V
 		return nil
 	})
 	return bases, err
+}
+
+func (l *loader) processes(ctx context.Context) ([]tracker.ProcessReport, error) {
+	var processes []tracker.ProcessReport
+	err := l.each(ctx, &l.skipped.Others, "processes", loadProcessesSQL, func(rows *sql.Rows) error {
+		var r tracker.ProcessReport
+		var respondedAt, fiveHourResets, sevenDayResets sql.NullInt64
+		var fiveHourPct, sevenDayPct sql.NullFloat64
+		if err := rows.Scan(&r.Session, &r.PID, &r.APIDurationMS, &respondedAt,
+			&fiveHourPct, &fiveHourResets, &sevenDayPct, &sevenDayResets); err != nil {
+			return err
+		}
+		r.RespondedAt = fromMillis(respondedAt)
+		r.FiveHour, r.SevenDay = windowOf(fiveHourPct, fiveHourResets), windowOf(sevenDayPct, sevenDayResets)
+		processes = append(processes, r)
+		return nil
+	})
+	return processes, err
 }
 
 const (

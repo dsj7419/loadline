@@ -50,9 +50,17 @@ func earlier(a, b time.Time) time.Time {
 	return a
 }
 
+// later returns the later of a and b.
+func later(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
 // rebase moves every time the tracker holds by d, unset ones aside, and
-// reports each session, account and value base to the Recorder as it then
-// stands. Usage stays on the local day its calls were made on.
+// reports each session, account, value base and process to the Recorder as it
+// then stands. Usage stays on the local day its calls were made on.
 func (t *Tracker) rebase(d time.Duration) {
 	for _, id := range slices.Sorted(maps.Keys(t.sessions)) {
 		e := t.sessions[id]
@@ -63,6 +71,9 @@ func (t *Tracker) rebase(d time.Duration) {
 			e.timeline[i].At = e.timeline[i].At.Add(d)
 		}
 		t.rec.SessionChanged(e.session)
+		for _, pid := range slices.Sorted(maps.Keys(e.responses.reported)) {
+			t.rec.ProcessReported(e.responses.reported[pid])
+		}
 	}
 	for _, dir := range slices.Sorted(maps.Keys(t.accounts)) {
 		entry := t.accounts[dir]
@@ -72,6 +83,7 @@ func (t *Tracker) rebase(d time.Duration) {
 	t.usage.shift(d)
 	t.pending.shift(d)
 	t.alerts.shift(d)
+	t.restoredAt = shifted(t.restoredAt, d)
 }
 
 // shift moves the account's times by d. Reset times stay as they are: Claude
@@ -80,8 +92,10 @@ func (a *accountEntry) shift(d time.Duration) {
 	a.account.ProbedAt = shifted(a.account.ProbedAt, d)
 	a.account.Limits.ObservedAt = shifted(a.account.Limits.ObservedAt, d)
 	for _, r := range []*heldReading{&a.readings.FiveHour, &a.readings.SevenDay} {
-		r.takenAt, r.freshAs = shifted(r.takenAt, d), shifted(r.freshAs, d)
+		r.takenAt = shifted(r.takenAt, d)
+		r.freshAs = freshness{from: shifted(r.freshAs.from, d), to: shifted(r.freshAs.to, d)}
 	}
+	a.account.FreshAs = a.readings.freshAs()
 	for _, samples := range [][]domain.Sample{a.samples.FiveHour, a.samples.SevenDay} {
 		for i := range samples {
 			samples[i].At = samples[i].At.Add(d)

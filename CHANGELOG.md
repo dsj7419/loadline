@@ -223,6 +223,9 @@ All notable changes to Loadline are recorded here. The format follows
 - When a 5-hour or weekly window resets, an open dashboard drops its alert at once. When nothing came in
   at the time, as with no session at work and a `claude` that gave no answer, the alert stayed until
   something did.
+- A 5-hour or weekly limit that was cleared before its reset time no longer comes back when the server
+  restarts. A session that had been idle since before then could bring back its old, higher number,
+  and the alert that the limit is reached, until the next response on that account. (#423)
 - Once the limits of an account have reset, and until new ones come in, its card says `No current rate
   limits reported yet.` It said that none had been reported yet, also of an account that had been at
   its limit a moment before.

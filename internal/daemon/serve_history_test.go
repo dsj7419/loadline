@@ -423,6 +423,7 @@ func (f *serveFixture) keepAccountAndSession() {
 	daemon.Record(f.t, history, func(r tracker.Recorder) {
 		r.AccountChanged(domain.Account{Dir: dir, Email: "kept@example.com", Plan: "Max 20x", Auth: domain.AuthSubscription}, nil)
 		r.SessionChanged(session)
+		r.ProcessReported(tracker.ProcessReport{Session: "s1", PID: 4242, APIDurationMS: 900})
 		for _, age := range []time.Duration{40 * 24 * time.Hour, time.Hour} {
 			at := t0.Add(-age)
 			r.LimitSampled(dir, domain.Limits{SevenDay: &domain.Window{UsedPct: 40}, ObservedAt: at})
@@ -435,7 +436,6 @@ func (f *serveFixture) keepAccountAndSession() {
 	if err := history.Close(); err != nil {
 		f.t.Fatalf("keep a history: %v", err)
 	}
-	daemon.StoredProcess(f.t, f.Paths.DBFile)
 }
 
 // A newer Loadline may leave a word in a row that this one does not know. The
