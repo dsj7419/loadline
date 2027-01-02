@@ -287,11 +287,11 @@ func (g generator) layout() layout {
 
 func countLoadlineHandlers(settings []byte, exe string) int {
 	count := 0
-	gjson.GetBytes(settings, "hooks").ForEach(func(_, groups gjson.Result) bool {
+	gjson.GetBytes(settings, "hooks").ForEach(func(event, groups gjson.Result) bool {
 		for _, group := range groups.Array() {
 			for _, h := range group.Get("hooks").Array() {
 				args := h.Get("args").Array()
-				if h.Get("command").Str == exe && len(args) == 1 && args[0].Str == "hook" && h.Get("async").Bool() {
+				if h.Get("command").Str == exe && len(args) == 1 && args[0].Str == "hook" && h.Get("async").Bool() == (event.Str != "SessionEnd") {
 					count++
 				}
 			}

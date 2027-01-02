@@ -743,7 +743,7 @@ func (t *Tracker) accountEntry(dir domain.ConfigDir) (entry *accountEntry, isNew
 
 // link joins e to the session /clear ended to start it, or to the session it
 // started by ending with /clear, whichever applies. Either side can be known
-// first: the hooks of both fire together and may arrive in either order, and
+// first: a hook's event can wait in the spool while a later one arrives, and
 // the process ID may come only with a later event.
 func (t *Tracker) link(e *sessionEntry) {
 	if e.session.PID <= 0 {

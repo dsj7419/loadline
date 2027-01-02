@@ -23,7 +23,7 @@
             "args": [
               "hook"
             ],
-            "async": true
+            "async": false
           }
         ]
       }

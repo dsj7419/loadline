@@ -153,6 +153,7 @@ func TestPlan_DescribesEachHookWithItsMatcher(t *testing.T) {
 
 	want := map[string]string{
 		"hooks.Stop":         "async loadline hook",
+		"hooks.SessionEnd":   "loadline hook that Claude Code waits for",
 		"hooks.Notification": "async loadline hook for permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|idle_prompt|quota_auto_resume_stale",
 		"hooks.PreToolUse":   "async loadline hook for AskUserQuestion",
 	}
@@ -913,36 +914,96 @@ func TestPlan_FollowsCompactAndInlineLayouts(t *testing.T) {
 }
 
 func TestPlan_RepairsOwnHandlerInPlace(t *testing.T) {
-	settings := []byte(`{
+	for event, want := range map[string]string{"Stop": "true", "SessionEnd": "false"} {
+		for name, async := range map[string]string{"missing": ``, "null": `, "async": null`, "text": `, "async": "false"`} {
+			t.Run(event+" with async "+name, func(t *testing.T) {
+				path := "hooks." + event
+				settings := []byte(`{
   "hooks": {
-    "Stop": [
+    "` + event + `": [
       {
         "hooks": [
-          {"type": "command", "command": "D:/old/loadline.exe", "args": ["hook"], "timeout": 5}
+          {"type": "command", "command": "D:/old/loadline.exe", "args": ["hook"], "timeout": 5` + async + `}
         ]
       }
     ]
   }
 }`)
 
-	out, changes, _ := plan(t, settings, options(claudeshell.Bash))
+				out, changes, _ := plan(t, settings, options(claudeshell.Bash))
 
-	if !hasChange(changes, "hooks.Stop", install.ActionUpdate) {
-		t.Errorf("changes %+v do not update hooks.Stop", changes)
+				if !hasChange(changes, path, install.ActionUpdate) {
+					t.Errorf("changes %+v do not update %s", changes, path)
+				}
+				handler := gjson.GetBytes(out, path+".0.hooks.0")
+				if got := handler.Get("command").Str; got != goldenExe {
+					t.Errorf("command = %q, want %q", got, goldenExe)
+				}
+				if got := handler.Get("async").Raw; got != want {
+					t.Errorf("async = %q, want %s", got, want)
+				}
+				if got := handler.Get("timeout").Raw; got != "5" {
+					t.Errorf("timeout = %q, want the user's 5 kept", got)
+				}
+				if got := len(gjson.GetBytes(out, path).Array()); got != 1 {
+					t.Errorf("%s has %d groups, want the one repaired group", path, got)
+				}
+			})
+		}
 	}
-	handler := gjson.GetBytes(out, "hooks.Stop.0.hooks.0")
-	if got := handler.Get("command").Str; got != goldenExe {
-		t.Errorf("command = %q, want %q", got, goldenExe)
+}
+
+// Claude Code ends right after SessionEnd, and a background hook with it.
+func TestPlan_RunsEveryHookInTheBackgroundButTheOneAtTheEnd(t *testing.T) {
+	out, _, _ := plan(t, []byte(`{}`), options(claudeshell.Bash))
+
+	gjson.GetBytes(out, "hooks").ForEach(func(event, groups gjson.Result) bool {
+		want := "true"
+		if event.Str == "SessionEnd" {
+			want = "false"
+		}
+		if got := groups.Get("0.hooks.0.async").Raw; got != want {
+			t.Errorf("hooks.%s has async %s, want %s", event.Str, got, want)
+		}
+		return true
+	})
+}
+
+// Up to 0.1.1, install had SessionEnd run in the background.
+func TestPlan_HasClaudeCodeWaitForAnOlderInstallsSessionEnd(t *testing.T) {
+	for _, input := range goldenInputs(t) {
+		t.Run(filepath.Base(input), func(t *testing.T) {
+			original := filetest.Read(t, input)
+			want := editSessionEnd(t, filetest.Read(t, goldenOutput(input)), `"async": false`, `"async": false, "timeout": 5`)
+			older := editSessionEnd(t, want, `"async": false`, `"async": true`)
+
+			out, changes, _ := plan(t, older, options(claudeshell.Bash))
+
+			if !bytes.Equal(out, want) {
+				t.Errorf("the repair changed more than async, or not that:\n%s", textdiff.Unified("want", want, out))
+			}
+			edit := install.Change{Path: "hooks.SessionEnd", Action: install.ActionUpdate, Detail: "loadline hook that Claude Code waits for"}
+			if edits := editing(changes); !slices.Equal(edits, []install.Change{edit}) {
+				t.Errorf("changes = %+v, want only %+v", edits, edit)
+			}
+			for form, settings := range map[string][]byte{"older": older, "repaired": out} {
+				if reverted, _ := revert(t, settings, goldenExe); !bytes.Equal(reverted, original) {
+					t.Errorf("reverting the %s form did not restore the original:\n%s", form, textdiff.Unified("original", original, reverted))
+				}
+			}
+		})
 	}
-	if !handler.Get("async").Bool() {
-		t.Error("async was not switched on")
+}
+
+// editSessionEnd replaces from, in the hook that install wrote for SessionEnd,
+// with to.
+func editSessionEnd(t *testing.T, settings []byte, from, to string) []byte {
+	t.Helper()
+	before, after, found := bytes.Cut(settings, []byte(`"SessionEnd"`))
+	if !found || !bytes.Contains(after, []byte(from)) {
+		t.Fatalf("SessionEnd has no %s in\n%s", from, settings)
 	}
-	if got := handler.Get("timeout").Raw; got != "5" {
-		t.Errorf("timeout = %q, want the user's 5 kept", got)
-	}
-	if got := len(gjson.GetBytes(out, "hooks.Stop").Array()); got != 1 {
-		t.Errorf("hooks.Stop has %d groups, want the one repaired group", got)
-	}
+	return slices.Concat(before, []byte(`"SessionEnd"`), bytes.Replace(after, []byte(from), []byte(to), 1))
 }
 
 func TestPlan_FindsOwnHandlerInsideAUserGroup(t *testing.T) {

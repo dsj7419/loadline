@@ -18,7 +18,8 @@ It started before the install. Restart it.
 
 ### "not wired"
 
-Claude Code's settings don't have what install would write, for example after a change of `port`.
+Claude Code's settings don't have what install would write, for example after a change of `port`, or
+when an older version wrote them.
 Run `loadline install` again.
 
 ### "loadline" is not found

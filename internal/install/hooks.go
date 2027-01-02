@@ -17,15 +17,18 @@ import (
 const hookArg = "hook"
 
 // hookEvent is a Claude Code hook event Loadline listens to, and the matcher
-// that narrows it, if any.
+// that narrows it, if any. awaited has Claude Code wait for the hook, which
+// holds up the session.
 type hookEvent struct {
 	name    string
 	matcher string
+	awaited bool
 }
 
 var hookEvents = []hookEvent{
 	{name: "SessionStart"},
-	{name: "SessionEnd"},
+	// A hook in the background ends with Claude Code, before it has sent this.
+	{name: "SessionEnd", awaited: true},
 	{name: "UserPromptSubmit"},
 	{name: "Stop"},
 	{name: "StopFailure"},
@@ -50,8 +53,7 @@ type matcherGroup struct {
 }
 
 // hookHandler is an exec-form command hook: Claude Code starts Command with
-// Args directly, without a shell, so the path needs no quoting. It runs in
-// the background so it never delays the session.
+// Args directly, without a shell, so the path needs no quoting.
 type hookHandler struct {
 	Type    string   `json:"type"`
 	Command string   `json:"command"`
@@ -62,15 +64,19 @@ type hookHandler struct {
 func (e hookEvent) group(exe string) matcherGroup {
 	return matcherGroup{
 		Matcher: e.matcher,
-		Hooks:   []hookHandler{{Type: "command", Command: exe, Args: []string{hookArg}, Async: true}},
+		Hooks:   []hookHandler{{Type: "command", Command: exe, Args: []string{hookArg}, Async: !e.awaited}},
 	}
 }
 
 func (e hookEvent) describe() string {
-	if e.matcher == "" {
+	switch {
+	case e.awaited:
+		return "loadline hook that Claude Code waits for"
+	case e.matcher == "":
 		return "async loadline hook"
+	default:
+		return "async loadline hook for " + e.matcher
 	}
-	return "async loadline hook for " + e.matcher
 }
 
 // HookExes returns the binaries that Loadline's hook handlers in settings

@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dsj7419/loadline/internal/daemon/daemontest"
 	"github.com/dsj7419/loadline/internal/serverclient"
 	"github.com/dsj7419/loadline/internal/sessionenv"
 	"github.com/dsj7419/loadline/internal/skiptest"
@@ -320,22 +321,24 @@ func (s *sandbox) version() string {
 // subagents is how many subagents the server counts in the session.
 func (s *sandbox) subagents(t *testing.T) int {
 	t.Helper()
+	session, _ := s.session(t)
+	return session.Subagents
+}
+
+// session is the session as the server shows it, if it answers and does.
+func (s *sandbox) session(t *testing.T) (tracker.SessionView, bool) {
+	t.Helper()
 	token := bytes.TrimSpace(readBytes(t, filepath.Join(s.loadlineHome, "token")))
 	client := serverclient.Client{BaseURL: wire.BaseURL(s.port), Token: token, HTTP: oneShot}
 	body, err := client.Get(t.Context(), "/api/snapshot", 32<<20)
 	if err != nil {
-		return -1
+		return tracker.SessionView{}, false
 	}
 	var view tracker.View
 	if err := json.Unmarshal(body, &view); err != nil {
 		t.Fatalf("decode the snapshot: %v", err)
 	}
-	for _, session := range view.Sessions {
-		if session.ID == upgradeSession {
-			return session.Subagents
-		}
-	}
-	return 0
+	return daemontest.SessionByID(view, upgradeSession)
 }
 
 // hookSender runs the hooks of subagents starting in the session, one after

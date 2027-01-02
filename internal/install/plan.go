@@ -1,7 +1,6 @@
 // Package install wires Loadline into a Claude Code settings.json and takes it
-// out again: async hooks for the session lifecycle, the tap prefix on the
-// status line, and the OpenTelemetry environment that reports per-request
-// usage.
+// out again: hooks for the session lifecycle, the tap prefix on the status
+// line, and the OpenTelemetry environment that reports per-request usage.
 //
 // Plan and Revert work on bytes and never touch the file system, so a change
 // can be shown as a diff before Apply writes it. Their edits are made in place:
@@ -13,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -72,9 +72,9 @@ const newStatusLineRefresh = 10
 // Plan returns settings with Loadline wired in, the changes that makes, and
 // warnings about what it had to leave alone:
 //
-//   - Each hook event Loadline listens to gets an async exec-form handler that
-//     runs "<Exe> hook". A Loadline handler that is already there is brought
-//     up to date in place.
+//   - Each hook event Loadline listens to gets an exec-form handler that runs
+//     "<Exe> hook", async unless Claude Code has to wait for it. A Loadline
+//     handler that is already there is brought up to date in place.
 //   - The status line runs through tap in front of the user's own command, in
 //     the form o.Shell needs, or tap prints its own line when there is none.
 //     A command that starts with loadline but was changed by hand is skipped
@@ -231,7 +231,7 @@ func (p *planner) repairHandlers(path string, event hookEvent, groups gjson.Resu
 			}
 			own++
 			found = true
-			fixed, err := p.repairHandler(fmt.Sprintf("%s.%d.hooks.%d", path, gi, hi), handler)
+			fixed, err := p.repairHandler(fmt.Sprintf("%s.%d.hooks.%d", path, gi, hi), event, handler)
 			if err != nil {
 				return false, false, err
 			}
@@ -271,7 +271,8 @@ func (p *planner) repairMatcher(path string, event hookEvent, group gjson.Result
 
 // repairHandler sets each field of a Loadline handler that differs from what
 // install writes, and keeps any field the user added, such as a timeout.
-func (p *planner) repairHandler(path string, handler gjson.Result) (bool, error) {
+func (p *planner) repairHandler(path string, event hookEvent, handler gjson.Result) (bool, error) {
+	async := strconv.FormatBool(!event.awaited)
 	fields := []struct {
 		name  string
 		value string
@@ -280,7 +281,7 @@ func (p *planner) repairHandler(path string, handler gjson.Result) (bool, error)
 		{"type", `"command"`, handler.Get("type").Type == gjson.String && handler.Get("type").Str == "command"},
 		{"command", jsonedit.Quote(p.opts.Exe), handler.Get("command").Str == p.opts.Exe},
 		{"args", `["` + hookArg + `"]`, isHookArgs(handler.Get("args"))},
-		{"async", "true", handler.Get("async").Type == gjson.True},
+		{"async", async, handler.Get("async").Raw == async},
 	}
 	repaired := false
 	for _, field := range fields {
