@@ -19,6 +19,8 @@
 //
 //   - a variable that is set in another step than the one that runs its test;
 //   - a test that is there but not built for the system the step runs on;
+//   - a test that was renamed, where the name in the pattern is a prefix that
+//     other tests still match;
 //   - a test that the command leaves out again with -skip;
 //   - a -run that is not written in the command, but comes from a variable or
 //     a script.
