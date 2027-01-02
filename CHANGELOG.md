@@ -161,6 +161,11 @@ All notable changes to Loadline are recorded here. The format follows
 - Turning the dashboard's desktop notifications on or off now applies to all its open tabs. The others
   used to keep their own setting until they were reloaded, so one could go on notifying.
 - The dashboard no longer says `No alerts` before it has heard from the server.
+- A dashboard left open from `loadline serve --demo` no longer shows your own sessions once your server
+  runs in the demo's place, nor does your own dashboard show a demo's. Both went on with the other's
+  sessions, under **Live**. A page now says what has happened, and **Reload** shows the other one. A
+  demo says **Demo** where it said **Live**. Notifications turned on in it are no longer on in your own
+  dashboard as well. A page that is still open from 0.1.1 or earlier has to be reloaded once.
 - A session no longer goes back to an earlier state for a moment just after the dashboard connects.
   When it changed twice within a quarter of a second at that point, the dashboard could show the
   second state, then the first, then the second again.

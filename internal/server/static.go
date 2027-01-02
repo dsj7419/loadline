@@ -29,9 +29,13 @@ var contentTypes = map[string]string{
 // it connects to. It is built empty, which the page takes as unknown.
 const versionMeta = `<meta name="loadline-version" content="">`
 
+// demoMeta is the element that says whether a demo serves the page, which then
+// takes views from demos alone. It is built empty, which the page takes as no.
+const demoMeta = `<meta name="loadline-demo" content="">`
+
 // staticHandler serves files the way http.FileServerFS does, except that it
 // never lists a directory. Nil files serve nothing. The index.html at the root
-// names the server's version.
+// names the server's version, and says so when it is a demo.
 //
 // A browser asks for every file again on each load. The files keep their names
 // from version to version, so a script kept from an earlier one would otherwise
@@ -44,7 +48,7 @@ func (s *Server) staticHandler(files fs.FS) http.Handler {
 	var index []byte
 	if files != nil {
 		fileServer = http.FileServerFS(files)
-		index = indexNaming(files, s.version)
+		index = indexNaming(files, s.version, s.demo)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if fileServer == nil {
@@ -69,15 +73,19 @@ func (s *Server) staticHandler(files fs.FS) http.Handler {
 }
 
 // indexNaming returns the index.html at the root of files with version in
-// its versionMeta, or nil when it cannot be read, which leaves the answer to
-// the file server.
-func indexNaming(files fs.FS, version string) []byte {
+// its versionMeta and demo in its demoMeta, or nil when it cannot be read,
+// which leaves the answer to the file server.
+func indexNaming(files fs.FS, version string, demo bool) []byte {
 	index, err := fs.ReadFile(files, "index.html")
 	if err != nil {
 		return nil
 	}
 	named := `<meta name="loadline-version" content="` + html.EscapeString(version) + `">`
-	return bytes.Replace(index, []byte(versionMeta), []byte(named), 1)
+	index = bytes.Replace(index, []byte(versionMeta), []byte(named), 1)
+	if demo {
+		index = bytes.Replace(index, []byte(demoMeta), []byte(`<meta name="loadline-demo" content="true">`), 1)
+	}
+	return index
 }
 
 // served returns the file in files that urlPath serves, as http.FileServerFS

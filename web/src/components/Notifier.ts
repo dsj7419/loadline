@@ -1,5 +1,6 @@
 import { signal, type ReadonlySignal } from '@preact/signals';
 import type { AlertKind, AlertView } from '../api/types';
+import type { PageStorage } from '../model/storage';
 
 /** The parts of the browser's Notification API the dashboard uses. */
 export type NotificationApi = {
@@ -41,10 +42,10 @@ export type OptInStore = {
 export const optInKey = 'loadline.notifications';
 
 /**
- * Keeps the opt-in in local storage. Storage can be disabled, full or
- * refused outright; then the choice lasts only as long as the page.
+ * Keeps the opt-in in storage. The browser's can be disabled, full or refused
+ * outright; then the choice lasts only as long as the page.
  */
-export function browserOptIn(storage: () => Storage = () => localStorage): OptInStore {
+export function storedOptIn(storage: () => PageStorage): OptInStore {
   return {
     load: () => {
       try {

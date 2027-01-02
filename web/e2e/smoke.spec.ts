@@ -5,10 +5,6 @@ import { expect, signIn, test, watchForProblems } from './fixtures';
 // The demo machine's session that waits on a permission prompt.
 const waitingSession = /copper-lantern/;
 
-// Its background session that failed an hour and a half ago, whose process has
-// exited.
-const failedSession = 'Error release-notes API';
-
 test('dashboard renders demo state', async ({ dashboard: page }) => {
   const sessions = page.getByRole('region', { name: 'Sessions' });
   await expect(sessions.getByRole('listitem')).toHaveCount(6);
@@ -73,37 +69,6 @@ test('keyboard can open and close detail', async ({ dashboard: page }) => {
   await expect(row).toBeFocused();
 });
 
-test('a dismissed session stays hidden after a reload, and Show brings it back', async ({ dashboard: page }) => {
-  const sessions = page.getByRole('region', { name: 'Sessions' });
-  const row = page.getByRole('button', { name: failedSession });
-  const footer = sessions.getByRole('status');
-  await expect(row).toBeVisible();
-
-  await page.getByRole('button', { name: 'Dismiss release-notes' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(row).toBeHidden();
-  await expect(footer).toHaveText('1 dismissed');
-  await expect(sessions.getByRole('listitem')).toHaveCount(5);
-  // It was the last of the list, so focus goes to the one before it.
-  await expect(page.getByRole('button', { name: 'Parked dependency-audit API' })).toBeFocused();
-
-  await page.reload();
-  await expect(footer).toHaveText('1 dismissed');
-  await expect(row).toBeHidden();
-
-  await page.getByRole('button', { name: 'Show dismissed sessions' }).click();
-  await expect(row).toBeVisible();
-  await page.getByRole('button', { name: 'Restore release-notes' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(row).toBeFocused();
-  await expect(footer).toHaveText('');
-  await expect(sessions.getByRole('listitem')).toHaveCount(6);
-
-  await page.reload();
-  await expect(row).toBeVisible();
-  await expect(footer).toHaveText('');
-});
-
 test('no console errors', async ({ page, loadlineHome }) => {
   const problems = await watchForProblems(page);
   await signIn(page, loadlineHome);
@@ -134,9 +99,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
       expect(await seriousViolations(page)).toEqual([]);
     });
 
-    test('axe finds none with notifications on and pointed at', async ({ context, dashboard: page }) => {
-      await context.grantPermissions(['notifications']);
-      await page.reload();
+    test('axe finds none with notifications on and pointed at', async ({ dashboard: page }) => {
       const toggle = page.getByRole('button', { name: 'Notifications' });
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-pressed', 'true');

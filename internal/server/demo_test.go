@@ -1,10 +1,13 @@
 package server_test
 
 import (
+	"io/fs"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/dsj7419/loadline/internal/server"
+	"github.com/dsj7419/loadline/internal/web"
 )
 
 func demoDeps(d *server.Deps) { d.Demo = true }
@@ -43,6 +46,42 @@ func TestHealthz_SaysWhenItIsADemo(t *testing.T) {
 
 	assertStatus(t, rec, http.StatusOK)
 	assertJSONBody(t, rec, `{"app":"loadline","version":"1.2.3","demo":true}`)
+}
+
+// A page left open takes no view from a server of the other kind, which this
+// event tells it before the first one.
+func TestDemo_BeginsEveryStreamBySayingSo(t *testing.T) {
+	h, ts := newStreamServer(t, nil, demoDeps)
+	h.sink.setView(testView(t0))
+
+	for range 2 {
+		ev, err := dialStream(t, ts).next(t)
+		if want := (sseEvent{name: "server", data: `{"version":"1.2.3","demo":true}`}); err != nil || ev != want {
+			t.Errorf("first event = %+v, %v; want %+v", ev, err, want)
+		}
+	}
+}
+
+func TestDemo_IndexSaysSo(t *testing.T) {
+	built, err := fs.ReadFile(web.FS(), "index.html")
+	if err != nil {
+		t.Fatalf("read index.html: %v", err)
+	}
+	const unsaid = `<meta name="loadline-demo" content="">`
+	if n := strings.Count(string(built), unsaid); n != 1 {
+		t.Fatalf("the built page holds %s %d times, want once:\n%s", unsaid, n, built)
+	}
+	const said = `<meta name="loadline-demo" content="true">`
+	for _, demo := range []bool{false, true} {
+		h := newHarness(t, func(d *server.Deps) { d.Static, d.Demo = web.FS(), demo })
+
+		rec := h.do(request(http.MethodGet, "/", nil))
+
+		assertStatus(t, rec, http.StatusOK)
+		if got := strings.Contains(rec.Body.String(), said); got != demo {
+			t.Errorf("with Demo %v, the page holds %s: %v\n%s", demo, said, got, rec.Body.String())
+		}
+	}
 }
 
 func TestDemo_IngestStillNeedsTheToken(t *testing.T) {

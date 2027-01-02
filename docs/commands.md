@@ -140,7 +140,8 @@ the background. It ends with Ctrl+C, with `loadline stop`, or by itself `idleExi
 last live session. If a server or a demo already has the port, it says so and ends at once. The exit
 code is 0, but with `--demo` it is 1.
 
-- `--demo` shows a made-up computer. It takes no events and never runs `claude`.
+- `--demo` shows a made-up computer. It takes no events and never runs `claude`. What you dismiss or
+  turn on in its page ends with the page, and changes nothing in your own dashboard.
 - `--no-open` doesn't open the dashboard.
 - `--port` listens on another port than the one in the config file. The demo needs it when your own
   server is running.

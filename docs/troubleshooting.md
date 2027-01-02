@@ -105,6 +105,11 @@ The server was upgraded while the page was open. Press **Reload**. Until then th
 last data it could read, and no number of alerts. A page from 0.1.1 or earlier may stand still
 without a word; reload it too.
 
+### "A demo runs in the Loadline server's place"
+
+`loadline serve --demo` has your server's port. End it with Ctrl+C or `loadline stop`. Once a Claude
+Code session has started your server again, the page goes on by itself. **Reload** shows the demo.
+
 ### "The Loadline server sent something this page cannot read"
 
 Press **Reload**. If the message comes back, it is likely a fault in Loadline: please open an issue.

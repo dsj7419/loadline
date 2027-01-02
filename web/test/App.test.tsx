@@ -370,6 +370,7 @@ describe('App', () => {
   const cannotRead: readonly [StreamStatus, string][] = [
     ['outdated', 'This page is from another version than the Loadline server. Reload to see live data.'],
     ['unreadable', 'The Loadline server sent something this page cannot read.'],
+    ['replaced', "A demo runs in the Loadline server's place. End it to get your sessions back, or reload to see it."],
   ];
 
   it.each(cannotRead)('says so while it is %s, with a button to reload, and keeps the last data', async (status, text) => {
@@ -520,6 +521,7 @@ describe('App', () => {
       ['signed_out', true],
       ['outdated', true],
       ['unreadable', true],
+      ['replaced', true],
     ])('says in them, and there alone, that they are out of date: %s, %s', async (status, outOfDate) => {
       const { report, dialog } = await openDetails();
       report(status);
