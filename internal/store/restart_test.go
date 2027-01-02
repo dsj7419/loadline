@@ -1130,6 +1130,42 @@ func TestRestart_KeepsTheLastActivityOfALostSession(t *testing.T) {
 	}
 }
 
+// After more days off than the history keeps, the server finds a session ended
+// that it last saw before them. The page shows it for a day from that end on, so
+// the next start must still know it.
+func TestRestart_KeepsASessionFoundEndedAfterMoreDaysThanItKeeps(t *testing.T) {
+	working := tracker.TransitionView{At: at(-31 * days), State: domain.StateWorking}
+	ended := tracker.TransitionView{At: at(0), State: domain.StateEnded, Reason: "lost"}
+	for name, tc := range map[string]struct {
+		prune bool
+		want  []tracker.TransitionView
+	}{
+		"pruned before the poll": {prune: true, want: []tracker.TransitionView{ended}},
+		"not pruned yet":         {want: []tracker.TransitionView{working, ended}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			run(t, s, -31*days, func(tr *tracker.Tracker) {
+				tr.Apply(domain.Hook{At: at(-31 * days), Dir: dirA, Session: s1, PID: 4242, Name: "UserPromptSubmit"})
+			})
+			run(t, s, 0, func(tr *tracker.Tracker) {
+				if tc.prune {
+					must(t, s.Prune(t.Context(), at(-30*days)))
+				}
+				tr.ApplyPoll(dirA, at(0), nil)
+			})
+			v := run(t, s, 600, func(*tracker.Tracker) {})
+
+			if len(v.Sessions) != 1 || !v.Sessions[0].Lost || !v.Sessions[0].StateAt.Equal(at(0)) {
+				t.Fatalf("sessions %+v, want the one lost at %s", v.Sessions, at(0))
+			}
+			if got := v.Sessions[0].Timeline; !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("timeline %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
 // The history tells a session that nobody could look at from one that a list
 // lacks: only the first is back, with its alert, with its next event.
 func TestRestart_AnEventBringsBackOnlyWhatNobodyCouldLookAt(t *testing.T) {
