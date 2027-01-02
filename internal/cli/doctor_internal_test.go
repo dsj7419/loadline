@@ -143,7 +143,7 @@ func TestDoctor_ABadConfigFailsAndTheOtherChecksUseTheFallback(t *testing.T) {
 		"✖ claude: not found; install Claude Code, or set claudePath in the Loadline config\n" +
 		"✔ data directory: " + home + "\n" +
 		"✖ token: " + filepath.Join(home, "token") + " does not exist; run loadline install\n" +
-		"✖ settings " + filepath.Join(dir, "settings.json") + ": not wired: the file does not exist; run loadline install\n" +
+		"✖ settings " + filepath.Join(dir, "settings.json") + ": not wired: the file does not exist; run loadline install --config-dir \"" + filepath.ToSlash(dir) + "\"\n" +
 		"✖ binary: " + filepath.FromSlash(selfinstall.Path(home)) + " does not exist; run loadline install\n" +
 		"✖ server: no Loadline server answers at " + url + "; no server starts until the config is put right\n" +
 		"✖ feeds: cannot be checked while the server is down\n"

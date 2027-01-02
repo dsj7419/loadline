@@ -177,6 +177,24 @@ func settingsKey(settings string) string {
 	return pathkey.Key(resolved)
 }
 
+// installCommand returns the command that installs into the settings file at
+// path: install finds the usual one by itself, and any other by --config-dir.
+// With forward slashes, one pair of double quotes serves the shells of each
+// system, Git Bash included. A folder that one of them could still read as
+// another stays out of the command.
+func installCommand(path string) string {
+	const command = "loadline install"
+	usual, _ := settingsFiles(nil)
+	if slices.ContainsFunc(usual, func(file string) bool { return settingsKey(file) == settingsKey(path) }) {
+		return command
+	}
+	dir := filepath.ToSlash(filepath.Dir(path))
+	if fsperm.PasteUnsafe(dir) || strings.Contains(dir, `\`) {
+		return command + " with --config-dir for the folder of this file"
+	}
+	return command + ` --config-dir "` + dir + `"`
+}
+
 // planner plans the edit of one settings file's contents.
 type planner func(settings []byte) (out []byte, changes []install.Change, warnings []string, err error)
 
