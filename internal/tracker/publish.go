@@ -14,6 +14,9 @@ const (
 	// session waits on the user and its alert is still to come, so the alert
 	// appears on time without another event.
 	needsYouRecheck = time.Second
+	// resetRecheck is the longest a recheck waits for a window to reset. A timer
+	// can stand still while the computer sleeps, and then comes too late.
+	resetRecheck = time.Minute
 )
 
 // Ticker runs a function once after a delay.
@@ -40,9 +43,13 @@ type publisher struct {
 	// only when they change: how long a session has waited, the page counts by
 	// itself.
 	lastAlerts []AlertView
-	// flushing and rechecking say whether a coalesced publish and a needs-you
-	// recheck are scheduled; stopFlush and stopRecheck cancel them.
-	flushing, rechecking   bool
+	// nextReset is when the first window that a page shows resets, zero when none
+	// has a known reset. A page that opens can show one that the last view
+	// published no longer had, if the clock went back in between.
+	nextReset time.Time
+	// flushing says whether a coalesced publish is scheduled. stopFlush cancels
+	// it, and stopRecheck the recheck.
+	flushing               bool
 	stopFlush, stopRecheck func() bool
 	closed                 bool
 }
@@ -60,8 +67,12 @@ func (t *Tracker) Subscribe() (<-chan View, func()) {
 		close(ch)
 		return ch, func() {}
 	}
-	ch <- t.buildView(t.now())
+	now := t.now()
+	v := t.buildView(now)
+	ch <- v
 	t.pub.subscribers[ch] = struct{}{}
+	t.pub.nextReset = sooner(t.pub.nextReset, firstReset(v.Accounts))
+	t.scheduleRecheck(now)
 
 	var once sync.Once
 	return ch, func() {
@@ -71,6 +82,7 @@ func (t *Tracker) Subscribe() (<-chan View, func()) {
 			if _, ok := t.pub.subscribers[ch]; ok {
 				delete(t.pub.subscribers, ch)
 				close(ch)
+				t.scheduleRecheck(t.now())
 			}
 		})
 	}
@@ -129,7 +141,7 @@ func (t *Tracker) flush() {
 func (t *Tracker) publish() {
 	now := t.now()
 	v := t.buildView(now)
-	t.pub.lastAt, t.pub.lastAlerts = now, v.Alerts
+	t.pub.lastAt, t.pub.lastAlerts, t.pub.nextReset = now, v.Alerts, firstReset(v.Accounts)
 	for ch := range t.pub.subscribers {
 		select {
 		case <-ch:
@@ -142,14 +154,47 @@ func (t *Tracker) publish() {
 	t.scheduleRecheck(now)
 }
 
-// scheduleRecheck arranges a recheck while some session waits on the user
-// without its alert yet.
+// firstReset returns the earliest known reset of the windows of accounts.
+func firstReset(accounts []AccountView) time.Time {
+	var first time.Time
+	for _, a := range accounts {
+		for _, w := range []*WindowView{a.FiveHour, a.SevenDay} {
+			if w != nil {
+				first = sooner(first, time.Time(w.ResetsAt))
+			}
+		}
+	}
+	return first
+}
+
+// sooner returns the earlier of two resets. One that is not known is zero.
+func sooner(a, b time.Time) time.Time {
+	if a.IsZero() || !b.IsZero() && b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// scheduleRecheck arranges the next recheck, in place of any before, while
+// somebody looks and a session waits on the user without its alert yet or a
+// window is to reset.
 func (t *Tracker) scheduleRecheck(now time.Time) {
-	if t.pub.rechecking || !t.awaitingNeedsYouAlert(now) {
+	if t.pub.stopRecheck != nil {
+		t.pub.stopRecheck()
+		t.pub.stopRecheck = nil
+	}
+	var wait time.Duration
+	switch {
+	case len(t.pub.subscribers) == 0:
+		return
+	case t.awaitingNeedsYouAlert(now):
+		wait = needsYouRecheck
+	case !t.pub.nextReset.IsZero():
+		wait = min(resetRecheck, t.pub.nextReset.Sub(now))
+	default:
 		return
 	}
-	t.pub.rechecking = true
-	t.pub.stopRecheck = t.ticker.AfterFunc(needsYouRecheck, t.recheck)
+	t.pub.stopRecheck = t.ticker.AfterFunc(wait, t.recheck)
 }
 
 func (t *Tracker) recheck() {
@@ -158,10 +203,12 @@ func (t *Tracker) recheck() {
 	if t.pub.closed {
 		return
 	}
-	t.pub.rechecking, t.pub.stopRecheck = false, nil
 	now := t.now()
-	if !slices.Equal(t.buildView(now).Alerts, t.pub.lastAlerts) {
+	hasReset := !t.pub.nextReset.IsZero() && !now.Before(t.pub.nextReset)
+	if hasReset || !slices.Equal(t.buildView(now).Alerts, t.pub.lastAlerts) {
+		// The next recheck is arranged as this is published.
 		t.changed()
+		return
 	}
 	t.scheduleRecheck(now)
 }
