@@ -60,6 +60,8 @@ export type Int = number & { readonly [brand]: 'Int' };
 /** What the server says of itself as each connection to it begins. */
 export type ServerInfo = {
   readonly version: string;
+  /** Left out by a server that is not a demo. */
+  readonly demo?: boolean;
 };
 
 /** Everything the dashboard shows, as of generatedAt. */

@@ -98,7 +98,7 @@ export function fakeNotifications(permission: NotificationPermission = 'default'
 
 // Renders the page with the stream, notifications and favicon replaced, and
 // returns what plays the server.
-export function renderApp({ notifications = null }: { notifications?: NotificationApi | null } = {}) {
+export function renderApp({ notifications = null, demo = false }: { notifications?: NotificationApi | null; demo?: boolean } = {}) {
   let onView: (view: View) => void = () => {};
   let onStatus: (status: StreamStatus) => void = () => {};
   const drawFavicon = vi.fn<(alerting: boolean) => void>();
@@ -111,6 +111,7 @@ export function renderApp({ notifications = null }: { notifications?: Notificati
         return () => {};
       }}
       notifications={notifications}
+      demo={demo}
       drawFavicon={drawFavicon}
       reload={reload}
     />,

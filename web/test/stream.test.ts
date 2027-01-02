@@ -96,7 +96,7 @@ function fakeEventSources() {
   return { EventSource: FakeEventSource, opened };
 }
 
-function startStream(probe?: () => Promise<number>, pageVersion: string | null = '0.2.0') {
+function startStream(probe?: () => Promise<number>, pageVersion: string | null = '0.2.0', pageDemo = false) {
   const sources = fakeEventSources();
   const views: View[] = [];
   const statuses: StreamStatus[] = [];
@@ -104,7 +104,7 @@ function startStream(probe?: () => Promise<number>, pageVersion: string | null =
     url,
     (view) => views.push(view),
     (status) => statuses.push(status),
-    { eventSource: sources.EventSource, pageVersion, ...(probe === undefined ? {} : { probe }) },
+    { eventSource: sources.EventSource, pageVersion, pageDemo, ...(probe === undefined ? {} : { probe }) },
   );
   const latest = () => {
     const source = sources.opened.at(-1);
@@ -132,6 +132,8 @@ function waitForReconnect(): number {
 
 const view = viewOf({ sessions: [sessionOf({ id: 'a' })] });
 const named = (version: unknown) => JSON.stringify({ version });
+// What a server of this page's version says of itself, a demo or not.
+const greeting = (demo: boolean) => JSON.stringify(demo ? { version: '0.2.0', demo } : { version: '0.2.0' });
 // A view as a page from before a change to its shape gets it.
 const unreadable = JSON.stringify({ ...view, sessions: { a: view.sessions[0] } });
 const laterView = viewOf({ generatedAt: '2026-11-21T18:00:05Z', sessions: [sessionOf({ id: 'b' })] });
@@ -279,6 +281,121 @@ describe('createStream', () => {
     stream.latest().greet(data);
     stream.latest().send(JSON.stringify(view));
     expect(stream.statuses).toEqual(['live']);
+  });
+
+  describe.each([
+    ['a demo takes the place of the real server', false],
+    ['the real server takes the place of a demo', true],
+  ])('when %s', (_, pageDemo) => {
+    // A page that has read a view of its own kind and then lost that server.
+    function startFollowed(probe?: () => Promise<number>) {
+      const stream = startStream(probe, '0.2.0', pageDemo);
+      stream.latest().greet(greeting(pageDemo));
+      stream.latest().send(JSON.stringify(view));
+      stream.latest().fail();
+      waitForReconnect();
+      return stream;
+    }
+
+    it('takes no view, and says that the server was replaced', () => {
+      const stream = startFollowed();
+      stream.latest().greet(greeting(!pageDemo));
+      expect(stream.statuses).toEqual(['live', 'reconnecting']);
+      stream.latest().send(JSON.stringify(laterView));
+      expect(stream.views).toEqual([view]);
+      expect(stream.statuses).toEqual(['live', 'reconnecting', 'replaced']);
+    });
+
+    it('says so before its first view, and of one it cannot read', () => {
+      const stream = startStream(undefined, '0.2.0', pageDemo);
+      stream.latest().greet(greeting(!pageDemo));
+      stream.latest().send(unreadable);
+      expect(stream.views).toEqual([]);
+      expect(stream.statuses).toEqual(['replaced']);
+    });
+
+    // A server that starts opens its dashboard unless one is connected.
+    it('leaves the connection, and looks again every 2 s', () => {
+      const stream = startFollowed();
+      const waits: number[] = [];
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const other = stream.latest();
+        other.greet(greeting(!pageDemo));
+        other.send(JSON.stringify(laterView));
+        expect(other.readyState).toBe(other.CLOSED);
+        other.send(JSON.stringify(laterView));
+        waits.push(waitForReconnect());
+      }
+      expect(waits).toEqual([2_000, 2_000, 2_000]);
+      expect(stream.views).toEqual([view]);
+      expect(stream.statuses).toEqual(['live', 'reconnecting', 'replaced']);
+    });
+
+    it('goes on once a server of its own kind is back', () => {
+      const stream = startFollowed();
+      stream.latest().greet(greeting(!pageDemo));
+      stream.latest().send(JSON.stringify(laterView));
+      waitForReconnect();
+      stream.latest().fail();
+      waitForReconnect();
+      stream.latest().greet(greeting(pageDemo));
+      stream.latest().send(JSON.stringify(laterView));
+      expect(stream.views).toEqual([view, laterView]);
+      expect(stream.statuses).toEqual(['live', 'reconnecting', 'replaced', 'reconnecting', 'live']);
+    });
+
+    // A server that sends a view has let the page in, whichever kind it is.
+    it('asks afresh whether the page is signed in once that server is gone too', async () => {
+      const answers: ((status: number) => void)[] = [];
+      const probe = vi.fn(async () => new Promise<number>((resolve) => answers.push(resolve)));
+      const stream = startFollowed(probe);
+      stream.latest().greet(greeting(!pageDemo));
+      stream.latest().send(JSON.stringify(laterView));
+      waitForReconnect();
+      stream.latest().fail();
+      expect(probe).toHaveBeenCalledTimes(2);
+
+      // The first question is from before that server, so its answer is too.
+      answers[0]?.(401);
+      await settled();
+      expect(stream.statuses.at(-1)).toBe('reconnecting');
+      answers[1]?.(401);
+      await settled();
+      expect(stream.statuses.at(-1)).toBe('signed_out');
+    });
+
+    it('opens no connection once it is stopped', () => {
+      const stream = startFollowed();
+      stream.latest().greet(greeting(!pageDemo));
+      stream.latest().send(JSON.stringify(laterView));
+      const opened = stream.opened.length;
+      stream.close();
+      vi.runAllTimers();
+      expect(stream.opened).toHaveLength(opened);
+    });
+  });
+
+  it('follows a demo that restarts', () => {
+    const stream = startStream(undefined, '0.2.0', true);
+    stream.latest().greet(greeting(true));
+    stream.latest().send(JSON.stringify(view));
+    stream.latest().fail();
+    waitForReconnect();
+    stream.latest().greet(greeting(true));
+    stream.latest().send(JSON.stringify(laterView));
+    expect(stream.views).toEqual([view, laterView]);
+    expect(stream.statuses).toEqual(['live', 'reconnecting', 'live']);
+  });
+
+  it('takes a server that says nothing of itself for a real one', () => {
+    const real = startStream();
+    real.latest().send(JSON.stringify(view));
+    expect(real.statuses).toEqual(['live']);
+
+    const demo = startStream(undefined, '0.2.0', true);
+    demo.latest().send(JSON.stringify(view));
+    expect(demo.views).toEqual([]);
+    expect(demo.statuses).toEqual(['replaced']);
   });
 
   // A dashboard left open while the server restarts must be back within the

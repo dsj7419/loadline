@@ -1,5 +1,6 @@
 import { isTimestamp } from '../api/guard';
 import type { SessionView, Timestamp } from '../api/types';
+import type { PageStorage } from './storage';
 
 /**
  * The sessions the user dismissed, by ID, each with the time it had entered
@@ -14,7 +15,7 @@ export const dismissedKey = 'loadline.dismissed';
 const mostKept = 500;
 
 /** The dismissed sessions that storage holds, or none. */
-export function load(storage: () => Storage): Dismissed {
+export function load(storage: () => PageStorage): Dismissed {
   return read(storage) ?? new Map();
 }
 
@@ -23,7 +24,7 @@ export function load(storage: () => Storage): Dismissed {
  * them: it can be disabled or refused outright, be empty, or hold something
  * else. An entry that is not an ID with a time is left out.
  */
-export function read(storage: () => Storage): Dismissed | null {
+export function read(storage: () => PageStorage): Dismissed | null {
   try {
     const stored: unknown = JSON.parse(storage().getItem(dismissedKey) ?? 'null');
     if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) {
@@ -40,7 +41,7 @@ export function read(storage: () => Storage): Dismissed | null {
  * Writes the dismissed sessions to storage, and reports whether it took them.
  * Without it they last only as long as the page.
  */
-export function save(storage: () => Storage, dismissed: Dismissed): boolean {
+export function save(storage: () => PageStorage, dismissed: Dismissed): boolean {
   try {
     storage().setItem(dismissedKey, JSON.stringify(Object.fromEntries(dismissed)));
     return true;

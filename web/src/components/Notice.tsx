@@ -8,12 +8,14 @@ type UpdateNoticeProps = {
 };
 
 type NoticeProps = UpdateNoticeProps & {
+  /** Whether the page is from a demo. */
+  readonly demo: boolean;
   /** Whether there is a last update to show. */
   readonly hasView: boolean;
 };
 
 /** Why the page no longer follows the server, and what to do about it. */
-export function Notice({ status, onReload, hasView }: NoticeProps) {
+export function Notice({ status, demo, onReload, hasView }: NoticeProps) {
   switch (status) {
     case 'signed_out':
       return (
@@ -34,6 +36,14 @@ export function Notice({ status, onReload, hasView }: NoticeProps) {
       return (
         <ReloadNotice onReload={onReload}>
           The Loadline server sent something this page cannot read.
+        </ReloadNotice>
+      );
+    case 'replaced':
+      return (
+        <ReloadNotice onReload={onReload}>
+          {demo
+            ? 'The demo has ended, and your own Loadline server runs now. Reload to see your sessions.'
+            : "A demo runs in the Loadline server's place. End it to get your sessions back, or reload to see it."}
         </ReloadNotice>
       );
     case 'reconnecting':

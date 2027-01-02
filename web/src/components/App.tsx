@@ -2,6 +2,7 @@ import { useSignal } from '@preact/signals';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { View } from '../api/types';
 import { alertTitle, type AlertCount } from '../model/alerts';
+import { pageIsDemo } from '../model/demo';
 import { createStream, type StreamStatus } from '../model/stream';
 import { pageVersion } from '../model/version';
 import { Accounts } from './Accounts';
@@ -9,9 +10,10 @@ import { AlertBanner } from './AlertBanner';
 import { DetailPanel } from './DetailPanel';
 import { drawFavicon as drawTabIcon } from './Favicon';
 import { Header, type LinkStatus } from './Header';
+import { browserMemory, demoMemory } from './memory';
 import { ModelsBar, type Range } from './ModelsBar';
 import { Notice, UpdateNotice } from './Notice';
-import { browserNotifications, browserOptIn, createNotifier, optInKey, type NotificationApi } from './Notifier';
+import { createNotifier, optInKey, storedOptIn, type NotificationApi } from './Notifier';
 import { followOtherTabs } from './otherTabs';
 import { useKeepRowFocus, useReturnFocus } from './rowFocus';
 import { Sessions } from './Sessions';
@@ -28,7 +30,7 @@ async function snapshotStatus(): Promise<number> {
 }
 
 const followServer: Connect = (onView, onStatus) =>
-  createStream('/api/events', onView, onStatus, { probe: snapshotStatus, pageVersion: pageVersion() });
+  createStream('/api/events', onView, onStatus, { probe: snapshotStatus, pageVersion: pageVersion(), pageDemo: pageIsDemo() });
 
 const reloadPage = (): void => location.reload();
 
@@ -37,12 +39,13 @@ const reloadPage = (): void => location.reload();
 const awaitingView: ReadonlySet<LinkStatus> = new Set<LinkStatus>(['connecting', 'reconnecting']);
 
 // Whether the page has missed a view, given whether it had before status: one
-// it cannot read leaves it behind the server until it reads one again,
-// whatever becomes of the connection meanwhile.
+// it cannot read, or must not show, leaves it behind the server until it reads
+// one again, whatever becomes of the connection meanwhile.
 function missesViews(before: boolean, status: StreamStatus): boolean {
   switch (status) {
     case 'outdated':
     case 'unreadable':
+    case 'replaced':
       return true;
     case 'live':
     case 'updated':
@@ -57,6 +60,8 @@ const tick = 1_000;
 
 type AppProps = {
   readonly connect?: Connect;
+  /** Whether a demo served the page. */
+  readonly demo?: boolean;
   /** The browser's notifications by default; null for none. */
   readonly notifications?: NotificationApi | null;
   readonly drawFavicon?: (alerting: boolean) => void;
@@ -70,6 +75,7 @@ type AppProps = {
  */
 export function App({
   connect = followServer,
+  demo = pageIsDemo(),
   notifications,
   drawFavicon = drawTabIcon,
   reload = reloadPage,
@@ -80,10 +86,11 @@ export function App({
   const [openId, setOpenId] = useState<string | null>(null);
   const [range, setRange] = useState<Range>('today');
   const now = useSignal(new Date());
-  const notifier = useMemo(() => {
-    const api = notifications === undefined ? browserNotifications() : notifications;
-    return api === null ? null : createNotifier(api, browserOptIn());
-  }, [notifications]);
+  const memory = useMemo(() => (demo ? demoMemory() : browserMemory(notifications)), [demo, notifications]);
+  const notifier = useMemo(
+    () => (memory.notifications === null ? null : createNotifier(memory.notifications, storedOptIn(memory.storage))),
+    [memory],
+  );
 
   useEffect(() => (notifier === null ? undefined : followOtherTabs(optInKey, notifier.sync)), [notifier]);
 
@@ -124,7 +131,7 @@ export function App({
   const sessionsHeading = useRef<HTMLHeadingElement>(null);
   useReturnFocus(openId, sessionsHeading);
   const moveFocus = useKeepRowFocus(sessionsHeading);
-  const { dismissed, onDismiss, onRestore } = useDismissed(view);
+  const { dismissed, onDismiss, onRestore } = useDismissed(view, memory.storage);
   useEffect(() => {
     // A session that leaves the view takes its details with it.
     if (openId !== null && view !== null && open === null) {
@@ -132,11 +139,11 @@ export function App({
     }
   }, [openId, view, open]);
 
-  const notice = <Notice status={status} onReload={reload} hasView={view !== null} />;
+  const notice = <Notice status={status} demo={demo} onReload={reload} hasView={view !== null} />;
   return (
     <>
       <div class="page" inert={open !== null}>
-        <Header status={status} alertCount={alertCount} notifier={notifier} />
+        <Header status={status} demo={demo} alertCount={alertCount} notifier={notifier} />
         <main class="main">
           {/* The page behind open details is inert, so they show the notice then. */}
           {open === null && notice}

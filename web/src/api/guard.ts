@@ -218,7 +218,7 @@ export function readView(payload: unknown): View | null {
   return isView(view) ? view : null;
 }
 
-const serverInfo: Schema = shape<ServerInfo>({ version: text });
+const serverInfo: Schema = shape<ServerInfo>({ version: text, demo: optional(flag) });
 
 /** Reports whether x is a ServerInfo. */
 export function isServerInfo(x: unknown): x is ServerInfo {

@@ -26,20 +26,22 @@ export { expect };
 /**
  * Signs page in the way `loadline open` does: mints a one-time login code
  * with the ingest token, then opens the link that trades the code for the UI
- * cookie. It returns once the dashboard shows the server's first view.
+ * cookie. It returns once the dashboard shows the server's first view. The
+ * server is the one at origin, or the suite's own.
  */
-export async function signIn(page: Page, loadlineHome: string): Promise<void> {
+export async function signIn(page: Page, loadlineHome: string, origin = ''): Promise<void> {
   const token = await readToken(loadlineHome);
-  const minted = await page.request.post('/api/login-code', { headers: { 'x-loadline-token': token } });
+  const minted = await page.request.post(`${origin}/api/login-code`, { headers: { 'x-loadline-token': token } });
   expect(minted.status(), 'POST /api/login-code').toBe(200);
   const code = loginCode(await minted.json());
 
-  await page.goto(`/login?code=${encodeURIComponent(code)}`);
-  await expect(page).toHaveURL('/');
+  await page.goto(`${origin}/login?code=${encodeURIComponent(code)}`);
+  await expect(page).toHaveURL(`${origin}/`);
   await expect(page.getByRole('region', { name: 'Sessions' })).toBeVisible();
 }
 
-async function readToken(loadlineHome: string): Promise<string> {
+/** The ingest token of the server whose home is loadlineHome. */
+export async function readToken(loadlineHome: string): Promise<string> {
   if (loadlineHome === '') {
     throw new Error('loadlineHome is not set: run the suite through playwright.config.ts');
   }

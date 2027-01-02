@@ -1,5 +1,5 @@
 import { isServerInfo, readView } from '../api/guard';
-import type { View } from '../api/types';
+import type { ServerInfo, View } from '../api/types';
 import { knownVersion } from './version';
 
 /**
@@ -11,10 +11,12 @@ import { knownVersion } from './version';
  * - outdated: it cannot read them, as the server is of another version.
  * - unreadable: it cannot read them, though nothing says that the versions
  *   differ, so that a reload may not help.
+ * - replaced: it takes none, as a demo has the real server's place, or the real
+ *   server that of the demo the page is from.
  * - reconnecting: the connection fails.
  * - signed_out: the server is up but refuses the page.
  */
-export type StreamStatus = 'live' | 'updated' | 'outdated' | 'unreadable' | 'reconnecting' | 'signed_out';
+export type StreamStatus = 'live' | 'updated' | 'outdated' | 'unreadable' | 'replaced' | 'reconnecting' | 'signed_out';
 
 /** What createStream works through, replaceable in tests. */
 export type StreamSeams = {
@@ -31,6 +33,8 @@ export type StreamSeams = {
    * without it. Then nothing is said about versions.
    */
   readonly pageVersion?: string | null;
+  /** Whether the page is from a demo, and so takes views from demos alone. */
+  readonly pageDemo?: boolean;
 };
 
 // The waits before the first reconnects in a row. Later ones wait the most,
@@ -41,24 +45,31 @@ const maxRetryDelayMs = 2_000;
 
 const unauthorized = 401;
 
+// A server until it says what it is, before its first view. One from before
+// 0.2.0 never does: it is a real one, of another version than this page, which
+// only matters once the page cannot read its views.
+const unnamed: ServerInfo = { version: '' };
+
 /**
  * Follows the server's stream of views at url and passes each valid one to
  * onView; a payload that is not a View is dropped. When the connection
- * fails, it closes it and reconnects after 1 s and then every 2 s, starting
- * over once a valid view arrives. onStatus hears each change: live or
- * updated once a valid view arrives (an open connection alone proves
- * nothing), outdated or unreadable once one that is not valid does, and
- * reconnecting when the connection fails. An EventSource cannot see why a
- * connection failed, so the first failure of each run asks the probe, and
- * later failures ask again for as long as the server gives no answer at all:
- * a sign-out can happen while it is down. A 401 reports signed out, which
- * lasts until a view arrives. The returned function stops it.
+ * fails, or a view comes from a server of the other kind, it closes the
+ * connection and reconnects after 1 s and then every 2 s, starting over once
+ * it passes a view on. onStatus hears each change: live or updated once a
+ * valid view arrives (an open connection alone proves nothing), outdated or
+ * unreadable once one that is not valid does, replaced once any comes from a
+ * server of the other kind, and reconnecting when the connection fails. An
+ * EventSource cannot see why a connection failed, so the first failure of
+ * each run asks the probe, and later failures ask again for as long as the
+ * server gives no answer at all: a sign-out can happen while it is down. A
+ * 401 reports signed out, which lasts until a view arrives. The returned
+ * function stops it.
  */
 export function createStream(
   url: string,
   onView: (view: View) => void,
   onStatus: (status: StreamStatus) => void,
-  { eventSource = EventSource, probe, pageVersion = null }: StreamSeams = {},
+  { eventSource = EventSource, probe, pageVersion = null, pageDemo = false }: StreamSeams = {},
 ): () => void {
   let source: EventSource | null = null;
   let retry: ReturnType<typeof setTimeout> | null = null;
@@ -102,19 +113,24 @@ export function createStream(
     }
   };
 
+  // Left open, the browser would retry on its own schedule alongside ours.
+  const reconnectLater = (current: EventSource): void => {
+    current.close();
+    source = null;
+    retry = setTimeout(connect, firstRetryDelaysMs[failures] ?? maxRetryDelayMs);
+    failures += 1;
+  };
+
   const connect = (): void => {
     retry = null;
     const current = new eventSource(url);
     source = current;
-    // Unknown until the server names it, before its first view. A server from
-    // before 0.2.0 never does: it is of another version than this page, which
-    // only matters once the page cannot read its views.
-    let serverVersion: string | null = null;
+    let server = unnamed;
 
     current.addEventListener(
       'server',
       (event) => {
-        serverVersion = parseVersion(event.data);
+        server = parseServer(event.data);
       },
       { once: true },
     );
@@ -125,7 +141,15 @@ export function createStream(
       }
       run += 1;
       question = 'none';
+      if ((server.demo ?? false) !== pageDemo) {
+        report('replaced');
+        // A server that starts opens no dashboard while one is connected, and
+        // this page shows nothing of it.
+        reconnectLater(current);
+        return;
+      }
       const view = readView(parseJSON(event.data));
+      const serverVersion = knownVersion(server.version);
       const versionsDiffer = pageVersion !== null && serverVersion !== pageVersion;
       if (view === null) {
         report(versionsDiffer ? 'outdated' : 'unreadable');
@@ -140,17 +164,13 @@ export function createStream(
       if (current !== source) {
         return;
       }
-      // Left open, the browser would retry on its own schedule alongside ours.
-      current.close();
-      source = null;
+      reconnectLater(current);
       if (status !== 'signed_out') {
         report('reconnecting');
       }
       if (probe !== undefined && (question === 'none' || question === 'unanswered')) {
         void checkSignIn(probe);
       }
-      retry = setTimeout(connect, firstRetryDelaysMs[failures] ?? maxRetryDelayMs);
-      failures += 1;
     });
   };
 
@@ -167,9 +187,9 @@ export function createStream(
   };
 }
 
-function parseVersion(data: unknown): string | null {
+function parseServer(data: unknown): ServerInfo {
   const server = parseJSON(data);
-  return isServerInfo(server) ? knownVersion(server.version) : null;
+  return isServerInfo(server) ? server : unnamed;
 }
 
 // The value in data, or undefined, which no payload holds, when data is not

@@ -15,7 +15,7 @@ import (
 // errSubscriptionClosed ends a stream whose subscription the state closed.
 var errSubscriptionClosed = errors.New("the subscription closed")
 
-// handleEvents streams the view as server-sent events: the server's version
+// handleEvents streams the view as server-sent events: what the server is
 // first, then the whole view on connect and each time the state publishes one,
 // with a comment in between often enough to keep the connection open.
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
@@ -38,18 +38,20 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 // serverEvent is what each stream begins with. A page left open while the
-// server was replaced learns from it that it is from another version, and
-// needs it before the first view, which it may not be able to read.
+// server was replaced learns from it that it is from another version, or that
+// a demo and the real server changed places. It needs it before the first view,
+// which it may not be able to read, or must not show.
 type serverEvent struct {
 	Version string `json:"version"`
+	Demo    bool   `json:"demo,omitempty"`
 }
 
 // stream writes the events of one client until something ends the stream, and
 // returns what did.
 func (s *Server) stream(ctx context.Context, stream eventStream, views <-chan tracker.View) error {
-	server, err := json.Marshal(serverEvent{Version: s.version})
+	server, err := json.Marshal(serverEvent{Version: s.version, Demo: s.demo})
 	if err != nil {
-		return fmt.Errorf("encode the server's version: %w", err)
+		return fmt.Errorf("encode what the server is: %w", err)
 	}
 	if err := stream.sendEvent("server", server); err != nil {
 		return err

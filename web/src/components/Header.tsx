@@ -12,20 +12,23 @@ const linkText: Readonly<Record<LinkStatus, string>> = {
   updated: 'Live',
   outdated: 'Not updating',
   unreadable: 'Not updating',
+  replaced: 'Not updating',
   reconnecting: 'Reconnecting',
   signed_out: 'Signed out',
 };
 
 type HeaderProps = {
   readonly status: LinkStatus;
+  /** Whether the page is from a demo, which it says for as long as it is open. */
+  readonly demo: boolean;
   /** Shown when it is a number. */
   readonly alertCount: AlertCount;
   /** Null in a browser without notifications, which then shows no toggle. */
   readonly notifier: Notifier | null;
 };
 
-/** The wordmark, whether the page is live, the alert count and the notifications toggle. */
-export function Header({ status, alertCount, notifier }: HeaderProps) {
+/** The wordmark, whether the page is live or a demo, the alert count and the notifications toggle. */
+export function Header({ status, demo, alertCount, notifier }: HeaderProps) {
   return (
     <header class="masthead">
       <h1 class="wordmark">
@@ -33,9 +36,9 @@ export function Header({ status, alertCount, notifier }: HeaderProps) {
         Loadline
       </h1>
       <div class="masthead-side">
-        <p class={`link link-${status}`} role="status">
+        <p class={`link link-${status}${demo ? ' link-demo' : ''}`} role="status">
           <span class="link-dot" aria-hidden="true" />
-          {linkText[status]}
+          {demo ? demoText(linkText[status]) : linkText[status]}
         </p>
         {typeof alertCount === 'number' && (
           <p class={alertCount > 0 ? 'alert-count has-alerts' : 'alert-count'} aria-live="polite">
@@ -47,6 +50,11 @@ export function Header({ status, alertCount, notifier }: HeaderProps) {
       </div>
     </header>
   );
+}
+
+// Nothing in a demo is live.
+function demoText(link: string): string {
+  return link === linkText.live ? 'Demo' : `Demo · ${link}`;
 }
 
 function alertCountText(count: number): string {

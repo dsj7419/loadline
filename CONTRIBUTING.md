@@ -38,8 +38,10 @@ npm test
 npm run e2e   # Playwright; first run `npx playwright install chromium`
 ```
 
-`npm run e2e` starts `loadline serve --demo` on port 18289 in a temporary `LOADLINE_HOME`. It
-compiles the server from source, or uses the binary that `LOADLINE_BIN` names.
+`npm run e2e` starts `loadline serve --demo` on port 18289 in a temporary `LOADLINE_HOME`. One test
+also runs a server and a demo of its own in turn, on a free port, in a temporary folder that is below
+`%LOCALAPPDATA%` on Windows. Loadline is compiled from source, or is the binary that `LOADLINE_BIN`
+names.
 
 CI also lints the Windows and macOS builds, which you can do from any system:
 `GOOS=windows CGO_ENABLED=0 golangci-lint run`.

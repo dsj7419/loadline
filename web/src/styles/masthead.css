@@ -53,8 +53,19 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
 }
 
+.link-demo {
+  font-weight: 600;
+  color: var(--blue);
+}
+
+.link-demo .link-dot {
+  background: var(--blue);
+  box-shadow: none;
+}
+
 .link-outdated,
 .link-unreadable,
+.link-replaced,
 .link-reconnecting,
 .link-signed_out {
   color: var(--warn);
@@ -67,6 +78,7 @@
 
 .link-outdated .link-dot,
 .link-unreadable .link-dot,
+.link-replaced .link-dot,
 .link-signed_out .link-dot {
   background: var(--warn);
 }

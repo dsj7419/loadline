@@ -2,9 +2,8 @@ import { signal } from '@preact/signals';
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import type { SessionView, View } from '../api/types';
 import { dismiss, dismissedKey, load, prune, read, restore, save, type Dismissed } from '../model/dismissed';
+import type { PageStorage } from '../model/storage';
 import { followOtherTabs } from './otherTabs';
-
-const browserStorage = (): Storage => localStorage;
 
 type Dismissals = {
   readonly dismissed: Dismissed;
@@ -13,12 +12,12 @@ type Dismissals = {
 };
 
 /**
- * The sessions the user dismissed in this browser. It follows what its other
+ * The sessions the user dismissed, as storage keeps them. It follows what other
  * tabs dismiss and restore, and forgets the sessions that the view no longer
  * hides.
  */
-export function useDismissed(view: View | null): Dismissals {
-  const [kept] = useState(() => signal(load(browserStorage)));
+export function useDismissed(view: View | null, storage: () => PageStorage): Dismissals {
+  const [kept] = useState(() => signal(load(storage)));
   const written = useRef(true);
 
   // Another tab may have written since this one last read, so the change is
@@ -26,19 +25,19 @@ export function useDismissed(view: View | null): Dismissals {
   // storage says nothing, or did not take the last change.
   const change = useCallback(
     (apply: (dismissed: Dismissed) => Dismissed) => {
-      const next = apply((written.current ? read(browserStorage) : null) ?? kept.peek());
+      const next = apply((written.current ? read(storage) : null) ?? kept.peek());
       kept.value = next;
-      written.current = save(browserStorage, next);
+      written.current = save(storage, next);
     },
-    [kept],
+    [kept, storage],
   );
 
   useEffect(
     () =>
       followOtherTabs(dismissedKey, () => {
-        kept.value = load(browserStorage);
+        kept.value = load(storage);
       }),
-    [kept],
+    [kept, storage],
   );
 
   useEffect(() => {

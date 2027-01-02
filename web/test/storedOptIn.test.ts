@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { browserOptIn } from '../src/components/Notifier';
+import { storedOptIn } from '../src/components/Notifier';
 import './render';
 
-describe('browserOptIn', () => {
+describe('storedOptIn', () => {
   it('keeps the choice in local storage', () => {
-    browserOptIn(() => localStorage).save(true);
-    expect(browserOptIn(() => localStorage).load()).toBe(true);
-    browserOptIn(() => localStorage).save(false);
-    expect(browserOptIn(() => localStorage).load()).toBe(false);
+    storedOptIn(() => localStorage).save(true);
+    expect(storedOptIn(() => localStorage).load()).toBe(true);
+    storedOptIn(() => localStorage).save(false);
+    expect(storedOptIn(() => localStorage).load()).toBe(false);
   });
 
   it('works where storage is refused', () => {
-    const refused = browserOptIn(() => {
+    const refused = storedOptIn(() => {
       throw new DOMException('storage is disabled', 'SecurityError');
     });
     expect(refused.load()).toBe(false);
@@ -30,6 +30,6 @@ describe('browserOptIn', () => {
         throw new DOMException('quota exceeded', 'QuotaExceededError');
       },
     };
-    expect(() => browserOptIn(() => full).save(true)).not.toThrow();
+    expect(() => storedOptIn(() => full).save(true)).not.toThrow();
   });
 });
