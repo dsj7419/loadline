@@ -203,6 +203,10 @@ All notable changes to Loadline are recorded here. The format follows
   its context keeps its waiting time and does not alert again. (#184)
 - A session that compacted its context right after you denied a prompt no longer shows as **Needs
   you**, without a reason, until the next poll. (#184)
+- A session that you have reached with the keyboard stays in sight on the dashboard. When it began or
+  stopped waiting for you, it kept the focus in its new place, but that could be several screens away.
+  The page now goes along, unless you chose the session with the mouse or have scrolled away from it.
+  (#450)
 - An open dashboard no longer notifies you a second time of a permission request, a question or a form
   that already waited for you when Loadline's server restarted. (#184)
 - Nor does it notify you a second time, when the server restarts, that an account has reached its

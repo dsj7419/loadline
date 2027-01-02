@@ -163,7 +163,7 @@ describe('App', () => {
     expect(document.activeElement).toBe(button('s2'));
   });
 
-  it('puts focus back on the row without scrolling the page', () => {
+  it('puts focus back on the row without having the browser scroll to it', () => {
     const focus = vi.spyOn(HTMLElement.prototype, 'focus');
     const { send } = renderApp();
     send(viewOf({ sessions: [sessionOf({ id: 's1', name: 's1' }), sessionOf({ id: 's2', name: 's2', startedAt: '2026-11-21T17:30:00Z' })] }));
@@ -175,7 +175,7 @@ describe('App', () => {
     expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]);
   });
 
-  it('moves focus to the Sessions heading, without scrolling, when the focused session leaves the view', () => {
+  it('moves focus to the Sessions heading when the focused session leaves the view, without having the browser scroll to it', () => {
     const focus = vi.spyOn(HTMLElement.prototype, 'focus');
     const { send } = renderApp();
     send(viewOf({ sessions: [sessionOf({ id: 's1', name: 's1' }), sessionOf({ id: 's2', name: 's2', startedAt: '2026-11-21T17:30:00Z' })] }));
