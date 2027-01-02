@@ -400,7 +400,7 @@ func TestMake_UnknownOverrideIsAnError(t *testing.T) {
 			in.Config = tt.cfg
 			in.Environ = []string{"LOADLINE_ACCOUNT=" + tt.label}
 
-			if got := checkRefused(t, in, startplan.ErrUnknownAccount); got != tt.want {
+			if got := checkRefused(t, in, config.ErrNoSuchAccount); got != tt.want {
 				t.Errorf("the error is\n%s\nwant\n%s", got, tt.want)
 			}
 		})
@@ -411,7 +411,7 @@ func TestMake_UnknownOverrideIsAnError(t *testing.T) {
 		in := startIn(workProject)
 		in.Environ = []string{"LOADLINE_ACCOUNT=" + label}
 
-		checkRefused(t, in, startplan.ErrUnknownAccount)
+		checkRefused(t, in, config.ErrNoSuchAccount)
 	}
 }
 
@@ -423,7 +423,7 @@ func TestMake_AmbiguousOverrideIsAnError(t *testing.T) {
 
 	const want = `LOADLINE_ACCOUNT "WORK" names more than one account: accounts[1] "Work", accounts[2] "work"; ` +
 		"give each a label of its own in config.json"
-	if got := checkRefused(t, in, startplan.ErrAmbiguousAccount); got != want {
+	if got := checkRefused(t, in, config.ErrAmbiguousLabel); got != want {
 		t.Errorf("the error is\n%s\nwant\n%s", got, want)
 	}
 }

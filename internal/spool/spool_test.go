@@ -181,12 +181,6 @@ func TestSpool_DrainOldestFirstAndCap(t *testing.T) {
 	}
 }
 
-func TestSpool_DefaultCapIs5000(t *testing.T) {
-	if spool.DefaultMaxFiles != 5000 {
-		t.Errorf("DefaultMaxFiles = %d, want 5000", spool.DefaultMaxFiles)
-	}
-}
-
 func TestSpool_DrainStopsAtTheFirstFailure(t *testing.T) {
 	s := newSpool(t, 0)
 	for i := 1; i <= 4; i++ {

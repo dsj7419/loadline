@@ -63,7 +63,7 @@ func Secure(dir, top string) (droppedSpoolEvents int, err error) {
 }
 
 // SecureIfPresent secures dir as Secure does when it is there, and returns
-// DroppedSpoolNote for what the repair dropped. Only a plain "not found" means
+// droppedSpoolNote for what the repair dropped. Only a plain "not found" means
 // that dir is missing. Access denied does not: a locked folder below one that
 // the user cannot list answers that, and needs the repair.
 func SecureIfPresent(dir, top string) (note string, err error) {
@@ -71,7 +71,7 @@ func SecureIfPresent(dir, top string) (note string, err error) {
 		return "", nil
 	}
 	dropped, err := Secure(dir, top)
-	return DroppedSpoolNote(dropped), err
+	return droppedSpoolNote(dropped), err
 }
 
 // SecureLetsRead reports whether err, from reading path or a file in it, path
@@ -97,10 +97,10 @@ func PutRightFirst(err error, command string) error {
 	return fmt.Errorf("%w; %s puts this right first, or says what keeps you out", err, command)
 }
 
-// DroppedSpoolNote says that securing the data directory dropped the events
+// droppedSpoolNote says that securing the data directory dropped the events
 // waiting in a spool that others could write to. It is empty when none were
 // dropped.
-func DroppedSpoolNote(dropped int) string {
+func droppedSpoolNote(dropped int) string {
 	switch {
 	case dropped == 1:
 		return "Note: other users of the computer could write to the spool, so it was made anew and 1 waiting hook event was dropped."

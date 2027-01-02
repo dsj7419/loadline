@@ -91,3 +91,10 @@ func TestSpool_PutsWriteFirstToAFileTheDataDirectoryLeavesToItsWriter(t *testing
 		t.Errorf("during the put the spool holds %q, want one file that datadir.Temporary takes", during)
 	}
 }
+
+func TestSpool_DefaultCapIs5000(t *testing.T) {
+	// The hooks give their spool no limit.
+	if limit := (Queue{}).limit(); limit != 5000 {
+		t.Errorf("a spool without a limit of its own keeps %d events, want 5000", limit)
+	}
+}

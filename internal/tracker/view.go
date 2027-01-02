@@ -320,7 +320,7 @@ func (t *Tracker) buildView(now time.Time) View {
 		alerting.Budgets[dir] = t.cfg.Accounts[dir].BudgetUSD
 	}
 
-	shares := domain.Shares(t.usage.spend, now, t.cfg.ShareWindow)
+	shares := domain.Shares(t.usage.spend, now, shareWindow)
 	shown := t.shownSessions(now)
 	sessions := make([]SessionView, 0, len(shown))
 	alerting.Sessions = make([]domain.Session, 0, len(shown))

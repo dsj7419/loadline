@@ -66,9 +66,9 @@ func FuzzMake(f *testing.F) {
 			t.Errorf("Make changed its input to %q and %q, from %q and %q", in.Args, in.Environ, argsBefore, environBefore)
 		}
 		if err != nil {
-			refusals := []error{startplan.ErrUnknownAccount, startplan.ErrAmbiguousAccount, startplan.ErrMissingFolder}
+			refusals := []error{config.ErrNoSuchAccount, config.ErrAmbiguousLabel, startplan.ErrMissingFolder}
 			if !slices.ContainsFunc(refusals, func(target error) bool { return errors.Is(err, target) }) {
-				t.Errorf("Make: %v, which wraps none of the package's errors", err)
+				t.Errorf("Make: %v, which wraps none of the errors it refuses with", err)
 			}
 			if !reflect.DeepEqual(plan, startplan.Plan{}) {
 				t.Errorf("the plan beside the error %v is %+v, want none", err, plan)

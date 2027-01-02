@@ -23,10 +23,6 @@ import (
 )
 
 const (
-	// DefaultMaxFiles is how many events a spool keeps when its MaxFiles is
-	// not set.
-	DefaultMaxFiles = 5000
-
 	spoolExt   = ".json"
 	badDirName = "bad"
 	// nameSuffixBytes is the randomness in a file name that keeps two events
@@ -62,7 +58,7 @@ var (
 type Queue struct {
 	Dir string
 	// MaxFiles caps the events kept; a put beyond it deletes the oldest.
-	// Zero means DefaultMaxFiles.
+	// Zero means 5000.
 	MaxFiles int
 }
 
@@ -140,13 +136,17 @@ func (s Queue) trim() {
 		return
 	}
 	s.remove(orphans)
-	limit := s.MaxFiles
-	if limit <= 0 {
-		limit = DefaultMaxFiles
-	}
-	for _, f := range files[:max(len(files)-limit, 0)] {
+	for _, f := range files[:max(len(files)-s.limit(), 0)] {
 		_ = os.Remove(filepath.Join(s.Dir, f.name))
 	}
+}
+
+// limit is how many events s keeps.
+func (s Queue) limit() int {
+	if s.MaxFiles <= 0 {
+		return 5000
+	}
+	return s.MaxFiles
 }
 
 // Drain hands the spooled events to fn, oldest first, and deletes each one

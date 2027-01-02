@@ -279,11 +279,11 @@ func stopToHandOver(ctx context.Context, out *console.Printer, o handoverOptions
 		return false, nil
 	case serverctl.StillRunning:
 		return false, fmt.Errorf("%w; once it has stopped, run loadline open", stillRunningError(port, outcome))
-	case serverctl.Failed:
-		return false, fmt.Errorf("stop the server on port %d: %w; run loadline open", port, outcome.Err)
-	default:
+	case serverctl.Stopped, serverctl.Unwatched:
 		return true, nil
+	case serverctl.Failed:
 	}
+	return false, fmt.Errorf("stop the server on port %d: %w; run loadline open", port, outcome.Err)
 }
 
 // noteNotOurs says that target did not take the installation's token, and how
