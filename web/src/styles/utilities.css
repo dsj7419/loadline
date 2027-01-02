@@ -70,11 +70,18 @@
   font-size: 13px;
 }
 
+/* A name with a chip after it, on one line of a flex row. The name keeps 100px,
+   room for about ten letters, or all it needs if that is less. Of the rest, the
+   chip takes what its text needs, and the name what is left. */
+.beside-chip {
+  flex: 1 0 100px;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chip {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  max-width: 100%;
   padding: 1px 7px;
   overflow: hidden;
   font-size: 11.5px;

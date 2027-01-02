@@ -90,7 +90,7 @@ export function SessionRow({ session, now, contextAlertPct, onOpen, action, onAc
         data-session={session.id}
         onClick={() => onOpen(session.id)}
       >
-        <span id={nameId} class="name">
+        <span id={nameId} class="name beside-chip">
           {sessionTitle(session)}
         </span>{' '}
         <span id={accountId} class="chip chip-account">

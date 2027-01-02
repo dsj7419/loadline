@@ -39,10 +39,17 @@ export function AccountCard({ account, now, range, weeklyAlertPct }: AccountCard
   return (
     <article class="panel account" aria-labelledby={titleId}>
       <header class="account-head">
-        <h3 id={titleId} class="account-label">
-          {account.label}
-        </h3>
-        {plan !== '' && <span class="chip">{plan}</span>}
+        {/* Either is cut where the card is narrow; its title gives the whole of it. */}
+        <div class="account-title">
+          <h3 id={titleId} class="account-label beside-chip" title={account.label}>
+            {account.label}
+          </h3>
+          {plan !== '' && (
+            <span class="chip" title={plan}>
+              {plan}
+            </span>
+          )}
+        </div>
         {account.email !== '' && <p class="account-email">{account.email}</p>}
         {account.purpose !== '' && <p class="account-purpose">{account.purpose}</p>}
       </header>
