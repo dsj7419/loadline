@@ -488,6 +488,31 @@ func TestDecodeLogs_Cost(t *testing.T) {
 	}
 }
 
+// A cost of zero is a cost, and no reason to take the resource's.
+func TestDecodeLogs_CostOfTheResource(t *testing.T) {
+	usd := func(value float64) []string { return []string{costAttr(value)} }
+	micros := func(value int64) []string { return []string{intAttr("cost_usd_micros", value)} }
+	for name, tt := range map[string]struct {
+		resource, record []string
+		want             float64
+	}{
+		"dollars that the record lacks":    {resource: usd(0.75), want: 0.75},
+		"micros that the record lacks":     {resource: micros(750_000), want: 0.75},
+		"dollars beside the record's":      {resource: usd(0.75), record: usd(0.125), want: 0.125},
+		"micros beside the record's":       {resource: micros(750_000), record: micros(125_000), want: 0.125},
+		"dollars beside the record's zero": {resource: usd(0.75), record: usd(0), want: 0},
+		"micros beside the record's zero":  {resource: micros(750_000), record: micros(0), want: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := decodeOne(t, export(attrs(tt.resource...), apiRequest(tt.record...)))
+
+			if got.CostUSD != tt.want {
+				t.Errorf("CostUSD = %v, want %v", got.CostUSD, tt.want)
+			}
+		})
+	}
+}
+
 func TestDecodeLogs_NegativeCountsClampToZero(t *testing.T) {
 	got := decodeOne(t, export(attrs(), apiRequest(
 		intAttr("input_tokens", -1),

@@ -26,11 +26,17 @@ func TestParse_GivesTheReasonAlone(t *testing.T) {
 	}
 }
 
+// An escape is another spelling of the same key.
 func TestParse_NamesAKeyGivenTwice(t *testing.T) {
-	_, err := jsonedit.Parse([]byte(`{"a": [{"b": {"c": 1, "c": 2}}]}`))
+	for data, want := range map[string]jsonedit.DuplicateKeyError{
+		`{"a": [{"b": {"c": 1, "c": 2}}]}`: {Path: "a[0].b", Key: "c"},
+		`{"env": 1, "\u0065nv": 2}`:        {Key: "env"},
+		`{"a": [{"\u0062": 1, "b": 2}]}`:   {Path: "a[0]", Key: "b"},
+	} {
+		_, err := jsonedit.Parse([]byte(data))
 
-	want := jsonedit.DuplicateKeyError{Path: "a[0].b", Key: "c"}
-	if got, ok := errors.AsType[*jsonedit.DuplicateKeyError](err); !ok || *got != want {
-		t.Errorf("Parse err = %#v, want %#v", err, want)
+		if got, ok := errors.AsType[*jsonedit.DuplicateKeyError](err); !ok || *got != want {
+			t.Errorf("Parse(%s) err = %#v, want %#v", data, err, want)
+		}
 	}
 }
