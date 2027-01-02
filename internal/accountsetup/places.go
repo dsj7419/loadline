@@ -10,9 +10,9 @@ import (
 	"github.com/dsj7419/loadline/internal/fspath"
 )
 
-// ErrLeadsElsewhere is the answer of Apply and CopyMCPServers where the steps were
-// planned for other folders than their paths lead to by now. To plan and apply
-// again asks about those.
+// ErrLeadsElsewhere is the answer of Apply and CopyMCPServers where the account was
+// planned for other folders than its paths lead to by now. To plan and apply again
+// asks about those.
 var ErrLeadsElsewhere = errors.New("leads elsewhere than when Loadline looked")
 
 // places are the paths that an account's steps go by, each with where it led when

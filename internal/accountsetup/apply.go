@@ -144,8 +144,6 @@ func take(ctx context.Context, step Step) (Step, error) {
 		return step, detachHistory(step)
 	case RemoveFile:
 		return step, removeLauncher(step)
-	case CopyMCP:
-		return step, fmt.Errorf("MCP server %s is copied by CopyMCPServers, not by Apply", step.Path)
 	}
 	return step, fmt.Errorf("%s: %s", step.Path, step)
 }
