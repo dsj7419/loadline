@@ -318,6 +318,10 @@ All notable changes to Loadline are recorded here. The format follows
 - `loadline install` and `loadline uninstall` keep a header that you put behind Loadline's own in
   `OTEL_EXPORTER_OTLP_LOGS_HEADERS`. Both used to remove it. They now leave such telemetry settings
   as they are. Uninstall says so, and install says when the token or the port there is out of date.
+- `loadline uninstall` leaves a status line that begins with Loadline but that you changed by hand, and
+  telemetry settings with a header of yours beside Loadline's. It now ends by naming them, and says to
+  take them out before you delete the program. With nothing else to remove, it said only "Nothing to
+  remove." at the end.
 - On Windows, `loadline install` and `loadline uninstall` edit the `settings.json` they have read, also
   when the name of a folder above it ends in a blank. With a folder beside that one whose name is the
   same but for the blank, the edit could go into the `settings.json` below it, with no backup of that

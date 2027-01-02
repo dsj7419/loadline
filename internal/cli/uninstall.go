@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
@@ -34,17 +35,28 @@ func runUninstall(ctx context.Context, args []string, stdio console.IO, platform
 		return console.Fail(stdio, err)
 	}
 	exe := selfinstall.Path(paths.DataDir)
+	// A config that doesn't load must not keep Loadline in the settings.
+	cfg, _, _ := platform.LoadOrDefaults(paths.ConfigFile, configHome())
 	edits, err := planEdits(ctx, files, func(settings []byte) ([]byte, []install.Change, []string, error) {
-		out, changes, err := install.Revert(settings, exe)
+		out, changes, err := install.Revert(settings, exe, cfg.Port)
 		return out, changes, nil, err
 	})
 	if err != nil {
 		return console.Fail(stdio, err)
 	}
 
+	nothingToDo, stays := "Nothing to remove.", ""
+	for _, e := range edits {
+		for _, c := range e.changes {
+			if c.Action == install.ActionSkip {
+				nothingToDo = "Nothing was removed."
+				stays += fmt.Sprintf("Loadline stays in %s of %s. Take it out yourself before you delete the program.\n", c.Path, e.file.Path)
+			}
+		}
+	}
 	out := console.NewPrinter(stdio.Out)
 	code, proceed := review(ctx, out, stdio, edits, reviewOptions{
-		dryRun: edit.dryRun, yes: edit.yes, nothingToDo: "Nothing to remove.",
+		dryRun: edit.dryRun, yes: edit.yes, nothingToDo: nothingToDo,
 	})
 	if code != console.ExitOK {
 		return code
@@ -57,5 +69,6 @@ func runUninstall(ctx context.Context, args []string, stdio console.IO, platform
 	if len(edit.dirs) == 0 {
 		out.Printf("%s\n", otherConfigDirsNotice)
 	}
+	out.Printf("%s", stays)
 	return out.Exit(stdio, console.ExitOK)
 }

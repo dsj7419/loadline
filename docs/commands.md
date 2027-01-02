@@ -119,6 +119,11 @@ loadline uninstall [--config-dir DIR]... [--dry-run] [--yes]
 Takes out what install put into the settings, and restores your status line. Give it the same
 `--config-dir` flags as install. The data directory and the config file stay.
 
+Two things stay in the settings once you changed them by hand: a status line that begins with
+Loadline, and telemetry settings with a header of yours in them. The last lines name what of that
+still leads to Loadline. Take it out yourself before you delete the program, and also any hook or
+status line of your own that calls `loadline`: uninstall doesn't look for those.
+
 ## stop
 
 ```text

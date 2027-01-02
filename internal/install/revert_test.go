@@ -19,7 +19,7 @@ import (
 func revert(t *testing.T, settings []byte, exe string) ([]byte, []install.Change) {
 	t.Helper()
 
-	out, changes, err := install.Revert(settings, exe)
+	out, changes, err := install.Revert(settings, exe, goldenPort)
 	if err != nil {
 		t.Fatalf("Revert: %v", err)
 	}
@@ -325,7 +325,7 @@ func TestRevert_LeavesEnvThatIsNotLoadlines(t *testing.T) {
 
 func TestRevert_RejectsInvalidJSON(t *testing.T) {
 	for _, settings := range []string{``, `{`, `[]`, `{"a": 1,}`, duplicatedKeys, `{"env": {"A": "1", "A": "2"}}`} {
-		out, changes, err := install.Revert([]byte(settings), goldenExe)
+		out, changes, err := install.Revert([]byte(settings), goldenExe, goldenPort)
 
 		if !errors.Is(err, install.ErrInvalidSettings) {
 			t.Errorf("Revert(%q) err = %v, want ErrInvalidSettings", settings, err)
@@ -386,6 +386,35 @@ func TestRevert_ShowsNoToken(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if _, changes := revert(t, []byte(tt.settings), ""); !slices.Equal(changes, tt.want) {
 				t.Errorf("Revert changes %+v, want %+v", changes, tt.want)
+			}
+		})
+	}
+}
+
+// Without the header alone, each export would still go to Loadline's port.
+func TestRevert_NamesAnEndpointThatItLeaves(t *testing.T) {
+	skipped := func(key, detail string) install.Change {
+		return install.Change{Path: "env." + key, Action: install.ActionSkip, Detail: detail}
+	}
+	headers := skipped("OTEL_EXPORTER_OTLP_LOGS_HEADERS",
+		"it holds a header besides Loadline's, so the OpenTelemetry settings stay; take out yourself what sends to Loadline")
+	endpoint := skipped("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "it leads to Loadline; take it out yourself")
+	for name, tt := range map[string]struct {
+		port    string
+		headers string
+		want    []install.Change
+	}{
+		"beside a header of the user's": {"8289", "x-loadline-token=ab,team=red", []install.Change{headers, endpoint}},
+		"with no header of Loadline's":  {"8289", "team=red", []install.Change{endpoint}},
+		"on a port of somebody else's":  {"4318", "x-loadline-token=ab,team=red", []install.Change{headers}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := []byte(`{"env": {"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://127.0.0.1:` + tt.port + `/v1/logs", "OTEL_EXPORTER_OTLP_LOGS_HEADERS": "` + tt.headers + `"}}`)
+
+			reverted, changes := revert(t, settings, goldenExe)
+
+			if !bytes.Equal(reverted, settings) || !slices.Equal(changes, tt.want) {
+				t.Errorf("Revert = %s with %+v; want the settings as they are, with %+v", reverted, changes, tt.want)
 			}
 		})
 	}

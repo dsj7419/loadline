@@ -6,6 +6,7 @@ import (
 	"github.com/tidwall/gjson"
 
 	"github.com/dsj7419/loadline/internal/jsonedit"
+	"github.com/dsj7419/loadline/internal/wire"
 )
 
 // Revert returns settings with everything of Loadline's taken out, and the
@@ -20,18 +21,20 @@ import (
 // A matcher group, event, hooks or env object that Revert empties is removed
 // as well, even one the user had left empty before install. A status line
 // that starts with loadline but was changed by hand is skipped, and so are the
-// OpenTelemetry keys when a header of the user's stands beside Loadline's.
+// OpenTelemetry keys when a header of the user's stands beside Loadline's. An
+// endpoint that stays is Loadline's when it leads to port, the configured one:
+// on any other, it can be a collector of the user's.
 // Reverting a plan gives back the bytes it was made from, except that the PowerShell
 // form keeps the user's command as text, so its original escapes come back
 // in the form Claude Code writes. Invalid JSON, or an object with a key
 // twice, is ErrInvalidSettings.
-func Revert(settings []byte, exe string) ([]byte, []Change, error) {
+func Revert(settings []byte, exe string, port int) ([]byte, []Change, error) {
 	doc, err := parseSettings(settings)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	r := &reverter{doc: doc, exe: exe}
+	r := &reverter{doc: doc, exe: exe, port: port}
 	for _, step := range []func() error{r.hooks, r.statusLine, r.env} {
 		if err := step(); err != nil {
 			return nil, nil, err
@@ -43,6 +46,7 @@ func Revert(settings []byte, exe string) ([]byte, []Change, error) {
 type reverter struct {
 	doc     *jsonedit.Document
 	exe     string
+	port    int
 	changes []Change
 }
 
@@ -155,6 +159,9 @@ func (r *reverter) env() error {
 	if !ownsTelemetry(env) {
 		if own, _ := headersIn(env); len(own) > 0 {
 			r.record("env."+headersKey, ActionSkip, sharedHeaders+"; take out yourself what sends to Loadline")
+		}
+		if env.Get(endpointKey).Str == wire.BaseURL(r.port)+wire.LogsPath {
+			r.record("env."+endpointKey, ActionSkip, "it leads to Loadline; take it out yourself")
 		}
 		return nil
 	}
