@@ -75,6 +75,11 @@ export type View = {
   readonly modelsWeek: readonly ModelTotal[];
   readonly alerts: readonly AlertView[];
   readonly alertsAt: AlertsAtView;
+  /**
+   * Whether the server runs without its history, so that the totals count only
+   * since it started. A server before 0.2.0 leaves it out.
+   */
+  readonly historyOff?: boolean;
 };
 
 /** The usage, in percent, from which an account's weekly limit and a session's context window alert. */

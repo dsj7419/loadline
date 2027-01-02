@@ -1227,6 +1227,16 @@ func TestTracker_AResetIsNoReasonToAlertLate(t *testing.T) {
 	}
 }
 
+// The server reads its history once it serves, so a page can be open by then.
+func TestTracker_AnOpenPageLearnsThatTheHistoryIsOff(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	views, _ := h.subscribe()
+	h.tr.HistoryOff()
+	if v := receive(t, views); !v.HistoryOff {
+		t.Error("the view does not say that the history is off")
+	}
+}
+
 func TestTracker_SubscribeCoalescesAndNeverBlocks(t *testing.T) {
 	// Nothing here may take the tracker's lock after a failure: if Apply is
 	// stuck holding it, the test must fail rather than hang.

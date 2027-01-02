@@ -45,10 +45,10 @@ type history struct {
 	failures  *failureLog
 }
 
-// openHistory opens the history database. One that cannot be opened is
-// logged and left out: the dashboard works as well without it, and only
-// forgets what it saw when the server restarts. One left unopened because
-// the server was stopped is not logged.
+// openHistory opens the history database. One that cannot be opened is left
+// out, and the dashboard and the log say so: the dashboard works without it,
+// and only forgets what it saw when the server restarts. Nothing is said of one
+// left unopened because the server was stopped.
 func (s *instance) openHistory(ctx context.Context, retentionDays int) *history {
 	path := s.opts.Paths.DBFile
 	db, err := store.Open(ctx, path)
@@ -56,7 +56,7 @@ func (s *instance) openHistory(ctx context.Context, retentionDays int) *history 
 		return nil
 	}
 	if err != nil {
-		warnHistoryOff(s.log, err)
+		historyOff(s.log, s.tracker, err)
 		return nil
 	}
 	if err := db.Rebuild(ctx); err != nil && !causedByStop(ctx, err) {
@@ -74,8 +74,10 @@ func (s *instance) openHistory(ctx context.Context, retentionDays int) *history 
 	}
 }
 
-func warnHistoryOff(log *slog.Logger, err error) {
+// historyOff has the dashboard say that the history is off, and the log say why.
+func historyOff(log *slog.Logger, t *tracker.Tracker, err error) {
 	log.Warn("history is off: the dashboard forgets what it saw when the server restarts", "err", err)
+	t.HistoryOff()
 }
 
 // causedByStop reports whether err says only that ctx, the server's, has
@@ -117,7 +119,7 @@ func (h *history) restore(ctx context.Context, t *tracker.Tracker, accountKey fu
 	restored, skipped, err := h.db.Load(ctx, since)
 	if err != nil {
 		if !causedByStop(ctx, err) {
-			warnHistoryOff(h.log, err)
+			historyOff(h.log, t, err)
 		}
 		h.closeDB()
 		return nil

@@ -88,6 +88,22 @@ export function UpdateNotice({ status, onReload }: UpdateNoticeProps) {
   );
 }
 
+/** The quiet line of a server without its history, in a live region of the same kind. */
+export function HistoryNotice({ off }: { readonly off: boolean }) {
+  return (
+    <div class={off ? 'notice notice-quiet' : 'notice-idle'}>
+      <p role="status">
+        {off && (
+          <>
+            The history is off. Totals count only since the server started, and are lost when it stops.{' '}
+            <code>loadline.log</code> in the data directory says why.
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
 function ReloadButton({ onReload }: { readonly onReload: () => void }) {
   return (
     <button type="button" class="notice-action" onClick={onReload}>

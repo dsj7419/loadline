@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
+import { viewOf } from '../test/fixtures';
 import { expect, signIn, test, watchForProblems } from './fixtures';
+import { startScriptedServer } from './scripted';
 
 // The demo machine's session that waits on a permission prompt.
 const waitingSession = /copper-lantern/;
@@ -110,6 +112,17 @@ for (const colorScheme of ['dark', 'light'] as const) {
     test('axe finds none as a row lights up for a new prompt', async ({ dashboard: page }) => {
       await holdFlash(page.getByRole('listitem').filter({ has: page.getByRole('button', { name: waitingSession }) }));
       expect(await seriousViolations(page)).toEqual([]);
+    });
+
+    test('axe finds none with the history off', async ({ page }) => {
+      const server = await startScriptedServer(viewOf({ historyOff: true }));
+      try {
+        await page.goto(server.url);
+        await expect(page.getByText('The history is off.')).toBeVisible();
+        expect(await seriousViolations(page)).toEqual([]);
+      } finally {
+        await server.close();
+      }
     });
 
     test('axe finds none with a dismissed session shown', async ({ dashboard: page }) => {

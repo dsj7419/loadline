@@ -216,10 +216,10 @@ describe('the View contract', () => {
 
   // Without this, marking any field optional would also excuse it from the
   // sweep above.
-  it("lets the server leave out a window's pace, and nothing else", () => {
+  it("lets the server leave out a window's pace and that the history is off, and nothing else", () => {
     const optional = optionalIn(viewSchema, golden).map(show);
     expect(optional).not.toEqual([]);
-    expect(optional.filter((path) => !/\.(fiveHour|sevenDay)\.pace$/.test(path))).toEqual([]);
+    expect(optional.filter((path) => !/\.(fiveHour|sevenDay)\.pace$|^\.historyOff$/.test(path))).toEqual([]);
   });
 
   it.each<[string, Path, unknown]>([

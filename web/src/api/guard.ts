@@ -196,6 +196,7 @@ export const viewSchema: Schema = shape<View>({
   modelsWeek: listOf(modelTotal),
   alerts: listOf(alertView),
   alertsAt: alertsAtView,
+  historyOff: optional(flag),
 });
 
 /**

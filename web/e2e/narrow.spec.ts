@@ -32,6 +32,7 @@ test.describe('long text and large amounts', () => {
     const oneLongWord = 'prompt_input_exit_after_the_terminal_window_was_closed_by_the_operating_system';
     server = await startScriptedServer(
       viewOf({
+        historyOff: true,
         accounts: [
           accountOf({
             // The page's clock is real, so the window resets far ahead.
@@ -96,6 +97,7 @@ test.describe('long text and large amounts', () => {
   test('never scroll the page or the details sideways at 360 px', async ({ page }) => {
     await page.goto(server.url);
     await expect(page.getByRole('button', { name: /harbor-api/ })).toBeVisible();
+    await expect(page.getByText('The history is off.')).toBeVisible();
     expect(await sidewaysOverflow(page360(page))).toBe(0);
 
     // The overlong tool name and target are cut to one line rather than

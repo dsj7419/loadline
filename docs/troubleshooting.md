@@ -95,6 +95,19 @@ run `loadline install`. If you started a server with `serve --port N`, run `load
 If a server is there and doesn't answer, stop and install name its process: end it if it still runs
 a moment later.
 
+### "The history is off"
+
+The server couldn't open or read `loadline.db` when it started, and left it as it is. So the totals
+count only since then, and nothing of that goes into the history later. `loadline.log` in the [data
+directory](how-it-works.md#the-data-directory) has a line with "history is off" and the reason:
+
+- **"written by a newer loadline":** install that version again.
+- **Anything that you can put right,** such as a full disk: do so, and run `loadline stop`. The next
+  session starts a server that tries again.
+- **The file is damaged:** move `loadline.db` and the files beside it whose names begin with
+  `loadline.db-` out of the data directory, then run `loadline stop`. The next server begins a new
+  history.
+
 ### "This sign-in link has expired or was already used"
 
 Run `loadline open`.

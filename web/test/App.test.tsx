@@ -459,6 +459,24 @@ describe('App', () => {
     expect(line.textContent).toBe('');
   });
 
+  it('says that the history is off while the server does, in a live region that was there before', () => {
+    const { send } = renderApp();
+    const regions = screen.getAllByRole('status');
+    send(viewOf());
+    expect(screen.queryByText(/history is off/)).toBeNull();
+
+    send(viewOf({ historyOff: true }));
+    const line = screen.getByText(/history is off/);
+    expect(line.textContent).toBe(
+      'The history is off. Totals count only since the server started, and are lost when it stops. loadline.log in the data directory says why.',
+    );
+    expect(regions).toContain(line);
+
+    send(viewOf({ historyOff: false }));
+    expect(line.textContent).toBe('');
+    expect(line.closest('.notice')).toBeNull();
+  });
+
   it('claims no count when it is signed out after a view it could not read', () => {
     const { send, report } = renderApp();
     send(viewOf({ alerts: [alertOf()] }));

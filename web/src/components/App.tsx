@@ -12,7 +12,7 @@ import { drawFavicon as drawTabIcon } from './Favicon';
 import { Header, type LinkStatus } from './Header';
 import { browserMemory, demoMemory } from './memory';
 import { ModelsBar, type Range } from './ModelsBar';
-import { Notice, UpdateNotice } from './Notice';
+import { HistoryNotice, Notice, UpdateNotice } from './Notice';
 import { createNotifier, optInKey, storedOptIn, type NotificationApi } from './Notifier';
 import { followOtherTabs } from './otherTabs';
 import { useKeepRowFocus, useReturnFocus } from './rowFocus';
@@ -148,6 +148,7 @@ export function App({
           {/* The page behind open details is inert, so they show the notice then. */}
           {open === null && notice}
           <UpdateNotice status={status} onReload={reload} />
+          <HistoryNotice off={view?.historyOff === true} />
           {view === null ? (
             awaitingView.has(status) && <p class="waiting">Waiting for the Loadline server…</p>
           ) : (

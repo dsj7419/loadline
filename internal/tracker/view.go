@@ -26,6 +26,9 @@ type View struct {
 	ModelsWeek []ModelTotal `json:"modelsWeek"`
 	Alerts     []AlertView  `json:"alerts"`
 	AlertsAt   AlertsAtView `json:"alertsAt"`
+	// HistoryOff says that the history cannot be used, so that the totals count
+	// only since the server started. A demo, which keeps none, leaves it false.
+	HistoryOff bool `json:"historyOff"`
 }
 
 // AlertsAtView is the usage, in percent, from which an account's weekly limit
@@ -339,6 +342,7 @@ func (t *Tracker) buildView(now time.Time) View {
 		ModelsWeek:  usage.week.totals(),
 		Alerts:      alertViews(t.alerts.date(domain.Evaluate(alerting, t.cfg.Alerts, now), now.Add(-t.cfg.Alerts.NeedsYouAfter))),
 		AlertsAt:    AlertsAtView{WeeklyPct: t.cfg.Alerts.WeeklyPct, ContextPct: t.cfg.Alerts.ContextPct},
+		HistoryOff:  t.historyOff,
 	}
 }
 
