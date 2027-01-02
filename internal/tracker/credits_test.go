@@ -549,17 +549,17 @@ func TestTracker_OnCreditsSinceHoldsWhileAMergedSpanAgesOut(t *testing.T) {
 func TestTracker_CreditsCountTheDaysTheHistoryKeeps(t *testing.T) {
 	const day = 86400
 	for name, tc := range map[string]struct {
-		creditDays, wantDays int
-		wantSpentUSD         float64
+		historyDays, wantDays int
+		wantSpentUSD          float64
 	}{
-		"a week of history":         {creditDays: 7, wantDays: 7, wantSpentUSD: 7},
-		"a day of history":          {creditDays: 1, wantDays: 1, wantSpentUSD: 1},
-		"unset, thirty days":        {creditDays: 0, wantDays: 30, wantSpentUSD: 30},
-		"more history, thirty days": {creditDays: 45, wantDays: 30, wantSpentUSD: 30},
+		"a week of history":         {historyDays: 7, wantDays: 7, wantSpentUSD: 7},
+		"a day of history":          {historyDays: 1, wantDays: 1, wantSpentUSD: 1},
+		"unset, thirty days":        {historyDays: 0, wantDays: 30, wantSpentUSD: 30},
+		"more history, thirty days": {historyDays: 45, wantDays: 30, wantSpentUSD: 30},
 	} {
 		t.Run(name, func(t *testing.T) {
 			grants := map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: []domain.CreditGrant{{USD: 100, AddedAt: at(-40 * day)}}}}
-			h := newSubscribedHarness(t, tracker.Config{Accounts: grants, CreditDays: tc.creditDays, Alerts: defaultAlerts})
+			h := newSubscribedHarness(t, tracker.Config{Accounts: grants, HistoryDays: tc.historyDays, Alerts: defaultAlerts})
 			for d := -31; d <= 0; d++ {
 				h.clock.Set(at(d * day))
 				h.tr.Apply(withWindows(statusLine(d*day, s1), nil, window(100, time.Time{})))

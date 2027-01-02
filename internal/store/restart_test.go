@@ -39,11 +39,11 @@ type creditsRun struct {
 func newCreditsTracker(t *testing.T, c *clocktest.Clock, grants []domain.CreditGrant, retentionDays int, rec tracker.Recorder) *tracker.Tracker {
 	t.Helper()
 	tr := tracker.New(c.Now, tracker.Config{
-		Accounts:   map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: grants}},
-		CreditDays: retentionDays,
-		Alerts:     domain.AlertConfig{WeeklyPct: 90, ContextPct: 85, NeedsYouAfter: 20 * time.Second},
-		Location:   time.UTC,
-		Ticker:     heldTicker{},
+		Accounts:    map[domain.ConfigDir]domain.AccountConfig{dirA: {Credits: grants}},
+		HistoryDays: retentionDays,
+		Alerts:      domain.AlertConfig{WeeklyPct: 90, ContextPct: 85, NeedsYouAfter: 20 * time.Second},
+		Location:    time.UTC,
+		Ticker:      heldTicker{},
 	}, rec)
 	t.Cleanup(tr.Close)
 	return tr
@@ -137,9 +137,10 @@ var restartAt = at(60)
 
 // restart plays run on a tracker that records to a new history keeping
 // retentionDays, lets prune have the history as the downtime left it, and
-// restarts as the server does: it restores a new tracker from what the
-// history loads at restartAt. It returns the credits the tracker that ran on
-// shows at restartAt, and what the page shows of them from both trackers.
+// restarts: it restores a new tracker from what the history loads at restartAt,
+// an hour less than the server would load. It returns the credits the tracker
+// that ran on shows at restartAt, and what the page shows of them from both
+// trackers.
 func restart(t *testing.T, run creditsRun, retentionDays int, prune func(t *testing.T, s *store.SQLite, since time.Time)) (ranOn *tracker.CreditsView, ranOnPage, restartedPage string) {
 	t.Helper()
 	s, _ := openStore(t)

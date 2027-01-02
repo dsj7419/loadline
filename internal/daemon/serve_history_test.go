@@ -54,7 +54,7 @@ func TestServe_PrunesTheHistoryAtStartupAndDaily(t *testing.T) {
 	f := newServeFixture(t)
 	f.WriteConfig(`{"retentionDays": 1, "idleExitMinutes": 0}`)
 	history := f.openHistory()
-	for _, age := range []time.Duration{25 * time.Hour, 23 * time.Hour} {
+	for _, age := range []time.Duration{26 * time.Hour, 23 * time.Hour} {
 		call := domain.APIRequest{At: t0.Add(-age), Session: "s1", Model: "claude-opus-5-5", CostUSD: 1}
 		daemon.Record(t, history, func(r tracker.Recorder) { r.UsageRecorded(f.DefaultDir(), call, nil) })
 	}
@@ -117,7 +117,7 @@ func TestServe_ForgetsAnAccountOnceNothingElseOfItIsKept(t *testing.T) {
 	f.useAccount(work, "s3", 40)
 	r.Stop(t)
 
-	f.Clock.Advance(2 * time.Hour)
+	f.Clock.Advance(3 * time.Hour)
 	calls := len(f.Claude.Calls())
 	// What is shown of an account now is what the history gave.
 	f.Claude.Answer = failing("locate claude: executable file not found")

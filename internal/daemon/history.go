@@ -85,13 +85,14 @@ func causedByStop(ctx context.Context, err error) bool {
 	return errors.Is(err, context.Canceled) && ctx.Err() != nil
 }
 
-// retentionOf is the span of days, or the longest time.Duration for a span
-// longer than one counts: some 292 years, which keeps everything as well.
+// retentionOf is the span of days, with an hour for clocks that go back in one of
+// them, or the longest time.Duration for a span longer than one counts: some 292
+// years, which keeps everything as well.
 func retentionOf(days int) time.Duration {
 	if int64(days) > math.MaxInt64/int64(day) {
 		return math.MaxInt64
 	}
-	return time.Duration(days) * day
+	return time.Duration(days)*day + time.Hour
 }
 
 // restore gives the tracker what the history kept from earlier runs, as far

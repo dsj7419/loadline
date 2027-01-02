@@ -10,8 +10,8 @@ import (
 )
 
 const (
-	// keepDays is how many local days of usage the tracker holds, today
-	// included; weekDays is how many the week's figures cover.
+	// keepDays is how many local days of usage the tracker holds at most,
+	// today included; weekDays is how many the week's figures cover.
 	keepDays = 30
 	weekDays = 7
 

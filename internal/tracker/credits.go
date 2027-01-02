@@ -14,7 +14,7 @@ const reportedFor = time.Hour
 
 // creditHistory is how far back the tracker holds what credit estimates read.
 func (t *Tracker) creditHistory() time.Duration {
-	return time.Duration(t.cfg.CreditDays) * 24 * time.Hour
+	return time.Duration(t.cfg.HistoryDays) * 24 * time.Hour
 }
 
 // accountCredits is what an account's credit estimate reads beyond its

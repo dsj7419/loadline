@@ -394,9 +394,9 @@ func TestTracker_ValuePerPctOnlyForSubscriptions(t *testing.T) {
 
 func TestTracker_ValuePerPctNeedsAWeekOfHistory(t *testing.T) {
 	for days, shown := range map[int]bool{3: false, 6: false, 7: true, 30: true, 0: true} {
-		live := newWeek(t, tracker.Config{CreditDays: days})
+		live := newWeek(t, tracker.Config{HistoryDays: days})
 		live.fromThirtyTo45()
-		restored := restoredWeek(t, tracker.Config{CreditDays: days}, thirtyTo45())
+		restored := restoredWeek(t, tracker.Config{HistoryDays: days}, thirtyTo45())
 
 		for name, w := range map[string]week{"live": live, "restored": restored} {
 			if got := w.value(); (got != nil) != shown {

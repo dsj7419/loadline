@@ -51,12 +51,12 @@ type Config struct {
 	// a goroutine of its own, and not again for a folder while a call for it is
 	// under way. Nil leaves it at the reported paths.
 	PhysicalPath func(path string) (string, error)
-	// CreditDays is how many days back credit estimates count spend. The
-	// server sets it to the days its history keeps, so a tracker restored
-	// from the history counts what one that ran on does. It is at most 30,
-	// the days the view's spend covers; zero means 30.
-	CreditDays int
-	Alerts     domain.AlertConfig
+	// HistoryDays is how many days back usage totals and credit estimates
+	// count. The server sets it to the days its history keeps, so a tracker
+	// restored from the history counts what one that ran on does. It is at
+	// most 30, the days the view's spend covers; zero means 30.
+	HistoryDays int
+	Alerts      domain.AlertConfig
 	// ShareWindow is how far back a session's share of its account's spend
 	// looks. Zero means 60 minutes.
 	ShareWindow time.Duration
@@ -165,8 +165,8 @@ func New(clock Clock, cfg Config, rec Recorder) *Tracker {
 	if cfg.ShareWindow <= 0 {
 		cfg.ShareWindow = defaultShareWindow
 	}
-	if cfg.CreditDays <= 0 || cfg.CreditDays > keepDays {
-		cfg.CreditDays = keepDays
+	if cfg.HistoryDays <= 0 || cfg.HistoryDays > keepDays {
+		cfg.HistoryDays = keepDays
 	}
 	if cfg.Location == nil {
 		cfg.Location = time.Local
@@ -788,7 +788,7 @@ func (t *Tracker) nearest(gap func(*sessionEntry) (time.Duration, bool)) *sessio
 }
 
 // expire forgets what has aged out by now: sessions finished for a day,
-// usage older than the days the view covers, spend older than the share
+// usage older than the days of the history, spend older than the share
 // window, calls that waited too long for their session, and samples and
 // calls older than any projection reads, but for those a span on credits
 // still needs.
@@ -798,7 +798,7 @@ func (t *Tracker) expire(now time.Time) {
 			delete(t.sessions, id)
 		}
 	}
-	t.usage.prune(dayOf(now, t.cfg.Location)-keepDays+1, now.Add(-t.cfg.ShareWindow))
+	t.usage.prune(dayOf(now, t.cfg.Location)-civilDay(t.cfg.HistoryDays)+1, now.Add(-t.cfg.ShareWindow))
 	t.pending.prune(now.Add(-pendingFor))
 	horizon, oldest := now.Add(-sampleHorizon), now.Add(-t.creditHistory())
 	for _, a := range t.accounts {

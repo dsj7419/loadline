@@ -21,7 +21,7 @@ type View struct {
 	Accounts    []AccountView `json:"accounts"`
 	Sessions    []SessionView `json:"sessions"`
 	// Models is today's usage across all accounts; ModelsWeek covers the last
-	// seven local days, today included.
+	// seven local days, today included, as far as Config.HistoryDays goes back.
 	Models     []ModelTotal `json:"models"`
 	ModelsWeek []ModelTotal `json:"modelsWeek"`
 	Alerts     []AlertView  `json:"alerts"`
@@ -49,7 +49,8 @@ type AccountView struct {
 	// or the window has reset since it was last reported.
 	FiveHour *WindowView `json:"fiveHour"`
 	SevenDay *WindowView `json:"sevenDay"`
-	// The spend figures cover today, the last 7 and the last 30 local days.
+	// The spend figures cover today, the last 7 and the last 30 local days, as
+	// far as Config.HistoryDays goes back.
 	SpendTodayUSD float64 `json:"spendTodayUSD"`
 	SpendWeekUSD  float64 `json:"spendWeekUSD"`
 	SpendMonthUSD float64 `json:"spendMonthUSD"`
@@ -306,7 +307,7 @@ func (t *Tracker) buildView(now time.Time) View {
 		view := t.accountView(account, projections, spend, now)
 		credits, show := entry.creditEstimate(t.cfg.Accounts[dir].Credits, now)
 		if show {
-			view.Credits = creditsView(credits, t.cfg.CreditDays)
+			view.Credits = creditsView(credits, t.cfg.HistoryDays)
 		}
 		alerting.Credits[dir] = credits
 		if account.Auth == domain.AuthSubscription {
