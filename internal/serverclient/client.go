@@ -23,8 +23,8 @@ import (
 const (
 	appName = "loadline"
 
-	// maxAnswer is the most that is read of a health answer, or of the answer
-	// to an envelope. The server's are a few dozen bytes.
+	// maxAnswer is the most that a health answer may hold, and that is read of
+	// the answer to an envelope. The server's are a few dozen bytes.
 	maxAnswer = 4 << 10
 	// defaultHealthTimeout bounds a health check unless a Client sets its own.
 	// A server that is up answers far sooner, and a hook or a tap cannot wait
@@ -143,21 +143,30 @@ func (c Client) call(ctx context.Context, method, path string, limit int64) ([]b
 	if resp.StatusCode != http.StatusOK {
 		return nil, &StatusError{Method: method, Path: path, Code: resp.StatusCode}
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	body, err := readWithin(resp.Body, limit)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", request, err)
 	}
-	if int64(len(body)) > limit {
-		return nil, fmt.Errorf("%s: the answer is over %d bytes", request, limit)
-	}
 	return body, nil
+}
+
+// readWithin reads an answer, which must be of at most limit bytes.
+func readWithin(body io.Reader, limit int64) ([]byte, error) {
+	answer, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(answer)) > limit {
+		return nil, fmt.Errorf("the answer is over %d bytes", limit)
+	}
+	return answer, nil
 }
 
 // Healthy reports whether a Loadline server answers at BaseURL. It gives up
 // after HealthTimeout, or sooner when ctx ends, and anything but a 200 with a
 // JSON object of up to 4 KiB that names the app counts as no.
 func (c Client) Healthy(ctx context.Context) bool {
-	_, ok := c.ServerVersion(ctx)
+	_, ok := c.ServerInfo(ctx)
 	return ok
 }
 
@@ -172,13 +181,6 @@ func NoteAnswer(ctx context.Context) (noted context.Context, answered func() boo
 		GotFirstResponseByte: func() { heard.Store(true) },
 	})
 	return noted, heard.Load
-}
-
-// ServerVersion returns the version the Loadline server at BaseURL names in
-// its health answer, and whether one answers, as Healthy finds it.
-func (c Client) ServerVersion(ctx context.Context) (string, bool) {
-	info, ok := c.ServerInfo(ctx)
-	return info.Version, ok
 }
 
 // Info is what a Loadline server's health answer says of it.
@@ -210,7 +212,7 @@ func (c Client) serverInfo(ctx context.Context) (Info, bool) {
 	if resp.StatusCode != http.StatusOK {
 		return Info{}, false
 	}
-	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	answer, err := readWithin(resp.Body, maxAnswer)
 	if err != nil {
 		return Info{}, false
 	}
