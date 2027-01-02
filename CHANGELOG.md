@@ -57,9 +57,10 @@ All notable changes to Loadline are recorded here. The format follows
   its state changes or the dashboard sees it run again. A line below the sessions says how many are
   dismissed, and shows them, each with a **Restore** button. The browser remembers a dismissal over
   a reload. Before, the session stayed in the list until it expired. (#77)
-- `loadline token rotate` changes the ingest token and ends every dashboard sign-in. It stops the
-  server, writes a new token to the data directory and into the OpenTelemetry headers of each
-  `settings.json` it was installed into, and starts the server again, so a page must sign in again.
+- `loadline token rotate` changes the ingest token and ends every dashboard sign-in. It writes a new
+  token to the data directory and into the OpenTelemetry headers of each `settings.json` it was
+  installed into, so a page must sign in again. A server that runs is stopped first, and started
+  again afterwards unless the terminal is an administrator's or root's.
   Give it the same `--config-dir` flags you gave `loadline install`, so that every installation
   takes the new token. A session already running keeps sending the old token, so its token counts
   and cost are not recorded, until it restarts. If it cannot be sure that no server still takes the

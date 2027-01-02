@@ -14,7 +14,10 @@ It is one program that runs only on your computer, and it keeps no prompts, resp
 Loadline runs on Windows, macOS and Linux. Download the archive for your system from the [releases
 page](https://github.com/dsj7419/loadline/releases). In its name, `darwin` is macOS, `arm64` is a
 Mac with an Apple chip or another ARM computer, and `amd64` is one with an Intel or AMD processor.
-Extract it, and run this in the extracted folder:
+
+The program is not signed, so your system may warn you or block it. [Check the
+download](docs/how-it-works.md#check-a-download) before you run it, to be sure that this repository
+built it. Then extract it, and run this in the extracted folder:
 
 ```sh
 ./loadline serve --demo
@@ -23,9 +26,6 @@ Extract it, and run this in the extracted folder:
 The dashboard opens in your browser with made-up accounts and sessions. Your Claude Code settings
 stay as they are; Loadline only makes its own data folder, with a token and a log in it. Ctrl+C ends
 the demo.
-
-The program is not signed, so your system may warn you or block it. [Check the
-download](docs/how-it-works.md#check-a-download) first, to be sure that this repository built it.
 
 - **Command Prompt:** leave out the `./`.
 - **macOS:** a program downloaded with a browser is blocked. Once you have checked it, run

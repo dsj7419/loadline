@@ -90,7 +90,8 @@ Work     Client work        ~/.claude-work  shared   1
 
 `SHARING` is `shared` when the account shares everything in the table above, `incomplete` when some
 of it is missing, and `own files` when it shares nothing. `no folder` means that `configDir` leads
-nowhere, and `unknown` that Loadline can't look at it.
+nowhere, and `unknown` that Loadline can't look at it. This is about the folder only: an account
+with `own files` can still [run with the main account's settings](#accounts-you-set-up-yourself).
 
 ## Start Claude Code on the right account
 
@@ -223,11 +224,18 @@ Each config folder has its own `settings.json`. Install Loadline into each one:
 loadline install --config-dir ~/.claude --config-dir ~/.claude-other
 ```
 
-Don't install into two kinds of account: one made with `loadline accounts add` and started by
-`loadline start` or its launcher, and one that a launcher of your own starts with `--settings
-~/.claude/settings.json`. They run with the main account's settings, which have Loadline's hooks
-already. A second copy adds nothing, and `loadline uninstall` leaves it behind unless you name the
-folder.
+**Such an account can still run with the main account's settings.** `loadline start` adds them to
+every account that it chooses, except the main one. So does a launcher of your own that passes
+`--settings ~/.claude/settings.json`. Don't install into an account that is always started like
+that, nor into one made with `loadline accounts add`: the main account's settings have Loadline's
+hooks already. A second copy adds nothing, and `loadline uninstall` leaves it behind unless you name
+the folder.
+
+**To keep its settings apart,** start `claude` yourself with `CLAUDE_CONFIG_DIR` set to the folder,
+or give `loadline start` the full path of the account's own `settings.json` with `--settings`. In
+bash and zsh, type `command claude` if [your `claude` calls `loadline
+start`](#type-claude-as-before). The main account's hooks don't run there, so install Loadline into
+such an account, as above.
 
 **Such an account can miss your instructions.** From Claude Code 2.1.347 on, an account with a
 folder of its own no longer reads `~/.claude/CLAUDE.md` and `~/.claude/rules` by itself. If the

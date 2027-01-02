@@ -151,9 +151,10 @@ code is 0, but with `--demo` it is 1.
 loadline token rotate [--config-dir DIR]...
 ```
 
-Changes the [token](how-it-works.md#the-token) and ends every dashboard sign-in. It stops the
-server, writes the new token to the data directory and into each `settings.json`, and starts the
-server again. Give it the same `--config-dir` flags as install.
+Changes the [token](how-it-works.md#the-token) and ends every dashboard sign-in. It writes the new
+token to the data directory and into each `settings.json`. A server that runs is stopped first, and
+started again afterwards. From an administrator's terminal, or as root, it stays stopped: run
+`loadline open` from a normal one. Give it the same `--config-dir` flags as install.
 
 A session that is running keeps sending the old token. Until you restart it, its token counts and
 costs are not recorded.

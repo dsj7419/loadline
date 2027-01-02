@@ -379,7 +379,8 @@ Then:
    (`config.json.loadline-….bak`) out of there. 0.1.1 refuses a data directory that holds one.
 3. Take the line with `loadline shell-init` out of your shell's profile. 0.1.1 has no such command,
    and no `loadline start`.
-4. Run `loadline install` from 0.1.1's archive.
+4. Extract 0.1.1's archive, and run `./loadline install` in that folder. In Command Prompt, leave
+   out the `./`.
 
 0.1.1 can't read the history that 0.2.0 wrote, so it runs without one and says so in its log. To
 give it a new history, run `loadline stop` and move `loadline.db`, `loadline.db-wal` and
