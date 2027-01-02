@@ -1089,6 +1089,47 @@ func TestApply_AnEventAfterTheLoss(t *testing.T) {
 	}
 }
 
+// The end can wait in the spool while lists already lack the session.
+func TestApply_AnEndThatOnlyAbsencesHaveOvertaken(t *testing.T) {
+	const day = 86400
+	end := sessionEnd(20, "logout")
+	ended, lost := wantEnded(20, "logout"), wantLost(50)
+	onB := func(o outcome) outcome { o.Dir = dirB; return o }
+	resumed := func(sec int) domain.Hook { return hookFrom(newPID, sessionStart(sec, "resume")) }
+	for name, tc := range map[string]struct {
+		events []domain.Event
+		want   outcome
+	}{
+		"before the list that lacks it": {[]domain.Event{end, absent(50)}, ended},
+		"after it":                      {[]domain.Event{absent(50), end}, ended},
+		"after several":                 {[]domain.Event{absent(50), absent(55), end, absent(60)}, ended},
+		"after one that was too early for a loss":                        {[]domain.Event{absent(25), end, absent(50)}, ended},
+		"after a day without a list":                                     {[]domain.Event{unheard(day + 20), end}, ended},
+		"from the moment it was last seen":                               {[]domain.Event{absent(50), sessionEnd(10, "logout")}, wantEnded(10, "logout")},
+		"with an unnamed process":                                        {[]domain.Event{absent(50), hookFrom(0, end)}, ended},
+		"while it waited for its user":                                   {[]domain.Event{hook(15, "PermissionRequest"), absent(25), end}, ended},
+		"in the background":                                              {[]domain.Event{liveBackground(12, "working", "busy"), absent(50), end}, ended},
+		"parked since":                                                   {[]domain.Event{background(30, "done"), absent(50), end}, wantIn(domain.StateParked, 30)},
+		"its process resumed it since":                                   {[]domain.Event{resumed(30), absent(50), end}, wantLost(50)},
+		"another hook since":                                             {[]domain.Event{hook(30, "Stop"), absent(50), end}, lost},
+		"a list with its process since":                                  {[]domain.Event{poll(30, "busy"), absent(50), end}, lost},
+		"a process on another account ended":                             {[]domain.Event{absent(50), beside(end)}, lost},
+		"a hook in a subagent":                                           {[]domain.Event{absent(50), inSubagent(end)}, lost},
+		"resumed, and listed before the end is heard":                    {[]domain.Event{absent(50), pollFrom(newPID, startedAt(25, poll(51, "busy"))), end}, wantIn(domain.StateWorking, 51)},
+		"resumed, and heard of after the end":                            {[]domain.Event{absent(50), end, resumed(25)}, wantIn(domain.StateStarting, 25)},
+		"resumed on another account, and listed before the end is heard": {[]domain.Event{absent(50), beside(poll(51, "busy")), end}, onB(wantIn(domain.StateWorking, 51))},
+		"resumed on another account, and heard of after the end":         {[]domain.Event{absent(50), end, beside(resumed(25))}, onB(wantIn(domain.StateStarting, 25))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := applyAll(applyAll(fresh(), hook(10, "UserPromptSubmit")), tc.events...)
+
+			if got := outcomeOf(s); !got.equal(tc.want) {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestNewSession(t *testing.T) {
 	want := domain.Session{
 		ID: sid, Dir: dirA, State: domain.StateStarting,
@@ -1470,6 +1511,10 @@ func FuzzApply(f *testing.F) {
 		0, 90, 3, 7, fuzzLiveProcess, 0, 1, 100, 2, 0, fuzzLiveProcess, 0, 0, 95, 1, 0, fuzzLiveProcess, 0,
 	})
 	f.Add([]byte{1, 90, 4, 3, fuzzBackground, 0, 0, 80, 3, 7, 0, 0})
+	// A session that a list lacked, whose end and next start come in after that.
+	f.Add([]byte{
+		3, 64, 0, 0, 0, 0, 2, 120, 0, 0, 0, 0, 0, 100, 12, 4, fuzzLiveProcess, 0, 0, 110, 0, 1, fuzzLiveProcess | fuzzNewProcess, 0,
+	})
 	// A session resumed on another account while its first process idles: the second
 	// one asks, the first one is listed, says that it idles and draws its status
 	// line, and the second one ends.
@@ -1503,6 +1548,13 @@ func checkInvariants(t *testing.T, before domain.Session, te timedEvent, after d
 	t.Helper()
 
 	if checkBeside(t, before, te, after) {
+		return
+	}
+	if endsLate(before, te) {
+		if !outcomeOf(after).equal(outcome{State: domain.StateEnded, StateAt: te.at, Dir: before.Dir, EndedAt: te.at, EndReason: after.EndReason}) ||
+			!domain.ObservedAt(after).Equal(te.at) || !after.Exited || after.LastSeenAt.Before(before.LastSeenAt) || after.LastSeenAt.After(te.at) {
+			t.Fatalf("%#v, which only absences had overtaken, changed\n%+v\ninto\n%+v", te.event, before, after)
+		}
 		return
 	}
 	if onlySighting(before, te) {
@@ -1694,6 +1746,15 @@ func checkExited(t *testing.T, before domain.Session, te timedEvent, after domai
 	if h, isHook := te.event.(domain.Hook); isHook && before.Exited && !after.Exited && after.PID != h.PID {
 		t.Fatalf("%#v left a session that runs again in process %d", te.event, after.PID)
 	}
+}
+
+// endsLate reports whether te ends before's process and was overtaken by absences
+// alone: what comes in then counts from its own time on.
+func endsLate(before domain.Session, te timedEvent) bool {
+	h, isHook := te.event.(domain.Hook)
+	_, newest := staleness(before, te)
+	return isHook && h.Name == "SessionEnd" && h.AgentID == "" && h.Dir == before.Dir &&
+		te.at.Before(newest) && !te.at.Before(before.LastSeenAt)
 }
 
 // onlySighting reports whether the rules let te change nothing about an

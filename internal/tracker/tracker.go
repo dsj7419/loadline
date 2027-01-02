@@ -596,10 +596,13 @@ func (t *Tracker) applyToSession(e domain.Event, id domain.SessionID, dir domain
 		entry.assigned = assignment{}
 	}
 	t.assign(entry)
-	if !known || after.State != before.State {
-		entry.timeline = appendTransition(entry.timeline, domain.Transition{
-			At: after.StateAt, State: after.State, Reason: cmp.Or(after.WaitReason, after.EndReason),
-		})
+	entered := domain.Transition{At: after.StateAt, State: after.State, Reason: cmp.Or(after.WaitReason, after.EndReason)}
+	switch {
+	case !known || after.State != before.State:
+		entry.timeline = appendTransition(entry.timeline, entered)
+	case before.Lost:
+		// Its end can come in after the loss, which the history may have pruned.
+		entry.timeline = append(entry.timeline[:max(0, len(entry.timeline)-1)], entered)
 	}
 	if !known || after.WithoutWait() != before.WithoutWait() {
 		t.rec.SessionChanged(after)

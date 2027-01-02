@@ -397,8 +397,9 @@ All notable changes to Loadline are recorded here. The format follows
 - A session that you close moves to **Ended** at once. It used to stay where it was for up to half a
   minute, and was then marked **lost**. Run `loadline install` again for that, with the same
   `--config-dir` flags as before if you gave any: it has Claude Code wait for the `SessionEnd` hook,
-  which ran in the background and was cut off when Claude Code ended. A session whose process was
-  killed is still shown as lost.
+  which ran in the background and was cut off when Claude Code ended. A session that you closed while
+  the server was down or busy has ended too, at the time you closed it. One whose process was killed
+  is still shown as lost.
 - For a settings file outside `~/.claude`, `loadline doctor` names the `loadline install` that repairs
   it, with its `--config-dir`. It used to say "run loadline install", which left that file as it was.
 - A session of an account whose folder can't be reached for a moment, such as on a network drive, is

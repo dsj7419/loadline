@@ -486,6 +486,45 @@ func TestRestart_ASessionWhoseRowCouldNotBeReadMeanwhile(t *testing.T) {
 	}
 }
 
+// The end waited in the spool while the server was down. One session, one end: in
+// the timeline too, whatever came first.
+func TestRestart_ASessionClosedWhileTheServerWasDownHasEndedThen(t *testing.T) {
+	list := func(tr *tracker.Tracker) { tr.ApplyPoll(dirA, at(7200), nil) }
+	queue := func(tr *tracker.Tracker) {
+		tr.Apply(domain.Hook{At: at(60), Dir: dirA, Session: s1, PID: 4242, Name: "SessionEnd", Reason: "logout"})
+	}
+	want := []tracker.TransitionView{
+		{At: at(0), State: domain.StateNeedsYou, Reason: "permission prompt"}, {At: at(60), State: domain.StateEnded, Reason: "logout"},
+	}
+	for name, runs := range map[string][]func(*tracker.Tracker){
+		"the queue first":               {func(tr *tracker.Tracker) { queue(tr); list(tr) }},
+		"the list first":                {func(tr *tracker.Tracker) { list(tr); queue(tr) }},
+		"the queue in the run after it": {list, queue},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			run(t, s, 0, func(tr *tracker.Tracker) {
+				tr.Apply(domain.Hook{At: at(0), Dir: dirA, Session: s1, PID: 4242, Name: "PermissionRequest"})
+			})
+
+			// The last run shows what the history kept.
+			for i, play := range append(runs, func(*tracker.Tracker) {}) {
+				v := run(t, s, 7200+i, play)
+				if i < len(runs)-1 {
+					continue
+				}
+				if len(v.Sessions) != 1 || len(v.Alerts) != 0 {
+					t.Fatalf("run %d shows %+v with the alerts %+v, want s1 and none", i, v.Sessions, v.Alerts)
+				}
+				if got := v.Sessions[0]; got.State != domain.StateEnded || got.Lost || !got.StateAt.Equal(at(60)) || !reflect.DeepEqual(got.Timeline, want) {
+					t.Errorf("run %d shows s1 %v since %v, lost %t, with the timeline %+v; want it ended, not lost, with %+v",
+						i, got.State, got.StateAt, got.Lost, got.Timeline, want)
+				}
+			}
+		})
+	}
+}
+
 // The history does not keep the tool a session waits on, neither for itself nor
 // within a reason. A session that still waits after a restart shows none until
 // it asks again.
