@@ -20,7 +20,7 @@ It started before the install. Restart it.
 
 Claude Code's settings don't have what install would write, for example after a change of `port`, or
 when an older version wrote them.
-Run `loadline install` again.
+Run the `loadline install` that `loadline doctor` names, which repairs that one settings file.
 
 ### "loadline" is not found
 

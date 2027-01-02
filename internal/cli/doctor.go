@@ -51,19 +51,20 @@ func runDoctor(ctx context.Context, args []string, stdio console.IO, platform co
 
 	claude := claudecli.NewExec(cfg, home)
 	checks = append(checks, doctor.Run(ctx, doctor.Deps{
-		SettingsFiles: files,
-		Home:          home,
-		OtherAccounts: otherAccounts(cfg, home),
-		Exe:           selfinstall.Path(paths.DataDir),
-		Port:          cfg.Port,
-		ConfigBroken:  configBroken,
-		PortGuessed:   portGuessed,
-		Shell:         statusLineShell,
-		Version:       Version,
-		Client:        serverclient.Client{BaseURL: wire.BaseURL(cfg.Port)},
-		ClaudeVersion: claude.PrintVersion,
-		TokenFile:     paths.TokenFile,
-		DataDir:       paths.DataDir,
+		SettingsFiles:  files,
+		InstallCommand: installCommand,
+		Home:           home,
+		OtherAccounts:  otherAccounts(cfg, home),
+		Exe:            selfinstall.Path(paths.DataDir),
+		Port:           cfg.Port,
+		ConfigBroken:   configBroken,
+		PortGuessed:    portGuessed,
+		Shell:          statusLineShell,
+		Version:        Version,
+		Client:         serverclient.Client{BaseURL: wire.BaseURL(cfg.Port)},
+		ClaudeVersion:  claude.PrintVersion,
+		TokenFile:      paths.TokenFile,
+		DataDir:        paths.DataDir,
 		CheckDataDir: func(dir string) (string, error) {
 			return datadir.Check(dir, platform.TrustFrom)
 		},

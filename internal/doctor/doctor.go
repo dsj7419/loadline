@@ -56,13 +56,16 @@ type Check struct {
 	Detail string
 }
 
-// Deps is the setup Run checks and the means to reach it. Shell,
-// ClaudeVersion, CheckDataDir, Holder, ReplacesBinary, Getenv and IsFile must
-// be set.
+// Deps is the setup Run checks and the means to reach it. InstallCommand,
+// Shell, ClaudeVersion, CheckDataDir, Holder, ReplacesBinary, Getenv and IsFile
+// must be set.
 type Deps struct {
 	// SettingsFiles are the Claude Code settings files Loadline should be
 	// wired into.
 	SettingsFiles []string
+	// InstallCommand returns the command that wires Loadline into the settings
+	// file at path, one of SettingsFiles.
+	InstallCommand func(path string) string
 	// Home is the user's home directory, or "" when it is not known, and
 	// OtherAccounts are the folders of the accounts that the config lists, but
 	// for the main one in Home. Run looks at what these accounts share with
@@ -141,7 +144,7 @@ const (
 
 	installHint    = "run loadline install"
 	powerShellNote = "the PowerShell wrapper starts a PowerShell process on every status refresh, which is slower " +
-		"than the Git Bash pipe form; installing Git for Windows and running loadline install again avoids it"
+		"than the Git Bash pipe form; installing Git for Windows and running %s again avoids it"
 	// relativeGitNote takes a PATH entry that is not absolute.
 	relativeGitNote = "PATH holds %s, which may lead to a git (from this folder it does); that means a different " +
 		"folder in each session's working directory, so Claude Code's shell may differ from the one install chose; " +
@@ -249,7 +252,7 @@ func checkToken(path string) ([]byte, Check) {
 // the PowerShell wrapper or may run under a shell install did not quote it
 // for, and warns where the copy of the token it holds may leak.
 func checkSettings(path string, target install.Options, d Deps) []Check {
-	name := "settings " + path
+	name, command := "settings "+path, d.InstallCommand(path)
 	settings, err := os.ReadFile(filepath.Clean(path))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -258,16 +261,16 @@ func checkSettings(path string, target install.Options, d Deps) []Check {
 			// Install refuses such a link, so the link has to be put right first.
 			missing = "the file is a link that leads nowhere (it points to " + target + "); bring that file back or remove the link, then "
 		}
-		return []Check{{Name: name, Status: Fail, Detail: "not wired: " + missing + installHint}}
+		return []Check{{Name: name, Status: Fail, Detail: "not wired: " + missing + "run " + command}}
 	case err != nil:
 		return []Check{{Name: name, Status: Fail, Detail: err.Error()}}
 	}
 
 	target.Shell = d.Shell(settings)
-	wired := wiring(name, settings, target)
+	wired := wiring(name, settings, target, command)
 	checks := []Check{wired}
 	if install.UsesPowerShellWrapper(settings, target.Exe) {
-		checks = append(checks, Check{Name: "status line " + path, Status: Warn, Detail: powerShellNote})
+		checks = append(checks, Check{Name: "status line " + path, Status: Warn, Detail: fmt.Sprintf(powerShellNote, command)})
 	}
 	checks = append(checks, relativeGit(path, settings, d)...)
 	checks = append(checks, symlinked(path)...)
@@ -437,17 +440,17 @@ func openToOthers(path string) []Check {
 	}}
 }
 
-// wiring turns what install would do to settings into their check: settings
-// that install would not edit are wired. Settings that are not say which
-// other binary their hooks run, if any, and keep install's warnings, which
-// installing again does not clear.
-func wiring(name string, settings []byte, target install.Options) Check {
+// wiring turns what install, run as command, would do to settings into their
+// check: settings that install would not edit are wired. Settings that are not
+// say which other binary their hooks run, if any, and keep install's warnings,
+// which installing again does not clear.
+func wiring(name string, settings []byte, target install.Options, command string) Check {
 	_, changes, warnings, err := install.Plan(settings, target)
 	switch {
 	case err != nil:
 		return Check{Name: name, Status: Fail, Detail: err.Error()}
 	case install.HasEdits(changes):
-		parts := []string{"install would change " + pending(changes), installHint}
+		parts := []string{"install would change " + pending(changes), "run " + command}
 		others := slices.DeleteFunc(install.HookExes(settings), func(exe string) bool { return exe == target.Exe })
 		if len(others) > 0 {
 			parts = slices.Insert(parts, 0, "its hooks run "+strings.Join(others, " and ")+" instead of "+target.Exe)

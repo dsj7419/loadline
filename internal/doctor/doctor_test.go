@@ -175,14 +175,15 @@ func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 
 	w.install(w.settings, `{}`, claudeshell.Bash)
 	w.deps = doctor.Deps{
-		SettingsFiles: []string{w.settings},
-		Exe:           w.exe,
-		Port:          w.port,
-		Shell:         func([]byte) claudeshell.Shell { return claudeshell.Bash },
-		Client:        serverclient.Client{BaseURL: wire.BaseURL(w.port), HTTP: w.http},
-		ClaudeVersion: func(context.Context) (string, error) { return "2.1.330 (Claude Code)\n", nil },
-		TokenFile:     w.tokenFile,
-		DataDir:       w.dataDir,
+		SettingsFiles:  []string{w.settings},
+		InstallCommand: func(string) string { return "loadline install" },
+		Exe:            w.exe,
+		Port:           w.port,
+		Shell:          func([]byte) claudeshell.Shell { return claudeshell.Bash },
+		Client:         serverclient.Client{BaseURL: wire.BaseURL(w.port), HTTP: w.http},
+		ClaudeVersion:  func(context.Context) (string, error) { return "2.1.330 (Claude Code)\n", nil },
+		TokenFile:      w.tokenFile,
+		DataDir:        w.dataDir,
 		CheckDataDir: func(dir string) (string, error) {
 			w.checked = append(w.checked, dir)
 			return w.problem, w.problemErr
@@ -201,6 +202,21 @@ func newWorld(t *testing.T, edit ...func(*server.Deps)) *world {
 		Now:            w.clock.Now,
 	}
 	return w
+}
+
+// installOther is the command that wires a settings file which takes another
+// one than w.settings.
+const installOther = "loadline install --config-dir other"
+
+// installsOther is an InstallCommand that gives installOther for the file at
+// path alone.
+func installsOther(path string) func(string) string {
+	return func(asked string) string {
+		if asked == path {
+			return installOther
+		}
+		return "loadline install"
+	}
 }
 
 func (w *world) write(path, contents string) {
@@ -371,7 +387,7 @@ func TestDoctor_NotWired(t *testing.T) {
 		{
 			name:    "no settings file",
 			prepare: func(*world, string) {},
-			detail:  fixed("not wired: the file does not exist; run loadline install"),
+			detail:  fixed("not wired: the file does not exist; run " + installOther),
 		},
 		{
 			// A junction stands in for the linked file on Windows. Install
@@ -386,20 +402,20 @@ func TestDoctor_NotWired(t *testing.T) {
 			},
 			detail: func(w *world) string {
 				return "not wired: the file is a link that leads nowhere (it points to " + filepath.Join(w.dataDir, "gone") +
-					"); bring that file back or remove the link, then run loadline install"
+					"); bring that file back or remove the link, then run " + installOther
 			},
 		},
 		{
 			name:    "never installed",
 			prepare: func(w *world, path string) { w.write(path, `{"model": "opus"}`) },
 			detail: fixed("not wired: install would change hooks.SessionStart, hooks.SessionEnd, hooks.UserPromptSubmit " +
-				"and 18 more; run loadline install"),
+				"and 18 more; run " + installOther),
 		},
 		{
 			name:    "never installed, next to the user's own telemetry",
 			prepare: func(w *world, path string) { w.write(path, `{"env": {"OTEL_LOGS_EXPORTER": "console"}}`) },
 			detail: fixed("not wired: install would change hooks.SessionStart, hooks.SessionEnd, hooks.UserPromptSubmit " +
-				"and 11 more; run loadline install; also, env already sets OTEL_LOGS_EXPORTER, so Loadline left " +
+				"and 11 more; run " + installOther + "; also, env already sets OTEL_LOGS_EXPORTER, so Loadline left " +
 				"OpenTelemetry alone and the per-model view will be unavailable"),
 		},
 		{
@@ -407,7 +423,7 @@ func TestDoctor_NotWired(t *testing.T) {
 			prepare: func(w *world, path string) {
 				w.installWith(path, `{}`, install.Options{Exe: w.exe, Port: w.port - 1, Token: token, Shell: claudeshell.Bash})
 			},
-			detail: fixed("not wired: install would change env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT; run loadline install"),
+			detail: fixed("not wired: install would change env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT; run " + installOther),
 		},
 		{
 			name: "installed by 0.1.1, with SessionEnd in the background",
@@ -415,7 +431,7 @@ func TestDoctor_NotWired(t *testing.T) {
 				w.install(path, `{}`, claudeshell.Bash)
 				w.write(path, strings.Replace(string(filetest.Read(w.t, path)), `"async": false`, `"async": true`, 1))
 			},
-			detail: fixed("not wired: install would change hooks.SessionEnd; run loadline install"),
+			detail: fixed("not wired: install would change hooks.SessionEnd; run " + installOther),
 		},
 		{
 			name: "installed for another binary",
@@ -424,7 +440,7 @@ func TestDoctor_NotWired(t *testing.T) {
 			},
 			detail: func(w *world) string {
 				return "not wired: its hooks run " + oldExe + " instead of " + w.exe + "; install would change " +
-					"hooks.SessionStart, hooks.SessionEnd, hooks.UserPromptSubmit and 11 more; run loadline install"
+					"hooks.SessionStart, hooks.SessionEnd, hooks.UserPromptSubmit and 11 more; run " + installOther
 			},
 		},
 		{
@@ -439,6 +455,7 @@ func TestDoctor_NotWired(t *testing.T) {
 			other := filepath.Join(pathtest.RealTempDir(t), "settings.json")
 			tt.prepare(w, other)
 			w.deps.SettingsFiles = []string{w.settings, other}
+			w.deps.InstallCommand = installsOther(other)
 
 			got := w.run()
 
@@ -507,6 +524,7 @@ func TestDoctor_DetectsTheShellOfEachFile(t *testing.T) {
 	w.install(powerShell, `{"model": "on-powershell", `+own+`}`, claudeshell.PowerShell)
 	w.install(w.settings, `{`+own+`}`, claudeshell.Bash)
 	w.deps.SettingsFiles = []string{powerShell, w.settings}
+	w.deps.InstallCommand = installsOther(powerShell)
 	var mu sync.Mutex
 	var seen [][]byte
 	w.deps.Shell = func(settings []byte) claudeshell.Shell {
@@ -523,7 +541,7 @@ func TestDoctor_DetectsTheShellOfEachFile(t *testing.T) {
 
 	assertChecks(t, settingsChecks(t, got), []doctor.Check{
 		{Name: "settings " + powerShell, Status: doctor.OK, Detail: "wired"},
-		{Name: "status line " + powerShell, Status: doctor.Warn, Detail: wrapperDetail},
+		{Name: "status line " + powerShell, Status: doctor.Warn, Detail: strings.Replace(wrapperDetail, "loadline install", installOther, 1)},
 		{Name: "settings " + w.settings, Status: doctor.OK, Detail: "wired"},
 	})
 	mu.Lock()

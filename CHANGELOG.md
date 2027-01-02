@@ -350,6 +350,8 @@ All notable changes to Loadline are recorded here. The format follows
   `--config-dir` flags as before if you gave any: it has Claude Code wait for the `SessionEnd` hook,
   which ran in the background and was cut off when Claude Code ended. A session whose process was
   killed is still shown as lost.
+- For a settings file outside `~/.claude`, `loadline doctor` names the `loadline install` that repairs
+  it, with its `--config-dir`. It used to say "run loadline install", which left that file as it was.
 - A session of an account whose folder can't be reached for a moment, such as on a network drive, is
   no longer shown as lost, and keeps its alert when it waits for you. After 24 hours without a sign of
   it, it is shown as lost. Its next event brings it back, with its alert. On Linux and macOS, the

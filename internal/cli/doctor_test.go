@@ -103,9 +103,9 @@ func TestDoctor_FailsBeforeInstallAndChangesNothing(t *testing.T) {
 		"✖ claude: not found; install Claude Code, or set claudePath in the Loadline config\n" +
 		"✔ data directory: " + home + "\n" +
 		"✖ token: " + filepath.Join(home, "token") + " does not exist; run loadline install\n" +
-		"✖ settings " + filepath.Join(missing, "settings.json") + ": not wired: the file does not exist; run loadline install\n" +
+		"✖ settings " + filepath.Join(missing, "settings.json") + ": not wired: the file does not exist; run " + installInto(missing) + "\n" +
 		"✖ settings " + filepath.Join(unwired, "settings.json") + ": not wired: install would change " +
-		"hooks.SessionStart, hooks.SessionEnd, hooks.UserPromptSubmit and 18 more; run loadline install\n" +
+		"hooks.SessionStart, hooks.SessionEnd, hooks.UserPromptSubmit and 18 more; run " + installInto(unwired) + "\n" +
 		"✖ binary: " + filepath.FromSlash(selfinstall.Path(home)) + " does not exist; run loadline install\n" +
 		"✖ server: no Loadline server answers at " + wire.BaseURL(port) +
 		"; the next Claude Code session starts it, or run loadline serve\n" +
@@ -122,6 +122,12 @@ func TestDoctor_FailsBeforeInstallAndChangesNothing(t *testing.T) {
 	if settings := readSettings(t, unwired); settings != `{"model": "opus"}` {
 		t.Errorf("doctor changed the settings to %q", settings)
 	}
+}
+
+// installInto is the command that installs into dir, a folder that install
+// edits only when it is named.
+func installInto(dir string) string {
+	return `loadline install --config-dir "` + filepath.ToSlash(dir) + `"`
 }
 
 // silentHome is a private Loadline home whose config names a port nothing
