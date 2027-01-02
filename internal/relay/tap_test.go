@@ -504,6 +504,17 @@ func TestRunTap_PrintMode(t *testing.T) {
 			input: `{"session_id":"s1","model":{"display_name":"Opus 5.5"},"rate_limits":{"seven_day":{"used_percentage":null}}}`,
 			want:  "Opus 5.5\n",
 		},
+		{
+			name:  "a name that acts on the line",
+			input: `{"session_id":"s1","model":{"display_name":"Opus\r\n5.5\u001b[2J\u2028👩\u200d💻\u202e"}}`,
+			want:  "Opus  5.5 [2J 👩\u200d💻\n",
+		},
+		{name: "an ID that does, in place of a name", input: `{"session_id":"s1","model":{"id":"claude\nopus"}}`, want: "claude opus\n"},
+		{
+			name:  "a name with nothing to show",
+			input: `{"session_id":"s1","model":{"display_name":"\u202e"},"rate_limits":{"seven_day":{"used_percentage":12.4}}}`,
+			want:  "7d 12%\n",
+		},
 		{name: "only usage", input: `{"session_id":"s1","rate_limits":{"seven_day":{"used_percentage":12.4}}}`, want: "7d 12%\n"},
 		{
 			name: "just above nothing and just short of the limit",

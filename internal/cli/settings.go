@@ -20,6 +20,7 @@ import (
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/install"
 	"github.com/dsj7419/loadline/internal/pathkey"
+	"github.com/dsj7419/loadline/internal/termtext"
 	"github.com/dsj7419/loadline/internal/textdiff"
 )
 
@@ -303,7 +304,7 @@ func showChanges(out *console.Printer, header string, changes []install.Change) 
 	out.Printf("%s\n", header)
 	list := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	for _, c := range changes {
-		_, _ = fmt.Fprintf(list, "  %s\t%s\t%s\n", c.Action, c.Path, c.Detail)
+		_, _ = fmt.Fprintf(list, "  %s\t%s\t%s\n", c.Action, termtext.Cell(c.Path), termtext.Cell(c.Detail))
 	}
 	_ = list.Flush()
 }
