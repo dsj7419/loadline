@@ -113,7 +113,8 @@ func fullAccount(dir domain.ConfigDir) domain.Account {
 			SevenDay:   &domain.Window{UsedPct: 61.25, ResetsAt: at(4 * 86400)},
 			ObservedAt: at(-30),
 		},
-		FreshAs: domain.WindowTimes{FiveHour: at(-32), SevenDay: at(-90)},
+		FreshAs:    domain.WindowTimes{FiveHour: at(-32), SevenDay: at(-90)},
+		AheadSince: domain.WindowTimes{FiveHour: at(-300), SevenDay: at(-1200)},
 		Spend: domain.SpendReport{
 			SpendLimit: domain.SpendLimit{UsedUSD: 41.5, LimitUSD: 50, ResetsAt: at(2 * 86400)},
 			At:         at(-45),

@@ -3,7 +3,6 @@ package tracker
 import (
 	"cmp"
 	"fmt"
-	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -217,8 +216,10 @@ type AlertView struct {
 	Kind    domain.AlertKind `json:"kind"`
 	Dir     domain.ConfigDir `json:"dir"`
 	Session domain.SessionID `json:"session"`
-	Since   time.Time        `json:"since"`
-	Message string           `json:"message"`
+	// Window is the limit that a runs_out alert is about, and empty for others.
+	Window  domain.LimitWindow `json:"window"`
+	Since   time.Time          `json:"since"`
+	Message string             `json:"message"`
 }
 
 // Timestamp is a moment that may be unknown. It encodes as an RFC 3339 time
@@ -288,26 +289,15 @@ var stateOrder = []domain.State{
 func (t *Tracker) buildView(now time.Time) View {
 	t.expire(now)
 	usage := t.usage.summarize(dayOf(now, t.cfg.Location))
+	shown := t.shownSessions(now)
+	alerting := t.alertInput(now, shown)
 
-	dirs := slices.Sorted(maps.Keys(t.accounts))
-	accounts := make([]AccountView, 0, len(dirs))
-	alerting := domain.AlertInput{
-		Accounts:    make([]domain.Account, 0, len(dirs)),
-		Projections: make(map[domain.ConfigDir]domain.WindowProjections, len(dirs)),
-		Samples:     make(map[domain.ConfigDir]domain.WindowSamples, len(dirs)),
-		SpendToday:  make(map[domain.ConfigDir]float64, len(dirs)),
-		Budgets:     make(map[domain.ConfigDir]float64, len(dirs)),
-		Credits:     make(map[domain.ConfigDir]domain.CreditEstimate, len(dirs)),
-	}
-	for _, dir := range dirs {
+	accounts := make([]AccountView, 0, len(alerting.Accounts))
+	for _, account := range alerting.Accounts {
+		dir := account.Dir
 		entry := t.accounts[dir]
-		account := entry.account
-		account.Label = t.label(account)
-		account.Limits = entry.currentLimits(now)
-		projections := entry.projections(account.Limits, now)
-		spend := usage.account(dir)
-
-		view := t.accountView(account, projections, spend, now)
+		view := t.accountView(account, alerting.Projections[dir], usage.account(dir), now)
+		view.SpendTodayUSD = alerting.SpendToday[dir]
 		credits, show := entry.creditEstimate(t.cfg.Accounts[dir].Credits, now)
 		if show {
 			view.Credits = creditsView(credits, t.cfg.HistoryDays)
@@ -317,21 +307,14 @@ func (t *Tracker) buildView(now time.Time) View {
 			view.ValuePerPct = t.valuePerPct(entry, account.Limits.SevenDay)
 		}
 		accounts = append(accounts, view)
-		alerting.Accounts = append(alerting.Accounts, account)
-		alerting.Projections[dir], alerting.Samples[dir] = projections, entry.samples
-		alerting.SpendToday[dir] = spend.spendTodayUSD
-		alerting.Budgets[dir] = t.cfg.Accounts[dir].BudgetUSD
 	}
 
 	shares := domain.Shares(t.usage.spend, now, shareWindow)
-	shown := t.shownSessions(now)
 	sessions := make([]SessionView, 0, len(shown))
-	alerting.Sessions = make([]domain.Session, 0, len(shown))
 	for _, e := range shown {
 		view := sessionView(e, t.accountLabel(e.session.Dir), shares[e.session.ID], usage.session(e.session.ID))
 		t.showAssignment(&view, e)
 		sessions = append(sessions, view)
-		alerting.Sessions = append(alerting.Sessions, e.session)
 	}
 
 	return View{
@@ -340,7 +323,7 @@ func (t *Tracker) buildView(now time.Time) View {
 		Sessions:    sessions,
 		Models:      usage.today.totals(),
 		ModelsWeek:  usage.week.totals(),
-		Alerts:      alertViews(t.alerts.date(domain.Evaluate(alerting, t.cfg.Alerts, now), now.Add(-t.cfg.Alerts.NeedsYouAfter))),
+		Alerts:      alertViews(t.alerts.date(domain.Evaluate(alerting, t.cfg.Alerts, now), t.waitedSince(now))),
 		AlertsAt:    AlertsAtView{WeeklyPct: t.cfg.Alerts.WeeklyPct, ContextPct: t.cfg.Alerts.ContextPct},
 		HistoryOff:  t.historyOff,
 	}
@@ -402,7 +385,6 @@ func (t *Tracker) accountView(a domain.Account, p domain.WindowProjections, spen
 		Auth:          a.Auth,
 		FiveHour:      windowView(a.Limits.FiveHour, domain.FiveHourLength, a.Limits.ObservedAt, p.FiveHour, now),
 		SevenDay:      windowView(a.Limits.SevenDay, domain.SevenDayLength, a.Limits.ObservedAt, p.SevenDay, now),
-		SpendTodayUSD: spend.spendTodayUSD,
 		SpendWeekUSD:  spend.spendWeekUSD,
 		SpendMonthUSD: spend.spendMonthUSD,
 		BudgetUSD:     t.cfg.Accounts[a.Dir].BudgetUSD,
@@ -497,7 +479,7 @@ func sessionView(e *sessionEntry, account string, share float64, models []ModelT
 func alertViews(alerts []domain.Alert) []AlertView {
 	views := make([]AlertView, len(alerts))
 	for i, a := range alerts {
-		views[i] = AlertView{Kind: a.Kind, Dir: a.Dir, Session: a.Session, Since: viewTime(a.Since), Message: a.Message}
+		views[i] = AlertView{Kind: a.Kind, Dir: a.Dir, Session: a.Session, Window: a.Window, Since: viewTime(a.Since), Message: a.Message}
 	}
 	return views
 }

@@ -49,14 +49,18 @@ type Alert struct {
 	Kind    AlertKind
 	Dir     ConfigDir
 	Session SessionID
+	// Window is the limit that an AlertRunsOut is about.
+	Window LimitWindow
 	// Since is when the condition began, where Dated says that Evaluate can tell:
-	// when what the session waits on was asked, when the account went on credits
-	// or reached its limit, or when its spend limit was first reported as mostly
-	// spent. Otherwise it is the evaluation time, and the tracker gives an alert
-	// that persists the date it had.
+	// when what the session waits on was asked, when the account went on credits,
+	// reached its limit or came on pace to, or when most of its credits were spent.
+	// Otherwise it is the evaluation time, and the tracker gives an alert that
+	// persists the date it had.
 	Since   time.Time
 	Dated   bool
 	Message string
+	// Hidden says that another alert tells of it already.
+	Hidden bool
 }
 
 // AlertConfig holds the thresholds that raise alerts.
@@ -89,6 +93,12 @@ type AlertInput struct {
 // order never depends on how the input was listed. Ended and parked sessions,
 // and those whose process has exited, raise no alerts.
 func Evaluate(in AlertInput, cfg AlertConfig, now time.Time) []Alert {
+	return slices.DeleteFunc(Conditions(in, cfg, now), func(a Alert) bool { return a.Hidden })
+}
+
+// Conditions returns what Evaluate does, and the hidden alerts too. One of those is
+// no news when it comes out, so whoever keeps the dates of alerts keeps its date.
+func Conditions(in AlertInput, cfg AlertConfig, now time.Time) []Alert {
 	var alerts []Alert
 	for _, account := range in.Accounts {
 		alerts = appendAccountAlerts(alerts, account, in, cfg, now)
@@ -115,55 +125,59 @@ func appendAccountAlerts(alerts []Alert, account Account, in AlertInput, cfg Ale
 		return Alert{Kind: kind, Dir: account.Dir, Since: now, Message: message}
 	}
 
-	if message, reachedAt, ok := runOut(account, label, in, now); ok {
-		runsOut := alert(AlertRunsOut, message)
-		if !reachedAt.IsZero() {
-			runsOut.Since, runsOut.Dated = reachedAt, true
-		}
+	if runsOut, ok := runOut(account, label, in, now); ok {
 		alerts = append(alerts, runsOut)
 	}
-	alerts = appendCreditAlerts(alerts, account.Dir, label, in.Credits[account.Dir], now)
+	alerts = appendCreditAlerts(alerts, account.Dir, label, in.Credits[account.Dir])
 	if budget := in.Budgets[account.Dir]; budget > 0 && in.SpendToday[account.Dir] >= budget {
 		alerts = append(alerts, alert(AlertBudget,
 			fmt.Sprintf("%s has spent $%.2f today, reaching its $%.2f daily budget", label, in.SpendToday[account.Dir], budget)))
 	}
-	// Of a limit reached, runs_out tells already, except on credits.
-	weekly, onCredits := account.Limits.SevenDay, in.Credits[account.Dir].Active
-	if weekly != nil && weekly.UsedPct >= cfg.WeeklyPct && (onCredits || !atLimit(weekly)) {
-		alerts = append(alerts, alert(AlertWeeklyThreshold,
-			fmt.Sprintf("%s is at %s of its weekly limit", label, Percent(weekly.UsedPct))))
+	if weekly := account.Limits.SevenDay; weekly != nil && weekly.UsedPct >= cfg.WeeklyPct {
+		threshold := alert(AlertWeeklyThreshold, fmt.Sprintf("%s is at %s of its weekly limit", label, Percent(weekly.UsedPct)))
+		// Of a limit reached, runs_out tells already, except on credits.
+		threshold.Hidden = atLimit(weekly) && !in.Credits[account.Dir].Active
+		alerts = append(alerts, threshold)
 	}
 	return alerts
 }
 
-// runOut is what the runs_out alert says of the account, if anything, and since
-// when a limit that it says is reached has been, zero when that is unknown.
+// runOut is the runs_out alert of the account, if there is one.
 // A limit the account has reached is said as a fact, unless credits_active
 // says it already, while the account works on its usage credits. Otherwise it
 // names the limit the account is on pace to reach before it resets. A limit
 // reached comes before one ahead, and of two reached, the weekly one, which
 // holds longer.
-func runOut(account Account, label string, in AlertInput, now time.Time) (message string, reachedAt time.Time, ok bool) {
+func runOut(account Account, label string, in AlertInput, now time.Time) (Alert, bool) {
+	alert := func(window LimitWindow, since time.Time, message string) (Alert, bool) {
+		a := Alert{Kind: AlertRunsOut, Dir: account.Dir, Window: window, Since: since, Dated: true, Message: message}
+		if since.IsZero() {
+			a.Since, a.Dated = now, false
+		}
+		return a, true
+	}
 	limits, samples := account.Limits, in.Samples[account.Dir]
 	onCredits := in.Credits[account.Dir].Active
 	for _, w := range []struct {
-		name    string
+		name    LimitWindow
 		window  *Window
 		samples []Sample
 	}{
-		{"weekly", limits.SevenDay, samples.SevenDay},
-		{"5-hour", limits.FiveHour, samples.FiveHour},
+		{SevenDayWindow, limits.SevenDay, samples.SevenDay},
+		{FiveHourWindow, limits.FiveHour, samples.FiveHour},
 	} {
 		if atLimit(w.window) && !onCredits {
-			message = fmt.Sprintf("%s has reached its %s limit%s", label, w.name, resetClause(w.window.ResetsAt, now))
-			return message, atLimitSince(w.samples), true
+			return alert(w.name, atLimitSince(w.samples),
+				fmt.Sprintf("%s has reached its %s limit%s", label, limitNames[w.name], resetClause(w.window.ResetsAt, now)))
 		}
 	}
-	if window, ok := earliestRunOut(in.Projections[account.Dir], limits); ok {
-		return fmt.Sprintf("%s is on pace to run out of its %s limit before it resets", label, window), time.Time{}, true
+	if window, since, ok := earliestRunOut(account, in.Projections[account.Dir]); ok {
+		return alert(window, since, fmt.Sprintf("%s is on pace to run out of its %s limit before it resets", label, limitNames[window]))
 	}
-	return "", time.Time{}, false
+	return Alert{}, false
 }
+
+var limitNames = map[LimitWindow]string{FiveHourWindow: "5-hour", SevenDayWindow: "weekly"}
 
 func atLimit(w *Window) bool {
 	return w != nil && w.UsedPct >= limitPct
@@ -188,7 +202,7 @@ func resetClause(resetsAt, now time.Time) string {
 	}
 }
 
-func appendCreditAlerts(alerts []Alert, dir ConfigDir, label string, credits CreditEstimate, now time.Time) []Alert {
+func appendCreditAlerts(alerts []Alert, dir ConfigDir, label string, credits CreditEstimate) []Alert {
 	if credits.Active {
 		alerts = append(alerts, Alert{
 			Kind: AlertCreditsActive, Dir: dir, Since: credits.OnCreditsSince, Dated: true,
@@ -197,11 +211,10 @@ func appendCreditAlerts(alerts []Alert, dir ConfigDir, label string, credits Cre
 	}
 	if mostlySpent(credits.SpentUSD, credits.BalanceUSD) {
 		low := Alert{
-			Kind: AlertCreditsLow, Dir: dir, Since: now,
+			Kind: AlertCreditsLow, Dir: dir, Since: credits.LowSince, Dated: true,
 			Message: fmt.Sprintf("%s has used about $%.2f of its $%.2f in usage credits", label, credits.SpentUSD, credits.BalanceUSD),
 		}
 		if credits.Source == CreditSourceReported {
-			low.Since, low.Dated = credits.LowSince, true
 			low.Message = fmt.Sprintf("%s has used $%.2f of its $%.2f spend limit", label, credits.SpentUSD, credits.BalanceUSD)
 		}
 		alerts = append(alerts, low)
@@ -232,20 +245,40 @@ func appendSessionAlerts(alerts []Alert, session Session, cfg AlertConfig, now t
 	return alerts
 }
 
-// earliestRunOut names the window that is on pace to run out soonest. A tie
-// goes to the seven-day window.
-func earliestRunOut(p WindowProjections, limits Limits) (window string, ok bool) {
-	sevenDay := onPaceToRunOut(p.SevenDay, limits.SevenDay)
-	fiveHour := onPaceToRunOut(p.FiveHour, limits.FiveHour)
+// earliestRunOut names the window of account that is on pace to run out soonest,
+// and since when it has been. A tie goes to the seven-day window. One without a
+// time in account.AheadSince came on pace by time alone, since the last event.
+// It is left out until the next one: without a date it would look new each time.
+func earliestRunOut(account Account, p WindowProjections) (window LimitWindow, since time.Time, ok bool) {
+	sevenDay := onPaceToRunOut(p.SevenDay, account.Limits.SevenDay) && !account.AheadSince.SevenDay.IsZero()
+	fiveHour := onPaceToRunOut(p.FiveHour, account.Limits.FiveHour) && !account.AheadSince.FiveHour.IsZero()
 	switch {
-	case sevenDay && fiveHour && p.FiveHour.ETA.Before(p.SevenDay.ETA):
-		return "5-hour", true
+	case fiveHour && (!sevenDay || p.FiveHour.ETA.Before(p.SevenDay.ETA)):
+		return FiveHourWindow, account.AheadSince.FiveHour, true
 	case sevenDay:
-		return "weekly", true
-	case fiveHour:
-		return "5-hour", true
+		return SevenDayWindow, account.AheadSince.SevenDay, true
 	default:
-		return "", false
+		return "", time.Time{}, false
+	}
+}
+
+// AheadSince returns since when each limit of account has been ahead, as of now,
+// with its usage going as p has it. One that the account has as ahead and that
+// still is keeps its time, whatever other alert hides it.
+func AheadSince(account Account, p WindowProjections, now time.Time) WindowTimes {
+	since := func(was time.Time, p Projection, w *Window) time.Time {
+		switch {
+		case !onPaceToRunOut(p, w):
+			return time.Time{}
+		case was.IsZero():
+			return now
+		default:
+			return was
+		}
+	}
+	return WindowTimes{
+		FiveHour: since(account.AheadSince.FiveHour, p.FiveHour, account.Limits.FiveHour),
+		SevenDay: since(account.AheadSince.SevenDay, p.SevenDay, account.Limits.SevenDay),
 	}
 }
 

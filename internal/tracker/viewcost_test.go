@@ -83,35 +83,41 @@ const megabyte = 1_000_000
 // The bytes a view may allocate: what one does, 16.6 kB after a day of readings
 // and 8.3 MB after a month of stretches, plus a quarter, rounded up to a whole
 // megabyte. A view that copied the history it reads would take 21.2 MB and
-// 134.8 MB.
+// 134.8 MB. An event allocates 25 kB after that month.
 const (
 	dayViewBudget   = 1 * megabyte
 	monthViewBudget = 11 * megabyte
+	eventBudget     = 1 * megabyte
 )
 
 // Everything a view allocates is garbage once it is sent, so a view that copies
 // the history it reads raises the tracker's peak memory with every look.
 func TestTracker_ADayViewAllocatesWithinItsBudget(t *testing.T) {
-	assertViewAllocatesWithin(t, BenchmarkTracker_ViewAfterADayOfIdleReadings, dayViewBudget)
+	assertAllocatesWithin(t, BenchmarkTracker_ViewAfterADayOfIdleReadings, dayViewBudget)
 }
 
 func TestTracker_AMonthViewAllocatesWithinItsBudget(t *testing.T) {
-	assertViewAllocatesWithin(t, BenchmarkTracker_ViewOverManySpansAndCalls, monthViewBudget)
+	assertAllocatesWithin(t, BenchmarkTracker_ViewOverManySpansAndCalls, monthViewBudget)
 }
 
-// assertViewAllocatesWithin fails t unless a view, as benchmark measures it,
-// allocates at most budget bytes. The race detector slows a view several
-// times over, so under it the budget is left to the runs without it, as CI's
-// "linear costs" step makes.
-func assertViewAllocatesWithin(t *testing.T, benchmark func(*testing.B), budget int64) {
+// The alerts are worked out again with each event, however many come in at once.
+func TestTracker_AnEventLeavesAMonthOfSpansAndCallsAlone(t *testing.T) {
+	assertAllocatesWithin(t, BenchmarkTracker_EventAfterManySpansAndCalls, eventBudget)
+}
+
+// assertAllocatesWithin fails t unless what benchmark measures allocates at
+// most budget bytes. The race detector slows a view several times over, so
+// under it the budget is left to the runs without it, as CI's "linear costs"
+// step makes.
+func assertAllocatesWithin(t *testing.T, benchmark func(*testing.B), budget int64) {
 	t.Helper()
 	skiptest.NotUnderRace(t, "it slows a view several times over")
 	result := testing.Benchmark(benchmark)
 	if result.N == 0 {
-		t.Fatal("the benchmark took no views")
+		t.Fatal("the benchmark measured nothing")
 	}
 	if got := result.AllocedBytesPerOp(); got > budget {
-		t.Errorf("a view allocated %d bytes (%.1f MB), want at most %d (%.1f MB)",
+		t.Errorf("each time it allocated %d bytes (%.1f MB), want at most %d (%.1f MB)",
 			got, float64(got)/megabyte, budget, float64(budget)/megabyte)
 	}
 }
@@ -138,5 +144,17 @@ func BenchmarkTracker_ViewOverManySpansAndCalls(b *testing.B) {
 
 	for b.Loop() {
 		tr.Snapshot()
+	}
+}
+
+// BenchmarkTracker_EventAfterManySpansAndCalls measures an event after a month of
+// stretches on credits, each with a call in it.
+func BenchmarkTracker_EventAfterManySpansAndCalls(b *testing.B) {
+	tr, _ := newBenchTracker(b, aBillionDollars)
+	restoreStretchesOnCredits(tr, 30)
+	b.ReportAllocs()
+
+	for b.Loop() {
+		tr.Apply(hook(0, s1, "PostToolUse"))
 	}
 }

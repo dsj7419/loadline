@@ -270,6 +270,8 @@ export type AlertView = {
   readonly kind: AlertKind;
   readonly dir: string;
   readonly session: string;
+  /** The limit that a runs_out alert is about, and empty for others. */
+  readonly window: string;
   readonly since: Timestamp;
   readonly message: string;
 };

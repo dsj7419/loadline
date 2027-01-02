@@ -77,6 +77,7 @@ const alertDefaults = {
   kind: 'needs_you',
   dir: 'C:/Users/example/.claude',
   session: 'session-1',
+  window: '',
   since: '2026-11-21T17:58:48Z',
   message: 'harbor-api needs you: permission prompt',
 };

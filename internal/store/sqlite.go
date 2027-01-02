@@ -218,9 +218,9 @@ const (
 	upsertAccountSQL = `INSERT INTO accounts (
 		dir, label, email, plan, org, auth, probed_at,
 		five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at, limits_observed_at,
-		five_hour_fresh_as, seven_day_fresh_as,
+		five_hour_fresh_as, seven_day_fresh_as, five_hour_ahead_since, seven_day_ahead_since,
 		spend_at, spend_used_usd, spend_limit_usd, spend_resets_at, spend_low_since
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (dir) DO UPDATE SET
 		label = excluded.label, email = excluded.email, plan = excluded.plan, org = excluded.org,
 		auth = excluded.auth, probed_at = excluded.probed_at,
@@ -228,6 +228,7 @@ const (
 		seven_day_pct = excluded.seven_day_pct, seven_day_resets_at = excluded.seven_day_resets_at,
 		limits_observed_at = excluded.limits_observed_at,
 		five_hour_fresh_as = excluded.five_hour_fresh_as, seven_day_fresh_as = excluded.seven_day_fresh_as,
+		five_hour_ahead_since = excluded.five_hour_ahead_since, seven_day_ahead_since = excluded.seven_day_ahead_since,
 		spend_at = excluded.spend_at, spend_used_usd = excluded.spend_used_usd, spend_limit_usd = excluded.spend_limit_usd,
 		spend_resets_at = excluded.spend_resets_at, spend_low_since = excluded.spend_low_since`
 
@@ -345,7 +346,7 @@ func upsertAccount(ctx context.Context, tx *sql.Tx, a domain.Account) error {
 	if _, err := tx.ExecContext(ctx, upsertAccountSQL,
 		a.Dir, a.Label, a.Email, a.Plan, a.Org, auth, millis(a.ProbedAt),
 		fiveHourPct, fiveHourResets, sevenDayPct, sevenDayResets, millis(a.Limits.ObservedAt),
-		millis(a.FreshAs.FiveHour), millis(a.FreshAs.SevenDay),
+		millis(a.FreshAs.FiveHour), millis(a.FreshAs.SevenDay), millis(a.AheadSince.FiveHour), millis(a.AheadSince.SevenDay),
 		millis(a.Spend.At), a.Spend.UsedUSD, a.Spend.LimitUSD, millis(a.Spend.ResetsAt), millis(a.Spend.LowSince),
 	); err != nil {
 		return fmt.Errorf("store account %s: %w", a.Dir, err)
@@ -418,7 +419,7 @@ const (
 	selectAccountsSQL = `SELECT
 		dir, label, email, plan, org, auth, probed_at,
 		five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at, limits_observed_at,
-		five_hour_fresh_as, seven_day_fresh_as,
+		five_hour_fresh_as, seven_day_fresh_as, five_hour_ahead_since, seven_day_ahead_since,
 		spend_at, spend_used_usd, spend_limit_usd, spend_resets_at, spend_low_since
 	FROM accounts `
 	accountSQL = selectAccountsSQL + `WHERE dir = ?`
@@ -551,11 +552,11 @@ func (l *loader) accounts(ctx context.Context, query string, args ...any) ([]dom
 		var a domain.Account
 		var auth string
 		var probedAt, fiveHourResets, sevenDayResets, observedAt, fiveHourFresh, sevenDayFresh sql.NullInt64
-		var spendAt, spendResets, spendLowSince sql.NullInt64
+		var fiveHourAhead, sevenDayAhead, spendAt, spendResets, spendLowSince sql.NullInt64
 		var fiveHourPct, sevenDayPct, spendUsed, spendLimit sql.NullFloat64
 		if err := rows.Scan(&a.Dir, &a.Label, &a.Email, &a.Plan, &a.Org, &auth, &probedAt,
 			&fiveHourPct, &fiveHourResets, &sevenDayPct, &sevenDayResets, &observedAt,
-			&fiveHourFresh, &sevenDayFresh, &spendAt, &spendUsed, &spendLimit, &spendResets, &spendLowSince); err != nil {
+			&fiveHourFresh, &sevenDayFresh, &fiveHourAhead, &sevenDayAhead, &spendAt, &spendUsed, &spendLimit, &spendResets, &spendLowSince); err != nil {
 			return err
 		}
 		if err := a.Auth.UnmarshalText([]byte(auth)); err != nil {
@@ -571,6 +572,7 @@ func (l *loader) accounts(ctx context.Context, query string, args ...any) ([]dom
 			return err
 		}
 		a.FreshAs = domain.WindowTimes{FiveHour: fromMillis(fiveHourFresh), SevenDay: fromMillis(sevenDayFresh)}
+		a.AheadSince = domain.WindowTimes{FiveHour: fromMillis(fiveHourAhead), SevenDay: fromMillis(sevenDayAhead)}
 		a.Spend = domain.SpendReport{
 			SpendLimit: domain.SpendLimit{UsedUSD: spendUsed.Float64, LimitUSD: spendLimit.Float64, ResetsAt: fromMillis(spendResets)},
 			At:         fromMillis(spendAt),

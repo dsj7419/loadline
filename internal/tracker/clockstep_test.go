@@ -3,6 +3,7 @@ package tracker_test
 import (
 	"log/slog"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -328,6 +329,47 @@ func TestTracker_RestoredResponsesFromTheFutureHoldUpNoNewer(t *testing.T) {
 		if got := shownWeekly(h, line); got != want {
 			t.Errorf("shown %v%% after line %d, want %v%%", got, i+1, want)
 		}
+	}
+}
+
+func TestTracker_ClockSetBackMovesSinceWhenALimitIsAhead(t *testing.T) {
+	h, _ := newSteppingHarness(t)
+	h.applied(limitsAt(hour, 50, at(hour+1800), 40), limitsAt(hour+300, 60, at(hour+1800), 41), limitsAt(hour+600, 70, at(hour+1800), 42))
+
+	h.clock.Set(at(600))
+
+	if got, want := datedAlerts(h.tr.Snapshot()), aheadOf(domain.FiveHourWindow, 600); !slices.Equal(got, want) {
+		t.Errorf("alerts %v, want %v", got, want)
+	}
+	_, accounts, _, _ := h.rec.recorded()
+	if got, want := accounts[len(accounts)-1].AheadSince, (domain.WindowTimes{FiveHour: at(600), SevenDay: at(600)}); got != want {
+		t.Errorf("recorded the limits as ahead since %v, want %v", got, want)
+	}
+}
+
+// A time after now would put the alert behind the others until then.
+func TestTracker_ARestoredLimitIsNotAheadSinceTheFuture(t *testing.T) {
+	future := domain.WindowTimes{FiveHour: at(2 * hour), SevenDay: at(2 * hour)}
+	rising := []domain.Sample{{At: at(-600), UsedPct: 50, ResetsAt: at(hour)}, {At: at(-300), UsedPct: 60, ResetsAt: at(hour)}, {At: at(0), UsedPct: 70, ResetsAt: at(hour)}}
+	held := window(70, at(hour))
+	for name, tc := range map[domain.LimitWindow]struct {
+		limits  domain.Limits
+		samples domain.WindowSamples
+	}{
+		domain.FiveHourWindow: {domain.Limits{FiveHour: held, ObservedAt: at(0)}, domain.WindowSamples{FiveHour: rising}},
+		domain.SevenDayWindow: {domain.Limits{SevenDay: held, ObservedAt: at(0)}, domain.WindowSamples{SevenDay: rising}},
+	} {
+		t.Run(string(name), func(t *testing.T) {
+			h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+			h.tr.Restore(tracker.Restored{
+				Accounts: []domain.Account{{Dir: dirA, Limits: tc.limits, AheadSince: future}},
+				Samples:  map[domain.ConfigDir]domain.WindowSamples{dirA: tc.samples},
+			})
+
+			if got, want := datedAlerts(h.tr.Snapshot()), aheadOf(name, 0); !slices.Equal(got, want) {
+				t.Errorf("alerts %v, want %v", got, want)
+			}
+		})
 	}
 }
 

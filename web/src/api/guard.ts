@@ -178,6 +178,7 @@ const alertView = shape<AlertView>({
   kind: oneOf(alertKinds),
   dir: text,
   session: text,
+  window: text,
   since: timestamp,
   message: text,
 });

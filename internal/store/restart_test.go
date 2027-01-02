@@ -489,6 +489,48 @@ func TestRestart_ALimitReachedStaysWhereverTheHistoryBreaksOff(t *testing.T) {
 	}
 }
 
+// A page that stays open takes an alert with another date for a new one. The week
+// is ahead since 600 s, and at 1200 s the 5-hour limit is reached and hides it.
+func TestRestart_ALimitAheadKeepsItsDate(t *testing.T) {
+	line := func(sec int, fiveHour, sevenDay float64) domain.Status {
+		st := limitsLine(sec, &domain.Window{UsedPct: sevenDay, ResetsAt: at(4 * days)})
+		st.Limits.FiveHour = &domain.Window{UsedPct: fiveHour, ResetsAt: at(3000)}
+		return st
+	}
+	s, _ := openStore(t)
+	for i, r := range []struct {
+		from  int
+		lines []domain.Status
+		until int
+		want  []int
+	}{
+		{0, []domain.Status{line(0, 90, 40), line(300, 90, 41), line(600, 90, 42)}, 660, []int{600}},
+		{700, nil, 700, []int{600}},
+		{800, []domain.Status{line(900, 90, 43), line(1200, 100, 44)}, 1260, []int{1200}},
+		{1300, nil, 1300, []int{1200}},
+		{3060, nil, 3060, []int{600}},
+		// Two hours without a reading tell nothing of how the usage goes on.
+		{9000, nil, 9000, nil},
+		{9100, []domain.Status{line(9200, 90, 50), line(9500, 90, 52), line(9800, 90, 54)}, 9860, []int{9800}},
+	} {
+		v := runFrom(t, s, r.from, func(c *clocktest.Clock, tr *tracker.Tracker) {
+			for _, line := range r.lines {
+				c.Set(line.At)
+				tr.Apply(line)
+			}
+			c.Set(at(r.until))
+		})
+
+		var got []int
+		for _, a := range v.Alerts {
+			got = append(got, int(a.Since.Sub(at(0)).Seconds()))
+		}
+		if !slices.Equal(got, r.want) {
+			t.Errorf("run %d, at %d s: the alerts are since %v, want %v", i+1, r.until, got, r.want)
+		}
+	}
+}
+
 // Nothing else tells how much is spent behind a gateway, and while nobody works
 // there no status line comes for a long time.
 func TestRestart_ASpendLimitStandsAsLongAsWithoutOne(t *testing.T) {
@@ -572,7 +614,7 @@ func TestRestart_TheAlertOfALimitReachedKeepsItsDate(t *testing.T) {
 		"on pace to reach it before":     {before: []reading{{0, 10, 20}, {600, 40, 20}, {1200, 70, 20}, {1800, 100, 20}}, after: reading{2400, 100, 20}, want: 1800},
 		"reached as the server was away": {before: []reading{{0, 10, 20}, {600, 40, 20}, {1200, 70, 20}}, after: reading{1800, 100, 20}, want: 1800},
 		"reached again after its reset":  {before: []reading{{0, 90, 20}, {600, 100, 20}}, after: reading{firstReset, 100, 20}, want: firstReset},
-		"on pace to reach the next one":  {before: []reading{{5400, 90, 20}, {6000, 100, 30}, {6600, 100, 40}}, after: reading{firstReset, 0, 50}, want: firstReset},
+		"the other one ahead since then": {before: []reading{{5400, 90, 20}, {6000, 100, 30}, {6600, 100, 40}}, after: reading{firstReset, 0, 50}, want: 6600},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, _ := openStore(t)

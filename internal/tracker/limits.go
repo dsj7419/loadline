@@ -53,8 +53,9 @@ type heldReading struct {
 // from when it was last observed, the latest they can have been taken. A spend
 // limit reported in the future, or a response that came then, is from before the
 // clock was set right: the limit would outlast its hour, and no response would be
-// newer until then.
+// newer until then. So is a limit ahead since then.
 func restoredAccount(a domain.Account, now time.Time) *accountEntry {
+	a.AheadSince = domain.WindowTimes{FiveHour: earlier(a.AheadSince.FiveHour, now), SevenDay: earlier(a.AheadSince.SevenDay, now)}
 	a.Spend = datedSpend(a.Spend, func(at time.Time) time.Time { return earlier(at, now) })
 	// The tracker shares no window its caller can change.
 	a.Limits.FiveHour, a.Limits.SevenDay = a.Limits.FiveHour.Clone(), a.Limits.SevenDay.Clone()
