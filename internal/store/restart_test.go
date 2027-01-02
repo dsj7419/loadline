@@ -1169,39 +1169,57 @@ func TestRestart_KeepsTheLastActivityOfALostSession(t *testing.T) {
 	}
 }
 
-// After more days off than the history keeps, the server finds a session ended
-// that it last saw before them. The page shows it for a day from that end on, so
-// the next start must still know it.
-func TestRestart_KeepsASessionFoundEndedAfterMoreDaysThanItKeeps(t *testing.T) {
-	working := tracker.TransitionView{At: at(-31 * days), State: domain.StateWorking}
-	ended := tracker.TransitionView{At: at(0), State: domain.StateEnded, Reason: "lost"}
-	for name, tc := range map[string]struct {
-		prune bool
-		want  []tracker.TransitionView
-	}{
-		"pruned before the poll": {prune: true, want: []tracker.TransitionView{ended}},
-		"not pruned yet":         {want: []tracker.TransitionView{working, ended}},
+// After more days off than the history keeps, a poll tells what became of a session
+// that was open before them. The server can stop before that poll, and the page
+// shows a session found ended for a day, so the next start must still know it.
+func TestRestart_KeepsAnOpenSessionThroughMoreDaysOffThanItKeeps(t *testing.T) {
+	const before = -31 * days
+	working := tracker.TransitionView{At: at(before), State: domain.StateWorking}
+	listed := []domain.Poll{{At: at(0), Dir: dirA, Session: s1, PID: 4242, Status: "busy", StartedAt: at(before)}}
+	prune := func(t *testing.T, s *store.SQLite) { t.Helper(); must(t, s.Prune(t.Context(), at(-30*days))) }
+	for name, start := range map[string]func(t *testing.T, s *store.SQLite){
+		"not pruned yet":         func(*testing.T, *store.SQLite) {},
+		"pruned before the poll": prune,
+		"stopped before the poll": func(t *testing.T, s *store.SQLite) {
+			t.Helper()
+			run(t, s, -60, func(*tracker.Tracker) { prune(t, s) })
+		},
 	} {
-		t.Run(name, func(t *testing.T) {
-			s, _ := openStore(t)
-			run(t, s, -31*days, func(tr *tracker.Tracker) {
-				tr.Apply(domain.Hook{At: at(-31 * days), Dir: dirA, Session: s1, PID: 4242, Name: "UserPromptSubmit"})
-			})
-			run(t, s, 0, func(tr *tracker.Tracker) {
-				if tc.prune {
-					must(t, s.Prune(t.Context(), at(-30*days)))
-				}
-				tr.ApplyPoll(dirA, at(0), nil)
-			})
-			v := run(t, s, 600, func(*tracker.Tracker) {})
+		for became, tc := range map[string]struct {
+			polls    []domain.Poll
+			state    domain.State
+			stateAt  time.Time
+			timeline []tracker.TransitionView
+		}{
+			"lost": {
+				state: domain.StateEnded, stateAt: at(0),
+				timeline: []tracker.TransitionView{working, {At: at(0), State: domain.StateEnded, Reason: "lost"}},
+			},
+			"still at work": {
+				polls: listed, state: domain.StateWorking, stateAt: at(before), timeline: []tracker.TransitionView{working},
+			},
+		} {
+			t.Run(name+", "+became, func(t *testing.T) {
+				s, _ := openStore(t)
+				run(t, s, before, func(tr *tracker.Tracker) {
+					tr.Apply(domain.Hook{At: at(before), Dir: dirA, Session: s1, PID: 4242, Name: "UserPromptSubmit"})
+				})
+				start(t, s)
+				run(t, s, 0, func(tr *tracker.Tracker) { tr.ApplyPoll(dirA, at(0), tc.polls) })
+				v := run(t, s, 600, func(*tracker.Tracker) {})
 
-			if len(v.Sessions) != 1 || !v.Sessions[0].Lost || !v.Sessions[0].StateAt.Equal(at(0)) {
-				t.Fatalf("sessions %+v, want the one lost at %s", v.Sessions, at(0))
-			}
-			if got := v.Sessions[0].Timeline; !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("timeline %+v, want %+v", got, tc.want)
-			}
-		})
+				if len(v.Sessions) != 1 {
+					t.Fatalf("sessions %+v, want one", v.Sessions)
+				}
+				got := v.Sessions[0]
+				if got.State != tc.state || got.Lost != (tc.state == domain.StateEnded) || !got.StateAt.Equal(tc.stateAt) {
+					t.Errorf("the session is %v since %s, lost %t; want %v since %s", got.State, got.StateAt, got.Lost, tc.state, tc.stateAt)
+				}
+				if !reflect.DeepEqual(got.Timeline, tc.timeline) {
+					t.Errorf("timeline %+v, want %+v", got.Timeline, tc.timeline)
+				}
+			})
+		}
 	}
 }
 

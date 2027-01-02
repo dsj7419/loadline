@@ -411,6 +411,9 @@ All notable changes to Loadline are recorded here. The format follows
   server is gone. Its alert used to stay for good. (#351)
 - A session that is shown as lost stays on the dashboard for its day when the server restarts, also
   when it was last seen more than `retentionDays` ago by then. It used to disappear at that restart.
+- A session left open stays in the history until Loadline knows what became of it, and then shows as
+  running or as lost. When no server had run for more than `retentionDays`, and the first one after
+  that was stopped before it had asked Claude Code, the session used to be gone. (#431)
 - On Linux and macOS, install reports a rename that the system refuses with the binary it could not
   replace and the reason, instead of trying to move the installed binary aside. (#93)
 - On macOS and Linux, `loadline install` replaces the installed binary when it has lost its execute

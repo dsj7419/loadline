@@ -465,6 +465,11 @@ func restoredSession(s domain.Session, timeline []domain.Transition) domain.Sess
 	return s
 }
 
+// LeftOpen reports whether s, as a store kept it, was open when last seen, so that
+// an event to come is to tell what became of it. A failed background session is
+// not: that its process has gone is taken for granted, and never recorded.
+func LeftOpen(s domain.Session) bool { return !restoredSession(s, nil).Exited }
+
 // beforeLoss returns when lost, whose timeline ends with its loss, entered the
 // state it was lost from, or when it started if timeline does not say.
 func beforeLoss(lost domain.Session, timeline []domain.Transition) time.Time {
