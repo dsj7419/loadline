@@ -123,7 +123,7 @@ func TestInstall_SaysNothingOfPATHWhenItInstallsNothing(t *testing.T) {
 		defer interrupt()
 		var stdout, stderr bytes.Buffer
 		code := cli.Run(ctx, []string{"install", "--config-dir", dir}, console.IO{
-			In: interruptedAnswer{interrupt: interrupt, answer: strings.NewReader("y\n")}, Out: &stdout, Err: &stderr,
+			In: lateAnswer{meanwhile: interrupt, answer: strings.NewReader("y\n")}, Out: &stdout, Err: &stderr,
 		}, cli.SealedPlatform)
 		got := result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 		want := result{

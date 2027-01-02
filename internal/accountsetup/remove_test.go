@@ -30,13 +30,31 @@ func sharingHome(t *testing.T) Layout {
 	return l
 }
 
+// planRemoval is PlanRemoval, with bare steps.
+func planRemoval(l Layout, fsys FS) (Removal, error) {
+	removal, err := PlanRemoval(l, fsys)
+	removal.Steps = bare(removal.Steps)
+	return removal, err
+}
+
 func mustPlanRemoval(t *testing.T, l Layout) Removal {
+	t.Helper()
+	removal, err := planRemoval(l, OSFS{})
+	if err != nil {
+		t.Fatalf("PlanRemoval: %v", err)
+	}
+	return removal
+}
+
+// mustPlanRemovalSteps are the steps of PlanRemoval, each with the places that it
+// was planned for.
+func mustPlanRemovalSteps(t *testing.T, l Layout) []Step {
 	t.Helper()
 	removal, err := PlanRemoval(l, OSFS{})
 	if err != nil {
 		t.Fatalf("PlanRemoval: %v", err)
 	}
-	return removal
+	return removal.Steps
 }
 
 // firstSteps are the first n of steps.
@@ -295,7 +313,7 @@ func TestPlanRemoval_LeavesALinkThatCannotBeFollowed(t *testing.T) {
 		f.link(path, target)
 		f.change(path, func(e *fakeEntry) { e.followErr = errors.New("refused") })
 
-		removal, err := PlanRemoval(l, f)
+		removal, err := planRemoval(l, f)
 
 		want := []Conflict{{Path: path, Problem: "is a link that cannot be followed to " + main + " (refused), so Loadline leaves it. Move it aside and re-run."}}
 		if err != nil || !reflect.DeepEqual(removal.Conflicts, want) || len(about(removal.Steps, l.Folder, "plugins")) > 0 {
@@ -332,7 +350,7 @@ func TestPlanRemoval_LeavesWhatTheMainAccountGoesThrough(t *testing.T) {
 			f.folder(filepath.Join(l.Home, "big"))
 			from := make(f, l)
 
-			removal, err := PlanRemoval(l, f)
+			removal, err := planRemoval(l, f)
 
 			path, to := filepath.Join(l.Folder, "plugins"), filepath.Join(l.Home, "big")
 			if filepath.Base(from) == historyFile {
@@ -356,17 +374,17 @@ func TestPlanRemoval_StopsWhereItCannotTellWhereTheMainAccountGoes(t *testing.T)
 	f.change(odd, func(e *fakeEntry) { e.targetErr = refused })
 	f.folder(l.Folder)
 	f.link(filepath.Join(l.Folder, historyFile), filepath.Join(l.Main, historyFile))
-	if removal, err := PlanRemoval(l, f); !errors.Is(err, refused) || !reflect.DeepEqual(removal, Removal{}) {
+	if removal, err := planRemoval(l, f); !errors.Is(err, refused) || !reflect.DeepEqual(removal, Removal{}) {
 		t.Errorf("with the history as the only link, PlanRemoval = %+v, %v; want the error alone", removal, err)
 	}
 	f.share(l)
-	if removal, err := PlanRemoval(l, f); !errors.Is(err, refused) || !strings.Contains(err.Error(), odd) || !reflect.DeepEqual(removal, Removal{}) {
+	if removal, err := planRemoval(l, f); !errors.Is(err, refused) || !strings.Contains(err.Error(), odd) || !reflect.DeepEqual(removal, Removal{}) {
 		t.Errorf("PlanRemoval = %+v, %v; want the error alone, with the link %s", removal, err, odd)
 	}
 
 	// Nobody can follow this one, so it is no way to anything.
 	f.change(odd, func(e *fakeEntry) { e.followErr = refused })
-	if removal, err := PlanRemoval(l, f); err != nil || !reflect.DeepEqual(removal, Removal{Steps: removalSteps(l)}) {
+	if removal, err := planRemoval(l, f); err != nil || !reflect.DeepEqual(removal, Removal{Steps: removalSteps(l)}) {
 		t.Errorf("with a link that nobody can follow, PlanRemoval = %+v, %v; want every step", removal, err)
 	}
 }
@@ -381,7 +399,7 @@ func TestPlanRemoval_TellsOfAShortRetentionTimeThatStays(t *testing.T) {
 		own := filepath.Join(l.Folder, settingsName)
 		putSettings(f, own, settings)
 
-		removal, err := PlanRemoval(l, f)
+		removal, err := planRemoval(l, f)
 
 		want := Removal{Steps: removalSteps(l)}
 		if days != "" {
@@ -456,7 +474,7 @@ func TestPlanRemoval_TakesOutWhatAnotherRunLeftBesideALink(t *testing.T) {
 	f.entries[filepath.Join(l.Folder, left)] = f.entries[main]
 	f.link(path, main)
 
-	removal, err := PlanRemoval(l, f)
+	removal, err := planRemoval(l, f)
 
 	want := []Step{
 		{Op: RemoveLink, Path: path, Target: main},
@@ -474,7 +492,7 @@ func TestPlanRemoval_LeavesAHistoryThatIsALinkElsewhere(t *testing.T) {
 	f.file(other, "mine")
 	f.link(path, other)
 
-	removal, err := PlanRemoval(l, f)
+	removal, err := planRemoval(l, f)
 
 	if err != nil || len(about(removal.Steps, l.Folder, historyFile)) > 0 || len(removal.Steps) == 0 {
 		t.Errorf("PlanRemoval = %+v, %v; want the other steps alone", removal, err)
@@ -560,7 +578,7 @@ func TestPlanRemoval_StopsAtWhatItCannotLookAt(t *testing.T) {
 		f, l := fakeHome(t)
 		f.share(l)
 		f.change(at(l), func(e *fakeEntry) { e.inspectErr = refused })
-		if removal, err := PlanRemoval(l, f); !errors.Is(err, refused) || !reflect.DeepEqual(removal, Removal{}) {
+		if removal, err := planRemoval(l, f); !errors.Is(err, refused) || !reflect.DeepEqual(removal, Removal{}) {
 			t.Errorf("%s cannot be looked at: PlanRemoval = %+v, %v; want the error alone", at(l), removal, err)
 		}
 	}
@@ -595,7 +613,7 @@ func TestPlanRemoval_LeavesALauncherThatIsNotLoadlines(t *testing.T) {
 			launcher := Launchers(l)[0]
 			tt.put(f, launcher.Path, launcher.Content)
 
-			removal, err := PlanRemoval(l, f)
+			removal, err := planRemoval(l, f)
 
 			want := Removal{
 				Steps:    slices.DeleteFunc(removalSteps(l), func(step Step) bool { return step.Path == launcher.Path }),
@@ -620,7 +638,7 @@ func TestPlanRemoval_TakesOutALauncherOfTheOlderForm(t *testing.T) {
 	}
 
 	want := removalSteps(l)[len(SharedDirs)+1:]
-	if removal, err := PlanRemoval(l, f); err != nil || !reflect.DeepEqual(removal.Steps, want) || removal.Warnings != nil {
+	if removal, err := planRemoval(l, f); err != nil || !reflect.DeepEqual(removal.Steps, want) || removal.Warnings != nil {
 		t.Errorf("PlanRemoval = %+v, %v; want the steps %+v", removal, err, want)
 	}
 
@@ -628,7 +646,7 @@ func TestPlanRemoval_TakesOutALauncherOfTheOlderForm(t *testing.T) {
 	batch, script := launcherFile(t, "reference-shaped/claude-b.cmd"), launcherFile(t, "reference-shaped/claude-b")
 	f.file(want[0].Path, strings.ReplaceAll(batch, ".\n", ".\r\n"))
 	f.file(want[1].Path, script)
-	if removal, err := PlanRemoval(l, f); err != nil || !reflect.DeepEqual(removal.Steps, want) || removal.Warnings != nil {
+	if removal, err := planRemoval(l, f); err != nil || !reflect.DeepEqual(removal.Steps, want) || removal.Warnings != nil {
 		t.Errorf("with other comments, PlanRemoval = %+v, %v; want the steps %+v", removal, err, want)
 	}
 }
@@ -734,7 +752,7 @@ func TestApply_RemovesNothingFromAFolderThatIsNotTheAccounts(t *testing.T) {
 		} {
 			t.Run(fmt.Sprintf("%d, %s", op, name), func(t *testing.T) {
 				l := sharingHome(t)
-				steps := slices.DeleteFunc(mustPlanRemoval(t, l).Steps, func(step Step) bool { return step.Op != op })
+				steps := slices.DeleteFunc(mustPlanRemovalSteps(t, l), func(step Step) bool { return step.Op != op })
 				take(t, l)
 				before := filetest.Tree(t, l.Home)
 

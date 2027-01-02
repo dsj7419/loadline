@@ -33,11 +33,11 @@ func TestCommands_GoOnBesideABackupOfTheConfigFile(t *testing.T) {
 	f.Paths = paths
 	f.WriteConfig(fmt.Sprintf(`{"port":%d,"claudePath":%q}`, f.Port, writeClaude(t, "2.1.330 (Claude Code)")))
 	f.Clock = clocktest.New(time.Now().Add(-time.Hour))
-	held, err := os.ReadFile(paths.ConfigFile)
+	held, err := fileedit.ReadWhenFree(t.Context(), paths.ConfigFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	backup, err := fileedit.Apply(t.Context(), paths.ConfigFile, held, append(bytes.Clone(held), '\n'), time.Now())
+	backup, err := held.Apply(t.Context(), append(bytes.Clone(held.Content), '\n'), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -81,11 +81,11 @@ func TestSecure_AcceptsTheConfigFilesBackups(t *testing.T) {
 	home, top := newHome(t)
 	config := put(t, home, "config.json", "0")
 	for _, content := range []string{"1", "2", "3"} {
-		held, err := os.ReadFile(config)
+		held, err := fileedit.ReadWhenFree(t.Context(), config)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := fileedit.Apply(t.Context(), config, held, []byte(content), time.Date(2026, 11, 21, 9, 30, 5, 0, time.UTC)); err != nil {
+		if _, err := held.Apply(t.Context(), []byte(content), time.Date(2026, 11, 21, 9, 30, 5, 0, time.UTC)); err != nil {
 			t.Fatal(err)
 		}
 	}

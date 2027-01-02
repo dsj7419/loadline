@@ -12,7 +12,7 @@ import (
 	"github.com/dsj7419/loadline/internal/skiptest"
 )
 
-// What an edit of the config file (fileedit.Apply) leaves beside it, and
+// What an edit of the config file (fileedit.File.Apply) leaves beside it, and
 // writes before it replaces it.
 const (
 	configBackup    = "config.json.loadline-20261121-093005.bak"

@@ -21,6 +21,7 @@ import (
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/filetest"
+	"github.com/dsj7419/loadline/internal/fslink"
 	"github.com/dsj7419/loadline/internal/fspath"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
@@ -42,6 +43,8 @@ const (
 	lostServer    = "lost"    // it says that it added it
 	takenServer   = "taken"   // another session adds it first, and it exits 1
 	brokenServer  = "broken"  // it stops halfway through the account's file
+	switchServer  = "switch"  // it adds it, and then the account's folder leads to where that is now
+	awayServer    = "away"    // it adds it, and then the account's folder leads to an empty one
 )
 
 // mcpCall is how claude was called to add an MCP server.
@@ -137,7 +140,20 @@ func addMCPServer(calls, version string) (int, error) {
 	if name == takenServer {
 		return 1, os.WriteFile(state, content, 0o600)
 	}
-	return 0, os.WriteFile(state, content, 0o600)
+	if err := os.WriteFile(state, content, 0o600); err != nil || name != switchServer && name != awayServer {
+		return 0, err
+	}
+	leadsTo := call.ConfigDir + "-moved"
+	if err := os.Rename(call.ConfigDir, leadsTo); err != nil {
+		return 0, err
+	}
+	if name == awayServer {
+		leadsTo = call.ConfigDir + "-empty"
+		if err := os.Mkdir(leadsTo, 0o700); err != nil {
+			return 0, err
+		}
+	}
+	return 0, fslink.LinkDir(call.ConfigDir, leadsTo)
 }
 
 // accountsFixture is a computer on which the main account has been used, with

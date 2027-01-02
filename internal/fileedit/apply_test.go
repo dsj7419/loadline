@@ -421,6 +421,159 @@ func TestApply_RefusesWhenFileWasDeletedSincePlan(t *testing.T) {
 	}
 }
 
+// What an edit is for is the file that was read. Another one that the path leads
+// to by now can hold the same.
+func TestApply_ChangesOnlyTheFileThatWasRead(t *testing.T) {
+	relink := func(link func(tb testing.TB, link, target string), name string) func(t *testing.T, top string) {
+		return func(t *testing.T, top string) {
+			t.Helper()
+			path := filepath.Join(top, name)
+			filetest.Remove(t, path)
+			link(t, path, filepath.Join(top, "second", strings.TrimPrefix(name, "link")))
+		}
+	}
+	for name, tc := range map[string]struct {
+		// path is that of the file, from a folder with the folders first and
+		// second, the link to first and settings.json, a link to the one there.
+		path    string
+		missing bool // in both folders
+		then    func(t *testing.T, top string)
+		changes bool
+	}{
+		"its folder leads elsewhere":                       {path: "link/settings.json", then: relink(fspermtest.LinkFolder, "link")},
+		"its folder leads elsewhere, and there is no file": {path: "link/settings.json", missing: true, then: relink(fspermtest.LinkFolder, "link")},
+		"it leads elsewhere":                               {path: "settings.json", then: relink(fspermtest.Symlink, "settings.json")},
+		"another ordinary folder took its folder's place": {path: "first/settings.json", changes: true, then: func(t *testing.T, top string) {
+			t.Helper()
+			if err := errors.Join(os.Rename(filepath.Join(top, "first"), filepath.Join(top, "moved")),
+				os.Rename(filepath.Join(top, "second"), filepath.Join(top, "first"))); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"its folder is made": {path: "new/settings.json", missing: true, changes: true, then: func(t *testing.T, top string) {
+			t.Helper()
+			if err := os.Mkdir(filepath.Join(top, "new"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			top := t.TempDir()
+			for _, folder := range []string{"first", "second"} {
+				if err := os.Mkdir(filepath.Join(top, folder), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if !tc.missing {
+					filetest.Write(t, filepath.Join(top, folder, "settings.json"), []byte(`{"model": "opus"}`))
+				}
+			}
+			fspermtest.LinkFolder(t, filepath.Join(top, "link"), filepath.Join(top, "first"))
+			if tc.path == "settings.json" {
+				fspermtest.Symlink(t, filepath.Join(top, tc.path), filepath.Join(top, "first", "settings.json"))
+			}
+			path := filepath.Join(top, filepath.FromSlash(tc.path))
+			file, err := fileedit.ReadWhenFree(t.Context(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.then(t, top)
+			before := filetest.Tree(t, top)
+
+			_, err = file.Apply(t.Context(), []byte(`{}`), applyTime)
+
+			if tc.changes {
+				if got := filetest.Read(t, path); err != nil || string(got) != `{}` {
+					t.Errorf("Apply = %v, and the file holds %s; want the new settings", err, got)
+				}
+				return
+			}
+			if want := path + ": the file changed after it was read"; !errors.Is(err, fileedit.ErrChangedSincePlan) || err.Error() != want {
+				t.Errorf("Apply = %v, want %s", err, want)
+			}
+			filetest.WantTree(t, top, before)
+		})
+	}
+}
+
+// The last look before the edit goes by the path, and what is replaced was found by
+// it before.
+func TestApply_ChangesNoFileThatThePathLedToForAMoment(t *testing.T) {
+	top := t.TempDir()
+	for _, folder := range []string{"first", "second"} {
+		if err := os.Mkdir(filepath.Join(top, folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		filetest.Write(t, filepath.Join(top, folder, "settings.json"), []byte(`{"model": "opus"}`))
+	}
+	link := filepath.Join(top, "link")
+	leadTo := func(folder string) {
+		filetest.Remove(t, link)
+		fspermtest.LinkFolder(t, link, filepath.Join(top, folder))
+	}
+	fspermtest.LinkFolder(t, link, filepath.Join(top, "first"))
+	path := filepath.Join(link, "settings.json")
+	file, err := fileedit.ReadWhenFree(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := filetest.Tree(t, filepath.Join(top, "second"))
+	fileedit.SetFinalPath(t, func(path string) (string, error) {
+		leadTo("second")
+		defer leadTo("first")
+		return fspath.FinalPath(path)
+	})
+
+	_, err = file.Apply(t.Context(), []byte(`{}`), applyTime)
+
+	if !errors.Is(err, fileedit.ErrChangedSincePlan) {
+		t.Errorf("Apply = %v; want ErrChangedSincePlan", err)
+	}
+	filetest.WantTree(t, filepath.Join(top, "second"), before)
+}
+
+// Where the system cannot say where a file is, what it holds has to do. That it
+// could say so once is a change.
+func TestApply_GoesByTheContentAloneWhereTheSystemNeverSaysWhereTheFileIs(t *testing.T) {
+	const unknown = ""
+	for name, tc := range map[string]struct {
+		then, now string
+		changes   bool
+	}{
+		"never":                {unknown, unknown, true},
+		"only when it is read": {"D:/work/settings.json", unknown, false},
+		"only afterwards":      {unknown, "D:/work/settings.json", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "settings.json")
+			filetest.Write(t, path, []byte(`{"model": "opus"}`))
+			fileedit.SetPlace(t, func(string) string { return tc.then })
+			file, err := fileedit.ReadWhenFree(t.Context(), path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fileedit.SetPlace(t, func(string) string { return tc.now })
+
+			_, err = file.Apply(t.Context(), []byte(`{}`), applyTime)
+
+			if tc.changes != (err == nil) || !tc.changes && !errors.Is(err, fileedit.ErrChangedSincePlan) {
+				t.Errorf("Apply = %v; want it made: %t", err, tc.changes)
+			}
+		})
+	}
+}
+
+func TestApply_RefusesAFileThatNobodyRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	original := []byte(`{"model": "opus"}`)
+	filetest.Write(t, path, original)
+
+	_, err := fileedit.File{Path: path, Content: original}.Apply(t.Context(), []byte(`{}`), applyTime)
+
+	if got := filetest.Read(t, path); !errors.Is(err, fileedit.ErrChangedSincePlan) || !bytes.Equal(got, original) {
+		t.Errorf("Apply = %v, and the file holds %s; want ErrChangedSincePlan, and %s", err, got, original)
+	}
+}
+
 // An editor can save the file while Apply writes its backup and the new copy.
 func TestApply_RefusesAnEditJustBeforeTheRename(t *testing.T) {
 	dir := t.TempDir()
@@ -643,16 +796,20 @@ func TestApply_AnInterruptDoesNotStopAnEditThatNeedNotWait(t *testing.T) {
 	}
 }
 
-// A file that is not there is no failure to plan around: whoever plans an
-// edit asks for fs.ErrNotExist.
+// A file that is not there is no failure to plan around.
 func TestReadWhenFree_ReturnsWhatTheFileHoldsOrThatThereIsNone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	if got, err := fileedit.ReadWhenFree(t.Context(), path); got != nil || !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("ReadWhenFree = %q, %v; want fs.ErrNotExist", got, err)
+	if got, err := fileedit.ReadWhenFree(t.Context(), path); got.Path != path || got.Content != nil || err != nil {
+		t.Errorf("ReadWhenFree = %+v, %v; want a file without content", got, err)
 	}
 	filetest.Write(t, path, []byte(`{}`))
-	if got, err := fileedit.ReadWhenFree(t.Context(), path); string(got) != `{}` || err != nil {
-		t.Errorf("ReadWhenFree = %q, %v; want what the file holds", got, err)
+	if got, err := fileedit.ReadWhenFree(t.Context(), path); got.Path != path || string(got.Content) != `{}` || err != nil {
+		t.Errorf("ReadWhenFree = %+v, %v; want what the file holds", got, err)
+	}
+	// No content is not the same as no file.
+	filetest.Write(t, path, nil)
+	if got, err := fileedit.ReadWhenFree(t.Context(), path); got.Content == nil || len(got.Content) != 0 || err != nil {
+		t.Errorf("ReadWhenFree = %+v, %v; want empty content", got, err)
 	}
 }
 

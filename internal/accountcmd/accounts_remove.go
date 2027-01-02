@@ -68,7 +68,7 @@ type accountRemoval struct {
 func planAccountRemoval(m accountMap, layout accountsetup.Layout) (accountRemoval, error) {
 	r := accountRemoval{accounts: m, layout: layout}
 	var err error
-	r.edited, r.listed, err = config.RemoveAccount(m.content, dirOf(layout), m.home)
+	r.edited, r.listed, err = config.RemoveAccount(m.file.Content, dirOf(layout), m.home)
 	if err != nil {
 		advice := ""
 		if errors.Is(err, config.ErrAccountInUse) {
@@ -89,9 +89,9 @@ func (r accountRemoval) carryOut(ctx context.Context, report accountReport, dryR
 	if len(r.Steps) == 0 && len(r.Conflicts) == 0 && !r.listed {
 		report.warn(r.Warnings...)
 		if !hasFolder {
-			nowhere := "neither " + r.accounts.file + " nor ~/.local/bin has anything of it"
+			nowhere := "neither " + r.accounts.file.Path + " nor ~/.local/bin has anything of it"
 			if len(r.Warnings) > 0 {
-				nowhere = r.accounts.file + " has nothing of it"
+				nowhere = r.accounts.file.Path + " has nothing of it"
 			}
 			return report.endsWith(fmt.Errorf("there is no account %s: %s does not exist, and %s", r.layout.Name, r.layout.Folder, nowhere))
 		}
@@ -106,7 +106,7 @@ func (r accountRemoval) carryOut(ctx context.Context, report accountReport, dryR
 		report.planned(named)
 		report.steps(r.Steps)
 		if edits {
-			report.line("  config   %s taken out of %s", nameAccount(r.entry.Label, r.layout.Name, ""), r.accounts.file)
+			report.line("  config   %s taken out of %s", nameAccount(r.entry.Label, r.layout.Name, ""), r.accounts.file.Path)
 		}
 	}
 	report.notes(r.Notes)
@@ -140,20 +140,20 @@ func (r accountRemoval) editsConfig() bool { return r.listed && len(r.Conflicts)
 func (r accountRemoval) apply(ctx context.Context, report accountReport, hasFolder bool) int {
 	applied, err := takeAccountSteps(ctx, r.Steps)
 	if err != nil {
-		return report.endedBy(applied.Steps, err, "the account is not taken apart yet, and "+r.accounts.file+" is as it was")
+		return report.endedBy(applied.Steps, err, "the account is not taken apart yet, and "+r.accounts.file.Path+" is as it was")
 	}
 	report.warn(applied.Warnings...)
 	if len(r.Conflicts) > 0 {
 		stays := "the rest of account " + r.layout.Name + " stays"
 		if r.listed {
-			stays = nameAccount(r.entry.Label, r.layout.Name, "") + " stays in " + r.accounts.file
+			stays = nameAccount(r.entry.Label, r.layout.Name, "") + " stays in " + r.accounts.file.Path
 		}
 		report.say("%s until that is put right", stays)
 		return report.exit(console.ExitFailure)
 	}
 	if r.listed {
 		if err := r.accounts.replace(ctx, r.edited); err != nil {
-			return report.endedBy(nil, err, "the account shares nothing any more, but is still entered in "+r.accounts.file)
+			return report.endedBy(nil, err, "the account shares nothing any more, but is still entered in "+r.accounts.file.Path)
 		}
 		report.out.Printf(configReadLine)
 	}

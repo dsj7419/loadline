@@ -21,6 +21,8 @@ type FS interface {
 	// Target returns the absolute path that the link at path leads to. What is
 	// no link to another path, as a file that a cloud keeps, gives an error.
 	Target(path string) (string, error)
+	// Place returns where path leads, as fspath.Place does.
+	Place(path string) string
 	// Names returns the name of everything in the folder path, hidden and
 	// system files included, in any order.
 	Names(path string) ([]string, error)
@@ -72,6 +74,9 @@ func (OSFS) Target(path string) (string, error) {
 	}
 	return fslink.Target(path)
 }
+
+// Place is fspath.Place.
+func (OSFS) Place(path string) string { return fspath.Place(path) }
 
 // Names lists the folder. The system leaves out only "." and "..".
 func (OSFS) Names(path string) ([]string, error) {

@@ -59,7 +59,7 @@ func Owns(name string) bool {
 }
 
 // configCopy reports whether name is one that an edit of the config file
-// (fileedit.Apply) gives a file beside it: a backup, or the new text before it
+// (fileedit.File.Apply) gives a file beside it: a backup, or the new text before it
 // is put in place.
 func configCopy(name string) bool {
 	return fileedit.IsBackup(configFile, name) || fileedit.IsTemporary(configFile, name)

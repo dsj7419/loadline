@@ -9,7 +9,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -116,11 +115,8 @@ func (f changeFlags) misused(err error) int {
 // accountMap is the config as the accounts commands read it.
 type accountMap struct {
 	home string
-	// file is the path of config.json, and content what it holds, or nil when
-	// there is none.
-	file    string
-	content []byte
-	cfg     config.Config
+	file fileedit.File // config.json
+	cfg  config.Config
 	// dataDir is the data directory, or empty when config.json is apart from it,
 	// and trustFrom the platform's TrustFrom.
 	dataDir, trustFrom string
@@ -137,18 +133,18 @@ func loadAccountMap(ctx context.Context, platform config.Platform) (accountMap, 
 	if err != nil {
 		return accountMap{}, err
 	}
-	m := accountMap{home: home, file: paths.ConfigFile}
+	m := accountMap{home: home}
 	if paths.ConfigInDataDir() {
 		m.dataDir, m.trustFrom = paths.DataDir, platform.TrustFrom
 	}
-	m.content, err = fileedit.ReadWhenFree(ctx, m.file)
+	m.file, err = fileedit.ReadWhenFree(ctx, paths.ConfigFile)
 	switch {
 	case errors.Is(err, fileedit.ErrInterrupted):
 		return accountMap{}, fmt.Errorf("%w, so %s", err, console.RunAgain)
-	case err != nil && !errors.Is(err, fs.ErrNotExist):
+	case err != nil:
 		return accountMap{}, err
 	}
-	m.cfg, err = config.Load(m.file, home)
+	m.cfg, err = config.Load(paths.ConfigFile, home)
 	if err != nil {
 		return accountMap{}, fmt.Errorf("fix config.json first: %w", err)
 	}
@@ -204,12 +200,15 @@ func (f changeFlags) putRightFirst(err error) error {
 // here are not counted, as in install: the user's own spool was made private
 // before the question.
 func (m accountMap) makeDir() error {
+	if !m.file.LeadsThere() {
+		return fmt.Errorf("%s %w", m.file.Path, accountsetup.ErrLeadsElsewhere)
+	}
 	if m.dataDir != "" {
 		_, err := datadir.Secure(m.dataDir, m.trustFrom)
 		return err
 	}
-	if err := fsperm.MkdirAll(filepath.Dir(m.file)); err != nil {
-		return fmt.Errorf("%s: %w", m.file, err)
+	if err := fsperm.MkdirAll(filepath.Dir(m.file.Path)); err != nil {
+		return fmt.Errorf("%s: %w", m.file.Path, err)
 	}
 	return nil
 }
@@ -221,13 +220,13 @@ func (m accountMap) replace(ctx context.Context, edited []byte) error {
 	if ctx.Err() != nil {
 		return accountsetup.ErrInterrupted
 	}
-	_, err := fileedit.Apply(ctx, m.file, m.content, edited, time.Now())
+	_, err := m.file.Apply(ctx, edited, time.Now())
 	return err
 }
 
 // refused is the error for an edit of the config that changes nothing.
 func (m accountMap) refused(err error, advice string) error {
-	return fmt.Errorf("%s: %w%s. Nothing was changed", m.file, err, advice)
+	return fmt.Errorf("%s: %w%s. Nothing was changed", m.file.Path, err, advice)
 }
 
 // layout says where the account name has its files. bin is as
@@ -339,10 +338,11 @@ func (r accountReport) endedBy(done []accountsetup.Step, err error, state string
 }
 
 // nothingToPutRight reports whether err only says that somebody interrupted the
-// command, or changed a file meanwhile.
+// command, or changed a file or a folder meanwhile.
 func nothingToPutRight(err error) bool {
 	return slices.ContainsFunc([]error{
-		accountsetup.ErrInterrupted, accountsetup.ErrSettingsChanged, fileedit.ErrInterrupted, fileedit.ErrChangedSincePlan,
+		accountsetup.ErrInterrupted, accountsetup.ErrSettingsChanged, accountsetup.ErrLeadsElsewhere,
+		fileedit.ErrInterrupted, fileedit.ErrChangedSincePlan,
 	}, func(cause error) bool { return errors.Is(err, cause) })
 }
 

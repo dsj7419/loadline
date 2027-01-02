@@ -117,6 +117,121 @@ func TestApply_KeepsEveryFileAndGoesOnFromAnyStep(t *testing.T) {
 	}
 }
 
+// Whoever agreed to the steps saw these paths. Once one of them leads elsewhere,
+// no step that is left is about what they saw.
+func TestApply_TakesNoStepOnceAFolderLeadsElsewhere(t *testing.T) {
+	for name, tt := range map[string]struct {
+		home  func(t *testing.T) Layout
+		steps func(t *testing.T, l Layout) []Step
+	}{
+		"to set up":     {usedByHand, mustPlanSteps},
+		"to take apart": {sharingHome, mustPlanRemovalSteps},
+	} {
+		count := len(tt.steps(t, tt.home(t)))
+		for which, folderIn := range map[string]func(l Layout) string{
+			"the main account's": func(l Layout) string { return l.Main },
+			"the account's":      func(l Layout) string { return l.Folder },
+			"the launchers'":     func(l Layout) string { return l.Bin },
+		} {
+			for done := range count {
+				t.Run(fmt.Sprintf("%s, %s, after %d steps", name, which, done), func(t *testing.T) {
+					l := tt.home(t)
+					steps := tt.steps(t, l)
+					mustApply(t, steps[:done])
+					folder := folderIn(l)
+					moveTo(t, folder, folder+"-moved")
+					linkAt(t, folder, folder+"-moved")
+					before := filetest.Tree(t, l.Home)
+
+					applied, err := Apply(t.Context(), steps[done:])
+
+					if want := folder + " leads elsewhere than when Loadline looked"; err == nil || err.Error() != want || len(applied.Steps) != 0 {
+						t.Errorf("Apply = %q, %v; want no step, and %q", lines(applied.Steps), err, want)
+					}
+					filetest.WantTree(t, l.Home, before)
+				})
+			}
+		}
+	}
+}
+
+// What has the name of the folder that this run made is another one then.
+func TestApply_TakesBackNoFolderThatItDidNotMake(t *testing.T) {
+	top := filepath.Dir(newHome(t).Home)
+	home, other := filepath.Join(top, "link"), filepath.Join(top, "other")
+	linkAt(t, home, filepath.Join(top, "home"))
+	l := layoutIn(home)
+	folderAt(t, filepath.Join(other, filepath.Base(l.Folder)))
+	steps := mustPlanSteps(t, l)
+	vartest.Set(t, &linkDir, func(string, string) error {
+		filetest.Remove(t, home)
+		linkAt(t, home, other)
+		return nil
+	})
+
+	applied, err := Apply(t.Context(), steps)
+
+	if want := lines(steps[:2]); !errors.Is(err, ErrLeadsElsewhere) || !slices.Equal(lines(applied.Steps), want) {
+		t.Errorf("Apply = %q, %v; want %q, and then a refusal", lines(applied.Steps), err, want)
+	}
+	if names := filetest.Names(t, other); len(names) != 1 {
+		t.Errorf("the other home holds %q; want its folder %s", names, filepath.Base(l.Folder))
+	}
+}
+
+// ledElsewhere is an FS in which path led to another place than it does.
+type ledElsewhere struct {
+	FS
+	path string
+}
+
+func (f ledElsewhere) Place(path string) string {
+	if path == f.path {
+		return filepath.Join(filepath.Dir(path), "elsewhere")
+	}
+	return f.FS.Place(path)
+}
+
+func TestApply_GoesByWhereEachPathLed(t *testing.T) {
+	l := sharingHome(t)
+	filetest.Remove(t, filepath.Join(l.Folder, memoryFile))
+	before := filetest.Tree(t, l.Home)
+	for _, path := range []string{l.Main, l.Folder, filepath.Join(l.Folder, settingsName), l.Bin} {
+		setup, err := Plan(l, ledElsewhere{OSFS{}, path}, testNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		removal, err := PlanRemoval(l, ledElsewhere{OSFS{}, path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, steps := range map[string][]Step{"Plan": setup.Steps, "PlanRemoval": removal.Steps} {
+			_, err := Apply(t.Context(), steps)
+			if want := path + " leads elsewhere than when Loadline looked"; !errors.Is(err, ErrLeadsElsewhere) || err.Error() != want {
+				t.Errorf("Apply of the %d steps of %s = %v; want %q", len(steps), name, err, want)
+			}
+		}
+	}
+	filetest.WantTree(t, l.Home, before)
+}
+
+// A tool can write a whole folder anew. It is at the path that was agreed to, and
+// each step looks at what is in it.
+func TestApply_GoesOnInAnotherOrdinaryFolder(t *testing.T) {
+	l := usedByHand(t)
+	steps := mustPlanSteps(t, l)
+	for _, folder := range []string{l.Main, l.Folder, l.Bin} {
+		moveTo(t, folder, folder+"-moved")
+		if err := os.CopyFS(folder, os.DirFS(folder+"-moved")); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	mustApply(t, steps)
+
+	wantShared(t, l)
+}
+
 // One that comes in the last step has nothing left to end.
 func TestApply_AnInterruptBeginsNoFurtherStep(t *testing.T) {
 	steps := mustPlanSteps(t, newHome(t))
@@ -1055,7 +1170,7 @@ func TestPackage_RemovesWithTheseCallsAlone(t *testing.T) {
 	slices.Sort(found)
 	want := []string{
 		"apply.go: fslink.RemoveName", "apply.go: os.Rename",
-		"detachLink: fslink.RemoveLink", "keepDays: fileedit.Apply", "removeLauncher: os.Remove",
+		"detachLink: fslink.RemoveLink", "keepDays: file.Apply", "removeLauncher: os.Remove",
 		"rmdir: os.Chmod", "rmdir: os.Chmod", "rmdir: syscall.Rmdir", "rmdir: syscall.Rmdir", "rmdir: syscall.Rmdir",
 		"takeBack: os.Remove", "writeNew: os.Remove",
 	}

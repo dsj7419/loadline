@@ -939,7 +939,7 @@ func TestMissingMCPServers_SkipsExistingAndRefusesUnsafeNames(t *testing.T) {
 }
 
 func TestPlanMCP_NamesOnly(t *testing.T) {
-	steps := PlanMCP(servers("tide", "harbor", "old.entry", "dock"), servers("dock"))
+	steps := PlanMCP(Setup{}, servers("tide", "harbor", "old.entry", "dock"), servers("dock"))
 
 	// Content, or anything else of a server, would make them differ.
 	if want := []Step{{Op: CopyMCP, Path: "harbor"}, {Op: CopyMCP, Path: "tide"}}; !reflect.DeepEqual(steps, want) {
@@ -951,13 +951,13 @@ func TestPlanMCP_NamesOnly(t *testing.T) {
 	if shown := fmt.Sprintf("%v %+v %#v", steps, steps, steps); strings.Contains(shown, secret) {
 		t.Errorf("the steps show the secret: %s", shown)
 	}
-	if steps := PlanMCP(servers("dock"), servers("dock")); len(steps) != 0 {
+	if steps := PlanMCP(Setup{}, servers("dock"), servers("dock")); len(steps) != 0 {
 		t.Errorf("the steps are %q; want none", lines(steps))
 	}
 }
 
 func TestApply_LeavesMCPServersToClaude(t *testing.T) {
-	applied, err := Apply(t.Context(), PlanMCP(servers("harbor"), nil))
+	applied, err := Apply(t.Context(), PlanMCP(Setup{}, servers("harbor"), nil))
 
 	if want := "MCP server harbor is copied by CopyMCPServers, not by Apply"; err == nil || err.Error() != want || len(applied.Steps) != 0 {
 		t.Errorf("Apply = %+v, %v; want no step and %s", applied, err, want)
@@ -988,11 +988,14 @@ func TestCopyMCPServers_GoesOnPastAFailure(t *testing.T) {
 		return nil
 	}}
 	// A step that is not about an MCP server is another's to take.
-	steps := append([]Step{{Op: WriteNew, Path: "history"}, {Op: MakeDir, Path: "folder"}}, PlanMCP(from, nil)...)
+	steps := append([]Step{{Op: WriteNew, Path: "history"}, {Op: MakeDir, Path: "folder"}}, PlanMCP(Setup{}, from, nil)...)
 	// One that no server is there for, as it has gone since.
 	steps = append(steps, Step{Op: CopyMCP, Path: "zone"})
 
-	copied, failed := CopyMCPServers(context.Background(), steps, from, "/srv/acme/.claude-b", claude)
+	copied, failed, err := CopyMCPServers(context.Background(), steps, from, "/srv/acme/.claude-b", claude)
+	if err != nil {
+		t.Error(err)
+	}
 
 	if want := []string{"harbor", "tide"}; !slices.Equal(copied, want) {
 		t.Errorf("copied are %q; want %q", copied, want)
@@ -1023,7 +1026,10 @@ func TestCopyMCPServers_StopsWhenTheCallerDoes(t *testing.T) {
 		return ctx.Err()
 	}}
 
-	copied, failed := CopyMCPServers(ctx, PlanMCP(from, nil), from, "/srv/acme/.claude-b", claude)
+	copied, failed, err := CopyMCPServers(ctx, PlanMCP(Setup{}, from, nil), from, "/srv/acme/.claude-b", claude)
+	if err != nil {
+		t.Error(err)
+	}
 
 	if want := []string{"dock"}; !slices.Equal(copied, want) {
 		t.Errorf("copied are %q; want %q", copied, want)
@@ -1033,6 +1039,32 @@ func TestCopyMCPServers_StopsWhenTheCallerDoes(t *testing.T) {
 	}
 	if want := []string{"dock", "harbor"}; !slices.Equal(claude.asked, want) {
 		t.Errorf("claude was asked for %q; want %q, and nothing after the end", claude.asked, want)
+	}
+}
+
+// claude can take minutes, and writes to wherever the account's folder leads.
+func TestCopyMCPServers_AddsNoneOnceAFolderLeadsElsewhere(t *testing.T) {
+	l := sharingHome(t)
+	setup, err := Plan(l, OSFS{}, testNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := servers("dock", "harbor", "pier")
+	claude := &fakeClaude{answer: func(_ context.Context, name string) error {
+		if name == "harbor" {
+			moveTo(t, l.Folder, l.Main+"-c")
+			linkAt(t, l.Folder, l.Main+"-c")
+		}
+		return nil
+	}}
+
+	copied, failed, err := CopyMCPServers(t.Context(), PlanMCP(setup, from, nil), from, domain.ConfigDir(l.Folder), claude)
+
+	if want := l.Folder + " leads elsewhere than when Loadline looked"; !errors.Is(err, ErrLeadsElsewhere) || err.Error() != want {
+		t.Errorf("CopyMCPServers = %v; want %q", err, want)
+	}
+	if want := []string{"dock", "harbor"}; !slices.Equal(copied, want) || !slices.Equal(claude.asked, want) || len(failed) != 0 {
+		t.Errorf("copied are %q, failed %v, and claude was asked for %q; want %q, none and the same", copied, failed, claude.asked, want)
 	}
 }
 
@@ -1094,8 +1126,10 @@ func TestCopyMCPServers_HandsTheSecretsOverOnStdinAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, refused = MissingMCPServers(from, to)
-		steps = PlanMCP(from, to)
-		copied, failed = CopyMCPServers(t.Context(), steps, from, domain.ConfigDir(l.Folder), claude)
+		steps = PlanMCP(Setup{}, from, to)
+		if copied, failed, err = CopyMCPServers(t.Context(), steps, from, domain.ConfigDir(l.Folder), claude); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	if printed != "" {

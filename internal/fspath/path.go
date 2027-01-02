@@ -158,6 +158,14 @@ func Resolved(path string) (string, error) {
 	}
 }
 
+// Place returns where path leads, as Resolved gives it, or "" where the system
+// cannot say. A path whose Place is another than before leads elsewhere now. One
+// that had none before and has none now shows no change.
+func Place(path string) string {
+	place, _ := Resolved(path)
+	return place
+}
+
 // TakenForAnother returns an error, which says why, when filepath.Abs would
 // change path, which is absolute and clean: a call with that path can then be
 // about another file or folder. Windows drops a blank at the end of a path, but

@@ -668,16 +668,24 @@ func (f *accountsFixture) setServers(names ...string) {
 	f.write(".claude.json", string(state))
 }
 
+const (
+	// addAgain ends the text about servers that are missing, and refusalUnshown
+	// where claude refused one of them.
+	addAgain       = "loadline: run the command again to add the MCP servers that are missing, or with --no-mcp, which leaves them out\n"
+	refusalUnshown = "loadline: what claude said is not shown, because that can hold keys. " +
+		"To see it, add the server to this account yourself with claude mcp add-json, from stdin\n" +
+		"loadline: run the command again once that is right, or with --no-mcp, which leaves them out\n"
+)
+
+func notInAccount(server, why string) string {
+	return "loadline: MCP server " + server + " is not in this account: " + why + "\n"
+}
+
+func notAsked(server string) string {
+	return notInAccount(server, "Loadline stopped before claude was asked to add it")
+}
+
 func TestAccountsAdd_SaysWhichServersTheAccountHas(t *testing.T) {
-	const (
-		again   = "loadline: run the command again to add the MCP servers that are missing, or with --no-mcp, which leaves them out\n"
-		unshown = "loadline: what claude said is not shown, because that can hold keys. " +
-			"To see it, add the server to this account yourself with claude mcp add-json, from stdin\n" +
-			"loadline: run the command again once that is right, or with --no-mcp, which leaves them out\n"
-	)
-	notThere := func(name, why string) string {
-		return "loadline: MCP server " + name + " is not in this account: " + why + "\n"
-	}
 	for _, tt := range []struct {
 		name    string
 		servers []string
@@ -689,15 +697,15 @@ func TestAccountsAdd_SaysWhichServersTheAccountHas(t *testing.T) {
 			"one is refused",
 			[]string{"dock", refusedServer},
 			1, "This account has the MCP server dock now.\n" + signInsLine,
-			notThere(refusedServer, "claude exited 1 adding MCP server refused") + unshown,
+			notInAccount(refusedServer, "claude exited 1 adding MCP server refused") + refusalUnshown,
 		},
 		{
 			"two fail for two reasons",
 			[]string{lostServer, refusedServer},
 			1, "",
-			notThere(lostServer, "claude ended as if it had added it") + notThere(refusedServer, "claude exited 1 adding MCP server refused") + unshown,
+			notInAccount(lostServer, "claude ended as if it had added it") + notInAccount(refusedServer, "claude exited 1 adding MCP server refused") + refusalUnshown,
 		},
-		{"one is lost", []string{lostServer}, 1, "", notThere(lostServer, "claude ended as if it had added it") + again},
+		{"one is lost", []string{lostServer}, 1, "", notInAccount(lostServer, "claude ended as if it had added it") + addAgain},
 		{"another session was first", []string{takenServer}, 0, oneServerLine + "This account has the MCP server taken now.\n" + signInsLine, ""},
 		{
 			"names that claude takes no more",
@@ -740,7 +748,7 @@ func TestAccountsAdd_SaysWhenItCannotTellWhichServersTheAccountHas(t *testing.T)
 	mustEqual(t, "stderr", nearByte.ReplaceAllString(got.stderr, "(near byte N)"), "loadline: cannot tell which MCP servers this account has now: read "+
 		f.path(".claude-b/.claude.json")+": it is broken: it ends before its JSON does (near byte N). "+
 		"Run the command again once that is right: it adds those that are missing. --no-mcp leaves them out.\n")
-	wantLacks(t, "stdout", got.stdout, "This account has")
+	wantLacks(t, "stdout", got.stdout, "This account has", "ready ")
 }
 
 // A claude that cannot take the servers is found out before the account is made,
@@ -925,10 +933,7 @@ func TestAccountsAdd_SaysWhatACtrlCLeavesOut(t *testing.T) {
 	if code != 1 {
 		t.Errorf("add = %d; want 1", code)
 	}
-	mustEqual(t, "stderr", stderr.String(), ""+
-		"loadline: MCP server dock is not in this account: interrupted before claude was asked to add it\n"+
-		"loadline: MCP server harbor is not in this account: interrupted before claude was asked to add it\n"+
-		"loadline: run the command again to add the MCP servers that are missing, or with --no-mcp, which leaves them out\n")
+	mustEqual(t, "stderr", stderr.String(), notAsked("dock")+notAsked("harbor")+addAgain)
 	wantLacks(t, "stdout", stdout.String(), secretText)
 	if len(f.config().Accounts) != 2 {
 		t.Error("the account is not in the config, though its folder is ready")

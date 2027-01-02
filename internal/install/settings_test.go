@@ -69,6 +69,17 @@ func assertRefusal(t *testing.T, call string, err error, want string, kinds ...e
 	}
 }
 
+// readSettings reads the settings file at path as a command does before it edits
+// it.
+func readSettings(t *testing.T, path string) fileedit.File {
+	t.Helper()
+	settings, err := fileedit.ReadWhenFree(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return settings
+}
+
 func TestApply_SaysThatTheSettingsFileChanged(t *testing.T) {
 	planned, edited := []byte(`{"model": "opus"}`), []byte(`{"model": "sonnet"}`)
 	for _, tc := range []struct {
@@ -82,11 +93,17 @@ func TestApply_SaysThatTheSettingsFileChanged(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "settings.json")
+			if tc.original != nil {
+				filetest.Write(t, path, tc.original)
+			}
+			settings := readSettings(t, path)
 			if tc.onDisk != nil {
 				filetest.Write(t, path, tc.onDisk)
+			} else {
+				filetest.Remove(t, path)
 			}
 
-			backup, err := install.Apply(t.Context(), path, tc.original, []byte(`{}`), applyTime)
+			backup, err := install.Apply(t.Context(), settings, []byte(`{}`), applyTime)
 
 			assertRefusal(t, "Apply", err, path+": the settings file changed after it was read", install.ErrChangedSincePlan, fileedit.ErrChangedSincePlan)
 			if backup != "" {
@@ -101,7 +118,7 @@ func TestApply_WritesAndReportsTheBackup(t *testing.T) {
 	original, out := []byte(`{"model": "opus"}`), []byte(`{}`)
 	filetest.Write(t, path, original)
 
-	backup, err := install.Apply(t.Context(), path, original, out, applyTime)
+	backup, err := install.Apply(t.Context(), readSettings(t, path), out, applyTime)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -123,19 +140,20 @@ func TestApply_SaysThatASecondHasNoBackupNameLeft(t *testing.T) {
 		filetest.Write(t, fmt.Sprintf("%s.loadline-20261121-093005-%d.bak", path, n), original)
 	}
 
-	_, err := install.Apply(t.Context(), path, original, []byte(`{}`), applyTime)
+	_, err := install.Apply(t.Context(), readSettings(t, path), []byte(`{}`), applyTime)
 
 	assertRefusal(t, "Apply", err, "create backup of "+path+": 100 backups from this second already exist")
 }
 
 func TestApply_SaysThatTheSettingsFileCannotBeRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
+	settings := readSettings(t, path)
 	if err := os.Mkdir(path, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	_, cause := os.ReadFile(path)
 
-	_, err := install.Apply(t.Context(), path, []byte(`{}`), []byte(`{}`), applyTime)
+	_, err := install.Apply(t.Context(), settings, []byte(`{}`), applyTime)
 
 	assertRefusal(t, "Apply", err, "read "+path+": "+cause.Error())
 }
