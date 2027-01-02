@@ -10,7 +10,7 @@
 
 ## Checklist
 
-- [ ] A test fails without this change and passes with it.
+- [ ] A test fails without this change and passes with it, or I said above why it needs none.
 - [ ] `make check` passes locally, or I said above what I could not run.
 - [ ] User-visible changes are recorded under `Unreleased` in `CHANGELOG.md`.
 - [ ] README, the pages in `docs/` and SECURITY.md are updated where behavior changed.

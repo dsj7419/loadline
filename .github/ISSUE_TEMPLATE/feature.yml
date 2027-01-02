@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the idea. Loadline is a local, read-only view of your Claude Code sessions: it shows what Claude Code reports and never routes, proxies or changes your traffic. Ideas that fit that are the easiest to take on.
+        Thanks for the idea. Loadline shows your Claude Code sessions on your own computer, and `loadline start` runs Claude Code on the account that the current folder belongs to. It never routes, proxies or changes your traffic, and never picks an account by how much of its limits is left. Ideas that fit that are the easiest to take on.
 
   - type: textarea
     id: problem

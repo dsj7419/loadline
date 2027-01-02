@@ -188,8 +188,10 @@ Install stops then, and a server doesn't start. The message names the file or fo
   one account adds or changes is there for the sessions of every other. A key or a cloud provider in
   the shared `settings.json` signs every account in, which `accounts add` and `loadline doctor` warn
   of. They don't warn of a credential in `ANTHROPIC_CUSTOM_HEADERS`, since its name doesn't tell
-  whether there is one. Give an account that must not share these a config folder that you set up
-  yourself.
+  whether there is one. An account that must not share these needs Claude Code 2.1.347 or later, a
+  config folder that you set up yourself, and a [start with its own
+  settings](docs/accounts.md#accounts-you-set-up-yourself). `loadline start` gives every account
+  that it chooses, except the main one, the main account's `settings.json`.
 - **The environment of `loadline start`.** It starts the `claude` you asked for, with your terminal's
   whole environment but for the few variables that choose the account. An API key or token that is set
   in your shell therefore reaches Claude Code on whichever account it starts, as it does without
@@ -231,9 +233,9 @@ Install stops then, and a server doesn't start. The message names the file or fo
   one is, it is every local page you open there. A cookie set in your normal profile earlier, by
   0.1.0 or by an open that fell back to it, stays valid there until it expires 30 days after it was
   set, or until the token changes. It does not rotate: it is derived from the token and changes only
-  with it. To change both, run `loadline token rotate`: it stops the server, changes the token in the
-  data directory and the OpenTelemetry header of each settings file it was installed into, and starts
-  the server again, so every dashboard sign-in made with the old token ends. Give it the same
+  with it. To change both, run `loadline token rotate`: it stops the server if one runs, and changes
+  the token in the data directory and the OpenTelemetry header of each settings file it was
+  installed into, so every dashboard sign-in made with the old token ends. Give it the same
   `--config-dir` flags you gave `loadline install`, so that every installation's settings take the new
   token; a session still running keeps sending the old one until it restarts.
 - **Opening once per login.** `openOnStart: once_per_login` opens the dashboard on the first server
