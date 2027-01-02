@@ -21,8 +21,8 @@ import (
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
-// maxRotateStops bounds how often rotate stops a server a session started again
-// before it could take the lock.
+// maxRotateStops bounds how often rotate stops a server a session started again,
+// both before it takes the lock and after the token has changed.
 const maxRotateStops = 3
 
 // rotateLockWait bounds the wait for the history's lock once the server that
@@ -55,10 +55,10 @@ func runToken(ctx context.Context, args []string, stdio console.IO, platform con
 	}
 }
 
-// runTokenRotate changes the ingest token and ends every dashboard sign-in. It
-// stops the server so the server itself reads the new token behind the
-// history's lock, then starts one again. Sessions already running keep sending
-// the old token until they restart.
+// runTokenRotate changes the ingest token and ends every dashboard sign-in. A
+// server that runs is stopped first, as it reads the token only when it starts,
+// and is started again, except from an elevated shell. Sessions already running
+// keep sending the old token until they restart.
 func runTokenRotate(ctx context.Context, args []string, stdio console.IO, platform config.Platform) int {
 	flags := console.NewFlagSet("token rotate", stdio)
 	var dirs configDirs
