@@ -136,6 +136,10 @@ All notable changes to Loadline are recorded here. The format follows
 - The dashboard colors the weekly limit and a session's context bar by `alerts.weeklyPct` and
   `alerts.contextPct`, so each turns red where its alert fires, and amber from five sixths of that.
   The percentages were fixed, whatever `config.json` said. (#137)
+- With `retentionDays` below 30, the totals on the dashboard go back no further than the history, and a
+  restart of the server no longer changes them. Until it restarted, they also counted older days.
+  For a month after the clocks go back, a restart late in the evening no longer takes up to an hour
+  from the 30-day total either.
 - The tokens left in a session's context go by the same window as the percentage beside them. From
   Claude Code 2.1.336 on, that is the window at which it compacts the conversation, and a session at
   75% of a 400K window was shown with 700k left, counted from the model's 1M. It now reads `about

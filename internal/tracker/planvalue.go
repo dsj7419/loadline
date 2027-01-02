@@ -152,7 +152,7 @@ func (a *accountEntry) onCreditsAt(at, now time.Time) bool {
 // history is kept for less than the window lasts.
 func (t *Tracker) valuePerPct(a *accountEntry, weekly *domain.Window) *ValuePerPctView {
 	base := a.value
-	if t.cfg.CreditDays < minValueHistoryDays || weekly == nil || !weekly.ResetsAt.Equal(base.Reading.ResetsAt) {
+	if t.cfg.HistoryDays < minValueHistoryDays || weekly == nil || !weekly.ResetsAt.Equal(base.Reading.ResetsAt) {
 		return nil
 	}
 	usd, ok := domain.ValuePerPct(base.Reading, domain.Sample{At: base.Latest.At, UsedPct: base.Latest.UsedPct}, base.SpendUSD)

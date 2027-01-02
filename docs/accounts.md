@@ -185,7 +185,7 @@ In PowerShell, type `loadline start`.
   `API value ≈ $1.83 per 1% (estimate)`. It is the list price of the account's calls on this
   computer, divided by the share of the weekly limit that was used meanwhile. It appears once the
   weekly usage has risen by 5 percentage points. Use on claude.ai or on another computer makes it
-  read low.
+  read low. With `retentionDays` below 7 there is none, as it takes a week of history.
 
 ## Remove an account
 
@@ -252,8 +252,8 @@ its own, since Claude Code can keep a sign-in for each path there.
 
 For an account that pays per token, with an API key or through a cloud provider such as Amazon
 Bedrock or Google Cloud, the card shows what it spent today, in the last 7 days and in the last 30
-days. That is the sum of the costs that Claude Code reports with each request: an estimate at list
-price, not your bill.
+days, as far as `retentionDays` goes back. That is the sum of the costs that Claude Code reports with
+each request: an estimate at list price, not your bill.
 
 Set `dailyBudgetUSD` on the account in `config.json` to see the day's spend against a budget, and to
 get an alert when it is reached.

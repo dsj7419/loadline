@@ -49,7 +49,7 @@ change of `port`, run `loadline install` instead.
 | --- | --- | --- |
 | `port` | `8289` | The port of the dashboard on `127.0.0.1`, from 1024 to 65535. See [below](#port). |
 | `idleExitMinutes` | `30` | How long the server stays when no session is live. `0` keeps it running. |
-| `retentionDays` | `30` | How many days of history the server keeps, at least 1. |
+| `retentionDays` | `30` | How many days of history the server keeps, at least 1. The totals on the dashboard go back no further. |
 | `claudePath` | `""` | Which `claude` to run. See [below](#claudepath). |
 
 ### port

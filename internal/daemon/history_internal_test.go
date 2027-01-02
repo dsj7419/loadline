@@ -527,6 +527,70 @@ func TestHistory_RestoreWarnsOfNothingOnceTheServerIsStopped(t *testing.T) {
 	}
 }
 
+// What a server counts, the next one counts too. In New York, 1 November 2026 has
+// 25 hours, as the clocks go back.
+func TestHistory_RestoresEachDayOfTheTotals(t *testing.T) {
+	newYork, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type totals struct{ today, week, month, modelsWeek, session float64 }
+	for _, tt := range []struct {
+		days int
+		want totals
+	}{
+		{1, totals{1, 1, 1, 1, 1}},
+		{7, totals{1, 7, 7, 7, 7}},
+		{29, totals{1, 7, 29, 7, 29}},
+		{30, totals{1, 7, 30, 7, 30}},
+		{45, totals{1, 7, 30, 7, 30}},
+	} {
+		t.Run(fmt.Sprintf("%d kept", tt.days), func(t *testing.T) {
+			db, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "loadline.db"))
+			if err != nil {
+				t.Fatalf("open the history: %v", err)
+			}
+			clock := clocktest.New(time.Time{})
+			cfg := tracker.Config{HistoryDays: tt.days, Location: newYork}
+			ranOn := tracker.New(clock.Now, cfg, nil)
+			defer ranOn.Close()
+			record(t, db, func(rec tracker.Recorder) {
+				ranOn.RecordTo(rec)
+				for date := -32; date <= 1; date++ {
+					at := time.Date(2026, time.November, date, 0, 0, 0, 0, newYork)
+					clock.Set(at)
+					ranOn.Apply(domain.Status{At: at, Session: "s1", Dir: "/home/dev/.claude"})
+					ranOn.RecordAPI(domain.APIRequest{At: at, Session: "s1", Model: "claude-opus-5-5", CostUSD: 1})
+				}
+			})
+			clock.Set(time.Date(2026, time.November, 1, 23, 59, 0, 0, newYork))
+			log := slog.New(slog.DiscardHandler)
+			h := &history{
+				db: db, record: func() *store.AsyncRecorder { return store.NewAsyncRecorder(db, log) },
+				retention: retentionOf(tt.days), clock: clock.Now, log: log, failures: newFailureLog(log, clock.Now),
+			}
+			restarted := tracker.New(clock.Now, cfg, nil)
+			defer restarted.Close()
+			h = h.restore(t.Context(), restarted, func(dir domain.ConfigDir) domain.ConfigDir { return dir })
+			defer h.close(t.Context())
+
+			for when, v := range map[string]tracker.View{"before the restart": ranOn.Snapshot(), "after it": restarted.Snapshot()} {
+				a := v.Accounts[0]
+				got := totals{today: a.SpendTodayUSD, week: a.SpendWeekUSD, month: a.SpendMonthUSD}
+				for _, m := range v.ModelsWeek {
+					got.modelsWeek += m.CostUSD
+				}
+				for _, m := range v.Sessions[0].Models {
+					got.session += m.CostUSD
+				}
+				if got != tt.want {
+					t.Errorf("%s: %+v, want %+v", when, got, tt.want)
+				}
+			}
+		})
+	}
+}
+
 // A request that does not end can use up the whole shutdown before the server
 // closes its history.
 func TestHistory_CloseWarnsOfNothingWhenAllIsWritten(t *testing.T) {

@@ -69,7 +69,7 @@ export type View = {
   readonly sessions: readonly SessionView[];
   /** Today's usage across all accounts. */
   readonly models: readonly ModelTotal[];
-  /** Usage over the last seven local days, today included. */
+  /** Usage over the last seven local days that the history keeps, today included. */
   readonly modelsWeek: readonly ModelTotal[];
   readonly alerts: readonly AlertView[];
   readonly alertsAt: AlertsAtView;
@@ -93,7 +93,7 @@ export type AccountView = {
   /** Null when the account reports no such window, or it has reset since. */
   readonly fiveHour: WindowView | null;
   readonly sevenDay: WindowView | null;
-  /** Spend today and over the last 7 and 30 local days. */
+  /** Spend today and over the last 7 and 30 local days that the history keeps. */
   readonly spendTodayUSD: number;
   readonly spendWeekUSD: number;
   readonly spendMonthUSD: number;
