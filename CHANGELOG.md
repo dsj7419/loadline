@@ -43,10 +43,10 @@ All notable changes to Loadline are recorded here. The format follows
   asks to use, a question, or the reason when Claude Code names no tool. For a permission request it
   adds a short form of what the request is for, such as `Edit …/src/main.go`: a file's name and the
   folder it is in, a command's program name, or a web address's host. The time counts from the
-  latest prompt, so a new one starts the clock again and the row flashes briefly. The detail panel has
-  a new **Waiting on** field, and the session's alert says it too. The short form is worked out in the
-  hook process; the rest of the tool's input never leaves it, and Loadline keeps the short form in
-  memory only, never on disk. (#74)
+  latest prompt, so a new one starts the clock again and the row flashes briefly, in a tint that
+  leaves its text readable in both themes. The detail panel has a new **Waiting on** field, and the
+  session's alert says it too. The short form is worked out in the hook process; the rest of the
+  tool's input never leaves it, and Loadline keeps the short form in memory only, never on disk. (#74)
 - Each account card shows what the account is for, in your own words. A session that runs on a
   different account than the one its project is assigned to carries a quiet note saying so, and the
   detail panel names the assigned account and the pattern that set it. A subscription card also
