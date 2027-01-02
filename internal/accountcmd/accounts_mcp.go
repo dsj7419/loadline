@@ -29,7 +29,8 @@ const (
 // mcpCopy is what accounts add does about the main account's MCP servers. They
 // can hold keys and tokens, so of each only the name is ever shown.
 type mcpCopy struct {
-	steps   []accountsetup.Step
+	// names are the servers to copy, and servers has all of the main account's.
+	names   []string
 	servers map[string]accountsetup.MCPServer
 	// notes and warnings say what is not copied and why, and what goes along with
 	// what is.
@@ -41,7 +42,7 @@ type mcpCopy struct {
 // planMCPCopy finds the servers that the account lacks. Whatever is wrong with
 // them, the rest of the account can be set up, so the only error is that of a
 // claude that is too old to take any.
-func planMCPCopy(ctx context.Context, m accountMap, layout accountsetup.Layout, setup accountsetup.Setup) (mcpCopy, error) {
+func planMCPCopy(ctx context.Context, m accountMap, layout accountsetup.Layout) (mcpCopy, error) {
 	var c mcpCopy
 	unreadable := func(err error) (mcpCopy, error) {
 		c.warnings = append(c.warnings, fmt.Sprintf("MCP servers are not copied: %v. Run the command again once that is right; %s", err, leaveOutNote))
@@ -83,7 +84,7 @@ func planMCPCopy(ctx context.Context, m accountMap, layout accountsetup.Layout, 
 	if err := checkClaudeTakesServers(ctx, claudecli.NewExec(m.cfg, m.home)); err != nil {
 		return c, err
 	}
-	c.steps, c.servers = accountsetup.PlanMCP(setup, servers, own), servers
+	c.names, c.servers = missing, servers
 	c.notes = append(c.notes, "The MCP servers are copied with the keys and tokens in them, to "+account+". --no-mcp leaves the servers out.")
 	return c, nil
 }
@@ -139,16 +140,16 @@ func (c mcpCopy) exitCode() int {
 // there already and for one that it cannot add. ready tells whether to sign in to
 // the account comes next: not where one of its paths leads elsewhere by now, or
 // where claude's own file in its folder cannot be read.
-func (c mcpCopy) carryOut(ctx context.Context, report accountReport, m accountMap, layout accountsetup.Layout) (code int, ready bool) {
-	if len(c.steps) == 0 {
+func (c mcpCopy) carryOut(ctx context.Context, report accountReport, m accountMap, layout accountsetup.Layout, setup accountsetup.Setup) (code int, ready bool) {
+	if len(c.names) == 0 {
 		return c.exitCode(), true
 	}
 	servers, each := "1 MCP server", ""
-	if len(c.steps) > 1 {
-		servers, each = fmt.Sprintf("%d MCP servers", len(c.steps)), " for each"
+	if len(c.names) > 1 {
+		servers, each = fmt.Sprintf("%d MCP servers", len(c.names)), " for each"
 	}
 	report.line("Adding %s with claude, which can take up to %d seconds%s.", servers, claudecli.MCPAddTimeout/time.Second, each)
-	copied, refusals, elsewhere := accountsetup.CopyMCPServers(ctx, c.steps, c.servers, dirOf(layout), mcpClaude(m.cfg, m.home))
+	copied, refusals, elsewhere := setup.CopyMCPServers(ctx, c.names, c.servers, dirOf(layout), mcpClaude(m.cfg, m.home))
 	added := "claude ended as if it had added it"
 	if elsewhere != nil {
 		report.say("%v", elsewhere)
@@ -162,11 +163,11 @@ func (c mcpCopy) carryOut(ctx context.Context, report accountReport, m accountMa
 		return console.ExitFailure, false
 	}
 	var there, missing []string
-	for _, step := range c.steps {
-		if _, ok := has[step.Path]; ok {
-			there = append(there, step.Path)
+	for _, name := range c.names {
+		if _, ok := has[name]; ok {
+			there = append(there, name)
 		} else {
-			missing = append(missing, step.Path)
+			missing = append(missing, name)
 		}
 	}
 	if len(there) > 0 {

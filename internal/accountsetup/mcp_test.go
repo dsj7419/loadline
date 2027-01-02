@@ -938,32 +938,6 @@ func TestMissingMCPServers_SkipsExistingAndRefusesUnsafeNames(t *testing.T) {
 	}
 }
 
-func TestPlanMCP_NamesOnly(t *testing.T) {
-	steps := PlanMCP(Setup{}, servers("tide", "harbor", "old.entry", "dock"), servers("dock"))
-
-	// Content, or anything else of a server, would make them differ.
-	if want := []Step{{Op: CopyMCP, Path: "harbor"}, {Op: CopyMCP, Path: "tide"}}; !reflect.DeepEqual(steps, want) {
-		t.Errorf("the steps are %+v; want %+v", steps, want)
-	}
-	if got, want := lines(steps), []string{"mcp      harbor", "mcp      tide"}; !slices.Equal(got, want) {
-		t.Errorf("the steps say %q; want %q", got, want)
-	}
-	if shown := fmt.Sprintf("%v %+v %#v", steps, steps, steps); strings.Contains(shown, secret) {
-		t.Errorf("the steps show the secret: %s", shown)
-	}
-	if steps := PlanMCP(Setup{}, servers("dock"), servers("dock")); len(steps) != 0 {
-		t.Errorf("the steps are %q; want none", lines(steps))
-	}
-}
-
-func TestApply_LeavesMCPServersToClaude(t *testing.T) {
-	applied, err := Apply(t.Context(), PlanMCP(Setup{}, servers("harbor"), nil))
-
-	if want := "MCP server harbor is copied by CopyMCPServers, not by Apply"; err == nil || err.Error() != want || len(applied.Steps) != 0 {
-		t.Errorf("Apply = %+v, %v; want no step and %s", applied, err, want)
-	}
-}
-
 // fakeClaude is a claudecli.InputRunner that notes the names of the servers it
 // is asked to add, and answers as answer does.
 type fakeClaude struct {
@@ -987,12 +961,10 @@ func TestCopyMCPServers_GoesOnPastAFailure(t *testing.T) {
 		}
 		return nil
 	}}
-	// A step that is not about an MCP server is another's to take.
-	steps := append([]Step{{Op: WriteNew, Path: "history"}, {Op: MakeDir, Path: "folder"}}, PlanMCP(Setup{}, from, nil)...)
-	// One that no server is there for, as it has gone since.
-	steps = append(steps, Step{Op: CopyMCP, Path: "zone"})
+	// The last is a name that no server has.
+	names := []string{"dock", "harbor", "pier", "tide", "zone"}
 
-	copied, failed, err := CopyMCPServers(context.Background(), steps, from, "/srv/acme/.claude-b", claude)
+	copied, failed, err := Setup{}.CopyMCPServers(context.Background(), names, from, "/srv/acme/.claude-b", claude)
 	if err != nil {
 		t.Error(err)
 	}
@@ -1026,7 +998,7 @@ func TestCopyMCPServers_StopsWhenTheCallerDoes(t *testing.T) {
 		return ctx.Err()
 	}}
 
-	copied, failed, err := CopyMCPServers(ctx, PlanMCP(Setup{}, from, nil), from, "/srv/acme/.claude-b", claude)
+	copied, failed, err := Setup{}.CopyMCPServers(ctx, []string{"dock", "harbor", "pier", "tide"}, from, "/srv/acme/.claude-b", claude)
 	if err != nil {
 		t.Error(err)
 	}
@@ -1058,7 +1030,7 @@ func TestCopyMCPServers_AddsNoneOnceAFolderLeadsElsewhere(t *testing.T) {
 		return nil
 	}}
 
-	copied, failed, err := CopyMCPServers(t.Context(), PlanMCP(setup, from, nil), from, domain.ConfigDir(l.Folder), claude)
+	copied, failed, err := setup.CopyMCPServers(t.Context(), []string{"dock", "harbor", "pier"}, from, domain.ConfigDir(l.Folder), claude)
 
 	if want := l.Folder + " leads elsewhere than when Loadline looked"; !errors.Is(err, ErrLeadsElsewhere) || err.Error() != want {
 		t.Errorf("CopyMCPServers = %v; want %q", err, want)
@@ -1113,8 +1085,7 @@ func TestCopyMCPServers_HandsTheSecretsOverOnStdinAlone(t *testing.T) {
 		Exec: claudecli.Exec{Path: exe, DefaultDir: domain.ConfigDir(l.Main), Timeout: claudecli.MCPAddTimeout}, t: t, folder: calls,
 	}
 
-	var steps []Step
-	var copied, refused []string
+	var names, copied, refused []string
 	var failed []*claudecli.MCPAddError
 	printed := outputtest.Of(t, func() {
 		from, err := ReadMCPServers(t.Context(), main)
@@ -1125,9 +1096,8 @@ func TestCopyMCPServers_HandsTheSecretsOverOnStdinAlone(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, refused = MissingMCPServers(from, to)
-		steps = PlanMCP(Setup{}, from, to)
-		if copied, failed, err = CopyMCPServers(t.Context(), steps, from, domain.ConfigDir(l.Folder), claude); err != nil {
+		names, refused = MissingMCPServers(from, to)
+		if copied, failed, err = (Setup{}).CopyMCPServers(t.Context(), names, from, domain.ConfigDir(l.Folder), claude); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -1141,7 +1111,7 @@ func TestCopyMCPServers_HandsTheSecretsOverOnStdinAlone(t *testing.T) {
 	if want := "claude exited 1 adding MCP server " + refusedServer; failed[0].Error() != want {
 		t.Errorf("the failure is %v; want %s", failed[0], want)
 	}
-	if shown := fmt.Sprintf("%+v %q %q", steps, copied, refused) + allForms(failed[0]); strings.Contains(shown, secret) {
+	if shown := fmt.Sprintf("%q %q %q", names, copied, refused) + allForms(failed[0]); strings.Contains(shown, secret) {
 		t.Errorf("what came back shows a secret: %s", shown)
 	}
 

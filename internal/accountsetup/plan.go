@@ -29,9 +29,6 @@ const (
 	MoveAside
 	// WriteNew makes the file Path, which holds Content.
 	WriteNew
-	// CopyMCP gives the account the main account's MCP server that is called
-	// Path. CopyMCPServers takes such a step, and Apply does not.
-	CopyMCP
 	// KeepDays sets how many days the settings file Path has Claude Code keep
 	// transcripts, to the number that Content holds. A file that says more by
 	// then stays as it is.
@@ -87,8 +84,6 @@ func (s Step) String() string {
 			return "created  " + name + " (imports " + strings.TrimPrefix(memoryImport, "@") + ")"
 		}
 		return "created  " + s.Path
-	case CopyMCP:
-		return "mcp      " + s.Path
 	case KeepDays:
 		was := ""
 		if s.Was != "" {

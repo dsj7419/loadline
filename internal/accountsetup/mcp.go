@@ -315,20 +315,8 @@ func shownName(name string) string {
 	return string(shown)
 }
 
-// PlanMCP returns a step for each MCP server that is missing, as
-// MissingMCPServers says, in order of their names. A step says the name and
-// nothing else of the server. setup is that of the account.
-func PlanMCP(setup Setup, from, to map[string]MCPServer) []Step {
-	missing, _ := MissingMCPServers(from, to)
-	steps := make([]Step, 0, len(missing))
-	for _, name := range missing {
-		steps = append(steps, Step{Op: CopyMCP, Path: name, places: setup.places})
-	}
-	return steps
-}
-
-// CopyMCPServers takes the CopyMCP steps among steps: it has claude add each of
-// these servers, as from has it, to the account in dir. It goes on past one that
+// CopyMCPServers has claude add each of the servers that are called names, as from
+// has it, to the account in dir, whose setup this is. It goes on past one that
 // fails. Those in neither list were not tried, because ctx ended: that stops the
 // claude at work, whose server is among the failed, and no other is started.
 //
@@ -341,21 +329,18 @@ func PlanMCP(setup Setup, from, to map[string]MCPServer) []Step {
 //
 // The error is ErrLeadsElsewhere, as Apply returns it, and no server was tried
 // after that.
-func CopyMCPServers(ctx context.Context, steps []Step, from map[string]MCPServer, dir domain.ConfigDir, r claudecli.InputRunner) (copied []string, failed []*claudecli.MCPAddError, err error) {
-	for _, step := range steps {
-		if step.Op != CopyMCP {
-			continue
-		}
+func (s Setup) CopyMCPServers(ctx context.Context, names []string, from map[string]MCPServer, dir domain.ConfigDir, r claudecli.InputRunner) (copied []string, failed []*claudecli.MCPAddError, err error) {
+	for _, name := range names {
 		if ctx.Err() != nil {
 			break
 		}
-		if err = step.places.check(); err != nil {
+		if err = s.places.check(); err != nil {
 			break
 		}
 		var failure *claudecli.MCPAddError
-		switch added := claudecli.AddMCPServer(ctx, r, dir, step.Path, configOf(from[step.Path])); {
+		switch added := claudecli.AddMCPServer(ctx, r, dir, name, configOf(from[name])); {
 		case added == nil:
-			copied = append(copied, step.Path)
+			copied = append(copied, name)
 		case errors.As(added, &failure):
 			failed = append(failed, failure)
 		}

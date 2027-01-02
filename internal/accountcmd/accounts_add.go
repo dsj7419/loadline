@@ -109,7 +109,7 @@ func runAccountsAdd(ctx context.Context, args []string, stdio console.IO, platfo
 		return report.exit(console.ExitFailure)
 	}
 	if !*flags.noMCP {
-		if addition.mcp, err = planMCPCopy(ctx, m, layout, addition.setup); err != nil {
+		if addition.mcp, err = planMCPCopy(ctx, m, layout); err != nil {
 			return report.endsWith(err)
 		}
 	}
@@ -200,7 +200,7 @@ func planAccountAddition(m accountMap, layout accountsetup.Layout, entry config.
 func (a accountAddition) carryOut(ctx context.Context, report accountReport, dryRun, yes bool) int {
 	named := nameAccount(a.entry.Label, a.layout.Name, "")
 	hadFolder := isThere(a.layout.Folder)
-	nothingToDo := len(a.setup.Steps) == 0 && len(a.mcp.steps) == 0 && a.change == config.AccountUnchanged
+	nothingToDo := len(a.setup.Steps) == 0 && len(a.mcp.names) == 0 && a.change == config.AccountUnchanged
 	if !nothingToDo {
 		report.planned(nameAccount(a.entry.Label, a.layout.Name, a.entry.Purpose))
 		report.steps(a.setup.Steps)
@@ -211,7 +211,9 @@ func (a accountAddition) carryOut(ctx context.Context, report accountReport, dry
 			report.line("  config   %s changed in %s", named, a.accounts.file.Path)
 		case config.AccountUnchanged:
 		}
-		report.steps(a.mcp.steps)
+		for _, name := range a.mcp.names {
+			report.line("  mcp      %s", name)
+		}
 	}
 	a.remark(report)
 	if nothingToDo {
@@ -222,7 +224,7 @@ func (a accountAddition) carryOut(ctx context.Context, report accountReport, dry
 		}
 		return report.exit(a.mcp.exitCode())
 	}
-	if hadFolder && (changesFolder(a.setup.Steps, a.layout) || len(a.mcp.steps) > 0) {
+	if hadFolder && (changesFolder(a.setup.Steps, a.layout) || len(a.mcp.names) > 0) {
 		report.out.Printf(closeSessionsLine)
 	}
 	if dryRun {
@@ -281,7 +283,7 @@ func (a accountAddition) apply(ctx context.Context, report accountReport, isNew 
 			return report.endedBy(nil, err, "the account's folder is set up, but "+entry)
 		}
 	}
-	code, ready := a.mcp.carryOut(ctx, report, a.accounts, a.layout)
+	code, ready := a.mcp.carryOut(ctx, report, a.accounts, a.layout, a.setup)
 	if ready {
 		report.line("%s", a.ready(isNew))
 	}
