@@ -37,6 +37,10 @@ func remakingAside(name string) bool {
 // so a test can place a folder another program made first.
 var beforeRemadeMkdir = func(string) {}
 
+// removeFolder is fspath.RemoveFolder. Tests replace it, for what another run can do
+// just before.
+var removeFolder = fspath.RemoveFolder
+
 // On Windows a handle keeps the rights it was opened with after the folder's
 // access list changes, so a folder others could write to is removed and made
 // anew rather than made private in place: a handle opened earlier then leads to
@@ -103,29 +107,88 @@ func folderExposed(path string) (bool, error) {
 	return exposed, err
 }
 
+// judgedAnew runs op, which judges dir, the data directory, or makes it private, and
+// runs it again from the start when dir is no longer the folder that it was. Two runs
+// can come to an empty one that others could write to, and while one of them makes it
+// anew (remakeEmptyFolder), each look of the other one can fail, in words of its own.
+// A dir that the other run has just opened for that can't be listed, and is waited for.
+// One that is missing, or stays as it is, is not, and one that another program made
+// first stays refused (madeFirstError). A passingError has dir looked at again too.
+func judgedAnew(dir string, op func() error) error {
+	var was sight
+	mayPass := func(err error) bool {
+		var refused madeFirstError
+		if err == nil || errors.As(err, &refused) {
+			return false
+		}
+		var passing passingError
+		now := sightOf(dir)
+		return now != was || now.going || heldOpen(dir, err) || errors.As(err, &passing)
+	}
+	return settleWhile(mayPass, settleBudget, func() error {
+		was = sightOf(dir)
+		return op()
+	})
+}
+
+// passingError is a failure that judgedAnew looks again for, as what it is about can
+// be over by then.
+type passingError struct{ error }
+
+// sight is what a look at a path finds there: a folder, nothing, or one that can't be
+// looked at, as while it is being removed (going).
+type sight struct {
+	id    fspath.FileID
+	going bool
+}
+
+func sightOf(path string) sight {
+	entry, err := lookAt(path)
+	return sight{id: entry.ID, going: filehold.Transient(err)}
+}
+
+// heldOpen reports whether err says that path can't be opened while another process
+// has it open.
+func heldOpen(path string, err error) bool {
+	var failed *fs.PathError
+	return errors.As(err, &failed) && failed.Path == path && filehold.IsSharingViolation(failed.Err)
+}
+
+// filled reports whether err says that a folder can't be removed as it holds something.
+func filled(err error) bool { return errors.Is(err, fs.ErrExist) }
+
 // remakeEmptyFolder makes path anew, private (makePrivateNew), when others could
 // write to it and it is empty, and reports whether it did. Any other is left for its
-// caller. One that it may not list, or cannot remove, is refused (cannotRemake).
+// caller. One that it may not list, or cannot remove, is refused (cannotRemake), but
+// one that gets something after the look is judged anew (passingError).
 //
 // Two runs can be at it at once. So each try looks anew, which leaves alone what the
 // other one has made, and path counts as removed when the other one has removed it.
+// No folder is removed but the one that was looked at (fspath.RemoveFolder), so the
+// other run keeps the one that it made since.
 func remakeEmptyFolder(dir, path string) (remade bool, err error) {
 	remove := false
-	// One in dir that cannot be listed since a program has it open is not refused
-	// here: the walk waits for that, or passes it over (walkAnew). Nobody else waits
-	// for dir itself.
+	// One that cannot be listed since a program has it open is not refused here: for
+	// one in dir the walk waits, or passes it over (walkAnew), and for dir itself
+	// judgedAnew does.
 	refused := func(err error) bool {
 		return err != nil && (remove || errors.Is(err, fs.ErrPermission))
 	}
-	mayPass := func(err error) bool { return (refused(err) || path == dir) && filehold.Transient(err) }
-	err = settleWhile(mayPass, settleBudget, func() (err error) {
+	mayPass := func(err error) bool { return refused(err) && filehold.Transient(err) }
+	err = settleWhile(mayPass, settleBudget, func() error {
+		judged, err := fspath.Inspect(path)
+		if err != nil {
+			return err
+		}
 		if remove, err = exposedAndEmpty(path); err != nil || !remove {
 			return err
 		}
-		return os.Remove(path)
+		return removeFolder(path, judged.ID)
 	})
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
+	case filled(err):
+		return false, passingError{errors.New(cannotRemake(dir, path))}
 	case refused(err):
 		return false, errors.New(cannotRemake(dir, path))
 	case err != nil || !remove:
@@ -278,8 +341,8 @@ func asidePath(spool string) (string, error) {
 }
 
 // makePrivateNew creates path private (fsperm.MkdirAll) and refuses it
-// (notPrivateNew) if it is not: MkdirAll returns a folder another program made
-// in the moment between as it found it.
+// (madeFirstError) if it is not private then, or not the user's: MkdirAll returns a
+// folder that is there already as it found it.
 func makePrivateNew(dir, path string) error {
 	beforeRemadeMkdir(path)
 	if err := fsperm.MkdirAll(path); err != nil {
@@ -290,7 +353,14 @@ func makePrivateNew(dir, path string) error {
 		return err
 	}
 	if !private {
-		return errors.New(notPrivateNew(dir, path))
+		return notPrivateNew(dir, path)
+	}
+	owner, err := foreignOwner(path)
+	if err != nil {
+		return err
+	}
+	if owner != (fsperm.Owner{}) {
+		return madeFirstError(ownedProblem(dir, path, owner))
 	}
 	return nil
 }
@@ -302,10 +372,15 @@ func cannotRemake(dir, path string) string {
 		"it: " + takeOver(dir, path)
 }
 
+// madeFirstError is the refusal of a folder that another program made first.
+type madeFirstError string
+
+func (m madeFirstError) Error() string { return string(m) }
+
 // notPrivateNew refuses path, made anew but not private, which means another
 // program created it first.
-func notPrivateNew(dir, path string) string {
-	return path + " is not private after Loadline made it anew, which means another program created it first: " + takeOver(dir, path)
+func notPrivateNew(dir, path string) error {
+	return madeFirstError(path + " is not private after Loadline made it anew, which means another program created it first: " + takeOver(dir, path))
 }
 
 // takeOver advises on a data directory or spool others could write to that

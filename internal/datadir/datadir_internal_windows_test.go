@@ -753,35 +753,6 @@ func TestMake_LeavesAnEmptyFolderToTheRunThatMakesItAnewFirst(t *testing.T) {
 	}
 }
 
-// Windows refuses to list a folder that another run has just opened to remove it, as
-// one in use, and a folder that is being removed, with "access denied".
-func TestRemakeEmptyFolder_WaitsForARunThatIsRemovingIt(t *testing.T) {
-	for name, hold := range map[string]func(tb testing.TB, path string) (release func()){
-		"opened to be removed": fspermtest.HoldAsRenaming,
-		"being removed":        fspermtest.DeletePending,
-	} {
-		t.Run(name, func(t *testing.T) {
-			dir := filepath.Join(t.TempDir(), "loadline")
-			if err := fsperm.MkdirAll(dir); err != nil {
-				t.Fatal(err)
-			}
-			fspermtest.Permissive(t, dir)
-			release := hold(t, dir)
-			var remade bool
-			var err error
-
-			deadlinetest.Waited(t, func() {
-				time.AfterFunc(settleBudget/2, release)
-				remade, err = remakeEmptyFolder(dir, dir)
-			})
-
-			if err != nil || !remade {
-				t.Errorf("remakeEmptyFolder = %t, %v; want it to make the folder once it can", remade, err)
-			}
-		})
-	}
-}
-
 // Two runs that open the spool at once can both move it, the second one out of the
 // folder that the first one moved it to. The events are for the second one then.
 func TestRemakeSpool_LeavesTheEventsToTheRunThatMovedItLast(t *testing.T) {

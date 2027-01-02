@@ -27,9 +27,9 @@ var setReparsePoint = func(handle windows.Handle, data []byte) error {
 	return windows.DeviceIoControl(handle, windows.FSCTL_SET_REPARSE_POINT, &data[0], uint32(len(data)), nil, 0, &returned, nil)
 }
 
-// setFileInformation is SetFileInformationByHandle. Tests replace it: every
-// volume at hand knows the newer way to delete.
-var setFileInformation = windows.SetFileInformationByHandle
+// deleteOpened is fspath.DeleteOpened. Tests replace it, for what can happen just
+// before.
+var deleteOpened = fspath.DeleteOpened
 
 // readLink returns where the link at path leads, read as entry. Only a
 // symbolic link and a junction say so in a form that Windows defines.
@@ -350,24 +350,6 @@ func reparseTag(handle windows.Handle) (uint32, error) {
 		return 0, nil
 	}
 	return info.reparseTag, nil
-}
-
-// deleteOpened deletes the file, link or empty folder that handle is open on.
-// Windows refuses a folder that holds anything.
-func deleteOpened(handle windows.Handle) error {
-	// The name is free at once, even while another program, such as a virus
-	// scanner, has it open too, and the read-only attribute keeps nothing and
-	// stays set. It is a link's own, not its target's, and a file has it under
-	// every name. Not every file system can do that, nor every Windows.
-	flags := uint32(windows.FILE_DISPOSITION_DELETE | windows.FILE_DISPOSITION_POSIX_SEMANTICS | windows.FILE_DISPOSITION_IGNORE_READONLY_ATTRIBUTE)
-	//nolint:gosec // G103: the call reads exactly the FILE_DISPOSITION_INFO_EX it is given, of the size it is told
-	if err := setFileInformation(handle, windows.FileDispositionInfoEx, (*byte)(unsafe.Pointer(&flags)), uint32(unsafe.Sizeof(flags))); err == nil {
-		return nil
-	}
-	// FILE_DISPOSITION_INFO is one BOOLEAN. The name goes when the last handle
-	// closes, and what is read-only is refused and stays.
-	remove := byte(1)
-	return setFileInformation(handle, windows.FileDispositionInfo, &remove, 1)
 }
 
 // saysHardLinkUnsupported reports whether err, from os.Link, says that the

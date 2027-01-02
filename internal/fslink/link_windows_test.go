@@ -624,71 +624,20 @@ func TestRemoveLink_FreesTheNameOfALinkAnotherProgramHasOpen(t *testing.T) {
 	}
 }
 
-// refuseTheNewerDeletion makes the system refuse the newer way to delete an
-// opened file for the rest of the test, as some file systems do, and returns
-// how often it did.
-func refuseTheNewerDeletion(t *testing.T) (refused *int) {
-	t.Helper()
-	previous, refused := setFileInformation, new(int)
-	vartest.Set(t, &setFileInformation, func(handle windows.Handle, class uint32, buf *byte, size uint32) error {
-		if class == windows.FileDispositionInfoEx {
-			*refused++
-			return windows.ERROR_INVALID_PARAMETER
-		}
-		return previous(handle, class, buf, size)
-	})
-	return refused
-}
-
-func TestRemoveLink_WhereTheNewerDeletionIsUnknown(t *testing.T) {
+func TestRemoveLink_OfAReadOnlyLink(t *testing.T) {
 	top := t.TempDir()
 	target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
 	folderAt(t, target)
 	mustLinkDir(t, link, target)
+	readOnly(t, link)
 	want := filetest.Tree(t, top)
 	delete(want, filepath.Base(link))
-	refused := refuseTheNewerDeletion(t)
-	open, err := openPath(link, windows.FILE_READ_ATTRIBUTES, windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_BACKUP_SEMANTICS)
-	if err != nil {
-		t.Fatal(err)
-	}
 
-	err = RemoveLink(link)
-	_ = windows.CloseHandle(open)
-
-	if err != nil {
+	if err := RemoveLink(link); err != nil {
 		t.Errorf("RemoveLink = %v", err)
 	}
-	if *refused == 0 {
-		t.Error("the newer deletion was never tried, so the test proves nothing")
-	}
+
 	filetest.WantTree(t, top, want)
-}
-
-func TestRemoveLink_OfAReadOnlyLink(t *testing.T) {
-	for name, older := range map[string]bool{"the newer deletion": false, "the older deletion": true} {
-		t.Run(name, func(t *testing.T) {
-			top := t.TempDir()
-			target, link := filepath.Join(top, "shared"), filepath.Join(top, "skills")
-			folderAt(t, target)
-			mustLinkDir(t, link, target)
-			readOnly(t, link)
-			want := filetest.Tree(t, top)
-
-			if older {
-				refuseTheNewerDeletion(t)
-				if err := RemoveLink(link); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-					t.Errorf("RemoveLink = %v; want ERROR_ACCESS_DENIED", err)
-				}
-			} else {
-				delete(want, filepath.Base(link))
-				if err := RemoveLink(link); err != nil {
-					t.Errorf("RemoveLink = %v", err)
-				}
-			}
-			filetest.WantTree(t, top, want)
-		})
-	}
 }
 
 // readOnly gives path the read-only attribute until the test ends, and checks
@@ -718,32 +667,22 @@ func wantReadOnly(t *testing.T, path string) {
 }
 
 func TestRemoveName_LeavesAReadOnlyFileReadOnly(t *testing.T) {
-	for name, older := range map[string]bool{"the newer deletion": false, "the older deletion": true} {
-		t.Run(name, func(t *testing.T) {
-			top := t.TempDir()
-			file, second := filepath.Join(top, "history.jsonl"), filepath.Join(top, "second.jsonl")
-			fileAt(t, file)
-			if err := HardLink(second, file); err != nil {
-				t.Fatal(err)
-			}
-			readOnly(t, file)
-			want := filetest.Tree(t, top)
-
-			if older {
-				refuseTheNewerDeletion(t)
-				if err := RemoveName(second); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
-					t.Errorf("RemoveName = %v; want ERROR_ACCESS_DENIED", err)
-				}
-			} else {
-				delete(want, filepath.Base(second))
-				if err := RemoveName(second); err != nil {
-					t.Errorf("RemoveName = %v", err)
-				}
-			}
-			filetest.WantTree(t, top, want)
-			wantReadOnly(t, file)
-		})
+	top := t.TempDir()
+	file, second := filepath.Join(top, "history.jsonl"), filepath.Join(top, "second.jsonl")
+	fileAt(t, file)
+	if err := HardLink(second, file); err != nil {
+		t.Fatal(err)
 	}
+	readOnly(t, file)
+	want := filetest.Tree(t, top)
+	delete(want, filepath.Base(second))
+
+	if err := RemoveName(second); err != nil {
+		t.Errorf("RemoveName = %v", err)
+	}
+
+	filetest.WantTree(t, top, want)
+	wantReadOnly(t, file)
 }
 
 // What RemoveName opened loses the name that it was opened by, even when that
@@ -759,8 +698,8 @@ func TestRemoveName_LeavesAFileThatTookTheName(t *testing.T) {
 		t.Fatal(err)
 	}
 	taken := false
-	previous := setFileInformation
-	vartest.Set(t, &setFileInformation, func(handle windows.Handle, class uint32, buf *byte, size uint32) error {
+	previous := deleteOpened
+	vartest.Set(t, &deleteOpened, func(handle windows.Handle) error {
 		if !taken {
 			taken = true
 			if err := os.Rename(second, filepath.Join(top, "moved.jsonl")); err != nil {
@@ -768,7 +707,7 @@ func TestRemoveName_LeavesAFileThatTookTheName(t *testing.T) {
 			}
 			fileAt(t, second)
 		}
-		return previous(handle, class, buf, size)
+		return previous(handle)
 	})
 
 	if err := RemoveName(second); err != nil || !taken {

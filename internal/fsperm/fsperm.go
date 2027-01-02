@@ -296,11 +296,17 @@ func foreignOwner(folder, place string) (Movable, error) {
 	if owner == (Owner{}) {
 		return Movable{}, nil
 	}
+	return MovableByOwner(folder, owner), nil
+}
+
+// MovableByOwner is what MovableAncestor finds of folder when it belongs to owner,
+// whom ForeignOwner told.
+func MovableByOwner(folder string, owner Owner) Movable {
 	return Movable{
 		Folder:  folder,
 		Problem: folder + " belongs to " + owner.Name + ", who can give themselves the right to delete or rename it, or what it holds",
 		Owner:   owner,
-	}, nil
+	}
 }
 
 // byList reports folder, above the data directory, as one that judge, movable

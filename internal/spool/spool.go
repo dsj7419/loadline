@@ -12,8 +12,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"github.com/dsj7419/loadline/internal/datadir"
+	"github.com/dsj7419/loadline/internal/filehold"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/protocol"
 )
@@ -28,6 +30,11 @@ const (
 	// and tempSuffix before it publishes it under its final name.
 	tempPrefix = ".put-"
 	tempSuffix = ".tmp"
+
+	// putBudget bounds how long a put waits for its folder. A hook has little
+	// time (hookSendTimeout in relay), and another run makes the folder anew in
+	// far less.
+	putBudget = 250 * time.Millisecond
 )
 
 var (
@@ -62,12 +69,11 @@ type spooled struct {
 
 // Put stores env, then deletes the oldest events while the spool holds more
 // than MaxFiles. An error means env was not stored; trimming is best effort,
-// since another process may be deleting or reading the same files.
+// since another process may be deleting or reading the same files. Another run can
+// remove the spool or the folder above meanwhile, to make it anew, and then Put
+// tries again.
 func (s Queue) Put(env protocol.Envelope) error {
 	if err := env.Validate(); err != nil {
-		return fmt.Errorf("spool event: %w", err)
-	}
-	if err := datadir.CheckLink(s.Dir); err != nil {
 		return fmt.Errorf("spool event: %w", err)
 	}
 	data, err := json.Marshal(env)
@@ -78,10 +84,17 @@ func (s Queue) Put(env protocol.Envelope) error {
 	if err != nil {
 		return fmt.Errorf("spool event: name: %w", err)
 	}
-	if err := fsperm.MkdirAll(s.Dir); err != nil {
-		return fmt.Errorf("spool event: create spool directory: %w", err)
-	}
-	if err := writeFile(s.Dir, name, data); err != nil {
+	remade := func(err error) bool { return errors.Is(err, fs.ErrNotExist) || filehold.Transient(err) }
+	err = filehold.WaitOut(time.Now().Add(putBudget), remade, func() error {
+		if err := datadir.CheckLink(s.Dir); err != nil {
+			return err
+		}
+		if err := fsperm.MkdirAll(s.Dir); err != nil {
+			return err
+		}
+		return writeFile(s.Dir, name, data)
+	})
+	if err != nil {
 		return fmt.Errorf("spool event: %w", err)
 	}
 	s.trim()
