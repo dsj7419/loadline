@@ -15,7 +15,7 @@ const (
 	minProjectionSamples = 3
 	minProjectionSpan    = 10 * time.Minute
 	// resetDropPoints is how far usage must fall between two samples for the
-	// fall to be a window reset rather than noise.
+	// fall alone to be a window reset rather than noise.
 	resetDropPoints = 5.0
 )
 
@@ -56,10 +56,10 @@ type WindowProjections struct {
 // Project fits a straight line to the usage samples of the last two hours, and
 // lets usage go on at that rate from now until resetsAt. It starts from the
 // newest sample, however old: without a newer one, no more is known to be
-// used. Only the samples since the window last reset count: a fall of
-// resetDropPoints or more between two samples marks a reset, and everything
-// before it describes the previous window. Samples may come in any order; the
-// caller's slice is not changed.
+// used. Only the samples since the window last reset count, as those before
+// describe the previous one. It has reset once a reset time that the samples gave
+// has come, or when usage falls by resetDropPoints or more between two of them.
+// Samples may come in any order; the caller's slice is not changed.
 //
 // The result is unknown without minProjectionSamples samples spanning
 // minProjectionSpan, or when resetsAt is not after now.
@@ -109,15 +109,20 @@ func recentSamples(samples []Sample, now time.Time) []Sample {
 	return recent
 }
 
-// sinceLastReset drops the samples before the last reset drop in samples,
+// sinceLastReset drops the samples before the window's last reset in samples,
 // which must be in time order.
 func sinceLastReset(samples []Sample) []Sample {
-	for i := len(samples) - 1; i > 0; i-- {
-		if samples[i-1].UsedPct-samples[i].UsedPct >= resetDropPoints {
-			return samples[i:]
+	first := 0
+	var resetsAt time.Time // the newest known since first
+	for i, s := range samples {
+		if reached(resetsAt, s.At) || i > 0 && samples[i-1].UsedPct-s.UsedPct >= resetDropPoints {
+			first, resetsAt = i, time.Time{}
+		}
+		if !s.ResetsAt.IsZero() {
+			resetsAt = s.ResetsAt
 		}
 	}
-	return samples
+	return samples[first:]
 }
 
 // slopePerHour is the least-squares slope of usage against hours since the

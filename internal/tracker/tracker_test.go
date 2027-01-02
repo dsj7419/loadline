@@ -686,6 +686,45 @@ func TestTracker_ProjectionFromSamples(t *testing.T) {
 	}
 }
 
+func TestTracker_ANewWindowStartsItsOwnTrend(t *testing.T) {
+	for name, tc := range map[string]struct {
+		length time.Duration
+		line   func(st domain.Status, w *domain.Window) domain.Status
+		shown  func(a tracker.AccountView) *tracker.WindowView
+	}{
+		"5-hour": {
+			domain.FiveHourLength,
+			func(st domain.Status, w *domain.Window) domain.Status { return withWindows(st, w, nil) },
+			func(a tracker.AccountView) *tracker.WindowView { return a.FiveHour },
+		},
+		"weekly": {
+			domain.SevenDayLength,
+			func(st domain.Status, w *domain.Window) domain.Status { return withWindows(st, nil, w) },
+			func(a tracker.AccountView) *tracker.WindowView { return a.SevenDay },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+			reset := at(660)
+			for _, r := range []struct {
+				sec      int
+				pct      float64
+				resetsAt time.Time
+			}{{0, 1, reset}, {600, 4, reset}, {720, 2, reset.Add(tc.length)}} {
+				h.clock.Set(at(r.sec))
+				h.tr.Apply(tc.line(statusLine(r.sec, s1), window(r.pct, r.resetsAt)))
+			}
+
+			if w := tc.shown(h.account(dirA)); w == nil || w.Projection != nil {
+				t.Errorf("window %+v, want no projection after one reading of the new window", w)
+			}
+			if alerts := h.tr.Snapshot().Alerts; len(alerts) != 0 {
+				t.Errorf("alerts %+v, want none", alerts)
+			}
+		})
+	}
+}
+
 func TestTracker_LimitSamplesOnChangeOrEveryMinute(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	resets5h, resets7d := at(0).Add(3*time.Hour), at(0).Add(48*time.Hour)

@@ -3,6 +3,7 @@ package domain_test
 import (
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,6 +16,14 @@ func later(hours int) time.Time { return t0.Add(time.Duration(hours) * time.Hour
 
 func sampleAgo(minutes int, usedPct float64) domain.Sample {
 	return domain.Sample{At: ago(minutes), UsedPct: usedPct}
+}
+
+// resettingAt gives each of samples the reset time resetsAt.
+func resettingAt(resetsAt time.Time, samples ...domain.Sample) []domain.Sample {
+	for i := range samples {
+		samples[i].ResetsAt = resetsAt
+	}
+	return samples
 }
 
 func near(got, want float64) bool { return math.Abs(got-want) <= 0.01 }
@@ -119,7 +128,8 @@ func TestProject_SlowBurnOnPace(t *testing.T) {
 	}
 }
 
-func TestProject_IgnoresSamplesBeforeResetDrop(t *testing.T) {
+func TestProject_IgnoresSamplesBeforeAReset(t *testing.T) {
+	newWindow := resettingAt(later(3), sampleAgo(30, 5), sampleAgo(15, 6), sampleAgo(0, 7))
 	for name, tc := range map[string]struct {
 		samples  []domain.Sample
 		wantRate float64
@@ -142,12 +152,60 @@ func TestProject_IgnoresSamplesBeforeResetDrop(t *testing.T) {
 			},
 			wantRate: 4,
 		},
+		"a known reset is one when usage falls less": {
+			samples:  slices.Concat(resettingAt(ago(35), sampleAgo(60, 1), sampleAgo(40, 9)), newWindow),
+			wantRate: 4,
+		},
+		"a known reset is one when usage rises": {
+			samples:  slices.Concat(resettingAt(ago(30), sampleAgo(60, 1), sampleAgo(40, 1)), newWindow),
+			wantRate: 4,
+		},
+		"a known reset is one after a reading that lacks it": {
+			samples:  slices.Concat(resettingAt(ago(35), sampleAgo(60, 1)), []domain.Sample{sampleAgo(40, 1)}, newWindow),
+			wantRate: 4,
+		},
+		"a known reset is one before readings that lack theirs": {
+			samples: slices.Concat(resettingAt(ago(35), sampleAgo(60, 1), sampleAgo(40, 1)), []domain.Sample{
+				sampleAgo(30, 5), sampleAgo(15, 6), sampleAgo(0, 7),
+			}),
+			wantRate: 4,
+		},
+		"a reading of the old window that comes after the reset": {
+			samples:  slices.Concat(resettingAt(ago(35), sampleAgo(60, 1), sampleAgo(40, 1), sampleAgo(34, 1)), newWindow),
+			wantRate: 4,
+		},
+		"a reset time corrected to an earlier one, which then comes": {
+			samples:  slices.Concat(resettingAt(later(4), sampleAgo(60, 1)), resettingAt(ago(35), sampleAgo(40, 1)), newWindow),
+			wantRate: 4,
+		},
+		"a fall ends the reset known before it": {
+			samples: slices.Concat(resettingAt(ago(20), sampleAgo(60, 50), sampleAgo(40, 51)), []domain.Sample{
+				sampleAgo(30, 5), sampleAgo(15, 6), sampleAgo(0, 7),
+			}),
+			wantRate: 4,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := domain.Project(tc.samples, later(3), t0)
 
 			if !got.Known || !near(got.RatePerHour, tc.wantRate) {
 				t.Errorf("Project() = %+v, want known at %v%%/h", got, tc.wantRate)
+			}
+		})
+	}
+}
+
+func TestProject_ACorrectedResetTimeIsNotAReset(t *testing.T) {
+	for name, first := range map[string]time.Time{"to later": ago(10), "to earlier": later(4)} {
+		t.Run(name, func(t *testing.T) {
+			samples := slices.Concat(
+				resettingAt(first, sampleAgo(60, 50), sampleAgo(45, 51), sampleAgo(30, 52)),
+				resettingAt(later(3), sampleAgo(15, 53), sampleAgo(0, 54)))
+
+			got := domain.Project(samples, later(3), t0)
+
+			if !got.Known || !near(got.RatePerHour, 4) {
+				t.Errorf("Project() = %+v, want known at 4%%/h", got)
 			}
 		})
 	}

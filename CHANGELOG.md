@@ -191,6 +191,9 @@ All notable changes to Loadline are recorded here. The format follows
 - Nor does it notify you a second time, when the server restarts, that an account has reached its
   limit. When an account reaches the limit it was on pace to reach, you now get a notification of
   that as well: there was none, as both counted as one alert. (#342)
+- After a reset, the rate of a 5-hour or weekly window, such as `+0.3%/h`, goes by the new window alone.
+  When little of the old one had been used, its readings still counted, and an account could be said
+  to be on pace to run out just after the reset.
 - You also get a notification when an account reaches its weekly limit. Only the 5-hour limit brought
   one. The alert now says when the weekly limit resets, as it does for the other.
 - A subagent that Claude resumes counts as running again when Loadline had missed its first start or
