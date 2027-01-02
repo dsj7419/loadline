@@ -105,6 +105,25 @@ describe('a screen reader', () => {
     expect(said()).toEqual([onCredits.message]);
   });
 
+  // An account says one limit at a time. Both can have come on pace with the same
+  // reading, and so have one date.
+  it('hears of the other limit of an account once that one is said', () => {
+    const { send } = renderApp();
+    send(viewOf());
+    const fiveHour = alertOf({
+      kind: 'runs_out', session: '', window: 'five_hour', message: 'Main is on pace to run out of its 5-hour limit before it resets',
+    });
+    send(viewOf({ alerts: [fiveHour] }));
+    said();
+
+    const weekly = alertOf({ ...fiveHour, window: 'seven_day', message: 'Main is on pace to run out of its weekly limit before it resets' });
+    send(viewOf({ alerts: [weekly] }));
+    expect(said()).toEqual([weekly.message]);
+
+    send(viewOf({ alerts: [fiveHour] }));
+    expect(said()).toEqual([]);
+  });
+
   it('hears nothing of the alerts that were there as the page loaded', () => {
     const { send } = renderApp();
     send(asking(copper, tidewater));

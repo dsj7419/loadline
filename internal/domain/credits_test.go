@@ -469,6 +469,27 @@ func TestEstimateCredits_LaterGrantsOnlyAddToTheBalance(t *testing.T) {
 	}
 }
 
+func TestEstimateCredits_TellsSinceWhenMostOfTheBalanceIsSpent(t *testing.T) {
+	spans := []domain.OnCreditsSpan{span(0, 1000)}
+	calls := []domain.CreditCall{callAt(100, 9), callAt(300, 7), callAt(500, 1), callAt(700, 1), callAt(1500, 9)}
+	for name, tc := range map[string]struct {
+		grants []domain.CreditGrant
+		want   time.Time
+	}{
+		"with the call that came to 80%":        {[]domain.CreditGrant{grant(20, 0)}, at(300)},
+		"not by calls from before the grant":    {[]domain.CreditGrant{grant(10, 200)}, at(500)},
+		"not of a grant that made up for it":    {[]domain.CreditGrant{grant(20, 0), grant(2, 900)}, at(700)},
+		"never, with calls outside the limit":   {[]domain.CreditGrant{grant(30, 0)}, time.Time{}},
+		"never, with no grant to be spent from": {nil, time.Time{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := domain.EstimateCredits(tc.grants, spans, calls, creditsNow).LowSince; !got.Equal(tc.want) {
+				t.Errorf("LowSince = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestEstimateCredits_SpanEdges(t *testing.T) {
 	spans := []domain.OnCreditsSpan{span(100, 200)}
 	requests := []domain.CreditCall{callAt(99, 1), callAt(100, 2), callAt(199, 4), callAt(200, 8)}

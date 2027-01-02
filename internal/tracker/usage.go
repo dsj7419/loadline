@@ -217,8 +217,8 @@ func (m modelUsage) totals() []ModelTotal {
 
 // accountUsage is one account's usage over the periods the view shows.
 type accountUsage struct {
-	today, week                                modelUsage
-	spendTodayUSD, spendWeekUSD, spendMonthUSD float64
+	today, week                 modelUsage
+	spendWeekUSD, spendMonthUSD float64
 }
 
 // usageSummary is the usage the view shows, as of one day.
@@ -240,6 +240,18 @@ func (s usageSummary) session(id domain.SessionID) []ModelTotal {
 		return m.totals()
 	}
 	return []ModelTotal{}
+}
+
+// spendToday totals the cost of each account's calls of today, in US dollars, and
+// of the days after it, as summarize does.
+func (b *usageBook) spendToday(today civilDay) map[domain.ConfigDir]float64 {
+	spend := make(map[domain.ConfigDir]float64)
+	for _, r := range b.rows {
+		if r.key.day >= today {
+			spend[r.key.dir] = addCost(spend[r.key.dir], r.usage.costUSD)
+		}
+	}
+	return spend
 }
 
 // summarize totals the usage as of today. The book must have been pruned to
@@ -271,7 +283,6 @@ func (b *usageBook) summarize(today civilDay) usageSummary {
 			s.week.add(r.key.model, r.usage)
 		}
 		if age <= 0 {
-			account.spendTodayUSD = addCost(account.spendTodayUSD, r.usage.costUSD)
 			account.today.add(r.key.model, r.usage)
 			s.today.add(r.key.model, r.usage)
 		}

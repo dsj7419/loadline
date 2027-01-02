@@ -65,10 +65,22 @@ type Account struct {
 	Limits                  Limits
 	// FreshAs is when the response behind each window of Limits came, at the
 	// latest. It is zero where no response is known.
-	FreshAs  WindowTimes
-	Spend    SpendReport
-	ProbedAt time.Time
+	FreshAs WindowTimes
+	// AheadSince is since when the usage of each window of Limits has been on pace
+	// to reach the limit before the window resets. It is zero where it is not.
+	AheadSince WindowTimes
+	Spend      SpendReport
+	ProbedAt   time.Time
 }
+
+// LimitWindow names one of an account's rate-limit windows.
+type LimitWindow string
+
+// The windows of a subscription.
+const (
+	FiveHourWindow LimitWindow = "five_hour"
+	SevenDayWindow LimitWindow = "seven_day"
+)
 
 // WindowTimes is a time for each of an account's rate-limit windows.
 type WindowTimes struct{ FiveHour, SevenDay time.Time }

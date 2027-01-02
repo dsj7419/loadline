@@ -36,10 +36,10 @@ export function alertText({ kind, session: id, message }: AlertView, sessions: r
 }
 
 /** Tells an alert from every other, and from the same one at another time. */
-export function alertKey({ kind, dir, session, since }: AlertView): string {
+export function alertKey({ kind, dir, session, window, since }: AlertView): string {
   // To the millisecond, which is all that a server knows of the time once it has
   // restarted.
-  return [kind, dir, session, Date.parse(since)].join('\n');
+  return [kind, dir, session, window, Date.parse(since)].join('\n');
 }
 
 // The alerts worth interrupting for: they want something done now, and an

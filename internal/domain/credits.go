@@ -145,8 +145,9 @@ type CreditEstimate struct {
 	// a call began inside it, which only credits would have paid for.
 	Active bool
 	Source CreditSource
-	// LowSince is when a spend limit's own reports began to show most of it
-	// spent, and zero when they don't or the figures are not theirs.
+	// LowSince is since when most of the balance has been spent: when the call that
+	// came to it began, or a spend limit's own reports began to show it. It is zero
+	// when it isn't.
 	LowSince time.Time
 }
 
@@ -397,6 +398,9 @@ func EstimateCredits(grants []CreditGrant, spans []OnCreditsSpan, calls []Credit
 		}
 		if granted && !call.BeganAt.Before(earliest) && isSpendable(call.CostUSD) {
 			estimate.SpentUSD = addSpend(estimate.SpentUSD, call.CostUSD)
+			if estimate.LowSince.IsZero() && mostlySpent(estimate.SpentUSD, estimate.BalanceUSD) {
+				estimate.LowSince = call.BeganAt
+			}
 		}
 	}
 	estimate.RemainingUSD = max(0, estimate.BalanceUSD-estimate.SpentUSD)

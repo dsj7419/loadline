@@ -109,11 +109,17 @@ func (t *Tracker) Close() {
 	clear(t.pub.subscribers)
 }
 
-// changed notes that the state changed. The first change after a quiet
+// changed notes that an event changed the state.
+func (t *Tracker) changed() {
+	t.settle()
+	t.schedulePublish()
+}
+
+// schedulePublish has the view go out. The first change after a quiet
 // interval goes out at once; later ones wait for the interval to end and go
 // out together. The wait never exceeds the interval, even when the clock
 // steps back.
-func (t *Tracker) changed() {
+func (t *Tracker) schedulePublish() {
 	if t.pub.closed || t.pub.flushing {
 		return
 	}
@@ -207,7 +213,7 @@ func (t *Tracker) recheck() {
 	hasReset := !t.pub.nextReset.IsZero() && !now.Before(t.pub.nextReset)
 	if hasReset || !slices.Equal(t.buildView(now).Alerts, t.pub.lastAlerts) {
 		// The next recheck is arranged as this is published.
-		t.changed()
+		t.schedulePublish()
 		return
 	}
 	t.scheduleRecheck(now)

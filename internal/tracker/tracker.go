@@ -600,6 +600,7 @@ func (t *Tracker) applyToSession(e domain.Event, id domain.SessionID, dir domain
 		entry = &sessionEntry{session: domain.NewSession(id, dir, at), firstSeen: at}
 		t.sessions[id] = entry
 	}
+	t.holdWait(entry.session)
 	before := entry.session
 	after := domain.Apply(before, e)
 	if isHidden(before, t.newest) && after.Exited && findsNoProcess(e) {

@@ -62,7 +62,13 @@ func kindsOf(alerts []domain.Alert) []domain.AlertKind {
 	return kinds
 }
 
+// evaluate evaluates in at alertNow, with each limit that is ahead by then ahead
+// since then.
 func evaluate(in domain.AlertInput) []domain.Alert {
+	in.Accounts = slices.Clone(in.Accounts)
+	for i, account := range in.Accounts {
+		in.Accounts[i].AheadSince = domain.AheadSince(account, in.Projections[account.Dir], alertNow)
+	}
 	return domain.Evaluate(in, defaultAlertConfig, alertNow)
 }
 
@@ -189,11 +195,12 @@ func TestEvaluate_RunsOutFiresOncePerAccountForTheEarliestWindow(t *testing.T) {
 	early, late := alertNow.Add(time.Hour), alertNow.Add(5*time.Hour)
 	for name, tc := range map[string]struct {
 		projection  domain.WindowProjections
+		want        domain.LimitWindow
 		wantInAlert string
 	}{
-		"five-hour first":         {domain.WindowProjections{FiveHour: runsOut(early), SevenDay: runsOut(late)}, "5-hour"},
-		"seven-day first":         {domain.WindowProjections{FiveHour: runsOut(late), SevenDay: runsOut(early)}, "weekly"},
-		"a tie goes to seven-day": {domain.WindowProjections{FiveHour: runsOut(early), SevenDay: runsOut(early)}, "weekly"},
+		"five-hour first":         {domain.WindowProjections{FiveHour: runsOut(early), SevenDay: runsOut(late)}, domain.FiveHourWindow, "5-hour"},
+		"seven-day first":         {domain.WindowProjections{FiveHour: runsOut(late), SevenDay: runsOut(early)}, domain.SevenDayWindow, "weekly"},
+		"a tie goes to seven-day": {domain.WindowProjections{FiveHour: runsOut(early), SevenDay: runsOut(early)}, domain.SevenDayWindow, "weekly"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := evaluate(domain.AlertInput{
@@ -204,8 +211,8 @@ func TestEvaluate_RunsOutFiresOncePerAccountForTheEarliestWindow(t *testing.T) {
 			if len(got) != 1 {
 				t.Fatalf("Evaluate() = %v, want exactly one runs_out alert", got)
 			}
-			if !strings.Contains(got[0].Message, tc.wantInAlert) {
-				t.Errorf("Message = %q, want it to name the %s limit", got[0].Message, tc.wantInAlert)
+			if !strings.Contains(got[0].Message, tc.wantInAlert) || got[0].Window != tc.want {
+				t.Errorf("Evaluate() = %+v, want it to name the %s limit, and %q", got[0], tc.wantInAlert, tc.want)
 			}
 		})
 	}
@@ -223,6 +230,92 @@ func TestEvaluate_RunsOutIgnoresAWindowThatIsSafe(t *testing.T) {
 
 	if len(got) != 1 || !strings.Contains(got[0].Message, "weekly") {
 		t.Errorf("Evaluate() = %v, want one alert naming the weekly limit", got)
+	}
+}
+
+func TestEvaluate_ALimitAheadHasTheDateOfItsOwnWindow(t *testing.T) {
+	soon, later := alertNow.Add(time.Hour), alertNow.Add(5*time.Hour)
+	both := domain.WindowProjections{FiveHour: runsOut(soon), SevenDay: runsOut(later)}
+	for name, tc := range map[string]struct {
+		projections domain.WindowProjections
+		ahead       domain.WindowTimes
+		want        []domain.Alert
+	}{
+		"the 5-hour one":               {both, domain.WindowTimes{FiveHour: at(300), SevenDay: at(700)}, []domain.Alert{{Window: domain.FiveHourWindow, Since: at(300)}}},
+		"the weekly one":               {domain.WindowProjections{SevenDay: runsOut(later)}, domain.WindowTimes{FiveHour: at(300), SevenDay: at(700)}, []domain.Alert{{Window: domain.SevenDayWindow, Since: at(700)}}},
+		"the 5-hour one has none yet":  {both, domain.WindowTimes{SevenDay: at(700)}, []domain.Alert{{Window: domain.SevenDayWindow, Since: at(700)}}},
+		"the weekly one has none yet":  {domain.WindowProjections{SevenDay: runsOut(later)}, domain.WindowTimes{}, nil},
+		"the 5-hour one is alone, too": {domain.WindowProjections{FiveHour: runsOut(soon)}, domain.WindowTimes{}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := domain.Evaluate(domain.AlertInput{
+				Accounts:    []domain.Account{{Dir: dirA, AheadSince: tc.ahead}},
+				Projections: map[domain.ConfigDir]domain.WindowProjections{dirA: tc.projections},
+			}, defaultAlertConfig, alertNow)
+
+			for i := range tc.want {
+				tc.want[i].Kind, tc.want[i].Dir, tc.want[i].Dated = domain.AlertRunsOut, dirA, true
+			}
+			for i := range got {
+				got[i].Message = ""
+			}
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("Evaluate() = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAheadSince_LastsAsLongAsTheUsageIsOnPace(t *testing.T) {
+	ahead, safe := runsOut(alertNow.Add(time.Hour)), domain.Projection{Known: true}
+	below, reached := limitWindow(60, alertNow.Add(2*time.Hour)), limitWindow(100, alertNow.Add(2*time.Hour))
+	for name, tc := range map[string]struct {
+		was        time.Time
+		projection domain.Projection
+		window     *domain.Window
+		want       time.Time
+	}{
+		"it begins":         {time.Time{}, ahead, below, alertNow},
+		"it goes on":        {at(300), ahead, below, at(300)},
+		"it ends":           {at(300), safe, below, time.Time{}},
+		"it is reached":     {at(300), ahead, reached, time.Time{}},
+		"it never was":      {time.Time{}, safe, below, time.Time{}},
+		"the window is out": {at(300), domain.Projection{}, nil, time.Time{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			other := at(700)
+			for _, fiveHour := range []bool{true, false} {
+				account := domain.Account{Limits: domain.Limits{FiveHour: below, SevenDay: tc.window}, AheadSince: domain.WindowTimes{FiveHour: other, SevenDay: tc.was}}
+				p, want := domain.WindowProjections{FiveHour: ahead, SevenDay: tc.projection}, domain.WindowTimes{FiveHour: other, SevenDay: tc.want}
+				if fiveHour {
+					account.Limits = domain.Limits{FiveHour: tc.window, SevenDay: below}
+					account.AheadSince = domain.WindowTimes{FiveHour: tc.was, SevenDay: other}
+					p, want = domain.WindowProjections{FiveHour: tc.projection, SevenDay: ahead}, domain.WindowTimes{FiveHour: tc.want, SevenDay: other}
+				}
+
+				if got := domain.AheadSince(account, p, alertNow); got != want {
+					t.Errorf("the 5-hour window: %t. AheadSince() = %v, want %v", fiveHour, got, want)
+				}
+			}
+		})
+	}
+}
+
+// What comes out from behind another alert is no news.
+func TestConditions_HasTheAlertsThatAnotherOneHides(t *testing.T) {
+	in := domain.AlertInput{Accounts: []domain.Account{accountWithWeekly(dirA, "Main", 100)}}
+
+	var kinds []domain.AlertKind
+	for _, a := range domain.Conditions(in, defaultAlertConfig, alertNow) {
+		if a.Hidden {
+			kinds = append(kinds, a.Kind)
+		}
+	}
+	if want := []domain.AlertKind{domain.AlertWeeklyThreshold}; !slices.Equal(kinds, want) {
+		t.Errorf("hidden alerts %v, want %v", kinds, want)
+	}
+	if got := kindsOf(evaluate(in)); !slices.Equal(got, []domain.AlertKind{domain.AlertRunsOut}) {
+		t.Errorf("Evaluate() = %v, want the limit reached alone", got)
 	}
 }
 
@@ -550,18 +643,18 @@ func TestEvaluate_CreditsActiveAndLow(t *testing.T) {
 			credits: domain.CreditEstimate{BalanceUSD: 20, SpentUSD: 15.99, RemainingUSD: 4.01},
 		},
 		"80% spent, inclusive": {
-			credits: domain.CreditEstimate{BalanceUSD: 20, SpentUSD: 16, RemainingUSD: 4},
-			want:    []alertKey{{domain.AlertCreditsLow, dirA, "", alertNow.Sub(t0)}},
+			credits: domain.CreditEstimate{BalanceUSD: 20, SpentUSD: 16, RemainingUSD: 4, LowSince: at(500)},
+			want:    []alertKey{{domain.AlertCreditsLow, dirA, "", 500 * time.Second}},
 		},
 		"80% spent of a reported limit": {
 			credits: domain.CreditEstimate{BalanceUSD: 20, SpentUSD: 16, RemainingUSD: 4, Source: domain.CreditSourceReported, LowSince: at(300)},
 			want:    []alertKey{{domain.AlertCreditsLow, dirA, "", 300 * time.Second}},
 		},
 		"spent past the balance, while on credits": {
-			credits: domain.CreditEstimate{BalanceUSD: 20, SpentUSD: 23, OnCreditsSince: onSince, Active: true},
+			credits: domain.CreditEstimate{BalanceUSD: 20, SpentUSD: 23, OnCreditsSince: onSince, Active: true, LowSince: at(500)},
 			want: []alertKey{
 				{domain.AlertCreditsActive, dirA, "", onSince.Sub(t0)},
-				{domain.AlertCreditsLow, dirA, "", alertNow.Sub(t0)},
+				{domain.AlertCreditsLow, dirA, "", 500 * time.Second},
 			},
 		},
 		"spend with no balance recorded": {
@@ -709,8 +802,8 @@ func TestEvaluate_Order(t *testing.T) {
 		SpendToday: map[domain.ConfigDir]float64{dirA: 12, dirB: 12},
 		Budgets:    map[domain.ConfigDir]float64{dirA: 10, dirB: 10},
 		Credits: map[domain.ConfigDir]domain.CreditEstimate{
-			dirA: {BalanceUSD: 20, SpentUSD: 19, OnCreditsSince: at(700), Active: true},
-			dirB: {BalanceUSD: 20, SpentUSD: 17, OnCreditsSince: at(200), Active: true},
+			dirA: {BalanceUSD: 20, SpentUSD: 19, OnCreditsSince: at(700), Active: true, LowSince: at(800)},
+			dirB: {BalanceUSD: 20, SpentUSD: 17, OnCreditsSince: at(200), Active: true, LowSince: at(800)},
 		},
 	}
 	now := int(alertNow.Sub(t0).Seconds())
@@ -727,8 +820,8 @@ func TestEvaluate_Order(t *testing.T) {
 		// On credits since its span began: the longest-standing first.
 		{domain.AlertCreditsActive, dirB, "", offset(200)},
 		{domain.AlertCreditsActive, dirA, "", offset(700)},
-		{domain.AlertCreditsLow, dirA, "", offset(now)},
-		{domain.AlertCreditsLow, dirB, "", offset(now)},
+		{domain.AlertCreditsLow, dirA, "", offset(800)},
+		{domain.AlertCreditsLow, dirB, "", offset(800)},
 		{domain.AlertBudget, dirA, "", offset(now)},
 		{domain.AlertBudget, dirB, "", offset(now)},
 		{domain.AlertWeeklyThreshold, dirA, "", offset(now)},

@@ -994,6 +994,18 @@ func TestTracker_UsageByLocalDay(t *testing.T) {
 	}
 }
 
+// Only a clock that runs ahead of this one dates a call so.
+func TestTracker_ACallOfTomorrowCountsAsTodays(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	h.tr.Apply(hook(0, s1, "SessionStart"))
+
+	h.tr.RecordAPI(request(at(24*hour), s1, "Opus 5.5", 1))
+
+	if a := h.account(dirA); !near(a.SpendTodayUSD, 1) || len(a.Models) != 1 {
+		t.Errorf("spend today %v, of the models %v; want 1, of one", a.SpendTodayUSD, a.Models)
+	}
+}
+
 func TestTracker_AlertsInView(t *testing.T) {
 	h := newHarness(t, tracker.Config{Alerts: defaultAlerts, Accounts: map[domain.ConfigDir]domain.AccountConfig{dirA: {BudgetUSD: 1}}})
 	views, cancel := h.subscribe()
