@@ -361,6 +361,54 @@ func TestRestart_ASessionOnTwoAccountsInOneMinuteLeavesEachItsUsage(t *testing.T
 	}
 }
 
+// Nothing else tells how much is spent behind a gateway, and while nobody works
+// there no status line comes for a long time.
+func TestRestart_ASpendLimitStandsAsLongAsWithoutOne(t *testing.T) {
+	const reported, spent = 600, 300
+	report := func(sec int, usedUSD float64, resetsAt time.Time) domain.Status {
+		return domain.Status{
+			At: at(sec), Dir: dirA, Session: s1, PID: 4242,
+			SpendLimit: &domain.SpendLimit{UsedUSD: usedUSD, LimitUSD: 50, ResetsAt: resetsAt},
+		}
+	}
+	for name, tc := range map[string]struct {
+		resetsAt time.Time
+		ends     int
+	}{
+		"an hour after the report": {ends: reported + 3600},
+		"with its period":          {resetsAt: at(reported + 900), ends: reported + 900},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			run(t, s, reported, func(tr *tracker.Tracker) {
+				for _, e := range []domain.Status{
+					report(spent-100, 39, tc.resetsAt), report(spent, 40, tc.resetsAt), report(reported, 45, tc.resetsAt),
+				} {
+					tr.Apply(e)
+				}
+			})
+
+			for _, sec := range []int{reported + 1, tc.ends - 1, tc.ends} {
+				v := run(t, s, sec, func(*tracker.Tracker) {})
+
+				if sec == tc.ends {
+					if v.Accounts[0].Credits != nil || len(v.Alerts) != 0 {
+						t.Errorf("restarted at %d s: credits %+v and alerts %+v, want none", sec, v.Accounts[0].Credits, v.Alerts)
+					}
+					continue
+				}
+				want := tracker.CreditsView{BalanceUSD: 50, SpentUSD: 45, RemainingUSD: 5, Days: 30, Source: domain.CreditSourceReported}
+				if got := v.Accounts[0].Credits; got == nil || *got != want {
+					t.Errorf("restarted at %d s: credits %+v, want %+v", sec, got, want)
+				}
+				if len(v.Alerts) != 1 || v.Alerts[0].Kind != domain.AlertCreditsLow || !v.Alerts[0].Since.Equal(at(spent)) {
+					t.Errorf("restarted at %d s: alerts %+v, want the one since %s", sec, v.Alerts, at(spent))
+				}
+			}
+		})
+	}
+}
+
 // A page that is open throughout knows an alert by its date, so each time at a limit
 // has one of its own, and keeps it.
 func TestRestart_TheAlertOfALimitReachedKeepsItsDate(t *testing.T) {

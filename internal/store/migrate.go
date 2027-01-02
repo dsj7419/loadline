@@ -149,6 +149,39 @@ var migrations = []string{
 	ALTER TABLE usage_minutes_by_account RENAME TO usage_minutes;
 
 	PRAGMA user_version = 6;`,
+
+	// spend_at is when a status line last reported the spend limit, and
+	// spend_low_since when the reports began to show most of it spent. A window's
+	// fresh_as is when the response behind its reading came, and its ahead_since
+	// when its usage came on pace to reach the limit before it resets. Each is
+	// NULL when there is none or it is not known.
+	//
+	// A row of session_processes is what a process of a session last reported, and
+	// when the newest response known of it came. After a restart, a line that says
+	// the same again brings no news.
+	`ALTER TABLE accounts ADD COLUMN spend_at INTEGER;
+	ALTER TABLE accounts ADD COLUMN spend_used_usd REAL;
+	ALTER TABLE accounts ADD COLUMN spend_limit_usd REAL;
+	ALTER TABLE accounts ADD COLUMN spend_resets_at INTEGER;
+	ALTER TABLE accounts ADD COLUMN spend_low_since INTEGER;
+	ALTER TABLE accounts ADD COLUMN five_hour_fresh_as INTEGER;
+	ALTER TABLE accounts ADD COLUMN seven_day_fresh_as INTEGER;
+	ALTER TABLE accounts ADD COLUMN five_hour_ahead_since INTEGER;
+	ALTER TABLE accounts ADD COLUMN seven_day_ahead_since INTEGER;
+
+	CREATE TABLE session_processes (
+		session             TEXT NOT NULL REFERENCES sessions (id) ON DELETE CASCADE,
+		pid                 INTEGER NOT NULL,
+		api_ms              INTEGER NOT NULL,
+		responded_at        INTEGER,
+		five_hour_pct       REAL,
+		five_hour_resets_at INTEGER,
+		seven_day_pct       REAL,
+		seven_day_resets_at INTEGER,
+		PRIMARY KEY (session, pid)
+	) STRICT;
+
+	PRAGMA user_version = 7;`,
 }
 
 const readVersionSQL = `PRAGMA user_version`

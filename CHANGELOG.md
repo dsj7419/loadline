@@ -436,8 +436,9 @@ All notable changes to Loadline are recorded here. The format follows
 - A spend limit whose dollars the status line reports, as behind a Claude apps gateway, is shown
   however the account signs in, and is called a spend limit on the card and in its alert. It was
   shown for subscription accounts only, as their credits, though such a gateway takes the place of a
-  subscription's sign-in. It goes when it resets, or an hour after the last report. The alert that
-  either is running out is headed **Nearly spent**, where it said **Credits low**.
+  subscription's sign-in. It goes when it resets, or an hour after the last report, and a restart of
+  the server no longer takes it away before. The alert that either is running out is headed **Nearly
+  spent**, where it said **Credits low**. (#424)
 - An open dashboard says so when it cannot read what the server sends, as after an upgrade, instead
   of standing still under "Live": it keeps the last data it could read and offers a **Reload**
   button. When it can read the data but the server's version changed, it stays live and offers the

@@ -260,6 +260,44 @@ func TestTracker_ClockSetBackKeepsAReportToItsHour(t *testing.T) {
 	}
 }
 
+func TestTracker_ClockSetBackKeepsSinceWhenASpendLimitIsLow(t *testing.T) {
+	h, _ := newSteppingHarness(t)
+	h.clock.Set(at(2 * hour))
+	h.tr.Apply(spendLimitLine(2*hour-60, 40, 50))
+	h.tr.Apply(spendLimitLine(2*hour, 45, 50))
+
+	h.clock.Set(at(0))
+
+	if low := alertsOfKind(h.tr.Snapshot(), domain.AlertCreditsLow); len(low) != 1 || !low[0].Since.Equal(at(-60)) {
+		t.Errorf("credits_low alerts %+v, want one since %s: a minute before the step", low, at(-60))
+	}
+	_, accounts, _, _ := h.rec.recorded()
+	want := domain.SpendReport{SpendLimit: domain.SpendLimit{UsedUSD: 45, LimitUSD: 50}, At: at(0), LowSince: at(-60)}
+	if got := accounts[len(accounts)-1].Spend; got != want {
+		t.Errorf("recorded the report %+v, want %+v", got, want)
+	}
+}
+
+// A report that a store kept can be dated ahead, when the clock was set back
+// while no server ran.
+func TestTracker_RestoredSpendLimitFromTheFutureStandsForItsHour(t *testing.T) {
+	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+	ahead := domain.SpendReport{SpendLimit: domain.SpendLimit{UsedUSD: 45, LimitUSD: 50}, At: at(2 * hour), LowSince: at(hour)}
+	h.tr.Restore(tracker.Restored{Accounts: []domain.Account{{Dir: dirA, Spend: ahead}}})
+
+	if low := alertsOfKind(h.tr.Snapshot(), domain.AlertCreditsLow); len(low) != 1 || !low[0].Since.Equal(at(0)) {
+		t.Errorf("credits_low alerts %+v, want one since now, %s", low, at(0))
+	}
+	h.clock.Set(at(hour))
+	if got := h.account(dirA).Credits; got != nil {
+		t.Errorf("credits %+v an hour after the restart, want none", got)
+	}
+	h.tr.Apply(spendLimitLine(hour, 1, 50))
+	if got := h.account(dirA).Credits; got == nil || got.SpentUSD != 1 {
+		t.Errorf("credits %+v, want the $1 spent that was reported since", got)
+	}
+}
+
 // A call that no status line has placed on an account by the step moves with
 // it, so the line that places it after the step is not dated ahead.
 func TestTracker_ClockSetBackMovesACallNoLineHasPlaced(t *testing.T) {

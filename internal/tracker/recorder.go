@@ -16,10 +16,11 @@ type Recorder interface {
 	// was set back and its times moved to match.
 	SessionChanged(domain.Session)
 	// AccountChanged reports an account when it is first seen, each time
-	// who it belongs to or a window's values change, and after the clock was
-	// set back and its times moved to match. A probe that finds the
-	// account as it was, or a status line that reports the same windows
-	// again, is not reported: LimitSampled carries how fresh the windows are.
+	// who it belongs to or a window's values change or its spend limit is
+	// reported, and after the clock was set back and its times moved to match.
+	// A probe that finds the account as it was, or a status line that reports
+	// the same windows again, is not reported: LimitSampled carries how fresh
+	// the windows are.
 	// counted is the account's value base when it changed with the account,
 	// or nil when it did not. The two are to be kept together or not at all:
 	// a base beside a window that has started over since would be measured

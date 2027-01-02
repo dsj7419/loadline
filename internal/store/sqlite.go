@@ -217,14 +217,17 @@ const (
 
 	upsertAccountSQL = `INSERT INTO accounts (
 		dir, label, email, plan, org, auth, probed_at,
-		five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at, limits_observed_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at, limits_observed_at,
+		spend_at, spend_used_usd, spend_limit_usd, spend_resets_at, spend_low_since
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	ON CONFLICT (dir) DO UPDATE SET
 		label = excluded.label, email = excluded.email, plan = excluded.plan, org = excluded.org,
 		auth = excluded.auth, probed_at = excluded.probed_at,
 		five_hour_pct = excluded.five_hour_pct, five_hour_resets_at = excluded.five_hour_resets_at,
 		seven_day_pct = excluded.seven_day_pct, seven_day_resets_at = excluded.seven_day_resets_at,
-		limits_observed_at = excluded.limits_observed_at`
+		limits_observed_at = excluded.limits_observed_at,
+		spend_at = excluded.spend_at, spend_used_usd = excluded.spend_used_usd, spend_limit_usd = excluded.spend_limit_usd,
+		spend_resets_at = excluded.spend_resets_at, spend_low_since = excluded.spend_low_since`
 
 	insertSampleSQL = `INSERT INTO limit_samples (dir, window, at, used_pct, resets_at) VALUES (?, ?, ?, ?, ?)`
 
@@ -332,6 +335,7 @@ func upsertAccount(ctx context.Context, tx *sql.Tx, a domain.Account) error {
 	if _, err := tx.ExecContext(ctx, upsertAccountSQL,
 		a.Dir, a.Label, a.Email, a.Plan, a.Org, auth, millis(a.ProbedAt),
 		fiveHourPct, fiveHourResets, sevenDayPct, sevenDayResets, millis(a.Limits.ObservedAt),
+		millis(a.Spend.At), a.Spend.UsedUSD, a.Spend.LimitUSD, millis(a.Spend.ResetsAt), millis(a.Spend.LowSince),
 	); err != nil {
 		return fmt.Errorf("store account %s: %w", a.Dir, err)
 	}
@@ -392,7 +396,8 @@ func addUsage(ctx context.Context, tx *sql.Tx, dir domain.ConfigDir, r domain.AP
 const (
 	selectAccountsSQL = `SELECT
 		dir, label, email, plan, org, auth, probed_at,
-		five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at, limits_observed_at
+		five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at, limits_observed_at,
+		spend_at, spend_used_usd, spend_limit_usd, spend_resets_at, spend_low_since
 	FROM accounts `
 	accountSQL = selectAccountsSQL + `WHERE dir = ?`
 	// The order in which the accounts were first stored. A folder that several
@@ -516,10 +521,11 @@ func (l *loader) accounts(ctx context.Context, query string, args ...any) ([]dom
 	err := l.each(ctx, &l.skipped.Accounts, "accounts", query, func(rows *sql.Rows) error {
 		var a domain.Account
 		var auth string
-		var probedAt, fiveHourResets, sevenDayResets, observedAt sql.NullInt64
-		var fiveHourPct, sevenDayPct sql.NullFloat64
+		var probedAt, fiveHourResets, sevenDayResets, observedAt, spendAt, spendResets, spendLowSince sql.NullInt64
+		var fiveHourPct, sevenDayPct, spendUsed, spendLimit sql.NullFloat64
 		if err := rows.Scan(&a.Dir, &a.Label, &a.Email, &a.Plan, &a.Org, &auth, &probedAt,
-			&fiveHourPct, &fiveHourResets, &sevenDayPct, &sevenDayResets, &observedAt); err != nil {
+			&fiveHourPct, &fiveHourResets, &sevenDayPct, &sevenDayResets, &observedAt,
+			&spendAt, &spendUsed, &spendLimit, &spendResets, &spendLowSince); err != nil {
 			return err
 		}
 		if err := a.Auth.UnmarshalText([]byte(auth)); err != nil {
@@ -531,10 +537,27 @@ func (l *loader) accounts(ctx context.Context, query string, args ...any) ([]dom
 			SevenDay:   windowOf(sevenDayPct, sevenDayResets),
 			ObservedAt: fromMillis(observedAt),
 		}
+		if err := finite(fiveHourPct.Float64, sevenDayPct.Float64, spendUsed.Float64, spendLimit.Float64); err != nil {
+			return err
+		}
+		a.Spend = domain.SpendReport{
+			SpendLimit: domain.SpendLimit{UsedUSD: spendUsed.Float64, LimitUSD: spendLimit.Float64, ResetsAt: fromMillis(spendResets)},
+			At:         fromMillis(spendAt),
+			LowSince:   fromMillis(spendLowSince),
+		}
 		accounts = append(accounts, a)
 		return nil
 	}, args...)
 	return accounts, err
+}
+
+// finite refuses an infinite amount, which SQLite can hold and a view cannot. Out
+// of a sum it would come as the largest number there is, and be shown as one.
+func finite(amounts ...float64) error {
+	if slices.ContainsFunc(amounts, func(amount float64) bool { return math.IsInf(amount, 0) }) {
+		return errors.New("an amount is not finite")
+	}
+	return nil
 }
 
 func windowOf(pct sql.NullFloat64, resetsAt sql.NullInt64) *domain.Window {
@@ -695,12 +718,8 @@ func (l *loader) valueBases(ctx context.Context) (map[domain.ConfigDir]tracker.V
 			&latestAt, &latestFreshAs, &base.Latest.UsedPct, &base.SpendUSD, &base.WaitingUSD); err != nil {
 			return err
 		}
-		// An infinite amount would come out of a sum as the largest number there
-		// is, and be shown as one.
-		for _, amount := range []float64{base.Reading.UsedPct, base.Latest.UsedPct, base.SpendUSD, base.WaitingUSD} {
-			if math.IsInf(amount, 0) {
-				return errors.New("an amount is not finite")
-			}
+		if err := finite(base.Reading.UsedPct, base.Latest.UsedPct, base.SpendUSD, base.WaitingUSD); err != nil {
+			return err
 		}
 		base.Reading.At, base.Reading.ResetsAt = instant(at), instant(resetsAt)
 		base.Latest.At, base.Latest.FreshAs = instant(latestAt), instant(latestFreshAs)

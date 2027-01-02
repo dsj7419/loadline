@@ -435,6 +435,7 @@ func (f *serveFixture) keepAccountAndSession() {
 	if err := history.Close(); err != nil {
 		f.t.Fatalf("keep a history: %v", err)
 	}
+	daemon.StoredProcess(f.t, f.Paths.DBFile)
 }
 
 // A newer Loadline may leave a word in a row that this one does not know. The

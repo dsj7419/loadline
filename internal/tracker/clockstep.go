@@ -88,7 +88,8 @@ func (a *accountEntry) shift(d time.Duration) {
 		}
 	}
 	a.credits.shift(d)
-	a.value = a.value.dated(func(at time.Time) time.Time { return shifted(at, d) })
+	step := func(at time.Time) time.Time { return shifted(at, d) }
+	a.account.Spend, a.value = datedSpend(a.account.Spend, step), a.value.dated(step)
 }
 
 func (b *usageBook) shift(d time.Duration) {

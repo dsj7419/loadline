@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -296,12 +297,18 @@ const secondSchemaRows = `
 		(1795283940000, 's1', 'claude-opus-5-5', '/home/dev/.claude', 1200, 340, 56000, 7800, 0.4275, 2, 1795283915000),
 		(1795283940000, 's1', 'claude-haiku-5-5', '/home/dev/.claude', 1, 2, 3, 4, 0.5, 6, NULL);`
 
-// secondSchemaTables are the tables of the second version of the schema.
-var secondSchemaTables = []string{"accounts", "sessions", "state_changes", "limit_samples", "usage_minutes"}
+// secondSchemaTables are the tables of the second version of the schema, and
+// changedColumns those of their columns that a later one dropped or added.
+var (
+	secondSchemaTables = []string{"accounts", "sessions", "state_changes", "limit_samples", "usage_minutes"}
+	changedColumns     = []string{
+		"name", "no_credit_sign", "spend_at", "spend_used_usd", "spend_limit_usd", "spend_resets_at", "spend_low_since",
+		"five_hour_fresh_as", "seven_day_fresh_as", "five_hour_ahead_since", "seven_day_ahead_since",
+	}
+)
 
 // rowsOf returns every row of each of tables, in the order they were written,
-// with every column of the second version of the schema in its text form but
-// a session's name, which the fourth drops.
+// with every column in its text form but the changedColumns.
 func rowsOf(t *testing.T, db *sql.DB, tables []string) map[string][]string {
 	t.Helper()
 	kept := make(map[string][]string)
@@ -324,7 +331,7 @@ func rowsOf(t *testing.T, db *sql.DB, tables []string) map[string][]string {
 			}
 			var row []string
 			for i, column := range columns {
-				if column != "name" && column != "no_credit_sign" {
+				if !slices.Contains(changedColumns, column) {
 					row = append(row, fmt.Sprintf("%s=%v", column, values[i]))
 				}
 			}
@@ -435,6 +442,11 @@ func TestOpen_KeepsEveryRowOfTheSecondSchema(t *testing.T) {
 	}
 	if got := loadAll(t, s); len(got.Accounts) != 2 || len(got.Sessions) != 2 || len(got.Usage) != 2 || len(got.ValueBases) != 0 {
 		t.Errorf("restored %+v, want both accounts, both sessions, both usage rows and no value base", got)
+	}
+	for _, a := range loadAll(t, s).Accounts {
+		if a.Spend != (domain.SpendReport{}) {
+			t.Errorf("account %s has the spend limit %+v, want none", a.Dir, a.Spend)
+		}
 	}
 	for _, row := range loadAll(t, s).Usage {
 		if row.NoCreditSign {

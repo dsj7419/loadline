@@ -608,20 +608,56 @@ func TestEstimateCredits_FiguresStayFinite(t *testing.T) {
 	}
 }
 
+// spendReport is a report at sec of a limit of $500, mostly spent since lowSec
+// unless that is 0.
+func spendReport(sec int, usedUSD float64, lowSec int) domain.SpendReport {
+	r := domain.SpendReport{SpendLimit: domain.SpendLimit{UsedUSD: usedUSD, LimitUSD: 500}, At: at(sec)}
+	if lowSec != 0 {
+		r.LowSince = at(lowSec)
+	}
+	return r
+}
+
+func TestSpendReport_ThenKeepsSinceWhenMostIsSpent(t *testing.T) {
+	endingAt := func(r domain.SpendReport, sec int) domain.SpendReport {
+		r.ResetsAt = at(sec)
+		return r
+	}
+	for name, tc := range map[string]struct {
+		last domain.SpendReport
+		next domain.SpendReport
+	}{
+		"the first report, just under 80%":      {domain.SpendReport{}, spendReport(100, 399.99, 0)},
+		"the first report, at 80%":              {domain.SpendReport{}, spendReport(100, 400, 100)},
+		"80% reached":                           {spendReport(100, 399, 0), spendReport(160, 401, 160)},
+		"more spent":                            {spendReport(160, 401, 160), spendReport(220, 450, 160)},
+		"more spent, just under an hour later":  {spendReport(160, 401, 160), spendReport(160+3599, 450, 160)},
+		"no report for an hour":                 {spendReport(160, 401, 160), spendReport(160+3600, 450, 160+3600)},
+		"less than 80% of it after all":         {spendReport(160, 401, 160), spendReport(220, 300, 0)},
+		"most of it in the next period as well": {endingAt(spendReport(160, 401, 160), 200), spendReport(220, 402, 220)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := tc.last.Then(tc.next.SpendLimit, tc.next.At); got != tc.next {
+				t.Errorf("Then() = %+v, want %+v", got, tc.next)
+			}
+		})
+	}
+}
+
 func TestEstimateCredits_ReportedOverridesEstimate(t *testing.T) {
 	estimate := domain.EstimateCredits([]domain.CreditGrant{grant(20, 0)}, []domain.OnCreditsSpan{span(500, -1)},
 		[]domain.CreditCall{callAt(700, 6.4)}, creditsNow)
 
-	got := estimate.WithReported(domain.SpendLimit{UsedUSD: 314.12, LimitUSD: 500})
+	got := estimate.WithReported(spendReport(900, 414.12, 800))
 
 	want := domain.CreditEstimate{
-		BalanceUSD: 500, SpentUSD: 314.12, RemainingUSD: 500 - 314.12,
-		OnCreditsSince: at(500), Active: true, Source: domain.CreditSourceReported,
+		BalanceUSD: 500, SpentUSD: 414.12, RemainingUSD: 500 - 414.12,
+		OnCreditsSince: at(500), Active: true, Source: domain.CreditSourceReported, LowSince: at(800),
 	}
 	if got != want {
 		t.Errorf("WithReported() = %+v, want %+v: the reported figures, and the usage that shows credits are on", got, want)
 	}
-	over := estimate.WithReported(domain.SpendLimit{UsedUSD: 520, LimitUSD: 500})
+	over := estimate.WithReported(spendReport(900, 520, 900))
 	if over.RemainingUSD != 0 {
 		t.Errorf("remaining %v past the limit, want 0", over.RemainingUSD)
 	}
