@@ -28,9 +28,13 @@ const letBackInAdvice = " keeps you out, though you can let yourself back in; ru
 
 // letBackIn lets the user back into dir when its own permissions keep them
 // from listing it, as far as that widens nobody else's access
-// (fsperm.RegainList), or returns the error that refuses dir: when they may
-// not change its permissions, or a denial keeps them out whatever is added.
+// (fsperm.RegainList), or returns the error that refuses dir: when a file has its
+// place (fileInPlace), when they may not change its permissions, or a denial keeps
+// them out whatever is added.
 func letBackIn(dir string) error {
+	if problem := fileInPlace(dir); problem != "" {
+		return errors.New(problem)
+	}
 	locked, changeable, err := shutOut(dir)
 	if err != nil || !locked {
 		return err
