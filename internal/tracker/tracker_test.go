@@ -1127,6 +1127,8 @@ func TestTracker_NeedsYouRecheckPublishesOnlyNewAlerts(t *testing.T) {
 
 func TestTracker_NeedsYouRecheckStopsWhenNothingWaits(t *testing.T) {
 	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+	_, cancel := h.subscribe()
+	defer cancel()
 	h.tr.Apply(hook(0, s1, "PermissionRequest"))
 	h.clock.Set(at(1))
 	h.tr.Apply(hook(1, s1, "PostToolUse"))
@@ -1135,6 +1137,93 @@ func TestTracker_NeedsYouRecheckStopsWhenNothingWaits(t *testing.T) {
 	h.ticker.fire()
 	if got := h.ticker.pending(); len(got) != 0 {
 		t.Errorf("pending timers %v once nothing waits, want none", got)
+	}
+}
+
+// Nothing comes in, as when every poll fails.
+func TestTracker_AWindowThatResetsLeavesAnOpenPage(t *testing.T) {
+	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+	assertWaits := func(when string, want ...time.Duration) {
+		t.Helper()
+		if got := h.ticker.pending(); !slices.Equal(got, want) {
+			t.Errorf("%s: pending timers %v, want %v", when, got, want)
+		}
+	}
+	after := func(sec int) {
+		h.clock.Set(at(sec))
+		h.ticker.fire()
+	}
+	h.tr.Apply(withWindows(statusLine(0, s1), window(20, at(150)), window(100, at(90))))
+	assertWaits("nobody looks")
+
+	views, cancel := h.subscribe()
+	assertWaits("somebody looks", time.Minute)
+	after(60)
+	assertNoView(t, views)
+	assertWaits("before the weekly reset", 30*time.Second)
+	after(90)
+	if v := receive(t, views); v.Accounts[0].FiveHour == nil || v.Accounts[0].SevenDay != nil || len(v.Alerts) != 0 {
+		t.Errorf("at the weekly reset: account %+v and alerts %+v, want the 5-hour window alone", v.Accounts[0], v.Alerts)
+	}
+	assertWaits("before the 5-hour reset", time.Minute)
+	after(150)
+	if v := receive(t, views); v.Accounts[0].FiveHour != nil {
+		t.Errorf("at the 5-hour reset: account %+v, want no window", v.Accounts[0])
+	}
+	assertWaits("after both")
+
+	h.clock.Set(at(200))
+	h.tr.Apply(withWindows(statusLine(200, s1), nil, window(1, at(900))))
+	assertWaits("in the next week", time.Minute)
+	cancel()
+	assertWaits("nobody looks any more")
+}
+
+// A clock that goes back by a little brings back a window that the last view
+// published had dropped, and a page that opens then shows it.
+func TestTracker_AWindowThatTheClockBroughtBackLeavesAnOpenPageToo(t *testing.T) {
+	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+	h.tr.Apply(withWindows(statusLine(0, s1), nil, window(100, at(30))))
+	views, cancel := h.subscribe()
+	h.clock.Set(at(30))
+	h.ticker.fire()
+	receive(t, views)
+	cancel()
+
+	h.clock.Set(at(28))
+	views, _ = h.tr.Subscribe()
+	if v := receive(t, views); v.Accounts[0].SevenDay == nil {
+		t.Fatalf("before the reset: account %+v, want its weekly window", v.Accounts[0])
+	}
+	h.clock.Set(at(31))
+	h.subscribe() // This page never shows it, and the one before still waits.
+	h.ticker.fire()
+	if v := receive(t, views); v.Accounts[0].SevenDay != nil || len(v.Alerts) != 0 {
+		t.Errorf("after the reset: account %+v and alerts %+v, want neither window nor alert", v.Accounts[0], v.Alerts)
+	}
+}
+
+func TestTracker_WaitsForTheFirstResetOfAllAccounts(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	h.tr.Apply(withWindows(statusLine(0, s1), window(20, time.Time{}), window(20, at(900))))
+	h.clock.Set(at(1))
+	other := withWindows(statusLine(1, s2), window(20, at(31)), window(20, time.Time{}))
+	other.Dir = dirB
+	h.tr.Apply(other)
+	h.subscribe()
+	if got := h.ticker.pending(); !slices.Equal(got, []time.Duration{30 * time.Second}) {
+		t.Errorf("pending timers %v, want one for the 5-hour reset of %s", got, dirB)
+	}
+}
+
+func TestTracker_AResetIsNoReasonToAlertLate(t *testing.T) {
+	h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+	h.tr.Apply(withWindows(statusLine(0, s1), window(20, at(900)), nil))
+	h.clock.Set(at(1))
+	h.tr.Apply(hook(1, s1, "PermissionRequest"))
+	h.subscribe()
+	if got := h.ticker.pending(); !slices.Equal(got, []time.Duration{time.Second}) {
+		t.Errorf("pending timers %v, want a one-second recheck for the session that waits", got)
 	}
 }
 
