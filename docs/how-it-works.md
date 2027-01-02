@@ -288,7 +288,13 @@ These keys go into `env`:
 | `OTEL_METRICS_EXPORTER` | `none` |
 
 If `env` has telemetry settings of your own, install leaves them all as they are. It warns that the
-dashboard then can't show tokens and costs for each model.
+dashboard then can't show tokens and costs for each model, unless they send to Loadline.
+
+They count as your own, too, once you put another header beside Loadline's. `loadline token rotate`
+still changes the token in there. If the token, the port or another setting that Loadline needs is out
+of date there, install and `loadline doctor` say which. Take your header out, run `loadline install`
+and put it back. That writes the values of the table anew. Beside your header, the last two can be as
+you like them.
 
 ## The data directory
 

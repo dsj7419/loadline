@@ -756,6 +756,56 @@ func hasChange(changes []install.Change, path, action string) bool {
 	return false
 }
 
+// Loadline does not edit beside a header of the user's, but it can tell whether
+// the calls still arrive.
+func TestPlan_SaysWhatIsOutOfDateBesideAHeaderOfTheUsers(t *testing.T) {
+	const (
+		token    = "the token there is not the current one"
+		endpoint = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT is not http://127.0.0.1:8289/v1/logs"
+	)
+	installed, _, _ := plan(t, []byte(`{}`), options(claudeshell.Bash))
+	for name, tt := range map[string]struct {
+		headers   string
+		edit      []string
+		outOfDate string
+	}{
+		"nothing":                {"team=red, X-Loadline-Token = " + goldenToken + " ,", nil, ""},
+		"the token":              {"x-loadline-token=abc,team=red", nil, token},
+		"no token there":         {"x-loadline-token=,team=red", nil, token},
+		"one of two tokens":      {"x-loadline-token=" + goldenToken + ",team=red,x-loadline-token=abc", nil, token},
+		"the port":               {"x-loadline-token=" + goldenToken + ",team=red", []string{":8289/", ":9000/"}, endpoint},
+		"the port and the token": {"x-loadline-token=abc,team=red", []string{":8289/", ":9000/"}, endpoint + " and " + token},
+		"the switch":             {"x-loadline-token=" + goldenToken + ",team=red", []string{`_TELEMETRY": "1"`, `_TELEMETRY": "0"`}, "CLAUDE_CODE_ENABLE_TELEMETRY is not 1"},
+		"the exporter":           {"x-loadline-token=" + goldenToken + ",team=red", []string{`"otlp"`, `"console"`}, "OTEL_LOGS_EXPORTER is not otlp"},
+		"the protocol":           {"x-loadline-token=" + goldenToken + ",team=red", []string{`"http/json"`, `"grpc"`}, "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL is not http/json"},
+		"another interval":       {"x-loadline-token=" + goldenToken + ",team=red", []string{`"5000"`, `"60000"`}, ""},
+		"metrics for somebody":   {"x-loadline-token=" + goldenToken + ",team=red", []string{`"none"`, `"otlp"`}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			settings := strings.NewReplacer(append(tt.edit, "x-loadline-token="+goldenToken, tt.headers)...).Replace(string(installed))
+
+			out, changes, warnings := plan(t, []byte(settings), options(claudeshell.Bash))
+
+			var wantChanges []install.Change
+			var wantWarnings []string
+			if tt.outOfDate != "" {
+				wantChanges = []install.Change{{
+					Path: "env.OTEL_EXPORTER_OTLP_LOGS_HEADERS", Action: install.ActionSkip,
+					Detail: "it holds a header besides Loadline's, so the OpenTelemetry settings stay",
+				}}
+				wantWarnings = []string{"OTEL_EXPORTER_OTLP_LOGS_HEADERS holds a header of yours, so Loadline left OpenTelemetry alone, though " + tt.outOfDate +
+					". The per-model view may be unavailable until you take your header out, run loadline install with the same --config-dir flags and put it back"}
+			}
+			if string(out) != settings {
+				t.Errorf("Plan changed env to %s", gjson.GetBytes(out, "env").Raw)
+			}
+			if !slices.Equal(changes, wantChanges) || !slices.Equal(warnings, wantWarnings) {
+				t.Errorf("Plan gives %+v and %q; want %+v and %q", changes, warnings, wantChanges, wantWarnings)
+			}
+		})
+	}
+}
+
 func TestPlan_SkipsUserOTel(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -776,6 +826,26 @@ func TestPlan_SkipsUserOTel(t *testing.T) {
 			name:     "a lower-case key, which Windows treats as the same variable",
 			settings: `{"env": {"otel_logs_exporter": "console"}}`,
 			keys:     []string{"otel_logs_exporter"},
+		},
+		{
+			name:     "a collector of the user's own that gets Loadline's header too",
+			settings: `{"env": {"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "https://otel.example.com/v1/logs", "OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=abc,team=red"}}`,
+			keys:     []string{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_HEADERS"},
+		},
+		{
+			name:     "a path of its own on a port of this computer",
+			settings: `{"env": {"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://127.0.0.1:4318/v1/logs/team", "OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=abc,team=red"}}`,
+			keys:     []string{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_HEADERS"},
+		},
+		{
+			name:     "a collector that is told where Loadline is",
+			settings: `{"env": {"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "https://otel.example.com/?to=http://127.0.0.1:8289/v1/logs", "OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=abc,team=red"}}`,
+			keys:     []string{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_HEADERS"},
+		},
+		{
+			name:     "Loadline's endpoint without its header",
+			settings: `{"env": {"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT": "http://127.0.0.1:8289/v1/logs", "OTEL_EXPORTER_OTLP_LOGS_HEADERS": "team=red"}}`,
+			keys:     []string{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "OTEL_EXPORTER_OTLP_LOGS_HEADERS"},
 		},
 		{
 			name:     "headers that belong to someone else",
@@ -814,7 +884,10 @@ func TestPlan_SkipsUserOTel(t *testing.T) {
 
 // The name of a header has no case in HTTP, and blanks around it do not count.
 func TestPlanAndRevert_ManageOwnOTelNextToOtherKeys(t *testing.T) {
-	for _, headers := range []string{"x-loadline-token=stale", "X-Loadline-Token=stale", " x-loadline-token = stale"} {
+	for _, headers := range []string{
+		"x-loadline-token=stale", "X-Loadline-Token=stale", " x-loadline-token = stale",
+		"x-loadline-token=stale,", ", ,x-loadline-token=stale,x-loadline-token=abc",
+	} {
 		t.Run(headers, func(t *testing.T) {
 			settings := []byte(`{"env": {"OTEL_EXPORTER_OTLP_LOGS_HEADERS": ` + jsonQuote(t, headers) + `, "OTEL_RESOURCE_ATTRIBUTES": "team=a"}}`)
 			o := options(claudeshell.Bash)

@@ -305,6 +305,9 @@ All notable changes to Loadline are recorded here. The format follows
 - The changes that `loadline install` and `loadline uninstall` show hide the ingest token also when
   `settings.json` writes a character of its header as an escape, such as `\u003d` for the equals sign.
   The token was printed then.
+- `loadline install` and `loadline uninstall` keep a header that you put behind Loadline's own in
+  `OTEL_EXPORTER_OTLP_LOGS_HEADERS`. Both used to remove it. They now leave such telemetry settings
+  as they are. Uninstall says so, and install says when the token or the port there is out of date.
 - On Windows, `loadline install` and `loadline uninstall` edit the `settings.json` they have read, also
   when the name of a folder above it ends in a blank. With a folder beside that one whose name is the
   same but for the blank, the edit could go into the `settings.json` below it, with no backup of that

@@ -416,7 +416,7 @@ func TestDoctor_NotWired(t *testing.T) {
 			prepare: func(w *world, path string) { w.write(path, `{"env": {"OTEL_LOGS_EXPORTER": "console"}}`) },
 			detail: fixed("not wired: install would change hooks.SessionStart, hooks.SessionEnd, hooks.UserPromptSubmit " +
 				"and 11 more; run " + installOther + "; also, env already sets OTEL_LOGS_EXPORTER, so Loadline left " +
-				"OpenTelemetry alone and the per-model view will be unavailable"),
+				"OpenTelemetry alone and the per-model view will be unavailable unless that sends to Loadline with its current token"),
 		},
 		{
 			name: "installed for another port",
@@ -477,8 +477,29 @@ func TestDoctor_SkippedTelemetryWarns(t *testing.T) {
 		Name:   "settings " + w.settings,
 		Status: doctor.Warn,
 		Detail: "wired, but env already sets OTEL_LOGS_EXPORTER, so Loadline left OpenTelemetry alone " +
-			"and the per-model view will be unavailable",
+			"and the per-model view will be unavailable unless that sends to Loadline with its current token",
 	}})
+}
+
+func TestDoctor_TellsWhetherTelemetryWithAHeaderOfTheUsersWorks(t *testing.T) {
+	w := newWorld(t)
+	other := filepath.Join(pathtest.RealTempDir(t), "settings.json")
+	for path, held := range map[string]string{w.settings: token, other: "abc"} {
+		w.install(path, `{}`, claudeshell.Bash)
+		w.write(path, strings.NewReplacer("x-loadline-token="+token, "x-loadline-token="+held+",team=red", `"5000"`, `"60000"`, `"none"`, `"otlp"`).
+			Replace(string(w.read(path))))
+	}
+	w.deps.SettingsFiles = []string{w.settings, other}
+	w.deps.InstallCommand = installsOther(other)
+
+	got := w.run()
+
+	assertChecks(t, settingsChecks(t, got), []doctor.Check{
+		{Name: "settings " + w.settings, Status: doctor.OK, Detail: "wired"},
+		{Name: "settings " + other, Status: doctor.Warn, Detail: "wired, but OTEL_EXPORTER_OTLP_LOGS_HEADERS holds a header of yours, so Loadline left " +
+			"OpenTelemetry alone, though the token there is not the current one. The per-model view may be unavailable until you take your header out, " +
+			"run loadline install with the same --config-dir flags and put it back"},
+	})
 }
 
 func TestDoctor_PowerShellWrapperWarns(t *testing.T) {
