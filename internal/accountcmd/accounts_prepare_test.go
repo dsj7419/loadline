@@ -93,7 +93,7 @@ func TestAccountsAdd_SendsToInstallForALockedDataDirectoryApartFromTheConfig(t *
 	// Install lets the user back in before it asks, so declining is enough here.
 	var stdout, stderr bytes.Buffer
 	cli.Run(t.Context(), []string{"install"}, console.IO{In: strings.NewReader("n\n"), Out: &stdout, Err: &stderr}, f.platform)
-	if !strings.HasSuffix(stdout.String(), "Nothing was changed.\n") {
+	if !strings.HasSuffix(stdout.String(), "None of this was done.\n") {
 		t.Fatalf("loadline install, declined, printed\n%s\n%s", stdout.String(), stderr.String())
 	}
 	f.wantTree(before)

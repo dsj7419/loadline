@@ -96,7 +96,7 @@ func checkClaudeTakesServers(ctx context.Context, claude claudecli.Exec) error {
 	if !ok || version.Supported() {
 		return nil
 	}
-	return fmt.Errorf("this claude is %s, and adding MCP servers takes %s or later. Nothing was changed. Update Claude Code and run the command again; --no-mcp leaves the servers out",
+	return fmt.Errorf("this claude is %s, and adding MCP servers takes %s or later. "+unchanged+". Update Claude Code and run the command again; --no-mcp leaves the servers out",
 		version, claudecli.MinVersion)
 }
 

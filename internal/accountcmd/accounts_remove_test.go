@@ -91,7 +91,7 @@ func TestAccountsRemove_DetachesAndKeepsEveryFile(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Errorf("remove = %d, stderr %q; want 0 and none", got.code, got.stderr)
 	}
-	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), nothing is changed yet:\n"+
+	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), not done yet:\n"+
 		f.removalSteps()+f.configRemoved()+closeSessionsLine+configReadLine+f.leftLine())
 	f.wantHome(f.detachedFrom(before))
 	if accounts := f.config().Accounts; len(accounts) != 1 || accounts[0].Label != "Main" {
@@ -119,15 +119,15 @@ func TestAccountsRemove_AsksFirst(t *testing.T) {
 		if got.code != 1 || got.stderr != "" {
 			t.Errorf("%q: remove = %d, stderr %q; want 1 and none", answer, got.code, got.stderr)
 		}
-		wantHas(t, "stdout", got.stdout, closeSessionsLine+"Remove these? [y/N] ", "Nothing was changed.\n")
+		wantHas(t, "stdout", got.stdout, closeSessionsLine+"Remove these? [y/N] ", "None of this was done.\n")
 		wantLacks(t, "stdout", got.stdout, "left ", "Delete")
 		f.wantTree(before)
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	got := f.runIn(ctx, readerFunc(func(p []byte) (int, error) { cancel(); return copy(p, "y\n"), io.EOF }), "remove", "b")
-	if got.code != 1 || got.stderr != "loadline: interrupted; nothing was changed, so run the command again\n" {
-		t.Errorf("interrupted, remove = %d, stderr %q; want 1 and that nothing was changed", got.code, got.stderr)
+	if got.code != 1 || got.stderr != "loadline: interrupted; none of this was done, so run the command again\n" {
+		t.Errorf("interrupted, remove = %d, stderr %q; want 1 and that none of it was done", got.code, got.stderr)
 	}
 	f.wantTree(before)
 
@@ -186,7 +186,7 @@ func TestAccountsRemove_WorksForAFolderConfigDoesNotList(t *testing.T) {
 
 	got := f.mustRun("remove", "b")
 
-	mustEqual(t, "stdout", got.stdout, "Planned for account b, nothing is changed yet:\n"+f.removalSteps()+closeSessionsLine+f.leftLine())
+	mustEqual(t, "stdout", got.stdout, "Planned for account b, not done yet:\n"+f.removalSteps()+closeSessionsLine+f.leftLine())
 	f.wantHome(f.detachedFrom(before))
 
 	// What is in the way is said here too: beside something to take out, and
@@ -196,8 +196,8 @@ func TestAccountsRemove_WorksForAFolderConfigDoesNotList(t *testing.T) {
 	inTheWay := "loadline: " + f.path(".claude-b/skills") + " is a folder that holds mine.md, and not a link to " + f.path(".claude/skills") +
 		", so Loadline leaves it. Move it aside and re-run.\n"
 	for _, want := range []result{
-		{1, "Planned for account b, nothing is changed yet:\n  unlinked agents\n" + closeSessionsLine + "Remove these? [y/N] ", inTheWay + "loadline: the rest of account b stays until that is put right\n"},
-		{1, "Nothing was changed.\n", inTheWay},
+		{1, "Planned for account b, not done yet:\n  unlinked agents\n" + closeSessionsLine + "Remove these? [y/N] ", inTheWay + "loadline: the rest of account b stays until that is put right\n"},
+		{1, "No account was changed.\n", inTheWay},
 	} {
 		if got := f.run("y\n", "remove", "b"); got != want {
 			t.Errorf("remove = %+v\nwant %+v", got, want)
@@ -219,7 +219,7 @@ func TestAccountsRemove_RefusesWhileProjectsNameIt(t *testing.T) {
 		t.Errorf("remove = %d, stdout %q; want 1 and none", got.code, got.stdout)
 	}
 	mustEqual(t, "stderr", got.stderr, "loadline: "+f.configFile()+": \"B\" is in use by projects[0] \"~/code/**\": accounts[1] \"~/.claude-b\". "+
-		"Give these folders to another account in config.json, and run the command again. Nothing was changed\n")
+		"Give these folders to another account in config.json, and run the command again. No account was changed\n")
 	f.wantTree(before)
 }
 
@@ -367,7 +367,7 @@ func TestAccountsRemove_WithoutAFolder(t *testing.T) {
 
 	got := f.mustRun("remove", "b")
 
-	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\", nothing is changed yet:\n"+f.configRemoved()+configReadLine)
+	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\", not done yet:\n"+f.configRemoved()+configReadLine)
 	if len(f.config().Accounts) != 1 {
 		t.Errorf("the accounts are %+v; want Main alone", f.config().Accounts)
 	}
@@ -375,8 +375,8 @@ func TestAccountsRemove_WithoutAFolder(t *testing.T) {
 
 func TestAccountsRemove_NeverThroughALinkToAnotherAccount(t *testing.T) {
 	for to, says := range map[string]string{
-		".claude":   " is the same folder as ~/.claude, the main account's folder. Nothing was changed\n",
-		".claude-c": " is a link, and what it leads to can be another account's: the account's folder itself belongs there. Nothing was changed\n",
+		".claude":   " is the same folder as ~/.claude, the main account's folder. No account was changed\n",
+		".claude-c": "loadline: No account was changed: FOLDER is a link, and what it leads to can be another account's: the account's folder itself belongs there\n",
 	} {
 		f := newAccountsFixture(t)
 		f.configure(`{}`)
@@ -384,6 +384,7 @@ func TestAccountsRemove_NeverThroughALinkToAnotherAccount(t *testing.T) {
 		f.link(".claude-b", to)
 		before := f.tree()
 		got := f.run("y\n", "remove", "b", "--yes")
+		says = strings.Replace(says, "FOLDER", f.path(".claude-b"), 1)
 		if got.code != 1 || got.stdout != "" || !strings.HasSuffix(got.stderr, says) {
 			t.Errorf("with a link to %s, remove = %d, stdout %q, stderr %q; want 1, and why", to, got.code, got.stdout, got.stderr)
 		}

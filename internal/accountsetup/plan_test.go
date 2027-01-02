@@ -385,12 +385,12 @@ func TestPlan_SaysWhatIsInTheWayAndWhatToDo(t *testing.T) {
 		{
 			"the main account's folder is one that the user may not open",
 			func(f *fakeFS, l Layout, _ string) { f.change(l.Main, refuse(fs.ErrPermission)) },
-			".claude", "cannot be opened by Loadline (permission denied). Nothing was changed.",
+			".claude", "cannot be opened by Loadline (permission denied).",
 		},
 		{
 			"the main account's folder is on a volume without a drive letter",
 			func(f *fakeFS, l Layout, _ string) { f.change(l.Main, refuse(fspath.ErrNoDriveLetter)) },
-			".claude", "cannot be opened by Loadline (the volume has no drive letter). Nothing was changed.",
+			".claude", "cannot be opened by Loadline (the volume has no drive letter).",
 		},
 		{
 			"the main account's folder is a file",
@@ -407,7 +407,7 @@ func TestPlan_SaysWhatIsInTheWayAndWhatToDo(t *testing.T) {
 			func(f *fakeFS, l Layout, _ string) {
 				f.change(filepath.Join(l.Main, "projects"), refuse(fs.ErrPermission))
 			},
-			".claude/projects", "cannot be opened by Loadline (permission denied). Nothing was changed.",
+			".claude/projects", "cannot be opened by Loadline (permission denied).",
 		},
 		{
 			"a folder of the main account's is a link to one that the user may not open",
@@ -416,7 +416,7 @@ func TestPlan_SaysWhatIsInTheWayAndWhatToDo(t *testing.T) {
 				f.change(other, refuse(fs.ErrPermission))
 				f.link(filepath.Join(l.Main, "projects"), other)
 			},
-			".claude/projects", "cannot be opened by Loadline (permission denied). Nothing was changed.",
+			".claude/projects", "cannot be opened by Loadline (permission denied).",
 		},
 		{
 			"a folder of the main account's is in a cloud's keep, and the cloud has lost it",
@@ -425,7 +425,7 @@ func TestPlan_SaysWhatIsInTheWayAndWhatToDo(t *testing.T) {
 					e.Link, e.Reparse, e.followErr = true, fspath.CloudFile, fs.ErrNotExist
 				})
 			},
-			".claude/projects", "cannot be opened by Loadline (file does not exist). Nothing was changed.",
+			".claude/projects", "cannot be opened by Loadline (file does not exist).",
 		},
 		{
 			"a folder of the main account's is a file",

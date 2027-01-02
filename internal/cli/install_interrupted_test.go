@@ -68,7 +68,7 @@ func TestInstall_InterruptedAtThePromptChangesNothing(t *testing.T) {
 		Err: &stderr,
 	}, cli.SealedPlatform)
 
-	want := "loadline: interrupted; nothing was installed, so run the command again\n"
+	want := "loadline: interrupted; none of this was done, so run the command again\n"
 	if code != 1 || stderr.String() != want {
 		t.Errorf("install = %d, stderr:\n%s\nwant 1 and:\n%s", code, stderr.String(), want)
 	}

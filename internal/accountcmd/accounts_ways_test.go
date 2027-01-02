@@ -152,7 +152,7 @@ func TestAccountsAdd_AddsNoServerOnceTheFolderLeadsElsewhere(t *testing.T) {
 				tt.then(f)
 				return applied, err
 			})
-			plan := "Planned for account \"B\" (Client work), nothing is changed yet:\n" + f.newAccountSteps() + f.configAdded()
+			plan := "Planned for account \"B\" (Client work), not done yet:\n" + f.newAccountSteps() + f.configAdded()
 			for _, server := range tt.servers {
 				plan += "  mcp      " + server + "\n"
 			}

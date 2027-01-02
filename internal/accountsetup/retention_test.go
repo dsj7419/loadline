@@ -119,7 +119,7 @@ func TestPlan_LinksNothingWhereItCannotTellHowLongTranscriptsAreKept(t *testing.
 		return func(f *fakeFS, path string) { f.file(path, `{"cleanupPeriodDays": `+value+`}`) }
 	}
 	const (
-		ends = ", so Loadline cannot tell how long transcripts are kept. Nothing was changed. Put that right and re-run."
+		ends = ", so Loadline cannot tell how long transcripts are kept. Put that right and re-run."
 		keep = `{"cleanupPeriodDays": 365}`
 	)
 	for _, tt := range []struct {

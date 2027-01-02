@@ -2,12 +2,14 @@ package console_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 
 	"github.com/dsj7419/loadline/internal/console"
 )
@@ -85,7 +87,7 @@ func TestParseFlags_SaysHowACommandEnds(t *testing.T) {
 }
 
 func TestConfirm_TakesOnlyYAndYesForYes(t *testing.T) {
-	const asked = "Apply these changes? [y/N] "
+	const asked, declined = "Apply these changes? [y/N] ", "None of this was done.\n"
 	for answer, want := range map[string]struct {
 		yes  bool
 		said string
@@ -96,17 +98,17 @@ func TestConfirm_TakesOnlyYAndYesForYes(t *testing.T) {
 		"YeS\r\n":       {true, asked},
 		" \tyes \n":     {true, asked},
 		"y":             {true, asked + "\n"},
-		"":              {false, asked + "\n"},
-		"\n":            {false, asked},
-		"n\n":           {false, asked},
-		"ye\n":          {false, asked},
-		"yep\n":         {false, asked},
-		"yes, but no\n": {false, asked},
+		"":              {false, asked + "\n" + declined},
+		"\n":            {false, asked + declined},
+		"n\n":           {false, asked + declined},
+		"ye\n":          {false, asked + declined},
+		"yep\n":         {false, asked + declined},
+		"yes, but no\n": {false, asked + declined},
 	} {
 		t.Run(fmt.Sprintf("%q", answer), func(t *testing.T) {
 			var out bytes.Buffer
 
-			yes, err := console.Confirm(console.NewPrinter(&out), strings.NewReader(answer), "Apply these changes?")
+			yes, err := console.Confirm(t.Context(), console.NewPrinter(&out), strings.NewReader(answer), "Apply these changes?", false)
 
 			if yes != want.yes || err != nil {
 				t.Errorf("confirm = %t, %v; want %t and no error", yes, err, want.yes)
@@ -129,12 +131,65 @@ func TestConfirm_IsNeverAYesWhenItCannotAskOrRead(t *testing.T) {
 		"the answer breaks off":        {io.Discard, io.MultiReader(strings.NewReader("yes"), iotest.ErrReader(errGone)), "read the answer: the terminal is gone"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			yes, err := console.Confirm(console.NewPrinter(tt.out), tt.in, "Apply these changes?")
+			yes, err := console.Confirm(t.Context(), console.NewPrinter(tt.out), tt.in, "Apply these changes?", false)
 
 			if yes || err == nil || err.Error() != tt.want {
 				t.Errorf("confirm = %t, %v; want no yes and %q", yes, err, tt.want)
 			}
 		})
+	}
+}
+
+// A terminal stays open and silent after a Ctrl+C.
+func TestConfirm_EndsAtOnceWithItsContext(t *testing.T) {
+	for name, tt := range map[string]struct {
+		yes    bool
+		answer string
+		said   string
+	}{
+		"before any answer":   {said: "Apply these changes? [y/N] \n"},
+		"just before a yes":   {answer: "y\n", said: "Apply these changes? [y/N] \n"},
+		"with nothing to ask": {yes: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, interrupt := context.WithCancel(t.Context())
+				terminal, keyboard := io.Pipe()
+				defer func() { _ = keyboard.Close() }()
+				go func() {
+					synctest.Wait()
+					interrupt()
+					_, _ = io.WriteString(keyboard, tt.answer)
+				}()
+				if tt.yes {
+					interrupt()
+				}
+				var out bytes.Buffer
+
+				yes, err := console.Confirm(ctx, console.NewPrinter(&out), terminal, "Apply these changes?", tt.yes)
+
+				if want := "interrupted; none of this was done, so run the command again"; yes || err == nil || err.Error() != want {
+					t.Errorf("confirm = %t, %v; want no yes and %q", yes, err, want)
+				}
+				if out.String() != tt.said {
+					t.Errorf("stdout %q, want %q", out.String(), tt.said)
+				}
+			})
+		})
+	}
+}
+
+func TestConfirm_AsksNothingAfterAYes(t *testing.T) {
+	var out bytes.Buffer
+	if yes, err := console.Confirm(t.Context(), console.NewPrinter(&out), iotest.ErrReader(errGone), "Apply these changes?", true); !yes || err != nil || out.Len() > 0 {
+		t.Errorf("confirm = %t, %v, and said %q; want a yes and nothing said", yes, err, out.String())
+	}
+
+	// Nobody saw what there is to agree to.
+	shown := console.NewPrinter(&failsAt{nth: 1})
+	shown.Printf("the changes")
+	if yes, err := console.Confirm(t.Context(), shown, strings.NewReader(""), "Apply these changes?", true); yes || err == nil || err.Error() != "write output: the terminal is gone" {
+		t.Errorf("confirm, with nothing shown = %t, %v; want no yes and why", yes, err)
 	}
 }
 

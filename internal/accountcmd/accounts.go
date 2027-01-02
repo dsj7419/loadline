@@ -36,8 +36,10 @@ Run loadline accounts add -h for the flags of add, and the same with remove.
 `
 
 const (
-	dryRunLine        = "Dry run: nothing was written.\n"
-	unchangedLine     = "Nothing was changed.\n"
+	dryRunLine = "Dry run: nothing was written.\n"
+	// unchanged is all that a refusal can vouch for: the data directory can have
+	// been put right before it.
+	unchanged         = "No account was changed"
 	configReadLine    = "loadline start reads config.json each time; the dashboard picks up the change when its server next starts.\n"
 	closeSessionsLine = "Close every Claude Code session of this account first: one that is running can write over what Loadline changes here.\n"
 )
@@ -226,7 +228,7 @@ func (m accountMap) replace(ctx context.Context, edited []byte) error {
 
 // refused is the error for an edit of the config that changes nothing.
 func (m accountMap) refused(err error, advice string) error {
-	return fmt.Errorf("%s: %w%s. Nothing was changed", m.file.Path, err, advice)
+	return fmt.Errorf("%s: %w%s. "+unchanged, m.file.Path, err, advice)
 }
 
 // layout says where the account name has its files. bin is as
@@ -311,7 +313,7 @@ func (r accountReport) steps(steps []accountsetup.Step) {
 }
 
 func (r accountReport) planned(account string) {
-	r.line("Planned for account %s, nothing is changed yet:", account)
+	r.line("Planned for account %s, not done yet:", account)
 }
 
 // endsWith says why the command ends, and returns the exit code for that.
@@ -349,24 +351,14 @@ func nothingToPutRight(err error) bool {
 func (r accountReport) exit(code int) int { return r.out.Exit(r.stdio, code) }
 
 // agreed asks question, unless yes, and reports whether to go on. When not, it
-// returns the exit code. Nobody can agree to what could not be shown.
+// returns the exit code.
 func (r accountReport) agreed(ctx context.Context, question string, yes bool) (int, bool) {
-	if r.out.Err() != nil {
+	agreed, err := console.Confirm(ctx, r.out, r.stdio.In, question, yes)
+	if err != nil {
+		return r.endsWith(err), false
+	}
+	if !agreed {
 		return r.exit(console.ExitFailure), false
-	}
-	if !yes {
-		agreed, err := console.Confirm(r.out, r.stdio.In, question)
-		if err != nil {
-			return r.endsWith(err), false
-		}
-		if !agreed {
-			r.out.Printf(unchangedLine)
-			return r.exit(console.ExitFailure), false
-		}
-	}
-	// Ctrl+C ends the context alone, not a prompt that still takes an answer.
-	if ctx.Err() != nil {
-		return r.endsWith(errors.New("interrupted; nothing was changed, so run the command again")), false
 	}
 	return console.ExitOK, true
 }

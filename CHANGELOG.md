@@ -286,10 +286,12 @@ All notable changes to Loadline are recorded here. The format follows
   one to keep out of a repository you share. It used to count the `..` from where the outer link is,
   not from where it leads, and could name a wrong folder. On Windows, it no longer says that a
   `settings.json` linked to a volume without a drive letter cannot be followed.
-- Ctrl+C while `loadline install` waits for your answer now keeps it from installing anything, whatever
-  you answer then. Pressed after that, it stops before the next settings file, or before it replaces a
-  running server, and ends with an error that says what is in place and what to run. Before, install
-  went on, left the old server running and reported success. (#134)
+- Ctrl+C while `loadline install` or `loadline uninstall` waits for your answer now ends it at once, and
+  it says that none of this was done. On macOS and Linux it did nothing until you pressed Enter, and
+  after a yes the command still made its changes.
+- Ctrl+C while `loadline install` makes its changes stops it before the next settings file, or before it
+  replaces a running server, and it ends with an error that says what is in place and what to run.
+  Before, install went on, left the old server running and reported success. (#134)
 - Ctrl+C while `loadline install` replaces a running server now ends it with what is in place and what
   to run. When the new server had been started already, install used to say that it did not start.
   (#347)

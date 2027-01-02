@@ -119,6 +119,19 @@ func TestInstall_RemakesASpoolOthersCouldWriteToAndReportsTheDroppedEvents(t *te
 	assertOnlyTheUser(t, spool)
 }
 
+// The repair comes before the question, and a no doesn't take it back.
+func TestInstall_DeclinedAfterARepairVouchesOnlyForWhatItAsked(t *testing.T) {
+	home := sharedHome(t)
+	writeAll(t, map[string]string{filepath.Join(home, "spool", "1-0000000a.json"): `{}`})
+
+	got := runWithInput(t, "n\n", "install", "--config-dir", t.TempDir())
+
+	note := "Note: other users of the computer could write to the spool, so it was made anew and 1 waiting hook event was dropped.\n"
+	if got.code != 1 || !strings.HasPrefix(got.stdout, note) || !strings.HasSuffix(got.stdout, "\nApply these changes? [y/N] None of this was done.\n") {
+		t.Errorf("install, declined = %d, stdout:\n%s\nwant 1, first %q, and last that none of this was done", got.code, got.stdout, note)
+	}
+}
+
 // Install goes through the data directory by name, so it has made the spool
 // anew before it comes to a folder in the token's place, which it refuses
 // since it may not list it.

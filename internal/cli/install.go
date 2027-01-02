@@ -62,7 +62,7 @@ func runInstall(ctx context.Context, args []string, stdio console.IO, platform c
 		return console.Fail(stdio, err)
 	}
 
-	code, proceed := review(out, stdio, plan.edits, reviewOptions{
+	code, proceed := review(ctx, out, stdio, plan.edits, reviewOptions{
 		dryRun: edit.dryRun, yes: edit.yes, nothingToDo: "Already installed.",
 		binary: plan.binaryChanges(), binaryPath: filepath.FromSlash(plan.opts.Exe),
 	})
@@ -206,11 +206,6 @@ func (p *installPlan) binaryChanges() []install.Change {
 // apply puts the binary and the settings in place, and the real token in
 // p.opts, which the hand-over needs.
 func (p *installPlan) apply(ctx context.Context, out *console.Printer, platform config.Platform) error {
-	// Ctrl+C ends the context alone, not the prompt that still takes an
-	// answer.
-	if ctx.Err() != nil {
-		return errors.New("interrupted; nothing was installed, so run the command again")
-	}
 	// The prompt can wait for minutes, and the config change meanwhile. On
 	// another port, the server would not be where the settings shown send to.
 	latest, err := loadServerConfig(platform, p.paths)

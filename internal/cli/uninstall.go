@@ -43,7 +43,7 @@ func runUninstall(ctx context.Context, args []string, stdio console.IO, platform
 	}
 
 	out := console.NewPrinter(stdio.Out)
-	code, proceed := review(out, stdio, edits, reviewOptions{
+	code, proceed := review(ctx, out, stdio, edits, reviewOptions{
 		dryRun: edit.dryRun, yes: edit.yes, nothingToDo: "Nothing to remove.",
 	})
 	if code != console.ExitOK {

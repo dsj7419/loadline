@@ -740,7 +740,7 @@ func TestUninstall_WithoutConfigDirPointsToOtherFolders(t *testing.T) {
 
 		got := runWithInput(t, "n\n", "uninstall")
 
-		if got.code != 1 || !strings.Contains(got.stdout, "Nothing was changed.") {
+		if got.code != 1 || !strings.Contains(got.stdout, "None of this was done.") {
 			t.Fatalf("code %d, stdout:\n%s", got.code, got.stdout)
 		}
 		if strings.Contains(got.stdout, notice) {

@@ -14,7 +14,7 @@ loadline accounts add work --purpose "Client work"
 This sets up `~/.claude-work` as an account that signs in for itself and shares the main account's
 files. It lists every step and asks first; `--dry-run` only lists them. You need a main account: run
 `claude` once before you add another. If the installed Loadline is another version than the one you
-typed, the command changes nothing and asks you to run `loadline install` first.
+typed, the command stops and asks you to run `loadline install` first.
 
 | Shared with the main account | The account's own |
 | --- | --- |
@@ -44,9 +44,9 @@ The command also does this:
 - **It adds the account to `config.json`,** with its label and its purpose.
 
 **What is there stays.** If something that Loadline did not make is in the way, the command names it
-and changes nothing. A prompt history that the account already has gets another name beside the
-shared one. Run the command again to finish a setup that stopped, or to put back what is missing.
-Close the account's sessions first.
+and stops. A prompt history that the account already has gets another name beside the shared one. Run
+the command again to finish a setup that stopped, or to put back what is missing. Close the
+account's sessions first.
 
 **Transcripts are kept as long as the main account keeps them.** Claude Code deletes transcripts
 that are older than `cleanupPeriodDays`, and an account that shares them would delete the main one's
