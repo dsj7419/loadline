@@ -9,6 +9,11 @@
   margin-bottom: -6px;
 }
 
+/* Room for the focus ring when the page scrolls to the heading. */
+.sessions > .section-head h2 {
+  scroll-margin: 4px;
+}
+
 .group-head {
   display: flex;
   align-items: center;

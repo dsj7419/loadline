@@ -14,6 +14,8 @@ export const now = new Date('2026-11-21T18:00:00Z');
 beforeEach(() => {
   // Only the date is frozen, so timers and user events run as usual.
   vi.useFakeTimers({ toFake: ['Date'], now });
+  // jsdom lays nothing out, and has no such method.
+  Element.prototype.scrollIntoView = () => {};
 });
 
 afterEach(() => {

@@ -1,5 +1,6 @@
 import type { RefObject } from 'preact';
 import { useCallback, useLayoutEffect, useRef } from 'preact/hooks';
+import { useFollowFocus } from './followFocus';
 
 // Where keyboard focus goes as session rows come and go. A row is found by
 // its session's id each time, because a row that changes group is a new
@@ -47,14 +48,15 @@ function focusFell(): boolean {
  * rows: it notes the focused button as the render begins, and if focus fell to
  * the body by the time the render is drawn, puts it back on that button, on
  * its session's row when only the button has gone, or on fallback when the
- * session has, without scrolling. Focus the user moved off the list stays
- * where it is.
+ * session has. The page then follows it as useFollowFocus says. Focus the user
+ * moved off the list stays where it is.
  *
  * The function it returns moves focus once the next render is drawn: to the
  * row of the session with this ID, or to fallback for null.
  */
 export function useKeepRowFocus(fallback: RefObject<HTMLElement | null>): (id: string | null) => void {
   const before = focusedInList();
+  const follow = useFollowFocus();
   const next = useRef<{ readonly id: string | null } | null>(null);
   useLayoutEffect(() => {
     const asked = next.current;
@@ -63,10 +65,14 @@ export function useKeepRowFocus(fallback: RefObject<HTMLElement | null>): (id: s
       ((asked.id === null ? undefined : rowOf(asked.id)) ?? fallback.current)?.focus();
       return;
     }
-    if (before === null || !focusFell()) {
+    if (before === null) {
       return;
     }
-    (before() ?? fallback.current)?.focus({ preventScroll: true });
+    follow(() => {
+      if (focusFell()) {
+        (before() ?? fallback.current)?.focus({ preventScroll: true });
+      }
+    });
   });
   return useCallback((id) => {
     next.current = { id };
