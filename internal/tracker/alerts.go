@@ -115,8 +115,10 @@ func (t *Tracker) settle() {
 	now := t.now()
 	in := t.alertInput(now, t.shownSessions(now))
 	for _, account := range in.Accounts {
-		if ahead := domain.AheadSince(account, in.Projections[account.Dir], now); ahead != account.AheadSince {
-			entry := t.accounts[account.Dir]
+		entry := t.accounts[account.Dir]
+		ahead, last := domain.AheadSince(account, in.Projections[account.Dir], entry.lastAhead, entry.settledAt, now)
+		entry.lastAhead, entry.settledAt = last, now
+		if ahead != account.AheadSince {
 			entry.account.AheadSince = ahead
 			t.rec.AccountChanged(entry.account, nil)
 		}

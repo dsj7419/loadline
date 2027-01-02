@@ -109,6 +109,12 @@ func recentSamples(samples []Sample, now time.Time) []Sample {
 	return recent
 }
 
+// BeginsAfter reports whether w is not the window that before was: it has another
+// reset time, usage has fallen as at a reset, or one of the two is not known.
+func (w *Window) BeginsAfter(before *Window) bool {
+	return w == nil || before == nil || !w.ResetsAt.Equal(before.ResetsAt) || before.UsedPct-w.UsedPct >= resetDropPoints
+}
+
 // sinceLastReset drops the samples before the window's last reset in samples,
 // which must be in time order.
 func sinceLastReset(samples []Sample) []Sample {

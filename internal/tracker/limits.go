@@ -25,8 +25,14 @@ type accountEntry struct {
 	// windows the account's limits hold.
 	readings windowReadings
 	samples  domain.WindowSamples
-	credits  accountCredits
-	value    ValueBase
+	// lastAhead is when a limit that an event found not ahead was so for the last
+	// time. One that never was gets a time all the same, which dates nothing.
+	lastAhead domain.WindowTimes
+	// settledAt is when an event last settled which limits are ahead. After a
+	// restart it is the time of the newest reading kept: nobody saw what came later.
+	settledAt time.Time
+	credits   accountCredits
+	value     ValueBase
 }
 
 // windowReadings holds a heldReading for each rate-limit window.
@@ -100,6 +106,13 @@ func (a *accountEntry) observe(l domain.Limits, freshAs freshness) (moved bool, 
 		return false, domain.Limits{}
 	}
 	a.account.Limits = domain.Limits{FiveHour: fiveHour.held, SevenDay: sevenDay.held, ObservedAt: l.ObservedAt}
+	// A new window's limit never has the date of the last one's.
+	if fiveHour.held.BeginsAfter(held.FiveHour) {
+		a.account.AheadSince.FiveHour = time.Time{}
+	}
+	if sevenDay.held.BeginsAfter(held.SevenDay) {
+		a.account.AheadSince.SevenDay = time.Time{}
+	}
 	a.readings = windowReadings{FiveHour: fiveHour.reading, SevenDay: sevenDay.reading}
 	a.samples = domain.WindowSamples{FiveHour: fiveHour.samples, SevenDay: sevenDay.samples}
 	fresh := a.readings.freshAs()
@@ -245,6 +258,9 @@ func appendSample(samples []domain.Sample, w *domain.Window, at time.Time) ([]do
 func (a *accountEntry) restore(s domain.WindowSamples) {
 	a.samples.FiveHour = mergeSamples(a.samples.FiveHour, s.FiveHour)
 	a.samples.SevenDay = mergeSamples(a.samples.SevenDay, s.SevenDay)
+	for _, sample := range slices.Concat(s.FiveHour, s.SevenDay) {
+		a.settledAt = later(a.settledAt, sample.At)
+	}
 }
 
 func mergeSamples(current, restored []domain.Sample) []domain.Sample {

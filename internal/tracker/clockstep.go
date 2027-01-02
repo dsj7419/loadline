@@ -98,6 +98,8 @@ func (a *accountEntry) shift(d time.Duration) {
 	a.account.FreshAs = a.readings.freshAs()
 	a.account.AheadSince.FiveHour = shifted(a.account.AheadSince.FiveHour, d)
 	a.account.AheadSince.SevenDay = shifted(a.account.AheadSince.SevenDay, d)
+	a.lastAhead = domain.WindowTimes{FiveHour: shifted(a.lastAhead.FiveHour, d), SevenDay: shifted(a.lastAhead.SevenDay, d)}
+	a.settledAt = shifted(a.settledAt, d)
 	for _, samples := range [][]domain.Sample{a.samples.FiveHour, a.samples.SevenDay} {
 		for i := range samples {
 			samples[i].At = samples[i].At.Add(d)

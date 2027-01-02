@@ -380,3 +380,23 @@ func TestProject_AlreadyAtTheLimit(t *testing.T) {
 		})
 	}
 }
+
+func TestWindow_BeginsAfter(t *testing.T) {
+	resets := at(9000)
+	held := &domain.Window{UsedPct: 70, ResetsAt: resets}
+	for name, tc := range map[string]struct {
+		next, before *domain.Window
+		want         bool
+	}{
+		"more used":              {&domain.Window{UsedPct: 80, ResetsAt: resets}, held, false},
+		"a little less":          {&domain.Window{UsedPct: 65.1, ResetsAt: resets}, held, false},
+		"much less":              {&domain.Window{UsedPct: 65, ResetsAt: resets}, held, true},
+		"a later reset":          {&domain.Window{UsedPct: 70, ResetsAt: resets.Add(time.Second)}, held, true},
+		"no longer in the line":  {nil, held, true},
+		"in the line once again": {held, nil, true},
+	} {
+		if got := tc.next.BeginsAfter(tc.before); got != tc.want {
+			t.Errorf("%s: BeginsAfter() = %v, want %v", name, got, tc.want)
+		}
+	}
+}

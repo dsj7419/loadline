@@ -67,7 +67,7 @@ func kindsOf(alerts []domain.Alert) []domain.AlertKind {
 func evaluate(in domain.AlertInput) []domain.Alert {
 	in.Accounts = slices.Clone(in.Accounts)
 	for i, account := range in.Accounts {
-		in.Accounts[i].AheadSince = domain.AheadSince(account, in.Projections[account.Dir], alertNow)
+		in.Accounts[i].AheadSince, _ = domain.AheadSince(account, in.Projections[account.Dir], domain.WindowTimes{}, alertNow, alertNow)
 	}
 	return domain.Evaluate(in, defaultAlertConfig, alertNow)
 }
@@ -266,35 +266,49 @@ func TestEvaluate_ALimitAheadHasTheDateOfItsOwnWindow(t *testing.T) {
 	}
 }
 
-func TestAheadSince_LastsAsLongAsTheUsageIsOnPace(t *testing.T) {
+func TestAheadSince_OutlastsAShortGap(t *testing.T) {
 	ahead, safe := runsOut(alertNow.Add(time.Hour)), domain.Projection{Known: true}
+	justNow, halfAnHourAgo := alertNow.Add(-time.Minute), alertNow.Add(-30*time.Minute)
+	longer := halfAnHourAgo.Add(-1)
 	below, reached := limitWindow(60, alertNow.Add(2*time.Hour)), limitWindow(100, alertNow.Add(2*time.Hour))
 	for name, tc := range map[string]struct {
-		was        time.Time
-		projection domain.Projection
-		window     *domain.Window
-		want       time.Time
+		was, last       time.Time
+		settled         time.Time
+		projection      domain.Projection
+		window          *domain.Window
+		want, stillLast time.Time
 	}{
-		"it begins":         {time.Time{}, ahead, below, alertNow},
-		"it goes on":        {at(300), ahead, below, at(300)},
-		"it ends":           {at(300), safe, below, time.Time{}},
-		"it is reached":     {at(300), ahead, reached, time.Time{}},
-		"it never was":      {time.Time{}, safe, below, time.Time{}},
-		"the window is out": {at(300), domain.Projection{}, nil, time.Time{}},
+		"it begins":                         {settled: justNow, projection: ahead, window: below, want: alertNow},
+		"it goes on":                        {was: at(300), settled: justNow, projection: ahead, window: below, want: at(300)},
+		"it goes on after a long break":     {was: at(300), settled: longer, projection: ahead, window: below, want: at(300)},
+		"it goes":                           {was: at(300), settled: justNow, projection: safe, window: below, want: at(300), stillLast: justNow},
+		"it goes in a break":                {was: at(300), settled: halfAnHourAgo, projection: safe, window: below, want: at(300), stillLast: halfAnHourAgo},
+		"it goes in a long break":           {was: at(300), settled: longer, projection: safe, window: below},
+		"it is gone a while":                {was: at(300), last: halfAnHourAgo, settled: justNow, projection: safe, window: below, want: at(300), stillLast: halfAnHourAgo},
+		"it is gone for longer":             {was: at(300), last: longer, settled: justNow, projection: safe, window: below},
+		"it comes back":                     {was: at(300), last: halfAnHourAgo, settled: justNow, projection: ahead, window: below, want: at(300)},
+		"it comes back later":               {was: at(300), last: longer, settled: justNow, projection: ahead, window: below, want: alertNow},
+		"it is reached":                     {was: at(300), settled: justNow, projection: ahead, window: reached},
+		"nothing is known":                  {was: at(300), settled: justNow, projection: domain.Projection{}, window: nil, want: at(300), stillLast: justNow},
+		"nor when this was last worked out": {was: at(300), projection: domain.Projection{}, window: nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			other := at(700)
 			for _, fiveHour := range []bool{true, false} {
 				account := domain.Account{Limits: domain.Limits{FiveHour: below, SevenDay: tc.window}, AheadSince: domain.WindowTimes{FiveHour: other, SevenDay: tc.was}}
-				p, want := domain.WindowProjections{FiveHour: ahead, SevenDay: tc.projection}, domain.WindowTimes{FiveHour: other, SevenDay: tc.want}
+				p, last := domain.WindowProjections{FiveHour: ahead, SevenDay: tc.projection}, domain.WindowTimes{SevenDay: tc.last}
+				want, wantLast := domain.WindowTimes{FiveHour: other, SevenDay: tc.want}, domain.WindowTimes{SevenDay: tc.stillLast}
 				if fiveHour {
 					account.Limits = domain.Limits{FiveHour: tc.window, SevenDay: below}
 					account.AheadSince = domain.WindowTimes{FiveHour: tc.was, SevenDay: other}
-					p, want = domain.WindowProjections{FiveHour: tc.projection, SevenDay: ahead}, domain.WindowTimes{FiveHour: tc.want, SevenDay: other}
+					p, last = domain.WindowProjections{FiveHour: tc.projection, SevenDay: ahead}, domain.WindowTimes{FiveHour: tc.last}
+					want, wantLast = domain.WindowTimes{FiveHour: tc.want, SevenDay: other}, domain.WindowTimes{FiveHour: tc.stillLast}
 				}
 
-				if got := domain.AheadSince(account, p, alertNow); got != want {
-					t.Errorf("the 5-hour window: %t. AheadSince() = %v, want %v", fiveHour, got, want)
+				got, gotLast := domain.AheadSince(account, p, last, tc.settled, alertNow)
+
+				if got != want || gotLast != wantLast {
+					t.Errorf("the 5-hour window: %t. AheadSince() = %v, last %v; want %v, last %v", fiveHour, got, gotLast, want, wantLast)
 				}
 			}
 		})

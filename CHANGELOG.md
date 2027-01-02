@@ -210,8 +210,9 @@ All notable changes to Loadline are recorded here. The format follows
 - An open dashboard no longer notifies you a second time of a permission request, a question or a form
   that already waited for you when Loadline's server restarted. (#184)
 - Nor does it notify you a second time, when the server restarts, that an account has reached its
-  limit or is on pace to. When an account reaches the limit it was on pace to reach, you now get a
-  notification of that as well: there was none, as both counted as one alert. (#342)
+  limit or is on pace to, or when an account is on pace again within half an hour. When an account
+  reaches the limit it was on pace to reach, you now get a notification of that as well: there was
+  none, as both counted as one alert. (#342)
 - You also get a notification when an account's 5-hour limit has reset and its weekly limit is on pace
   to be reached. There was none, as the alerts of the two limits counted as one.
 - Alerts keep their times and their order, whoever else looks. A second window, or `loadline status`,
