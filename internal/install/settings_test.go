@@ -49,7 +49,7 @@ func TestPlanAndRevert_SayWhatIsWrongWithTheSettings(t *testing.T) {
 			if tc.planOnly {
 				return
 			}
-			_, _, err = install.Revert([]byte(tc.settings), goldenExe)
+			_, _, err = install.Revert([]byte(tc.settings), goldenExe, goldenPort)
 			assertRefusal(t, "Revert", err, tc.want, install.ErrInvalidSettings, jsonedit.ErrInvalid)
 		})
 	}

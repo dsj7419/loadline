@@ -1248,7 +1248,7 @@ func TestPlan_RefusesSettingsNestedTooDeep(t *testing.T) {
 	if !errors.Is(err, install.ErrInvalidSettings) || !strings.Contains(err.Error(), "512") {
 		t.Fatalf("depth 513: err = %v, want ErrInvalidSettings naming the 512 limit", err)
 	}
-	if _, _, err := install.Revert([]byte(nested(513)), goldenExe); !errors.Is(err, install.ErrInvalidSettings) {
+	if _, _, err := install.Revert([]byte(nested(513)), goldenExe, goldenPort); !errors.Is(err, install.ErrInvalidSettings) {
 		t.Fatalf("depth 513: Revert err = %v, want ErrInvalidSettings", err)
 	}
 

@@ -686,21 +686,93 @@ func TestUninstall_MissingSettingsHasNothingToRemove(t *testing.T) {
 	}
 }
 
+// What the user changed by hand is theirs. But it uses a program that they are
+// about to delete.
+func TestUninstall_SaysWhereLoadlineStays(t *testing.T) {
+	port := porttest.Free(t)
+	telemetry := fmt.Sprintf(`"env":{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT":"http://127.0.0.1:%d/v1/logs","OTEL_EXPORTER_OTLP_LOGS_HEADERS":"x-loadline-token=ab,team=red"}`, port)
+	const (
+		line  = `"statusLine":{"type":"command","command":"'loadline' tap | cat"}`
+		hooks = `,"hooks":{"Stop":[{"hooks":[{"type":"command","command":"loadline","args":["hook"]}]}]}`
+	)
+	stays := func(key, dir string) string {
+		return "Loadline stays in " + key + " of " + filepath.Join(dir, "settings.json") + ". Take it out yourself before you delete the program.\n"
+	}
+	for name, tt := range map[string]struct {
+		settings, left string
+		flag           string
+		ends           func(dir string) string
+		anyDir         bool // no --config-dir
+	}{
+		"with nothing else": {"{" + line + "}", "{" + line + "}", "--yes", func(dir string) string {
+			return "Nothing was removed.\n" + stays("statusLine.command", dir)
+		}, false},
+		"after a removal": {"{" + line + "," + telemetry + hooks + "}", "{" + line + "," + telemetry + "}", "--yes", func(dir string) string {
+			return "\n" + stays("statusLine.command", dir) + stays("env.OTEL_EXPORTER_OTLP_LOGS_HEADERS", dir) + stays("env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", dir)
+		}, false},
+		"in a dry run": {"{" + line + hooks + "}", "{" + line + hooks + "}", "--dry-run", func(dir string) string {
+			return "Dry run: nothing was written.\n" + stays("statusLine.command", dir)
+		}, false},
+		"with other folders to look at": {"{" + line + "}", "{" + line + "}", "--yes", func(dir string) string {
+			return "or sessions there keep using Loadline.\n" + stays("statusLine.command", dir)
+		}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, dir := defaultClaudeDir(t, tt.settings)
+			writeConfigPort(t, home, port)
+			args := []string{"uninstall", tt.flag}
+			if !tt.anyDir {
+				args = append(args, "--config-dir", dir)
+			}
+
+			got := run(t, args...)
+
+			if got.code != 0 || got.stderr != "" {
+				t.Errorf("uninstall = %d, stderr %q; want 0 and none", got.code, got.stderr)
+			}
+			if want := tt.ends(dir); !strings.HasSuffix(got.stdout, want) || strings.Contains(got.stdout, "Nothing to remove.") {
+				t.Errorf("stdout:\n%s\nwant it to end with\n%s", got.stdout, want)
+			}
+			if settings := readSettings(t, dir); settings != tt.left {
+				t.Errorf("the settings are %s; want %s", settings, tt.left)
+			}
+		})
+	}
+}
+
+func TestUninstall_WorksWithAConfigThatDoesNotLoad(t *testing.T) {
+	const telemetry = `{"env":{"OTEL_EXPORTER_OTLP_LOGS_ENDPOINT":"http://127.0.0.1:4321/v1/logs"`
+	home, dir := sandbox(t, telemetry+`},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"loadline","args":["hook"]}]}]}}`)
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"port":4321,"no such key":1}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := run(t, "uninstall", "--config-dir", dir, "--yes")
+
+	if got.code != 0 || got.stderr != "" || !strings.Contains(got.stdout, "Loadline stays in env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT of ") {
+		t.Errorf("uninstall = %d, stderr %q, stdout:\n%s\nwant 0, and the endpoint named by the port in the config", got.code, got.stderr, got.stdout)
+	}
+	if settings, want := readSettings(t, dir), telemetry+"}}"; settings != want {
+		t.Errorf("the settings are %s; want %s", settings, want)
+	}
+}
+
 // defaultClaudeDir points Loadline's own files at a sandbox and gives the
 // environment a default `~/.claude` config dir holding settings, so a command
-// run with no --config-dir finds it there.
-func defaultClaudeDir(t *testing.T, settings string) {
+// run with no --config-dir finds it there. It returns the sandbox and that dir.
+func defaultClaudeDir(t *testing.T, settings string) (home, claudeDir string) {
 	t.Helper()
 
-	sandbox(t, "")
+	home, _ = sandbox(t, "")
 	userHome := t.TempDir()
 	t.Setenv("HOME", userHome)
 	t.Setenv("USERPROFILE", userHome)
-	claudeDir := filepath.Join(userHome, ".claude")
+	claudeDir = filepath.Join(userHome, ".claude")
 	if err := os.Mkdir(claudeDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	writeSettings(t, claudeDir, settings)
+	return home, claudeDir
 }
 
 // Every run that ends well points to them: a removal, a dry run, and one that

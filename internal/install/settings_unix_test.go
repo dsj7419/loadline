@@ -36,7 +36,7 @@ func TestApply_KeepsTheTokenPrivate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reverted, _, err := install.Revert(installed, o.Exe)
+	reverted, _, err := install.Revert(installed, o.Exe, o.Port)
 	if err != nil {
 		t.Fatal(err)
 	}

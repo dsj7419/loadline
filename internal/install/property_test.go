@@ -336,7 +336,7 @@ func TestPlanRevert_GeneratedSettings(t *testing.T) {
 			t.Fatalf("case %d: re-planning %q gave %q, %+v, %v", i, out, again, changes, err)
 		}
 		for _, exe := range []string{o.Exe, ""} {
-			reverted, _, err := install.Revert(out, exe)
+			reverted, _, err := install.Revert(out, exe, goldenPort)
 			if err != nil || !bytes.Equal(reverted, input) {
 				t.Fatalf("case %d: Revert(Plan(x), %q) = %q, %v\nwant %q", i, exe, reverted, err, input)
 			}
@@ -392,11 +392,11 @@ func FuzzPlan(f *testing.F) {
 		if err != nil || !bytes.Equal(again, out) || install.HasEdits(changes) {
 			t.Fatalf("re-planning %q gave %q, %+v, %v", out, again, changes, err)
 		}
-		reverted, _, err := install.Revert(out, o.Exe)
+		reverted, _, err := install.Revert(out, o.Exe, o.Port)
 		if err != nil || !json.Valid(bytes.TrimPrefix(reverted, []byte(utf8BOM))) {
 			t.Fatalf("Revert(%q) = %q, %v", out, reverted, err)
 		}
-		if twice, removed, err := install.Revert(reverted, o.Exe); err != nil || install.HasEdits(removed) || !bytes.Equal(twice, reverted) {
+		if twice, removed, err := install.Revert(reverted, o.Exe, o.Port); err != nil || install.HasEdits(removed) || !bytes.Equal(twice, reverted) {
 			t.Fatalf("reverting %q again gave %q, %+v, %v", reverted, twice, removed, err)
 		}
 	})

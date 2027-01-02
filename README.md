@@ -147,6 +147,8 @@ loadline stop
 
 `uninstall` takes Loadline's entries out of `settings.json` and gives you your own status line back.
 It shows the changes and asks first. If you installed with `--config-dir`, give it the same flags.
+If the last lines say that Loadline stays in a setting, take it out yourself. Look for `loadline` in
+`settings.json` too: a hook or a status line that you wrote yourself isn't always found.
 Then delete Loadline's [data folder](docs/how-it-works.md#the-data-directory), its [config
 file](docs/configuration.md#where-the-file-is), and what you added to your `PATH` and your shell's
 profile.
