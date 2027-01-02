@@ -50,10 +50,11 @@ func ForeignOwner(path string) (Owner, error) {
 }
 
 // trustedWithInstaller are the SIDs trustedSIDs gives and TrustedInstaller,
-// which owns the system's own folders. These four may hold any right on a
-// file or folder of Loadline's: the user owns it, SYSTEM and Administrators
-// can take any file on the machine anyway, and TrustedInstaller owns the
-// folders above a data directory under a system path.
+// which owns the system's own folders. These four may own a file or folder of
+// Loadline's, or one above the data directory, and hold any right on it: the
+// user's are the user's, and SYSTEM and Administrators can take any file on the
+// machine anyway. Windows adds the SID of a service to the process of that
+// service, and TrustedInstaller's runs as SYSTEM.
 func trustedWithInstaller() ([]*windows.SID, error) {
 	trusted, err := trustedSIDs()
 	if err != nil {

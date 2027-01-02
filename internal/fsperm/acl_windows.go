@@ -386,8 +386,8 @@ func OthersCouldWrite(path string) (bool, error) {
 // rename, what a folder holds, whatever their own access lists say.
 const fileDeleteChild = 0x40
 
-// movable says who besides the user, SYSTEM and Administrators may delete
-// or rename folder itself, or "" when nobody may.
+// movable says who besides those of trustedWithInstaller may delete or rename
+// folder itself, or "" when nobody may.
 func movable(folder string) (string, error) {
 	others, err := othersGranted(folder, windows.DELETE)
 	if err != nil || len(others) == 0 {
@@ -396,10 +396,10 @@ func movable(folder string) (string, error) {
 	return folder + " lets " + andList(others) + " delete or rename it", nil
 }
 
-// emptiable says who besides the user, SYSTEM and Administrators may delete
-// or rename the folders that folder holds, or change its permissions or
-// owner, with which they may give themselves the right to delete or rename
-// it, or what it holds, or "" when nobody may.
+// emptiable says who besides those of trustedWithInstaller may delete or rename
+// the folders that folder holds, or change its permissions or owner, with which
+// they may give themselves the right to delete or rename it, or what it holds,
+// or "" when nobody may.
 func emptiable(folder string) (string, error) {
 	others, err := othersGranted(folder, fileDeleteChild)
 	if err != nil {
@@ -415,10 +415,10 @@ func emptiable(folder string) (string, error) {
 	return folder + " lets " + andList(others) + " change its permissions or owner, and with that delete or rename it, or what it holds", nil
 }
 
-// othersGranted names the trustees besides the user, SYSTEM and Administrators
-// that the access list of path gives any of mask on path itself.
+// othersGranted names the trustees besides those of trustedWithInstaller that
+// the access list of path gives any of mask on path itself.
 func othersGranted(path string, mask windows.ACCESS_MASK) ([]string, error) {
-	trusted, err := trustedSIDs()
+	trusted, err := trustedWithInstaller()
 	if err != nil {
 		return nil, err
 	}

@@ -486,6 +486,10 @@ All notable changes to Loadline are recorded here. The format follows
   below a folder that lets its owner in through an OWNER RIGHTS entry, as one that Python's
   `tempfile.mkdtemp` made does, and doctor no longer reports a data directory with such an entry as
   not private. They judge who owns each folder as before. (#204)
+- On Windows, `loadline install`, the server and `loadline doctor` take a `LOADLINE_HOME` below
+  `C:\Program Files` or `C:\Windows`. They used to refuse it, since these folders let
+  TrustedInstaller, the service that installs Windows updates, delete or rename what is in them. It
+  runs as SYSTEM, which Loadline trusts already. (#329)
 - On Ubuntu, `loadline install`, the server and `loadline doctor` take the default folder. They used
   to refuse it once `~/.local` was there, as Claude Code's installer makes it: Ubuntu lets the group
   of your account write to each folder you make. On Linux, such a folder now passes when nobody but
