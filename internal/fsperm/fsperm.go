@@ -87,9 +87,9 @@ type Owner struct {
 // Movable is what MovableAncestor found: the folder someone else could move
 // aside, and why.
 type Movable struct {
-	// Folder is the nearest folder that someone other than the user, SYSTEM
-	// or Administrators could delete or rename, or give themselves the right
-	// to.
+	// Folder is the nearest folder that someone other than the user, SYSTEM,
+	// Administrators or TrustedInstaller could delete or rename, or give
+	// themselves the right to.
 	Folder string
 	// Problem says so in a sentence, which names Folder.
 	Problem string
@@ -106,9 +106,9 @@ var resolve = fspath.Resolved
 // MovableAncestor looks at dir and the folders above it that already exist,
 // up to the volume root, or when top is set, up to top, which it trusts with
 // every folder above it. It returns the nearest one that is not safe, which
-// lets someone other than the user, SYSTEM or Administrators delete or
-// rename it, or give themselves the right to, and so put a folder of their
-// own in its place, or the zero Movable when none can. Folders on the way
+// lets someone other than the user, SYSTEM, Administrators or TrustedInstaller
+// delete or rename it, or give themselves the right to, and so put a folder of
+// their own in its place, or the zero Movable when none can. Folders on the way
 // that are not there yet are left out: Loadline creates them private. One
 // that is there but cannot be looked at, for any reason but that, or whose
 // owner or permissions cannot be read, is refused, since Loadline cannot tell

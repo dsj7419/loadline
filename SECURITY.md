@@ -50,7 +50,9 @@ What it defends against:
   above the data directory, or give themselves the right to, can put a folder of their own, and a
   binary of their own, at the path the hooks run. Install and the server judge each folder above
   the data directory that exists, up to the volume root, and refuse the data directory, naming the
-  folder, when anyone but you, SYSTEM and Administrators could move one aside:
+  folder, when anyone else could move one aside. On Windows that is anyone but you, SYSTEM,
+  Administrators and TrustedInstaller, the service that installs Windows updates: it runs as SYSTEM,
+  and may do anything in the system's own folders, such as `C:\Program Files`. What counts is:
   - on Windows, a folder above it that grants them FILE_DELETE_CHILD, WRITE_DAC (change
     permissions) or WRITE_OWNER (take ownership), or one below the volume root that grants them
     DELETE, by an allow entry of any kind. One for OWNER RIGHTS or CREATOR OWNER names nobody besides
@@ -61,8 +63,7 @@ What it defends against:
     account makes. `/etc/passwd` and `/etc/group` say who is in it. Where they don't, or the folder
     has an access list (ACL) or may have one that Loadline cannot see, it is refused;
   - everywhere, a folder above it, or the data directory itself, that belongs to anyone else: on
-    Windows anyone but you, SYSTEM, Administrators or TrustedInstaller, on macOS and Linux anyone
-    but you or root.
+    macOS and Linux anyone but you or root.
 
   They judge the folders that really hold the data directory as well as those its path names: when
   a junction, a symbolic link or, on Windows, a `subst` drive is on the way, the folders that hold

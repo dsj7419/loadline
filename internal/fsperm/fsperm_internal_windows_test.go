@@ -95,8 +95,8 @@ func TestMovableAncestor_RefusesAFolderThatBelongsToSomeoneElse(t *testing.T) {
 // Some entries of an access list name no account but stand for one that Windows
 // works out. OWNER RIGHTS and CREATOR OWNER stand for an owner, whom ForeignOwner
 // judges, so no check of the list counts them. The others can stand for someone
-// nobody has judged. TrustedInstaller stands for itself, and OthersCouldWrite
-// alone trusts it.
+// nobody has judged. TrustedInstaller stands for itself: it may hold any right,
+// but a private list has no entry for it.
 func TestAccessList_CountsWhateverStandsForAnyoneButAnOwner(t *testing.T) {
 	user := fspermtest.UserSID(t)
 	for name, tt := range map[string]struct {
@@ -110,6 +110,7 @@ func TestAccessList_CountsWhateverStandsForAnyoneButAnOwner(t *testing.T) {
 		"CREATOR GROUP SERVER": {sid: "S-1-3-3"},
 		"SELF":                 {sid: "S-1-5-10"},
 		"TrustedInstaller":     {sid: trustedInstallerSID, installer: true},
+		"another service":      {sid: "S-1-5-80-1-2-3-4-5"},
 	} {
 		for _, flags := range []string{"OICI", "OICIIO"} {
 			t.Run(name+" "+flags, func(t *testing.T) {
@@ -125,7 +126,7 @@ func TestAccessList_CountsWhateverStandsForAnyoneButAnOwner(t *testing.T) {
 				var movable, exposure string
 				if !tt.owner {
 					exposure = "its access list also admits " + accountName(sidOf(t, tt.sid))
-					if flags == "OICI" {
+					if flags == "OICI" && !tt.installer {
 						movable = tools + " lets " + accountName(sidOf(t, tt.sid)) + " delete or rename the folders in it"
 					}
 				}
@@ -133,7 +134,7 @@ func TestAccessList_CountsWhateverStandsForAnyoneButAnOwner(t *testing.T) {
 				if got, err := MovableAncestor(filepath.Join(tools, "loadline"), top); err != nil || got.Problem != movable {
 					t.Errorf("MovableAncestor = %+v, %v; want %q", got, err, movable)
 				}
-				couldWrite := movable != "" && !tt.installer
+				couldWrite := movable != ""
 				if got, err := OthersCouldWrite(tools); err != nil || got != couldWrite {
 					t.Errorf("OthersCouldWrite = %t, %v; want %t", got, err, couldWrite)
 				}
@@ -142,6 +143,28 @@ func TestAccessList_CountsWhateverStandsForAnyoneButAnOwner(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The system's own folders let TrustedInstaller do anything.
+func TestMovableAncestor_TakesTheSystemsOwnFolders(t *testing.T) {
+	for _, variable := range []string{"ProgramFiles", "SystemRoot"} {
+		t.Run(variable, func(t *testing.T) {
+			folder := os.Getenv(variable)
+			sd, err := windows.GetNamedSecurityInfo(folder, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if list := sd.String(); !strings.Contains(list, trustedInstallerSID) {
+				t.Fatalf("%s has no entry for TrustedInstaller: %s", folder, list)
+			}
+
+			got, err := MovableAncestor(filepath.Join(folder, "example", "loadline"), filepath.VolumeName(folder)+`\`)
+
+			if err != nil || got != (Movable{}) {
+				t.Errorf("MovableAncestor = %+v, %v; want nobody who could move %s", got, err, folder)
+			}
+		})
 	}
 }
 
