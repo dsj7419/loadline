@@ -555,6 +555,27 @@ func TestErrorsAndWarnings_PrintNamesWithoutInvisibleCharacters(t *testing.T) {
 	})
 }
 
+// The names and the commands are the user's own, and the diff shows them as the file
+// has them.
+func TestUninstall_ListsEachChangeInOneLine(t *testing.T) {
+	const command, event = `"command":"first\n\u001b[2Jsecond"`, `"Stop\nnow"`
+	_, dir := sandbox(t, `{"hooks":{`+event+`:[{"hooks":[{"type":"command","command":"loadline","args":["hook"]}]}]},"statusLine":{"type":"command",`+command+`}}`)
+	if got := run(t, "install", "--config-dir", dir, "--yes"); got.code != 0 {
+		t.Fatalf("install = %d, stderr %q", got.code, got.stderr)
+	}
+
+	got := run(t, "uninstall", "--config-dir", dir, "--dry-run")
+
+	if got.code != 0 || strings.Contains(got.stdout, "\x1b") {
+		t.Errorf("uninstall = %d, stdout:\n%q\nwant 0 and nothing that acts on the terminal", got.code, got.stdout)
+	}
+	for _, want := range []string{"  hooks.Stop now ", "  first  [2Jsecond\n", event, command} {
+		if !strings.Contains(got.stdout, want) {
+			t.Errorf("stdout lacks %q:\n%q", want, got.stdout)
+		}
+	}
+}
+
 func TestInstall_EditsEveryConfigDir(t *testing.T) {
 	_, first := sandbox(t, ownerSettings)
 	second := t.TempDir()

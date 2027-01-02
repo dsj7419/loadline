@@ -239,6 +239,10 @@ All notable changes to Loadline are recorded here. The format follows
 - The errors and warnings of every command print a name as `loadline doctor` does: a control
   character, such as a line break in a folder's name, becomes a space, and a hidden one, such as a
   right-to-left override, is left out. They used to print both as they were. (#340)
+- `loadline tap --print` prints one line, whatever the model is called, and the list of changes of
+  install and uninstall has one line for each. A line break or a terminal code in the model's name,
+  or in that list in your own status-line command, used to be printed as it was. The diff below the
+  list still shows your file as it is.
 - When the server has to stop before all its history is written, its log says how many changes were
   lost. The number used to be too low, or missing, since it was read before all of them were counted.
   The log no longer says `history not all written at shutdown` after a slow shutdown that lost

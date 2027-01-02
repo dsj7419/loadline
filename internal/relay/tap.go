@@ -245,7 +245,7 @@ func decodeStatusInput(input []byte, complete bool) (protocol.StatusInput, bool)
 func summary(s protocol.StatusInput) string {
 	var parts []string
 	if s.Model != nil {
-		if name := cmp.Or(s.Model.DisplayName, s.Model.ID); name != "" {
+		if name := termtext.Cell(cmp.Or(s.Model.DisplayName, s.Model.ID)); name != "" {
 			parts = append(parts, name)
 		}
 	}
