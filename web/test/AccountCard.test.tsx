@@ -228,15 +228,15 @@ describe('AccountCard', () => {
     expect(screen.getByText('Enterprise').getAttribute('title')).toBe('Enterprise');
   });
 
-  it('says the limits reset once every window has passed its reset time', () => {
-    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ fiveHour, sevenDay: null })} now={signal(new Date('2026-11-21T20:10:00Z'))} />);
+  // The server leaves a window out once it has reset, so the page cannot tell
+  // that from one that was never reported.
+  it.each([
+    ['has no window from the server', accountOf({ fiveHour: null, sevenDay: null }), now],
+    ['has only windows that have reset since', accountOf({ fiveHour, sevenDay: null }), new Date('2026-11-21T20:10:00Z')],
+  ])('says that no current limits are reported when the account %s', (_, account, at) => {
+    render(<AccountCard range="today" weeklyAlertPct={90} account={account} now={signal(at)} />);
     expect(screen.queryByRole('meter')).toBeNull();
-    expect(screen.getByText('Limits reset; waiting for new figures')).toBeTruthy();
-  });
-
-  it('says so when no limits have been reported', () => {
-    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ fiveHour: null, sevenDay: null })} now={signal(now)} />);
-    expect(screen.getByText('No rate limits reported yet.')).toBeTruthy();
+    expect(screen.getByText('No current rate limits reported yet.')).toBeTruthy();
   });
 
   const onCredits = {

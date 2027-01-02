@@ -214,6 +214,9 @@ All notable changes to Loadline are recorded here. The format follows
 - When a 5-hour or weekly window resets, an open dashboard drops its alert at once. When nothing came in
   at the time, as with no session at work and a `claude` that gave no answer, the alert stayed until
   something did.
+- Once the limits of an account have reset, and until new ones come in, its card says `No current rate
+  limits reported yet.` It said that none had been reported yet, also of an account that had been at
+  its limit a moment before.
 - You also get a notification when an account reaches its weekly limit. Only the 5-hour limit brought
   one. The alert now says when the weekly limit resets, as it does for the other.
 - A subagent that Claude resumes counts as running again when Loadline had missed its first start or
