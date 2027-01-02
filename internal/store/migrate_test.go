@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -33,23 +34,29 @@ const firstSchemaRows = `
 		minute, session, model, dir, input, output, cache_read, cache_write, cost_usd, requests
 	) VALUES (1795284000000, 's1', 'claude-opus-5-5', '/home/dev/.claude', 1, 2, 3, 4, 0.5, 6);`
 
-// openFirstSchema opens a database that the first version of the schema
-// left, holding firstSchemaRows.
-func openFirstSchema(t *testing.T) *SQLite {
+// writeHistory makes the database at path with statements alone.
+func writeHistory(t *testing.T, path string, statements ...string) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "loadline.db")
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatalf("open %s: %v", path, err)
 	}
-	for _, statements := range []string{migrations[0], firstSchemaRows} {
-		if _, err := db.ExecContext(t.Context(), statements); err != nil {
-			t.Fatalf("write the first schema: %v", err)
+	for _, s := range statements {
+		if _, err := db.ExecContext(t.Context(), s); err != nil {
+			t.Fatalf("write %s: %v", path, err)
 		}
 	}
 	if err := db.Close(); err != nil {
 		t.Fatalf("close %s: %v", path, err)
 	}
+}
+
+// openFirstSchema opens a database that the first version of the schema
+// left, holding firstSchemaRows.
+func openFirstSchema(t *testing.T) *SQLite {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "loadline.db")
+	writeHistory(t, path, migrations[0], firstSchemaRows)
 
 	s, err := Open(t.Context(), path)
 	if err != nil {
@@ -85,6 +92,68 @@ func TestOpen_BringsAnEarlierVersionsHistoryUpToDate(t *testing.T) {
 	}}
 	if !reflect.DeepEqual(got.Usage, want) {
 		t.Errorf("usage\n got %+v\nwant %+v, with no start", got.Usage, want)
+	}
+}
+
+// fifthSchemaUsage is a minute of usage as the fifth version of the schema held
+// it, one row for each model, and one with a start not known.
+const fifthSchemaUsage = `
+	INSERT INTO usage_minutes (
+		minute, session, model, dir, input, output, cache_read, cache_write, cost_usd, requests, began_at, no_credit_sign
+	) VALUES
+		(1795284000000, 's1', 'claude-opus-5-5', '/home/dev/.claude-b', 1, 2, 3, 4, 0.5, 6, 1795283990000, 0),
+		(1795284000000, 's1', 'claude-haiku-5-5', '/home/dev/.claude', 7, 8, 9, 10, 0.25, 0, NULL, 1);`
+
+func TestOpen_KeepsTheUsageOfAnEarlierVersion(t *testing.T) {
+	stored := func(name string) func(*testing.T, string) {
+		return func(t *testing.T, path string) {
+			t.Helper()
+			if err := os.CopyFS(filepath.Dir(path), os.DirFS(filepath.Join("testdata", "history-0.1.1", name))); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	first := []tracker.UsageRow{{
+		Minute: time.UnixMilli(1798531140000).UTC(), Dir: `z:\work\.claude`, Session: "s1", Model: "claude-opus-5-5",
+		Input: 5000, Output: 900, CacheRead: 50000, CacheWrite: 450, CostUSD: 1.5, Requests: 1,
+	}}
+	for name, tt := range map[string]struct {
+		put  func(t *testing.T, path string)
+		want []tracker.UsageRow
+	}{
+		"0.1.1's, its server stopped":    {put: stored("stopped"), want: first},
+		"0.1.1's, its server ended hard": {put: stored("ended-hard"), want: first},
+		"the fifth schema's": {
+			put: func(t *testing.T, path string) {
+				t.Helper()
+				writeHistory(t, path, append(migrations[:5:5], fifthSchemaUsage)...)
+			},
+			want: []tracker.UsageRow{
+				{
+					Minute: crashT0, BeganAt: crashT0.Add(-10 * time.Second), Dir: "/home/dev/.claude-b", Session: "s1", Model: "claude-opus-5-5",
+					Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4, CostUSD: 0.5, Requests: 6,
+				},
+				{
+					Minute: crashT0, Dir: "/home/dev/.claude", Session: "s1", Model: "claude-haiku-5-5",
+					Input: 7, Output: 8, CacheRead: 9, CacheWrite: 10, CostUSD: 0.25, NoCreditSign: true,
+				},
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "loadline.db")
+			tt.put(t, path)
+
+			s, err := Open(t.Context(), path)
+			if err != nil {
+				t.Fatalf("Open: %v", err)
+			}
+			t.Cleanup(func() { _ = s.Close() })
+
+			if got := loadAll(t, s).Usage; !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("usage\n got %+v\nwant %+v", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -297,47 +366,56 @@ func secondSchemaHistory(t *testing.T) (path string, rows map[string][]string) {
 	return path, rows
 }
 
-// A program that stops partway through the step to the third version leaves
-// the second as it was. Several that then open it at once bring it up to date
-// between them, and lose no row.
+// A program that stops partway through a step leaves the version before it as it
+// was. Several that then open it at once bring it up to date between them, and
+// lose no row.
 func TestOpen_ManyAtOnceAfterAMigrationWasCutShort(t *testing.T) {
-	path, before := secondSchemaHistory(t)
-	db, err := sql.Open("sqlite", path+connOptions)
-	if err != nil {
-		t.Fatalf("open %s: %v", path, err)
-	}
-	defer func() { _ = db.Close() }()
-	stopped := errors.New("stopped")
-	if err := inTx(t.Context(), db, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(t.Context(), migrations[2]); err != nil {
-			return err
-		}
-		return stopped
-	}); !errors.Is(err, stopped) {
-		t.Fatalf("the step ended with %v, want it cut short", err)
-	}
-	if version, err := schemaVersion(t.Context(), db); err != nil || version != 2 {
-		t.Errorf("version %d, %v after the step was cut short, want 2", version, err)
-	}
-
-	var wg sync.WaitGroup
-	for range 8 {
-		wg.Go(func() {
-			s, err := Open(t.Context(), path)
+	for step := 3; step <= len(migrations); step++ {
+		t.Run(fmt.Sprintf("the step to version %d", step), func(t *testing.T) {
+			path, before := secondSchemaHistory(t)
+			db, err := sql.Open("sqlite", path+connOptions)
 			if err != nil {
-				t.Errorf("Open: %v", err)
-				return
+				t.Fatalf("open %s: %v", path, err)
 			}
-			_ = s.Close()
-		})
-	}
-	wg.Wait()
+			defer func() { _ = db.Close() }()
+			for done := 3; done < step; done++ {
+				if err := applyStep(t.Context(), db, done); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stopped := errors.New("stopped")
+			if err := inTx(t.Context(), db, func(tx *sql.Tx) error {
+				if _, err := tx.ExecContext(t.Context(), migrations[step-1]); err != nil {
+					return err
+				}
+				return stopped
+			}); !errors.Is(err, stopped) {
+				t.Fatalf("the step ended with %v, want it cut short", err)
+			}
+			if version, err := schemaVersion(t.Context(), db); err != nil || version != step-1 {
+				t.Errorf("version %d, %v after the step was cut short, want %d", version, err, step-1)
+			}
 
-	if version, err := schemaVersion(t.Context(), db); err != nil || version != len(migrations) {
-		t.Errorf("version %d, %v, want %d", version, err, len(migrations))
-	}
-	if after := rowsOf(t, db, secondSchemaTables); !reflect.DeepEqual(after, before) {
-		t.Errorf("rows after the migration\n got %v\nwant %v", after, before)
+			var wg sync.WaitGroup
+			for range 8 {
+				wg.Go(func() {
+					s, err := Open(t.Context(), path)
+					if err != nil {
+						t.Errorf("Open: %v", err)
+						return
+					}
+					_ = s.Close()
+				})
+			}
+			wg.Wait()
+
+			if version, err := schemaVersion(t.Context(), db); err != nil || version != len(migrations) {
+				t.Errorf("version %d, %v, want %d", version, err, len(migrations))
+			}
+			if after := rowsOf(t, db, secondSchemaTables); !reflect.DeepEqual(after, before) {
+				t.Errorf("rows after the migration\n got %v\nwant %v", after, before)
+			}
+		})
 	}
 }
 

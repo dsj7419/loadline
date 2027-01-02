@@ -232,7 +232,7 @@ const (
 	addUsageSQL = `INSERT INTO usage_minutes (
 		minute, session, model, dir, input, output, cache_read, cache_write, cost_usd, began_at, requests, no_credit_sign
 	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?12, ?13)
-	ON CONFLICT (minute, session, model) DO UPDATE SET
+	ON CONFLICT (minute, session, model, dir) DO UPDATE SET
 		input = min(input + excluded.input, ?11), output = min(output + excluded.output, ?11),
 		cache_read = min(cache_read + excluded.cache_read, ?11), cache_write = min(cache_write + excluded.cache_write, ?11),
 		cost_usd = cost_usd + excluded.cost_usd, began_at = min(began_at, excluded.began_at), requests = requests + excluded.requests,

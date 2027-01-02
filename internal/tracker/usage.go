@@ -23,9 +23,10 @@ const (
 	secondsPerDay = 24 * 60 * 60
 )
 
-// UsageRow is the usage of one session and model within one minute: that of
-// the calls that ended in Minute. BeganAt is when the earliest of them began,
-// zero when that was not kept. Requests leaves out Claude Code's own checks.
+// UsageRow is the usage of one session and model on one account within one
+// minute: that of the calls that ended in Minute. BeganAt is when the earliest
+// of them began, zero when that was not kept. Requests leaves out Claude Code's
+// own checks.
 type UsageRow struct {
 	Minute, BeganAt                      time.Time
 	Dir                                  domain.ConfigDir

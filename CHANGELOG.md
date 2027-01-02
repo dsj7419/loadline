@@ -329,6 +329,8 @@ All notable changes to Loadline are recorded here. The format follows
   folder's sessions now on one and now on the other. What was used under the other path until now is
   on no account's card. Nothing changes on macOS, where each path can have a sign-in of its own.
   (#208)
+- What a session uses on two accounts within the same minute still counts for each of them after the
+  server restarts. All of it used to count for the account that the session was on first.
 - A session of an account whose folder can't be reached for a moment, such as on a network drive, is
   no longer shown as lost, and keeps its alert when it waits for you. After 24 hours without a sign of
   it, it is shown as lost. Its next event brings it back, with its alert. On Linux and macOS, the

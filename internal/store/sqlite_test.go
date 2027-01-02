@@ -321,11 +321,17 @@ func TestSQLite_UsageMinuteUpsertAccumulates(t *testing.T) {
 	must(t, s.AddUsage(ctx, dirA, call(65, opus, 1, 0.125)))
 	must(t, s.AddUsage(ctx, dirA, call(50, opus, 10, 0.5)))
 	must(t, s.AddUsage(ctx, dirA, call(59, sonnet, 1000, 1)))
+	must(t, s.AddUsage(ctx, dirB, call(30, opus, 10000, 2)))
+	another := call(40, opus, 100000, 4)
+	another.Session = s2
+	must(t, s.AddUsage(ctx, dirA, another))
 
 	want := []tracker.UsageRow{
 		{Minute: at(0), BeganAt: at(5), Dir: dirA, Session: s1, Model: opus, Input: 110, Output: 220, CacheRead: 330, CacheWrite: 440, CostUSD: 0.75, Requests: 2},
 		{Minute: at(60), BeganAt: at(65), Dir: dirA, Session: s1, Model: opus, Input: 1, Output: 2, CacheRead: 3, CacheWrite: 4, CostUSD: 0.125, Requests: 1},
 		{Minute: at(0), BeganAt: at(59), Dir: dirA, Session: s1, Model: sonnet, Input: 1000, Output: 2000, CacheRead: 3000, CacheWrite: 4000, CostUSD: 1, Requests: 1},
+		{Minute: at(0), BeganAt: at(30), Dir: dirB, Session: s1, Model: opus, Input: 10000, Output: 20000, CacheRead: 30000, CacheWrite: 40000, CostUSD: 2, Requests: 1},
+		{Minute: at(0), BeganAt: at(40), Dir: dirA, Session: s2, Model: opus, Input: 100000, Output: 200000, CacheRead: 300000, CacheWrite: 400000, CostUSD: 4, Requests: 1},
 	}
 	if got := load(t, s, at(-60)).Usage; !reflect.DeepEqual(got, want) {
 		t.Errorf("usage, in the order each minute was first written\n got %+v\nwant %+v", got, want)
