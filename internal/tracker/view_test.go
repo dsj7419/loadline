@@ -68,6 +68,7 @@ func goldenScenario(t *testing.T) *tracker.Tracker {
 		Ticker:   ticker,
 	}, tracker.NopRecorder{})
 	t.Cleanup(tr.Close)
+	tr.HistoryOff()
 
 	studioResets := now.Add(2 * time.Hour)
 	tr.Restore(tracker.Restored{
@@ -385,6 +386,9 @@ func assertGoldenCoverage(t *testing.T, v tracker.View) {
 	if len(v.Models) == 0 || slices.Equal(v.Models, v.ModelsWeek) {
 		t.Errorf("models today %v and this week %v, want both, differing", v.Models, v.ModelsWeek)
 	}
+	if !v.HistoryOff {
+		t.Error("the view does not say that the history is off")
+	}
 }
 
 // assertCreditsCoverage checks that the golden view's accounts show credits
@@ -482,7 +486,7 @@ func TestView_EmptyTrackerEncodesEmptyLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"generatedAt":"2026-11-21T18:00:00Z","accounts":[],"sessions":[],"models":[],"modelsWeek":[],"alerts":[],"alertsAt":{"weeklyPct":0,"contextPct":0}}`
+	const want = `{"generatedAt":"2026-11-21T18:00:00Z","accounts":[],"sessions":[],"models":[],"modelsWeek":[],"alerts":[],"alertsAt":{"weeklyPct":0,"contextPct":0},"historyOff":false}`
 	if string(got) != want {
 		t.Errorf("empty view\n got %s\nwant %s", got, want)
 	}

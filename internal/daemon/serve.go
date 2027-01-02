@@ -491,9 +491,9 @@ func newInstance(ctx context.Context, o Options, cfg config.Config, projects *pr
 	// Totals and credit estimates count no further back than the history
 	// keeps, which is all a restart gives back.
 	trackerCfg.HistoryDays = cfg.RetentionDays
-	s.history = s.openHistory(ctx, cfg.RetentionDays)
 	// It records nothing until the history is restored.
 	s.tracker = tracker.New(clock, trackerCfg, tracker.NopRecorder{})
+	s.history = s.openHistory(ctx, cfg.RetentionDays)
 
 	runner := o.Runner
 	if runner == nil {

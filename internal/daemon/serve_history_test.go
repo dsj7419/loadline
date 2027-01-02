@@ -221,8 +221,12 @@ func TestServe_RunsWithoutHistoryWhenTheDatabaseIsNewer(t *testing.T) {
 
 	r := f.Start()
 	f.Hook(f.DefaultDir(), "s1", "SessionStart")
-	if _, ok := daemontest.SessionByID(f.Snapshot(), "s1"); !ok {
+	view := f.Snapshot()
+	if _, ok := daemontest.SessionByID(view, "s1"); !ok {
 		t.Error("the dashboard does not show the session")
+	}
+	if !view.HistoryOff {
+		t.Error("the dashboard does not say that the history is off")
 	}
 	r.Stop(t)
 
@@ -294,7 +298,9 @@ func TestServe_StoppedAsItsDatabaseCannotBeOpenedStillWarns(t *testing.T) {
 func TestServe_DemoKeepsNoHistory(t *testing.T) {
 	f := newServeFixture(t)
 	r := f.Start(func(o *daemon.Options) { o.Demo = true })
-	f.Snapshot()
+	if f.Snapshot().HistoryOff {
+		t.Error("the demo says that its history is off, though it has none to keep")
+	}
 	r.Stop(t)
 
 	if _, err := os.Stat(f.Paths.DBFile); !errors.Is(err, fs.ErrNotExist) {

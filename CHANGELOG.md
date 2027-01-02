@@ -425,6 +425,9 @@ All notable changes to Loadline are recorded here. The format follows
   does when the file cannot be opened. `loadline.log` says that history is off and why, and the next
   start tries again. Before, it went on writing, and replaced the email address, plan and sign-in
   it kept of each account, and what it kept of the sessions still at work. (#117)
+- While the server runs without its history, the dashboard says so, and that its totals count only
+  since the server started. Only the log said it before, and the page showed the lower totals as if
+  they were whole.
 - An account or session in the history that this version cannot read, because the file is damaged or
   a newer Loadline wrote it, is left as it is, and a version that can read it restores it. Until
   then the dashboard shows it from what the server learns in each run. Its usage and an account's

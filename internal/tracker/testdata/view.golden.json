@@ -939,5 +939,6 @@
   "alertsAt": {
     "weeklyPct": 90,
     "contextPct": 85
-  }
+  },
+  "historyOff": true
 }

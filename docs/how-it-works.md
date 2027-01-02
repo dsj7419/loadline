@@ -72,6 +72,9 @@ The server keeps these in the data directory for `retentionDays`, 30 by default:
 it forgets the account, and the card goes too. `~/.claude` and the accounts listed in `config.json`
 keep theirs. An account that you use again is back at once.
 
+**When the history can't be opened or read,** the server runs without one. The page then says [that
+the history is off](troubleshooting.md#the-history-is-off).
+
 What the server deletes is also overwritten in the files, once the server has stopped. After a
 server that was ended hard, that is when the next one has stopped. Now and then a copy stays in an
 unused part of `loadline.db` until that space is used again. This says nothing of the disk itself,
@@ -396,5 +399,5 @@ Then:
    out the `./`.
 
 0.1.1 can't read the history that 0.2.0 wrote, so it runs without one and says so in its log. To
-give it a new history, run `loadline stop` and move `loadline.db`, `loadline.db-wal` and
-`loadline.db-shm` out of the data directory.
+give it a new history, move `loadline.db`, `loadline.db-wal` and `loadline.db-shm` out of the data
+directory, then run `loadline stop`.

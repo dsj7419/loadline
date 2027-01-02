@@ -623,6 +623,9 @@ func TestServe_LeavesAHistoryItCannotReadAsItWas(t *testing.T) {
 	if len(view.Accounts) != 1 || view.Accounts[0].Email != "" || view.Accounts[0].SpendWeekUSD != 1.5 || view.Accounts[0].FiveHour == nil || len(view.Sessions) != 2 {
 		t.Errorf("the dashboard shows %+v, want the account as this run knows it, and both sessions", view)
 	}
+	if !view.HistoryOff {
+		t.Error("the dashboard does not say that the history is off")
+	}
 	if strings.Count(got.log, `msg="history is off: `) != 1 || strings.Count(got.log, "level=WARN") != 1 || strings.Contains(got.log, "level=ERROR") {
 		t.Errorf("the log does not say once, and as its one problem, that the history is off:\n%s", got.log)
 	}
@@ -637,6 +640,9 @@ func TestServe_LeavesAHistoryItCannotReadAsItWas(t *testing.T) {
 
 	if len(view.Accounts) != 1 || view.Accounts[0].Email != "dev@example.com" || view.Accounts[0].Plan != "Max 20x" || view.Accounts[0].SpendWeekUSD != 0.25 {
 		t.Errorf("the next server shows accounts %+v, want the one kept, with its owner and its spend", view.Accounts)
+	}
+	if view.HistoryOff {
+		t.Error("the next server says that the history is off, though it has read it")
 	}
 	if len(view.Sessions) != 1 || view.Sessions[0].ID != "s1" || view.Sessions[0].Subagents != 2 || len(view.Sessions[0].Timeline) != 2 {
 		t.Errorf("the next server shows sessions %+v, want s1 with its subagents and its timeline", view.Sessions)

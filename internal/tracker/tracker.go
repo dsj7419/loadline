@@ -134,13 +134,14 @@ type Tracker struct {
 	mu sync.Mutex
 	// newest is the latest reading of the clock, which tells when the clock
 	// has been set back.
-	newest   time.Time
-	sessions map[domain.SessionID]*sessionEntry
-	accounts map[domain.ConfigDir]*accountEntry
-	usage    usageBook
-	pending  pendingRequests
-	alerts   alertDates
-	pub      publisher
+	newest     time.Time
+	sessions   map[domain.SessionID]*sessionEntry
+	accounts   map[domain.ConfigDir]*accountEntry
+	usage      usageBook
+	pending    pendingRequests
+	alerts     alertDates
+	historyOff bool
+	pub        publisher
 	// lookups holds the key of each folder whose physical path is being
 	// looked up.
 	lookups map[string]bool
@@ -358,6 +359,14 @@ func (t *Tracker) RecordTo(rec Recorder) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.rec = rec
+}
+
+// HistoryOff has the view say from now on that the history is off.
+func (t *Tracker) HistoryOff() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.historyOff = true
+	t.changed()
 }
 
 // Restore installs the state a store kept from an earlier run. It is meant
