@@ -57,6 +57,9 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //     than the one the session ended in (any process, if it ended lost). A
 //     background session's own verdict applies after the end as well: it
 //     parks a finished one, and one that is blocked or working goes on.
+//   - An absence takes nothing from an end that comes in after it. A SessionEnd
+//     that only absences are newer than counts as if they had not come: it ends
+//     the session, or gives one that was lost its own end.
 //   - A session lost for want of any list is back with its next hook or status
 //     line, as one first seen then. One that a list lacked isn't: Claude Code
 //     may never list it, and it would come and go with each of its hooks.
@@ -146,6 +149,9 @@ func applyHook(s Session, h Hook) Session {
 	if s.runsBeside(h.Dir, h.PID) {
 		s = s.handedOver(h.At)
 	}
+	if s.overtakenByAbsences(h) {
+		s = s.unmissed(h.At)
+	}
 	s.LastSeenAt, s.LastActivityAt = latest(s.LastSeenAt, h.At), latest(s.LastActivityAt, h.At)
 	s = s.heardAgain(h.At)
 	if s.State == StateEnded {
@@ -216,6 +222,21 @@ func applyOvertaken(s Session, h Hook) Session {
 		return s.forgetWait()
 	}
 	s.Wait = after.Wait
+	return s
+}
+
+// overtakenByAbsences reports whether h ends s and is older than absences alone. An
+// absence is the one observation that is no sighting.
+func (s Session) overtakenByAbsences(h Hook) bool {
+	return h.Name == "SessionEnd" && h.AgentID == "" && h.Dir == s.Dir && s.staleAt(h.At) && !h.At.Before(s.LastSeenAt)
+}
+
+// unmissed returns s without the absences since at.
+func (s Session) unmissed(at time.Time) Session {
+	if s.Lost {
+		s = moveTo(s, StateStarting, "", at)
+	}
+	s.observedAt = at
 	return s
 }
 

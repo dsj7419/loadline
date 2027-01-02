@@ -537,6 +537,21 @@ func TestTracker_ALateHookFromBeforeTheEndChangesNothing(t *testing.T) {
 	}
 }
 
+// The history drops a loss that is older than it keeps.
+func TestTracker_ALateEndOfALostSessionWithoutATimeline(t *testing.T) {
+	lost := restoredSession(s1, domain.StateEnded, at(-60))
+	lost.StateAt, lost.EndedAt, lost.EndReason, lost.Lost = at(-10), at(-10), "lost", true
+	h := newHarness(t, tracker.Config{})
+	h.tr.Restore(tracker.Restored{Sessions: []domain.Session{lost}})
+
+	h.tr.Apply(sessionEnd(-50, s1, "logout"))
+
+	want := []tracker.TransitionView{{At: at(-50), State: domain.StateEnded, Reason: "logout"}}
+	if got := h.session(s1); got.Lost || !slices.Equal(got.Timeline, want) {
+		t.Errorf("lost %t, timeline %+v; want it not lost, with %+v", got.Lost, got.Timeline, want)
+	}
+}
+
 func TestTracker_ClockSetBackKeepsTheLastActivityInThePast(t *testing.T) {
 	h, _ := newSteppingHarness(t)
 	h.clock.Set(at(hour))

@@ -212,6 +212,8 @@ const (
 
 	insertStateChangeSQL = `INSERT INTO state_changes (session, at, state, reason) VALUES (?, ?, ?, ?)`
 
+	deleteLastStateChangeSQL = `DELETE FROM state_changes WHERE id = (SELECT MAX(id) FROM state_changes WHERE session = ?)`
+
 	upsertAccountSQL = `INSERT INTO accounts (
 		dir, label, email, plan, org, auth, probed_at,
 		five_hour_pct, five_hour_resets_at, seven_day_pct, seven_day_resets_at, limits_observed_at
@@ -286,7 +288,13 @@ func upsertSession(ctx context.Context, tx *sql.Tx, s domain.Session) error {
 		return fmt.Errorf("store session %s: %w", s.ID, err)
 	}
 	if len(stored) > 0 && stored[0].State == s.State {
-		return nil
+		if !stored[0].Lost {
+			return nil
+		}
+		// An end that comes in after the loss takes its place.
+		if _, err := tx.ExecContext(ctx, deleteLastStateChangeSQL, s.ID); err != nil {
+			return fmt.Errorf("store the end of session %s: %w", s.ID, err)
+		}
 	}
 	if _, err := tx.ExecContext(ctx, insertStateChangeSQL, s.ID, millis(s.StateAt), state, cmp.Or(s.WaitReason, s.EndReason)); err != nil {
 		return fmt.Errorf("store a state change of session %s: %w", s.ID, err)

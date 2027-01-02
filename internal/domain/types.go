@@ -238,7 +238,8 @@ type Session struct {
 }
 
 // Transition records a session entering a state. The reducer doesn't keep
-// them; whoever applies events records one each time State changes.
+// them; whoever applies events records one each time State changes, and puts the
+// last one right when a lost session turns out to have ended by itself.
 type Transition struct {
 	At     time.Time
 	State  State
