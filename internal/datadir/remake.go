@@ -218,7 +218,7 @@ func spoolContents(spool string) (events int, foreign string, err error) {
 	for _, entry := range entries {
 		name := entry.Name()
 		switch {
-		case entry.Type().IsRegular() && eventName.MatchString(name):
+		case entry.Type().IsRegular() && isEventName(name):
 			events++
 		case entry.Type().IsRegular() && Temporary(name):
 			// A put's file, dropped with the remake.
@@ -245,7 +245,7 @@ func badForeign(bad string) (string, error) {
 		return "", fmt.Errorf("read the spool's bad folder: %w", err)
 	}
 	for _, entry := range entries {
-		if !entry.Type().IsRegular() || !eventName.MatchString(entry.Name()) {
+		if !entry.Type().IsRegular() || !isEventName(entry.Name()) {
 			return filepath.Join(bad, entry.Name()), nil
 		}
 	}

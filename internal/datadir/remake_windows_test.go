@@ -171,6 +171,10 @@ func TestMake_RefusesAnEmptyFolderOthersCouldWriteToThatCannotBeRemoved(t *testi
 // eventFiles are names that match a spooled event, <digits>-<8hex>.json.
 var eventFiles = []string{"1-0000000a.json", "2-0000000b.json", "30-000000cd.json"}
 
+// lateName has the form of an event's name, with a time one nanosecond past the
+// last that an event can have.
+const lateName = "9223372036854775808-0000000a.json"
+
 func exposedSpoolOfEvents(t *testing.T) (top, dir, spool string) {
 	t.Helper()
 	top = pathtest.PrivateTop(t)
@@ -322,53 +326,61 @@ func loadlineDir(t *testing.T) string {
 }
 
 func TestSecure_RefusesASpoolThatHoldsANonLoadlineFile(t *testing.T) {
-	top, dir, spool := exposedSpoolOfEvents(t)
-	note := filepath.Join(spool, "notes.txt")
-	writeFile(t, note)
-	was := pathtest.FolderID(t, spool)
+	for _, other := range []string{"notes.txt", lateName} {
+		t.Run(other, func(t *testing.T) {
+			top, dir, spool := exposedSpoolOfEvents(t)
+			note := filepath.Join(spool, other)
+			writeFile(t, note)
+			was := pathtest.FolderID(t, spool)
 
-	_, err := datadir.Secure(dir, top)
-	if err == nil {
-		t.Fatalf("Secure(%s) succeeded, want it refused: the spool holds notes.txt", dir)
-	}
-	if !strings.Contains(err.Error(), "notes.txt") || !strings.Contains(err.Error(), "not Loadline's") {
-		t.Errorf("refusal = %q, want it to name notes.txt as not Loadline's", err)
-	}
-	if now := pathtest.FolderID(t, spool); now != was {
-		t.Errorf("%s was made anew, want it left where it is", spool)
-	}
-	if _, err := os.Stat(note); err != nil {
-		t.Errorf("stat %s: %v; want nothing deleted", note, err)
-	}
-	for _, name := range eventFiles {
-		if _, err := os.Stat(filepath.Join(spool, name)); err != nil {
-			t.Errorf("event %s gone (%v), want nothing deleted", name, err)
-		}
+			_, err := datadir.Secure(dir, top)
+			if err == nil {
+				t.Fatalf("Secure(%s) succeeded, want it refused: the spool holds %s", dir, other)
+			}
+			if !strings.Contains(err.Error(), other) || !strings.Contains(err.Error(), "not Loadline's") {
+				t.Errorf("refusal = %q, want it to name %s as not Loadline's", err, other)
+			}
+			if now := pathtest.FolderID(t, spool); now != was {
+				t.Errorf("%s was made anew, want it left where it is", spool)
+			}
+			if _, err := os.Stat(note); err != nil {
+				t.Errorf("stat %s: %v; want nothing deleted", note, err)
+			}
+			for _, name := range eventFiles {
+				if _, err := os.Stat(filepath.Join(spool, name)); err != nil {
+					t.Errorf("event %s gone (%v), want nothing deleted", name, err)
+				}
+			}
+		})
 	}
 }
 
 func TestSecure_RefusesASpoolWhoseBadFolderHoldsANonEvent(t *testing.T) {
-	top, dir, spool := exposedSpoolOfEvents(t)
-	bad := filepath.Join(spool, "bad")
-	if err := fsperm.MkdirAll(bad); err != nil {
-		t.Fatal(err)
-	}
-	note := filepath.Join(bad, "notes.txt")
-	writeFile(t, note)
-	was := pathtest.FolderID(t, spool)
+	for _, other := range []string{"notes.txt", lateName} {
+		t.Run(other, func(t *testing.T) {
+			top, dir, spool := exposedSpoolOfEvents(t)
+			bad := filepath.Join(spool, "bad")
+			if err := fsperm.MkdirAll(bad); err != nil {
+				t.Fatal(err)
+			}
+			note := filepath.Join(bad, other)
+			writeFile(t, note)
+			was := pathtest.FolderID(t, spool)
 
-	_, err := datadir.Secure(dir, top)
-	if err == nil {
-		t.Fatalf("Secure(%s) succeeded, want it refused: the bad folder holds notes.txt", dir)
-	}
-	if !strings.Contains(err.Error(), "notes.txt") || !strings.Contains(err.Error(), "not Loadline's") {
-		t.Errorf("refusal = %q, want it to name the bad folder's notes.txt as not Loadline's", err)
-	}
-	if now := pathtest.FolderID(t, spool); now != was {
-		t.Errorf("%s was made anew, want it left where it is", spool)
-	}
-	if _, err := os.Stat(note); err != nil {
-		t.Errorf("stat %s: %v; want nothing deleted", note, err)
+			_, err := datadir.Secure(dir, top)
+			if err == nil {
+				t.Fatalf("Secure(%s) succeeded, want it refused: the bad folder holds %s", dir, other)
+			}
+			if !strings.Contains(err.Error(), other) || !strings.Contains(err.Error(), "not Loadline's") {
+				t.Errorf("refusal = %q, want it to name the bad folder's %s as not Loadline's", err, other)
+			}
+			if now := pathtest.FolderID(t, spool); now != was {
+				t.Errorf("%s was made anew, want it left where it is", spool)
+			}
+			if _, err := os.Stat(note); err != nil {
+				t.Errorf("stat %s: %v; want nothing deleted", note, err)
+			}
+		})
 	}
 }
 

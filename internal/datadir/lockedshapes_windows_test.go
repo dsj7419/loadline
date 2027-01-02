@@ -499,6 +499,9 @@ func TestSecure_RefusesAFileOfLoadlinesWhoseRepairWouldWidenAccess(t *testing.T)
 		"a note in the spool": {filepath.Join("spool", "notes.json"), "", func(home, path string) string {
 			return setAside(path, home)
 		}},
+		"a name in the spool with a time past any event's": {filepath.Join("spool", lateName), "", func(home, path string) string {
+			return setAside(path, home)
+		}},
 	} {
 		t.Run(name+", whose list its owner may read but not change", func(t *testing.T) {
 			home, top, path := ownFile(t, tt.file, ownerReadsList)
@@ -569,6 +572,7 @@ func TestCheck_OffersToRemoveOnlyWhatLoadlineCanDoWithout(t *testing.T) {
 		filepath.Join("spool", "2024-1.json"):                              "",
 		filepath.Join("spool", "x1-0000000a.json"):                         "",
 		filepath.Join("spool", "1-0000000a.json.bak"):                      "",
+		filepath.Join("spool", lateName):                                   "",
 		filepath.Join("spool", "bad", "1764000000000000000-0a1b2c3d.json"): "",
 		filepath.Join("bin", "1764000000000000000-0a1b2c3d.json"):          "",
 		filepath.Join("spool", "loadline.exe"):                             "",

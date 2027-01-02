@@ -321,7 +321,7 @@ func TestSpool_DrainIgnoresOtherFiles(t *testing.T) {
 	put(t, s, envelopeAt(1, t0))
 	others := []string{
 		".put-123.tmp", "notes.txt", "12-0000000a.json.tmp",
-		"12-ab.json", "12-zz.json", "12-0000000g.json", "x-0000000a.json",
+		"12-ab.json", "12-zz.json", "12-0000000g.json", "x-0000000a.json", "+12-0000000a.json",
 	}
 	for _, name := range others {
 		if err := os.WriteFile(filepath.Join(s.Dir, name), []byte("x"), 0o600); err != nil {

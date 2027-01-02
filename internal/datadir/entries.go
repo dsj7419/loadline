@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -590,7 +589,7 @@ func unreadTail(dir, path string) string {
 		return "remove it, then run loadline install, which makes a new one"
 	case path == filepath.Join(dir, "bin", "loadline.exe"):
 		return "remove it once nothing runs it, if you have another copy of Loadline to run loadline install from, which puts it back"
-	case filepath.Dir(path) == filepath.Join(dir, "spool") && eventName.MatchString(filepath.Base(path)):
+	case filepath.Dir(path) == filepath.Join(dir, "spool") && isEventName(filepath.Base(path)):
 		return "remove it, which loses one hook event that the history does not have yet, then run loadline install"
 	}
 	return "run loadline stop and close the dashboard, rename the data directory " + dir +
@@ -636,10 +635,6 @@ func takeOverAdvice(path string) string {
 	return `run takeown /f "` + path + `" /a and then icacls "` + path + `" /reset`
 }
 
-// eventName is the name a spooled event has: when it happened, in
-// nanoseconds, and 8 random hexadecimal digits (spool).
-var eventName = regexp.MustCompile(`^[0-9]+-[0-9a-f]{8}\.json$`)
-
 // removal says how path, one of Loadline's own files in dir, the data
 // directory, can be removed, and what that costs, or returns "" for one that
 // should stay. Without an event that waits in the spool, the history lacks
@@ -652,7 +647,7 @@ func removal(dir, path string) string {
 	switch {
 	case path == filepath.Join(dir, "bin", "loadline.exe"):
 		return "remove it once nothing runs it, if you have another copy of Loadline to run loadline install from"
-	case filepath.Dir(path) == filepath.Join(dir, "spool") && eventName.MatchString(filepath.Base(path)):
+	case filepath.Dir(path) == filepath.Join(dir, "spool") && isEventName(filepath.Base(path)):
 		return "remove it, which loses one hook event that the history does not have yet"
 	}
 	return ""
