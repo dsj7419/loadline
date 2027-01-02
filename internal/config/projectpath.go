@@ -67,21 +67,14 @@ func checkWindowsPattern(pattern string) error {
 }
 
 // checkWindowsRoot returns an error when pattern begins as no working folder
-// does: with \\?\, \??\ or \\.\, which Windows puts before the path of a file
-// it is to take as it is or the name of a device, or with more than two slashes.
+// does: with a prefix that cutPrefix takes off, or with more than two slashes.
 func checkWindowsRoot(pattern string) error {
-	for _, prefix := range []string{"//?/", "/??/", "//./"} {
-		path, prefixed := strings.CutPrefix(pattern, prefix)
-		if !prefixed {
-			continue
-		}
-		if len(path) > 4 && strings.EqualFold(path[:4], "UNC/") {
-			return writeAs("//" + path[4:])
-		}
-		if len(path) > 2 && path[1:3] == ":/" {
-			return writeAs(path)
-		}
+	rest, prefixed := cutPrefix(pattern)
+	switch {
+	case prefixed && rest == "":
 		return errors.New("it must begin with a drive or a share, as D:/work and //files/shared do")
+	case prefixed:
+		return writeAs(rest)
 	}
 	if strings.HasPrefix(pattern, "///") {
 		return writeAs("//" + strings.TrimLeft(pattern, "/"))

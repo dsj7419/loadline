@@ -391,7 +391,8 @@ or is narrow.
     and `loadline doctor` refuse it, and say why: "\<folder> is on a volume Windows gives no drive
     letter to, as some RAM disks, container mounts and network redirectors are, so Loadline cannot
     check the folders that hold it: set LOADLINE_HOME to a folder on a disk with a drive letter,
-    such as one in your user profile". This fails closed.
+    such as one in your user profile". A `LOADLINE_HOME` that is itself written with a GUID name is
+    refused before that, as it must begin with a drive or a share. This fails closed.
   - *Mitigation:* use the default, or set `LOADLINE_HOME` to a folder on a disk with a drive
     letter, such as one in your user profile.
 - **Members of your group that Loadline cannot see.**
