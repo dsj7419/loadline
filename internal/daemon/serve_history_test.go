@@ -369,6 +369,43 @@ func (f *serveFixture) execHistory(statements string) {
 	}
 }
 
+// A session left open keeps its account in the history, and so the server asks
+// what became of it, whatever the config says. Both are gone once it has ended.
+func TestServe_ASessionLeftOpenInAFolderThatIsGoneEndsAndGoes(t *testing.T) {
+	f := newServeFixture(t)
+	f.WriteConfig(`{"retentionDays": 1, "idleExitMinutes": 0, "accounts": [{"configDir": "~/.claude"}]}`)
+	old := f.Dir(".claude-old")
+	history := f.openHistory()
+	session := domain.NewSession("s1", old, t0.Add(-72*time.Hour))
+	session.State = domain.StateWorking
+	daemon.Record(t, history, func(r tracker.Recorder) {
+		r.AccountChanged(domain.Account{Dir: old, Email: "old@example.com"}, nil)
+		r.SessionChanged(session)
+	})
+	kept := func() tracker.Restored {
+		restored, _, err := history.Load(t.Context(), time.Time{})
+		if err != nil {
+			t.Fatalf("Load: %v", err)
+		}
+		return restored
+	}
+
+	r := f.Start()
+	waittest.For(t, "the session recorded as lost", func() bool {
+		sessions := kept().Sessions
+		return len(sessions) == 1 && sessions[0].Lost
+	})
+	for range 2 {
+		f.WaitArmed(24 * time.Hour)
+		f.Clock.Advance(24 * time.Hour)
+	}
+	waittest.For(t, "the session pruned", func() bool { return len(kept().Sessions) == 0 })
+	r.Stop(t)
+
+	f.Start()
+	f.assertAccounts("after the retention", f.DefaultDir())
+}
+
 // keepAccountAndSession leaves in the history what an earlier run kept: the
 // default dir's account, its session s1 with two subagents, and a sample of
 // the account's limits and a call of s1, each from an hour ago and from

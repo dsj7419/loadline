@@ -648,7 +648,7 @@ func TestSQLite_PrunesASessionItCannotRead(t *testing.T) {
 	const query = `SELECT * FROM sessions`
 	before := rowOf(t, db, query)
 
-	// This takes its only state change, and leaves the session.
+	// It was last seen no earlier than that, so this leaves it.
 	must(t, s.Prune(ctx, at(-50)))
 	must(t, s.UpsertSession(ctx, sessionAt(s1, domain.StateIdle, 0)))
 
@@ -768,11 +768,11 @@ func TestSQLite_PruneRemovesOld(t *testing.T) {
 	ctx := t.Context()
 	before := at(0)
 	must(t, s.UpsertAccount(ctx, fullAccount(dirB)))
-	// s1 ended, and s2 was last seen, before the cut; s3 changed state either
-	// side of it.
+	// s1 ended, and s2 was parked, before the cut; s3 changed state either side
+	// of it.
 	must(t, s.UpsertSession(ctx, sessionAt(s1, domain.StateWorking, -200)))
 	must(t, s.UpsertSession(ctx, sessionAt(s1, domain.StateEnded, -100)))
-	must(t, s.UpsertSession(ctx, sessionAt(s2, domain.StateIdle, -1)))
+	must(t, s.UpsertSession(ctx, sessionAt(s2, domain.StateParked, -1)))
 	must(t, s.UpsertSession(ctx, sessionAt(s3, domain.StateWorking, -100)))
 	must(t, s.UpsertSession(ctx, sessionAt(s3, domain.StateIdle, 10)))
 	// s4's state change is undated, so only its session's removal takes it.
@@ -784,6 +784,10 @@ func TestSQLite_PruneRemovesOld(t *testing.T) {
 	lost := sessionAt(s5, domain.StateEnded, 10)
 	lost.LastSeenAt, lost.Lost, lost.EndReason = at(-40), true, "lost"
 	must(t, s.UpsertSession(ctx, lost))
+	// s6 is in its state since before the cut, and was seen after it.
+	idle := sessionAt("s6", domain.StateIdle, -100)
+	idle.LastSeenAt = at(20)
+	must(t, s.UpsertSession(ctx, idle))
 	for _, sec := range []int{-1, 0} {
 		must(t, s.AddLimitSample(ctx, dirA, domain.Limits{FiveHour: &domain.Window{UsedPct: 10}, ObservedAt: at(sec)}))
 	}
@@ -797,12 +801,13 @@ func TestSQLite_PruneRemovesOld(t *testing.T) {
 	if len(got.Accounts) != 1 || got.Accounts[0].Dir != dirB {
 		t.Errorf("accounts %+v, want %s kept", got.Accounts, dirB)
 	}
-	if len(got.Sessions) != 2 || got.Sessions[0].ID != s3 || got.Sessions[1].ID != s5 {
-		t.Errorf("sessions %+v, want s3 and s5", got.Sessions)
+	if len(got.Sessions) != 3 || got.Sessions[0].ID != s3 || got.Sessions[1].ID != s5 || got.Sessions[2].ID != "s6" {
+		t.Errorf("sessions %+v, want s3, s5 and s6", got.Sessions)
 	}
 	wantTimelines := map[domain.SessionID][]domain.Transition{
-		s3: {{At: at(10), State: domain.StateIdle}},
-		s5: {{At: at(10), State: domain.StateEnded, Reason: "lost"}},
+		s3:   {{At: at(10), State: domain.StateIdle}},
+		s5:   {{At: at(10), State: domain.StateEnded, Reason: "lost"}},
+		"s6": {{At: at(-100), State: domain.StateIdle}},
 	}
 	if !reflect.DeepEqual(got.Timelines, wantTimelines) {
 		t.Errorf("timelines %+v, want %+v", got.Timelines, wantTimelines)
@@ -815,6 +820,49 @@ func TestSQLite_PruneRemovesOld(t *testing.T) {
 	}
 	if since := load(t, s, before); !reflect.DeepEqual(since, got) {
 		t.Errorf("from the cut on, the history gives\n%+v\nwant all that the prune kept\n%+v", since, got)
+	}
+}
+
+// Nothing else tells what became of a session left open, so the history keeps it
+// for the next list of its account, with its last change of state. The exit of a
+// failed background session is never recorded, so it would stay for good.
+func TestSQLite_PruneKeepsASessionLeftOpen(t *testing.T) {
+	s, _ := openStore(t)
+	want := make(map[domain.SessionID][]domain.Transition)
+	for _, tc := range []struct {
+		state                   domain.State
+		interactive, background bool
+	}{
+		{domain.StateStarting, true, true},
+		{domain.StateWorking, true, true},
+		{domain.StateNeedsYou, true, true},
+		{domain.StateIdle, true, true},
+		{domain.StateCompacting, true, true},
+		{domain.StateError, true, false},
+		{domain.StateParked, false, false},
+		{domain.StateEnded, false, false},
+	} {
+		for kind, stays := range map[domain.Kind]bool{domain.KindInteractive: tc.interactive, domain.KindBackground: tc.background} {
+			session := sessionAt(domain.SessionID(tc.state.String()+" "+kind.String()), tc.state, -100)
+			session.Kind = kind
+			before := session
+			before.State, before.StateAt = domain.StateWorking, at(-200)
+			if tc.state == domain.StateWorking {
+				before.State = domain.StateIdle
+			}
+			must(t, s.UpsertSession(t.Context(), before))
+			must(t, s.UpsertSession(t.Context(), session))
+			if stays {
+				want[session.ID] = []domain.Transition{{At: at(-100), State: tc.state}}
+			}
+		}
+	}
+
+	must(t, s.Prune(t.Context(), at(0)))
+
+	got := load(t, s, at(-86400))
+	if len(got.Sessions) != len(want) || !reflect.DeepEqual(got.Timelines, want) {
+		t.Errorf("%d sessions with the timelines\n%+v\nwant %d with\n%+v", len(got.Sessions), got.Timelines, len(want), want)
 	}
 }
 

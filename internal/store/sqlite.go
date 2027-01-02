@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -710,14 +711,18 @@ func (l *loader) valueBases(ctx context.Context) (map[domain.ConfigDir]tracker.V
 }
 
 const (
-	pruneSamplesSQL      = `DELETE FROM limit_samples WHERE at < ?`
-	pruneUsageSQL        = `DELETE FROM usage_minutes WHERE minute < ?`
-	pruneStateChangesSQL = `DELETE FROM state_changes WHERE at < ?`
-	pruneValueBasesSQL   = `DELETE FROM value_bases WHERE resets_at < ?`
-	// A session goes once it was neither seen nor ended since the cut; its
-	// state changes go with it. One that cannot be read goes too, as nothing
-	// else would ever delete it.
-	pruneSessionsSQL = `DELETE FROM sessions WHERE ` + sessionUsedAtSQL + ` < ?`
+	pruneSamplesSQL    = `DELETE FROM limit_samples WHERE at < ?`
+	pruneUsageSQL      = `DELETE FROM usage_minutes WHERE minute < ?`
+	pruneValueBasesSQL = `DELETE FROM value_bases WHERE resets_at < ?`
+	// The newest change says what put the session in the state it is in, and
+	// stays as long as the session does.
+	pruneStateChangesSQL = `DELETE FROM state_changes WHERE at < ? AND id NOT IN (SELECT max(id) FROM state_changes GROUP BY session)`
+	// The state changes of a session go with it. One that cannot be read goes by
+	// its age alone, as nothing would ever tell what became of it. The second
+	// parameter is a JSON array of the sessions to keep.
+	pruneSessionsSQL = `DELETE FROM sessions WHERE ` + sessionUsedAtSQL + ` < ?
+		AND NOT EXISTS (SELECT 1 FROM json_each(?) WHERE value = sessions.id)`
+	unusedSessionsSQL = selectSessionsSQL + `WHERE ` + sessionUsedAtSQL + ` < ?`
 
 	// sessionUsedAtSQL is when a session was last seen or ended. For one that
 	// lacks its last-seen time it goes by the next best one.
@@ -739,8 +744,9 @@ const (
 )
 
 // Prune deletes what is older than before: samples, usage, state changes, the
-// sessions neither seen nor ended since, and the value bases whose window had
-// reset by then. Accounts are left to ForgetAccounts. Of each window's samples
+// sessions neither seen nor ended since, unless they were left open, and the
+// value bases whose window had reset by then. Each session that stays keeps its
+// last state change. Accounts are left to ForgetAccounts. Of each window's samples
 // it keeps one that stands for a span on credits still open at before, dated at
 // the span's start: after a restart, the span still holds the calls made in it
 // and dates the account going on credits.
@@ -757,15 +763,38 @@ func (s *SQLite) Prune(ctx context.Context, before time.Time) error {
 			{"limit samples", pruneSamplesSQL},
 			{"usage", pruneUsageSQL},
 			{"state changes", pruneStateChangesSQL},
-			{"sessions", pruneSessionsSQL},
 			{"value bases", pruneValueBasesSQL},
 		} {
 			if _, err := tx.ExecContext(ctx, prune.query, cut); err != nil {
 				return fmt.Errorf("prune %s: %w", prune.what, err)
 			}
 		}
+		if err := pruneSessions(ctx, tx, cut); err != nil {
+			return fmt.Errorf("prune sessions: %w", err)
+		}
 		return keepCarried(ctx, tx, carried)
 	})
+}
+
+// pruneSessions deletes the sessions neither seen nor ended since cut but those
+// left open.
+func pruneSessions(ctx context.Context, tx *sql.Tx, cut int64) error {
+	unused, err := (&loader{tx: tx}).sessions(ctx, unusedSessionsSQL, cut)
+	if err != nil {
+		return err
+	}
+	var leftOpen []domain.SessionID
+	for _, s := range unused {
+		if tracker.LeftOpen(s) {
+			leftOpen = append(leftOpen, s.ID)
+		}
+	}
+	ids, err := json.Marshal(leftOpen)
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, pruneSessionsSQL, cut, string(ids))
+	return err
 }
 
 // ForgetAccounts deletes each account of which nothing is kept from before on,

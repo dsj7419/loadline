@@ -68,6 +68,9 @@ The server keeps these in the data directory for `retentionDays`, 30 by default:
   calls since the first, for the value of 1%. These stay until `retentionDays` after that week's
   reset.
 
+**A session that was left open stays** until Loadline has found out what became of it, however long no
+server ran. Every session that is kept has at least its last change of state.
+
 **An account goes with its history.** When the server starts and nothing else is kept of an account,
 it forgets the account, and the card goes too. `~/.claude` and the accounts listed in `config.json`
 keep theirs. An account that you use again is back at once.
