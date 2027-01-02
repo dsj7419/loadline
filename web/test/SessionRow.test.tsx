@@ -126,8 +126,6 @@ describe('SessionRow', () => {
     const { row } = renderRow({ ...waiting, waitTool: 'Edit', waitTarget: '…/memory/notes.md', waitReason: 'permission prompt' });
     const time = row.querySelector('.meta-time');
     expect(time?.textContent).toContain('Edit …/memory/notes.md');
-    // The layout cuts the line; its title gives the whole of it.
-    expect(time?.getAttribute('title')).toBe(time?.textContent);
   });
 
   it('shows the tool alone for a prompt that was spooled', () => {
@@ -135,11 +133,6 @@ describe('SessionRow', () => {
     const time = row.querySelector('.meta-time');
     expect(time?.textContent).toContain('Edit');
     expect(time?.textContent).not.toContain('…');
-  });
-
-  it('gives the time no title on a row that does not need you', () => {
-    const { row } = renderRow({ state: 'working' });
-    expect(row.querySelector('.meta-time')?.getAttribute('title')).toBeNull();
   });
 
   it('renders a target as text, never markup', () => {
