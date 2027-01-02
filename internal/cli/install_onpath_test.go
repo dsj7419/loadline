@@ -4,17 +4,20 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dsj7419/loadline/internal/cli"
 	"github.com/dsj7419/loadline/internal/console"
 	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/porttest"
 	"github.com/dsj7419/loadline/internal/server/servertest"
+	"github.com/dsj7419/loadline/internal/waittest"
 )
 
 // putLoadline puts an empty loadline, which nothing here runs, into folder.
@@ -121,9 +124,14 @@ func TestInstall_SaysNothingOfPATHWhenItInstallsNothing(t *testing.T) {
 	t.Run("a failed one", func(t *testing.T) {
 		ctx, interrupt := context.WithCancel(t.Context())
 		defer interrupt()
+		// A terminal stays open and silent after a Ctrl+C. An install that waits on
+		// gets its answer at the hang bound, and then prints no line break.
+		terminal, keyboard := io.Pipe()
+		defer func() { _ = keyboard.Close() }()
+		defer time.AfterFunc(waittest.HangBound, func() { _, _ = io.WriteString(keyboard, "y\n") }).Stop()
 		var stdout, stderr bytes.Buffer
 		code := cli.Run(ctx, []string{"install", "--config-dir", dir}, console.IO{
-			In: lateAnswer{meanwhile: interrupt, answer: strings.NewReader("y\n")}, Out: &stdout, Err: &stderr,
+			In: lateAnswer{meanwhile: interrupt, answer: terminal}, Out: &stdout, Err: &stderr,
 		}, cli.SealedPlatform)
 		got := result{code: code, stdout: stdout.String(), stderr: stderr.String()}
 		want := result{
