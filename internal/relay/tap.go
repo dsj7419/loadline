@@ -9,11 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -21,6 +19,7 @@ import (
 
 	"github.com/dsj7419/loadline/internal/config"
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/domain"
 	"github.com/dsj7419/loadline/internal/fsperm"
 	"github.com/dsj7419/loadline/internal/protocol"
 	"github.com/dsj7419/loadline/internal/serverclient"
@@ -251,16 +250,12 @@ func summary(s protocol.StatusInput) string {
 		}
 	}
 	if s.ContextWindow != nil && s.ContextWindow.UsedPercentage > 0 {
-		parts = append(parts, "ctx "+percent(s.ContextWindow.UsedPercentage))
+		parts = append(parts, "ctx "+domain.Percent(s.ContextWindow.UsedPercentage))
 	}
 	if s.RateLimits != nil && s.RateLimits.SevenDay != nil && s.RateLimits.SevenDay.UsedPercentage != nil {
-		parts = append(parts, "7d "+percent(*s.RateLimits.SevenDay.UsedPercentage))
+		parts = append(parts, "7d "+domain.Percent(*s.RateLimits.SevenDay.UsedPercentage))
 	}
 	return strings.Join(parts, " · ") + "\n"
-}
-
-func percent(v float64) string {
-	return strconv.FormatFloat(math.Round(v), 'f', 0, 64) + "%"
 }
 
 // runStatusLine runs command with stdin as its input and its output on

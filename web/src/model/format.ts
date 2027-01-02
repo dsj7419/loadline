@@ -32,12 +32,24 @@ function roundHalfAwayFromZero(n: number): number {
   return Math.sign(n) * Math.round(Math.abs(n));
 }
 
-/** A percentage, rounded to a whole number: 93%. */
+/**
+ * A percentage, rounded to a whole number: 93%. Only zero reads 0%, and
+ * nothing below 100 reads 100%: they read <1% and >99%.
+ */
 export function formatPct(n: number): string {
   if (!Number.isFinite(n)) {
     return dash;
   }
-  return `${roundHalfAwayFromZero(n)}%`;
+  const whole = roundHalfAwayFromZero(n);
+  if (whole === 0 && n > 0) {
+    return '<1%';
+  }
+  return whole === 100 && n < 100 ? '>99%' : `${whole}%`;
+}
+
+/** A percentage as formatPct gives it, in words where it has a sign, which a screen reader may leave out. */
+export function spokenPct(n: number): string {
+  return formatPct(n).replace('<', 'less than ').replace('>', 'more than ');
 }
 
 /** A token count: 999, 241k or 1.2M. */
@@ -80,23 +92,31 @@ export function formatUSDBrief(n: number): string {
   return full.endsWith('.00') ? full.slice(0, -'.00'.length) : full;
 }
 
-/** The largest pace formatPace shows as it is; a larger one shows as 99+. */
-export const paceCap = 99;
+// The largest pace formatPace shows as it is.
+const paceCap = 99;
 
 /**
- * A pace multiplier, without its ×: 1.4 to one decimal below 10, whole
- * numbers such as 12 up to 99, and 99+ past that, so no pace can widen the
- * page.
+ * A pace multiplier: ×1.4 to one decimal below 10, whole numbers such as ×12
+ * up to ×99, and ×99+ past that, so no pace can widen the page. Only zero
+ * reads ×0.0; what would round to it reads <×0.1.
  */
 export function formatPace(n: number): string {
   if (!Number.isFinite(n) || n < 0) {
     return dash;
   }
   const shown = roundPace(n);
-  if (shown < 10) {
-    return shown.toFixed(1);
+  if (shown === 0 && n > 0) {
+    return '<×0.1';
   }
-  return shown > paceCap ? `${paceCap}+` : String(shown);
+  if (shown < 10) {
+    return `×${shown.toFixed(1)}`;
+  }
+  return shown > paceCap ? `×${paceCap}+` : `×${shown}`;
+}
+
+/** A pace as formatPace gives it, in words in place of its signs: 1.4, less than 0.1 or more than 99. */
+export function spokenPace(n: number): string {
+  return formatPace(n).replace('<', 'less than ').replace('×', '').replace(/(.+)\+/, 'more than $1');
 }
 
 /**

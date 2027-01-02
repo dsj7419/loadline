@@ -164,6 +164,8 @@ describe('shareOfAccount', () => {
     [0.41, "~41% of Main's last hour"],
     [1, "~100% of Main's last hour"],
     [0.004, "<1% of Main's last hour"],
+    [0.005, "~1% of Main's last hour"],
+    [0.996, ">99% of Main's last hour"],
     [0, null],
     [-0.2, null],
   ])('describes a share of %s as %j', (share, want) => {

@@ -129,7 +129,7 @@ func weekCells(account tracker.AccountView, loc *time.Location) (week, resets st
 	if window == nil {
 		return absent, absent
 	}
-	week = fmt.Sprintf("%.0f%%", window.UsedPct)
+	week = domain.Percent(window.UsedPct)
 	resetsAt := time.Time(window.ResetsAt)
 	if resetsAt.IsZero() {
 		return week, absent
@@ -150,7 +150,7 @@ func contextCell(s tracker.SessionView) string {
 	if s.ContextPct <= 0 {
 		return absent
 	}
-	return fmt.Sprintf("%.0f%%", s.ContextPct)
+	return domain.Percent(s.ContextPct)
 }
 
 func orAbsent(s string) string {

@@ -132,15 +132,16 @@ describe('paceTone', () => {
 });
 
 describe('paceInWords', () => {
-  it.each<[number, string, string]>([
-    [0, '0.0', 'Using 0.0 times the rate that would reach 100% at reset.'],
-    [0.9, '0.9', 'Using 0.9 times the rate that would reach 100% at reset.'],
-    [1, '1.0', 'Using 1.0 times the rate that would reach 100% at reset.'],
-    [1.1, '1.1', 'Using 1.1 times the rate that would reach 100% at reset.'],
-    [99, '99', 'Using 99 times the rate that would reach 100% at reset.'],
-    [100, '99+', 'Using more than 99 times the rate that would reach 100% at reset.'],
-  ])('words a pace of %s, shown as ×%s', (rounded, shown, want) => {
-    expect(paceInWords(rounded, shown)).toBe(want);
+  it.each<[number, string]>([
+    [0, 'Using 0.0 times the rate that would reach 100% at reset.'],
+    [0.017, 'Using less than 0.1 times the rate that would reach 100% at reset.'],
+    [0.9, 'Using 0.9 times the rate that would reach 100% at reset.'],
+    [1, 'Using 1.0 times the rate that would reach 100% at reset.'],
+    [1.1, 'Using 1.1 times the rate that would reach 100% at reset.'],
+    [99, 'Using 99 times the rate that would reach 100% at reset.'],
+    [100, 'Using more than 99 times the rate that would reach 100% at reset.'],
+  ])('words a pace of %s', (pace, want) => {
+    expect(paceInWords(pace)).toBe(want);
   });
 });
 
@@ -181,6 +182,19 @@ describe('windowNote', () => {
       projection: { ratePerHour: 0.3, atReset: 22.4, eta: '2026-12-04T00:00:00Z', runsOutBeforeReset: false },
     });
     expect(windowNote(w, now)).toEqual({ text: 'resets Fri 14:00 · +0.3%/h · on pace for 22% at reset', runsOut: false });
+  });
+
+  it('never rounds a rise away, nor a window up to its limit', () => {
+    const w = windowOf({ projection: { ratePerHour: 0.04, atReset: 99.7, eta: null, runsOutBeforeReset: false } });
+    expect(windowNote(w, now)?.text).toBe('resets Mon 09:00 · <0.1%/h · on pace for >99% at reset');
+  });
+
+  it.each<[number, string]>([
+    [0.049, '<0.1%/h'],
+    [0.05, '+0.1%/h'],
+  ])('gives a rise of %s points an hour as %s', (ratePerHour, want) => {
+    const w = windowOf({ projection: { ratePerHour, atReset: 93, eta: null, runsOutBeforeReset: false } });
+    expect(windowNote(w, now)?.text).toBe(`resets Mon 09:00 · ${want} · on pace for 93% at reset`);
   });
 
   it('leaves the rate out when usage is not rising', () => {

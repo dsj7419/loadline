@@ -48,6 +48,17 @@ describe('AccountCard', () => {
     expect(screen.getByRole('meter', { name: /spent today/i }).closest('.gauge')?.className).toBe(`gauge tone-${tone}`);
   });
 
+  it.each<[number, string, string]>([
+    [0.4, '<1%', 'less than 1% used'],
+    [99.6, '>99%', 'more than 99% used'],
+  ])('reads a window at %s% as %s, says it in words, and draws it as it is', (usedPct, reading, spoken) => {
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: { ...week, usedPct } })} now={signal(now)} />);
+    const weekly = screen.getByRole('meter', { name: /weekly/i });
+    expect(weekly.closest('.gauge')?.querySelector('.gauge-reading')?.textContent).toBe(reading);
+    expect(weekly.getAttribute('aria-valuetext')).toBe(spoken);
+    expect(weekly.getAttribute('aria-valuenow')).toBe(String(usedPct));
+  });
+
   it('hides a window once its reset time has passed', () => {
     const later = signal(new Date('2026-11-21T20:10:00Z'));
     render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ fiveHour, sevenDay: week })} now={later} />);
@@ -74,27 +85,28 @@ describe('AccountCard', () => {
   });
 
   it.each<[number, string, string]>([
-    [0.41, '0.4', 'Using 0.4 times the rate that would reach 100% at reset.'],
-    [0.96, '1.0', 'Using 1.0 times the rate that would reach 100% at reset.'],
-    [1.04, '1.0', 'Using 1.0 times the rate that would reach 100% at reset.'],
-    [1.05, '1.1', 'Using 1.1 times the rate that would reach 100% at reset.'],
-    [1.44, '1.4', 'Using 1.4 times the rate that would reach 100% at reset.'],
-    [12.4, '12', 'Using 12 times the rate that would reach 100% at reset.'],
-    [1680, '99+', 'Using more than 99 times the rate that would reach 100% at reset.'],
-  ])('explains a pace of %s, shown as ×%s, the same way in the tooltip and to a screen reader', (pace, shown, sentence) => {
+    [0.017, '<×0.1', 'Using less than 0.1 times the rate that would reach 100% at reset.'],
+    [0.41, '×0.4', 'Using 0.4 times the rate that would reach 100% at reset.'],
+    [0.96, '×1.0', 'Using 1.0 times the rate that would reach 100% at reset.'],
+    [1.04, '×1.0', 'Using 1.0 times the rate that would reach 100% at reset.'],
+    [1.05, '×1.1', 'Using 1.1 times the rate that would reach 100% at reset.'],
+    [1.44, '×1.4', 'Using 1.4 times the rate that would reach 100% at reset.'],
+    [12.4, '×12', 'Using 12 times the rate that would reach 100% at reset.'],
+    [1680, '×99+', 'Using more than 99 times the rate that would reach 100% at reset.'],
+  ])('explains a pace of %s, shown as %s, the same way in the tooltip and to a screen reader', (pace, shown, sentence) => {
     render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ sevenDay: { ...week, pace } })} now={signal(now)} />);
 
-    expect(screen.getByText(`×${shown}`).getAttribute('title')).toBe(sentence);
+    expect(screen.getByText(shown).getAttribute('title')).toBe(sentence);
     const heard = spokenText(screen.getByRole('article', { name: 'Main' }));
     expect(heard).toContain(sentence);
-    expect(heard).not.toContain('×');
-    expect(heard).not.toContain('99+');
+    expect(heard).not.toMatch(/[×<]|99\+/);
   });
 
   // The color follows the figure shown, so equal figures always get equal
   // colors. The inputs sit either side of a rounding edge without resting on
   // a binary tie, except 1.25, which binary holds exactly.
   it.each<[number, string, Tone]>([
+    [0.017, '<×0.1', 'ok'],
     [0.84, '×0.8', 'ok'],
     [0.849, '×0.8', 'ok'],
     [0.851, '×0.9', 'warn'],

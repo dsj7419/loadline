@@ -506,6 +506,12 @@ func TestRunTap_PrintMode(t *testing.T) {
 		},
 		{name: "only usage", input: `{"session_id":"s1","rate_limits":{"seven_day":{"used_percentage":12.4}}}`, want: "7d 12%\n"},
 		{
+			name: "just above nothing and just short of the limit",
+			input: `{"session_id":"s1","context_window":{"used_percentage":0.4},` +
+				`"rate_limits":{"seven_day":{"used_percentage":99.6}}}`,
+			want: "ctx <1% · 7d >99%\n",
+		},
+		{
 			name:  "a context window not measured yet",
 			input: `{"session_id":"s1","model":{"display_name":"Opus 5.5"},"context_window":{"used_percentage":null}}`,
 			want:  "Opus 5.5\n",

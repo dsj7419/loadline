@@ -103,6 +103,24 @@ func TestEvaluate_WeeklyThreshold(t *testing.T) {
 	}
 }
 
+// What is left of a limit matters most where a rounded 100% would hide it.
+func TestEvaluate_NeverSaysFullJustShortOfIt(t *testing.T) {
+	session := withContext(alertSession(sid, dirA, domain.StateWorking, 0), 99.9)
+	session.Name = "harbor-api"
+	got := evaluate(domain.AlertInput{
+		Accounts: []domain.Account{accountWithWeekly(dirA, "Main", 99.6)},
+		Sessions: []domain.Session{session},
+	})
+
+	var said []string
+	for _, a := range got {
+		said = append(said, a.Message)
+	}
+	if want := []string{"Main is at >99% of its weekly limit", "harbor-api is at >99% of its context window"}; !slices.Equal(said, want) {
+		t.Errorf("Evaluate() says %q, want %q", said, want)
+	}
+}
+
 func TestEvaluate_WeeklyThresholdFollowsTheConfig(t *testing.T) {
 	accounts := []domain.Account{accountWithWeekly(dirA, "Main", 75)}
 	cfg := domain.AlertConfig{WeeklyPct: 75, ContextPct: 85, NeedsYouAfter: 20 * time.Second}

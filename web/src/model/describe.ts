@@ -147,6 +147,7 @@ export function shareOfAccount(session: SessionView): string | null {
   if (!Number.isFinite(session.share) || session.share <= 0) {
     return null;
   }
-  const pct = session.share < 0.005 ? '<1%' : `~${formatPct(session.share * 100)}`;
-  return `${pct} of ${session.account}'s last hour`;
+  const pct = formatPct(session.share * 100);
+  const about = /^\d/.test(pct) ? '~' : '';
+  return `${about}${pct} of ${session.account}'s last hour`;
 }
