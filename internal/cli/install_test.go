@@ -264,6 +264,38 @@ func TestInstall_DryRunMasksTheExistingToken(t *testing.T) {
 	}
 }
 
+func TestEditingSettings_HidesATokenThatIsWrittenWithEscapes(t *testing.T) {
+	everyCharacter := ""
+	for _, char := range "x-loadline-token=" + knownToken {
+		everyCharacter += fmt.Sprintf(`\u%04x`, char)
+	}
+	for name, header := range map[string]string{
+		"the equals sign": `x-loadline-token\u003d` + knownToken,
+		"every character": everyCharacter,
+	} {
+		for _, command := range [][]string{{"install", "--dry-run"}, {"install", "--yes"}, {"uninstall", "--dry-run"}, {"uninstall", "--yes"}} {
+			t.Run(strings.Join(command, " ")+", "+name, func(t *testing.T) {
+				home, dir := sandbox(t, `{"env":{"OTEL_EXPORTER_OTLP_LOGS_HEADERS":"`+header+`"}}`)
+				filetest.Write(t, filepath.Join(home, "token"), []byte(knownToken))
+
+				got := run(t, append(command, "--config-dir", dir)...)
+
+				if got.code != 0 {
+					t.Fatalf("exit code = %d, want 0; stderr: %s", got.code, got.stderr)
+				}
+				for _, token := range []string{knownToken, header} {
+					if strings.Contains(got.stdout+got.stderr, token) {
+						t.Errorf("the output reveals the token:\n%s", got.stdout)
+					}
+				}
+				if !strings.Contains(got.stdout, `"OTEL_EXPORTER_OTLP_LOGS_HEADERS":"x-loadline-token=****"`) {
+					t.Errorf("stdout lacks the masked token:\n%s", got.stdout)
+				}
+			})
+		}
+	}
+}
+
 func TestInstall_YesInstallsAndUninstallRestores(t *testing.T) {
 	home, dir := sandbox(t, ownerSettings)
 

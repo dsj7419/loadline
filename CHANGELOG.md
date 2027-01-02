@@ -290,6 +290,9 @@ All notable changes to Loadline are recorded here. The format follows
   `loadline uninstall` waits for your answer, the command changes neither file and says to run it
   again. It used to edit the other one, without showing it to you, if that held the same settings or
   neither was there yet.
+- The changes that `loadline install` and `loadline uninstall` show hide the ingest token also when
+  `settings.json` writes a character of its header as an escape, such as `\u003d` for the equals sign.
+  The token was printed then.
 - On Windows, `loadline install` and `loadline uninstall` edit the `settings.json` they have read, also
   when the name of a folder above it ends in a blank. With a folder beside that one whose name is the
   same but for the blank, the edit could go into the `settings.json` below it, with no backup of that
