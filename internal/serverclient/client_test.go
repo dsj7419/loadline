@@ -331,8 +331,11 @@ func (b *notedBody) Close() error {
 	return b.ReadCloser.Close()
 }
 
-// Healthy and ServerVersion take the same answers for a Loadline server's.
+// Healthy and ServerInfo take the same answers for a Loadline server's.
 func TestClient_Healthy(t *testing.T) {
+	const loadline = `{"app":"loadline","version":"1.2.3"}`
+	// padded is an answer of size bytes, whole before the blanks it ends in.
+	padded := func(size int) string { return loadline + strings.Repeat(" ", size-len(loadline)) }
 	tests := []struct {
 		name    string
 		status  int
@@ -340,7 +343,7 @@ func TestClient_Healthy(t *testing.T) {
 		want    bool
 		version string
 	}{
-		{name: "loadline", status: http.StatusOK, body: `{"app":"loadline","version":"1.2.3"}`, want: true, version: "1.2.3"},
+		{name: "loadline", status: http.StatusOK, body: loadline, want: true, version: "1.2.3"},
 		{name: "loadline naming no version", status: http.StatusOK, body: `{"app":"loadline"}`, want: true},
 		{name: "a version that is no string", status: http.StatusOK, body: `{"app":"loadline","version":7}`},
 		{name: "another app", status: http.StatusOK, body: `{"app":"other"}`},
@@ -349,10 +352,8 @@ func TestClient_Healthy(t *testing.T) {
 		{name: "a JSON string", status: http.StatusOK, body: `"loadline"`},
 		{name: "an error status", status: http.StatusInternalServerError, body: `{"app":"loadline"}`},
 		{name: "a redirect", status: http.StatusFound, body: `{"app":"loadline"}`},
-		{
-			name: "an answer past 4 KiB", status: http.StatusOK,
-			body: `{"pad":"` + strings.Repeat("x", 4<<10) + `","app":"loadline"}`,
-		},
+		{name: "an answer of 4 KiB", status: http.StatusOK, body: padded(4 << 10), want: true, version: "1.2.3"},
+		{name: "an answer past 4 KiB", status: http.StatusOK, body: padded(4<<10 + 1)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -373,8 +374,8 @@ func TestClient_Healthy(t *testing.T) {
 			if got := client.Healthy(t.Context()); got != tt.want {
 				t.Errorf("Healthy() = %v, want %v", got, tt.want)
 			}
-			if version, ok := client.ServerVersion(t.Context()); ok != tt.want || version != tt.version {
-				t.Errorf("ServerVersion() = %q, %v; want %q, %v", version, ok, tt.version, tt.want)
+			if info, ok := client.ServerInfo(t.Context()); ok != tt.want || info.Version != tt.version {
+				t.Errorf("ServerInfo() = %+v, %v; want version %q, %v", info, ok, tt.version, tt.want)
 			}
 			mu.Lock()
 			defer mu.Unlock()
