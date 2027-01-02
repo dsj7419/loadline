@@ -35,7 +35,7 @@ const (
 	// directory on macOS and under LOADLINE_HOME.
 	configFile = "config.json"
 	// tokenTempPrefix starts the names of the files a token is written to
-	// before it is linked into place.
+	// before it is put in place.
 	tokenTempPrefix = ".token-"
 	// rotatedLogPrefix starts the names of the logs the server rotated out,
 	// which end in their number.
@@ -65,8 +65,8 @@ func configCopy(name string) bool {
 }
 
 // tempNames are the names of the files Loadline writes before it puts them
-// in place under their own: the token's (config), a spooled event's
-// (spool) and the installed binary's (install), each a prefix and a
+// in place under their own: the token's (token), a spooled event's
+// (spool) and the installed binary's (selfinstall), each a prefix and a
 // suffix around what os.CreateTemp makes unique. The config file's are
 // fileedit's (fileedit.IsTemporary).
 var tempNames = [...]struct{ prefix, suffix string }{
@@ -557,14 +557,14 @@ func refusalSentence(path string, err error, sentence func() string) error {
 // own, and must not have them trust what they have not checked. When its owner
 // can be read, it is theirs (anyone else's is refused earlier, by
 // ownerProblem): an administrator puts the permissions right (takeOverAdvice),
-// which keeps what it holds, and a file Loadline makes again may instead go
+// which keeps what it holds, and the binary or a spooled event may instead go
 // (removal).
 //
 // When the owner cannot be read, someone else may have put it there under a
 // name of Loadline's, so the user is never asked to keep it (unreadTail). The
 // token, the installed binary and a spooled event hold nothing of the user's
-// own, so the user removes them and install makes each again: removing works
-// whatever the file's list, since its folder is theirs. Everything else may
+// own, so the user removes them, which works whatever the file's list, as its
+// folder is theirs, and install makes the first two again. Everything else may
 // hold the user's own data, which removing would lose and a move cannot reach,
 // so the whole data directory is renamed aside, which keeps all it holds,
 // once the server and the dashboard have let its files go.
@@ -640,7 +640,7 @@ func takeOverAdvice(path string) string {
 // should stay. Without an event that waits in the spool, the history lacks
 // that one event, and install puts the binary back. Everything else stays:
 // the history, the config file and its copies, the logs and the token, which
-// running hooks hold, and whatever has another name than Loadline gives an
+// running sessions hold, and whatever has another name than Loadline gives an
 // event. Only Windows keeps an owner from a file's permissions, so the binary
 // has its name there.
 func removal(dir, path string) string {

@@ -461,8 +461,7 @@ func ownedAndKept(t *testing.T, path, removal string) string {
 const removeAndRemake = "remove it, then run loadline install, which makes a new one"
 
 // removedUnread is the refusal of path, a file whose owner cannot be read that
-// holds nothing of the user's own: it is removed and install makes it again
-// (tail says which).
+// holds nothing of the user's own: it is removed, and tail says what follows.
 func removedUnread(path, tail string) string {
 	return path + keepsOwnerOut + "its owner cannot be read, so someone else may have put it there: " + tail
 }
@@ -494,8 +493,8 @@ func TestSecure_RefusesAFileOfLoadlinesWhoseRepairWouldWidenAccess(t *testing.T)
 		"the token": {"token", "", func(_, path string) string {
 			return removedUnread(path, removeAndRemake)
 		}},
-		// A file directly in the spool whose name is not an event's: not one
-		// install makes again, so it is set aside with the rest, not removed.
+		// A file directly in the spool whose name is not an event's may be the
+		// user's own, so it is set aside with the rest, not removed.
 		"a note in the spool": {filepath.Join("spool", "notes.json"), "", func(home, path string) string {
 			return setAside(path, home)
 		}},

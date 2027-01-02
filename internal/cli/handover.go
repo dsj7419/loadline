@@ -19,8 +19,8 @@ import (
 const (
 	// asideSettleBudget bounds how long install keeps trying to remove the
 	// binaries earlier upgrades moved aside after a hand-over: the server
-	// that ran one has exited, but a scanner may hold its binary a moment
-	// longer.
+	// that ran one no longer answers, but it or a scanner may hold its binary
+	// a moment longer.
 	asideSettleBudget = 500 * time.Millisecond
 	// maxAsideSettleDelay caps the pause between those tries.
 	maxAsideSettleDelay = 50 * time.Millisecond
@@ -250,9 +250,9 @@ func serverToStop(ctx context.Context, out *console.Printer, o handoverOptions, 
 }
 
 // stopToHandOver asks target to stop, with the installation's token, and
-// reports whether it stopped. What the user can do about one that cannot be
-// asked, or does not take the token, it prints; what failed, it returns,
-// saying what to run.
+// reports whether it did, or fell silent if its process cannot be watched. What
+// the user can do about one that cannot be asked, or does not take the token,
+// it prints; what failed, it returns, saying what to run.
 func stopToHandOver(ctx context.Context, out *console.Printer, o handoverOptions, target stopTarget) (bool, error) {
 	port := target.port
 	client := serverclient.Client{BaseURL: wire.BaseURL(port), Token: o.token, HealthTimeout: serverHealthTimeout}

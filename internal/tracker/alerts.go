@@ -18,13 +18,13 @@ type alertKey struct {
 	dated   bool
 }
 
-// alertDates remembers when each alert that is firing was first seen. One that
+// alertDates remembers the date of each alert that is firing. One that
 // domain.Evaluate cannot date (see domain.Alert) has the evaluation time, which
 // would make a standing alert look new on every view.
 type alertDates map[alertKey]time.Time
 
-// date gives each alert the time it was first seen, forgets the alerts that
-// no longer fire, and keeps alerts of a kind longest-standing first. alerts
+// date gives each alert without a date the time it was first seen, forgets those
+// that no longer fire, and keeps alerts of a kind longest-standing first. alerts
 // must be in Evaluate's order, which groups them by kind. A wait that began
 // after waitedSince is not yet one to alert of.
 func (d alertDates) date(alerts []domain.Alert, waitedSince time.Time) []domain.Alert {
