@@ -176,6 +176,11 @@ type Session struct {
 	// startedUnnamed says that a process has begun or resumed the session that
 	// no hook or poll has named yet, so PID is still that of the one before.
 	startedUnnamed bool
+	// claimedAt is the newest sign that the process known is the one that counts,
+	// its start or its newest hook, or the last one of the process before it.
+	// other runs the session beside it: see Apply. The history keeps neither.
+	claimedAt time.Time
+	other     otherProcess
 	// EndReason is the SessionEnd reason, or how a Lost session was lost.
 	EndReason string
 

@@ -1123,6 +1123,7 @@ func TestApply_LastSeenAt(t *testing.T) {
 		{"stale event still counts as a sighting", sessionIn(domain.StateWorking, 30), poll(20, "idle"), at(20)},
 		{"event before the end still counts as a sighting", endedAt(30), hook(20, "PostToolUse"), at(20)},
 		{"hook after the end still counts as a sighting", endedAt(20), hook(30, "Stop"), at(30)},
+		{"another process's end after the end as well", knownPID(endedAt(20)), hookFrom(newPID, sessionEnd(30, "other")), at(30)},
 		{"older event never moves it back", seenAt(fresh(), 40), hook(20, "Stop"), at(40)},
 		{"absence is not a sighting", fresh(), absent(100), t0},
 		{"its process in another account is a sighting", fresh(), pollOnB(poll(20, "busy")), at(20)},
@@ -1424,7 +1425,7 @@ func fuzzEvents(data []byte) []timedEvent {
 		case 2:
 			e = domain.Absent{At: when, Dir: dir, Session: sid, Unheard: flags&fuzzNamed != 0}
 		default:
-			e = domain.Status{At: when, Dir: dir, Session: sid, Name: name, Metrics: metrics(float64(first))}
+			e = domain.Status{At: when, Dir: dir, Session: sid, PID: processID, Name: name, Metrics: metrics(float64(first))}
 		}
 		events = append(events, timedEvent{at: when, event: e})
 	}
@@ -1469,6 +1470,20 @@ func FuzzApply(f *testing.F) {
 		0, 90, 3, 7, fuzzLiveProcess, 0, 1, 100, 2, 0, fuzzLiveProcess, 0, 0, 95, 1, 0, fuzzLiveProcess, 0,
 	})
 	f.Add([]byte{1, 90, 4, 3, fuzzBackground, 0, 0, 80, 3, 7, 0, 0})
+	// A session resumed on another account while its first process idles: the second
+	// one asks, the first one is listed, says that it idles and draws its status
+	// line, and the second one ends.
+	const second = fuzzLiveProcess | fuzzNewProcess | fuzzOnB
+	f.Add([]byte{
+		0, 70, 6, 0, fuzzLiveProcess, 0, 1, 72, 2, 0, fuzzLiveProcess, 60, 0, 80, 0, 1, second, 0, 0, 84, 2, 16, second, 0,
+		1, 90, 2, 0, fuzzLiveProcess, 60, 1, 91, 1, 0, second, 79, 0, 130, 3, 4, fuzzLiveProcess, 0, 3, 132, 0, 0, fuzzLiveProcess, 0,
+		1, 135, 2, 0, fuzzLiveProcess, 60, 0, 140, 12, 4, second, 0,
+	})
+	// The same, with the second one at work and then gone from its account's list.
+	f.Add([]byte{
+		0, 70, 1, 0, fuzzLiveProcess, 0, 1, 80, 0, 0, second | fuzzBackground, 75, 0, 82, 10, 0, second | fuzzSubagent, 0,
+		1, 170, 1, 0, fuzzLiveProcess, 60, 2, 172, 0, 0, fuzzOnB, 0, 1, 180, 0, 0, second | fuzzBackground, 75, 0, 190, 11, 0, second | fuzzSubagent, 0,
+	})
 
 	restored := domain.NewSession(sid, dirA, at(64))
 	restored.State, restored.Kind, restored.PID = domain.StateError, domain.KindBackground, pid
@@ -1487,8 +1502,11 @@ func FuzzApply(f *testing.F) {
 func checkInvariants(t *testing.T, before domain.Session, te timedEvent, after domain.Session) {
 	t.Helper()
 
+	if checkBeside(t, before, te, after) {
+		return
+	}
 	if onlySighting(before, te) {
-		unchanged := before
+		unchanged := knowingWhatAListTells(before, te, after)
 		unchanged.LastSeenAt, unchanged.LastActivityAt = after.LastSeenAt, after.LastActivityAt
 		if h, isHook := te.event.(domain.Hook); isHook && slices.Contains([]string{"SubagentStart", "SubagentStop"}, h.Name) {
 			unchanged = unchanged.WithSubagentIDs(after.SubagentIDs())
@@ -1528,6 +1546,19 @@ func checkInvariants(t *testing.T, before domain.Session, te timedEvent, after d
 	if after.Subagents < 0 || (after.State == domain.StateEnded && after.Subagents != 0) {
 		t.Fatalf("%#v left %d subagents in state %v", te.event, after.Subagents, after.State)
 	}
+}
+
+// knowingWhatAListTells returns before with the other process that after knows, if
+// te is a list of another account: nothing else tells an ended session of it.
+func knowingWhatAListTells(before domain.Session, te timedEvent, after domain.Session) domain.Session {
+	switch te.event.(type) {
+	case domain.Poll, domain.Absent:
+		if dirOf(te.event) != before.Dir {
+			return before.KnowingBeside(after)
+		}
+	default:
+	}
+	return before
 }
 
 // checkWait holds what a session waits on to a session that needs its user and
@@ -1657,7 +1688,7 @@ func checkExited(t *testing.T, before domain.Session, te timedEvent, after domai
 		t.Fatalf("%#v left an exit presumed, exited %t in state %v; presumed before: %t",
 			te.event, after.Exited, after.State, before.ExitPresumed())
 	}
-	if _, isAbsent := te.event.(domain.Absent); isAbsent && before.Exited && !before.ExitPresumed() && after != before {
+	if _, isAbsent := te.event.(domain.Absent); isAbsent && before.Exited && !before.ExitPresumed() && after != knowingWhatAListTells(before, te, after) {
 		t.Fatalf("%#v changed an exited session\n%+v\ninto\n%+v", te.event, before, after)
 	}
 	if h, isHook := te.event.(domain.Hook); isHook && before.Exited && !after.Exited && after.PID != h.PID {

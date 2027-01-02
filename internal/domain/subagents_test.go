@@ -138,6 +138,7 @@ func TestApply_SubagentsCarryOverToABackgroundSessionsNextProcess(t *testing.T) 
 		"while it has no process":                        {inBackground, []domain.Event{end}, 0},
 		"going on, its next process still to come":       {inBackground, []domain.Event{end, background(21, "working")}, 0},
 		"resumed in a terminal":                          {inTerminal, []domain.Event{end, resume, pollFrom(newPID, poll(22, "busy"))}, 0},
+		"resumed in a terminal, its old one ends last":   {inTerminal, []domain.Event{hookFrom(newPID, sessionStart(19, "resume")), end, pollFrom(newPID, poll(22, "busy"))}, 0},
 		"resumed in a terminal, and moved from there":    {inTerminal, []domain.Event{end, resume, pollFrom(newPID, poll(22, "busy")), listed(30)}, 0},
 		"one started again there, before the list":       {inBackground, []domain.Event{end, resume, next(22, "SubagentStart", "agent-1"), listed(23)}, 2},
 		"one started again there, after the list":        {inBackground, []domain.Event{end, resume, listed(22), next(23, "SubagentStart", "agent-1")}, 2},

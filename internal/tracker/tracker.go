@@ -230,11 +230,11 @@ func (t *Tracker) GiveUp(dir domain.ConfigDir) {
 	t.changed()
 }
 
-// miss applies absence to each session of its dir that is not listed.
+// miss applies absence to each session that is not listed and should be.
 func (t *Tracker) miss(absence domain.Absent, listed map[domain.SessionID]bool) {
 	var missing []domain.SessionID
 	for id, e := range t.sessions {
-		if e.session.Dir == absence.Dir && e.session.State != domain.StateEnded && !listed[id] {
+		if e.session.MissedBy(absence.Dir) && e.session.State != domain.StateEnded && !listed[id] {
 			missing = append(missing, id)
 		}
 	}
@@ -513,7 +513,8 @@ func (t *Tracker) HasOpenIn(dir domain.ConfigDir) bool {
 // Unheard reports whether GiveUp would end any session of dir.
 func (t *Tracker) Unheard(dir domain.ConfigDir) bool {
 	return t.anyShown(func(s domain.Session, now time.Time) bool {
-		return !s.Lost && domain.Apply(s, domain.Absent{At: now, Dir: dir, Unheard: true}).Lost
+		absence := domain.Absent{At: now, Dir: dir, Unheard: true}
+		return endsProcess(absence, s, domain.Apply(s, absence))
 	})
 }
 
@@ -603,7 +604,7 @@ func (t *Tracker) applyToSession(e domain.Event, id domain.SessionID, dir domain
 	if !known || after.WithoutWait() != before.WithoutWait() {
 		t.rec.SessionChanged(after)
 	}
-	if after.State == domain.StateEnded && before.State != domain.StateEnded {
+	if endsProcess(e, before, after) {
 		entry.responses.ended()
 	}
 	if h, ok := e.(domain.Hook); ok && h.StartsProcess() {
@@ -667,6 +668,15 @@ func findsNoProcess(e domain.Event) bool {
 	}
 }
 
+// endsProcess reports whether e, which made after of the session before, tells
+// that the process that ran it has gone. The session has ended then, or runs on
+// in another process, on another account.
+func endsProcess(e domain.Event, before, after domain.Session) bool {
+	h, _ := e.(domain.Hook)
+	return after.State == domain.StateEnded && before.State != domain.StateEnded ||
+		after.Dir != before.Dir && (h.Name == "SessionEnd" || findsNoProcess(e))
+}
+
 func appendTransition(timeline []domain.Transition, tr domain.Transition) []domain.Transition {
 	if len(timeline) < MaxTimeline {
 		return append(timeline, tr)
@@ -707,9 +717,37 @@ func (t *Tracker) observeLimits(dir domain.ConfigDir, l domain.Limits, freshAs t
 	}
 }
 
+// callAccount returns the account that r, a model call of a session on the
+// account in dir, counts for. A call names neither its process nor its config
+// folder, only the email of an account that is signed in, and can come once the
+// session runs on another. So that email tells, if one account alone has it.
+func (t *Tracker) callAccount(dir domain.ConfigDir, r domain.APIRequest) domain.ConfigDir {
+	found, accounts := dir, 0
+	for other, e := range t.accounts {
+		if r.Email != "" && e.account.Email == r.Email {
+			found, accounts = other, accounts+1
+		}
+	}
+	if accounts != 1 {
+		return dir
+	}
+	return found
+}
+
+// canOnlyBe reports whether email can be that of the account in dir alone: each
+// other one is known to have another.
+func (t *Tracker) canOnlyBe(dir domain.ConfigDir, email string) bool {
+	for other, e := range t.accounts {
+		if other != dir && (e.account.Email == "" || e.account.Email == email) {
+			return false
+		}
+	}
+	return true
+}
+
 // attach records a model call of session s against its account. A request
 // carries the account's email, which stands in when the account probe has
-// not supplied one.
+// not supplied one and no other account can have that email.
 func (t *Tracker) attach(s *sessionEntry, r domain.APIRequest) {
 	// A call stamped before the clock was set back is taken to end at the step,
 	// as a poll is dated there. Left as it is, it would date its session ahead
@@ -720,13 +758,13 @@ func (t *Tracker) attach(s *sessionEntry, r domain.APIRequest) {
 	// in between may go uncounted on credits.
 	ended := notAhead(r.At, t.newest)
 	s.responses.call(ended, r.DurationMS)
-	dir := s.session.Dir
+	dir := t.callAccount(s.session.Dir, r)
 	entry := t.account(dir)
 	t.usage.add(dir, r.Session, r.Model, r.At, usageOf(r))
 	began := domain.StartOf(ended, r.DurationMS)
 	entry.credits.recordCall(domain.CreditCall{BeganAt: began, CostUSD: r.CostUSD, NoSign: !r.SignOfCredits()})
 	t.rec.UsageRecorded(dir, r, entry.countCall(began, ended, r.CostUSD, t.newest))
-	if entry.account.Email == "" && r.Email != "" {
+	if entry.account.Email == "" && r.Email != "" && t.canOnlyBe(dir, r.Email) {
 		entry.account.Email = r.Email
 		t.rec.AccountChanged(entry.account, nil)
 	}

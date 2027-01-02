@@ -42,10 +42,10 @@ import (
 // taken for one process: their API time counts as grown only past the most any
 // of them has reported.
 //
-// A call does not say which process, or account, made it. So it waits for the
-// next line on which a process's API time grew, which shows the response it
-// brought. A process's first line takes the calls waiting too, and so does
-// every line of a process that reports no API time, as nothing else can place
+// A call does not say which process made it, and not always on which account. So
+// it waits for the next line on which a process's API time grew, which shows the
+// response it brought. A process's first line takes the calls waiting too, and so
+// does every line of a process that reports no API time, as nothing else can place
 // them.
 type responseClock struct {
 	// newest is, for each process on each account, when the newest response

@@ -14,3 +14,16 @@ func StartedUnnamed(s Session) bool { return s.startedUnnamed }
 
 // Previous returns the state the session was in before its current one.
 func (s Session) Previous() State { return s.prev }
+
+// ClaimedAt exposes the newest sign that the process of s is the one that counts.
+func ClaimedAt(s Session) time.Time { return s.claimedAt }
+
+// KnowingBeside returns s with the other process that of knows.
+func (s Session) KnowingBeside(of Session) Session {
+	s.other = of.other
+	return s
+}
+
+// Beside returns the newest entry of the other process that s knows, and when what
+// that one waits on began, zero while it waits for nothing.
+func (s Session) Beside() (Poll, time.Time) { return s.other.Poll, s.other.askedAt }
