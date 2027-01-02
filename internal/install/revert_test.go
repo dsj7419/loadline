@@ -391,12 +391,19 @@ func TestRevert_ShowsNoToken(t *testing.T) {
 	}
 }
 
-func TestPlanAndRevert_LeaveHeadersThatOnlyMentionLoadline(t *testing.T) {
-	for _, headers := range []string{
-		"authorization=Bearer abc,x-loadline-token=abc",
-		"x-api-key=loadline-dashboard",
-		"x-loadline-token",
-		"my-x-loadline-token=abc",
+func TestPlanAndRevert_LeaveTelemetryWithAHeaderOfTheUsers(t *testing.T) {
+	left := []install.Change{{
+		Path: "env.OTEL_EXPORTER_OTLP_LOGS_HEADERS", Action: install.ActionSkip,
+		Detail: "it holds a header besides Loadline's, so the OpenTelemetry settings stay; take out yourself what sends to Loadline",
+	}}
+	for headers, want := range map[string][]install.Change{
+		"x-loadline-token=abc,team=red":                 left,
+		"x-loadline-token=abc , team=red":               left,
+		"authorization=Bearer abc,x-loadline-token=abc": left,
+		"X-Loadline-Token=abc,authorization=Bearer abc": left,
+		"x-api-key=loadline-dashboard":                  nil,
+		"x-loadline-token":                              nil,
+		"my-x-loadline-token=abc":                       nil,
 	} {
 		t.Run(headers, func(t *testing.T) {
 			settings := []byte(`{"env": {"OTEL_EXPORTER_OTLP_LOGS_HEADERS": ` + jsonQuote(t, headers) + `, "OTEL_LOGS_EXPORTER": "otlp"}}`)
@@ -410,8 +417,8 @@ func TestPlanAndRevert_LeaveHeadersThatOnlyMentionLoadline(t *testing.T) {
 				t.Errorf("Plan changes %+v and warnings %q, want env skipped with a warning", changes, warnings)
 			}
 			reverted, removed := revert(t, settings, goldenExe)
-			if !bytes.Equal(reverted, settings) || len(removed) != 0 {
-				t.Errorf("Revert = %s with %+v, want the user's telemetry untouched", reverted, removed)
+			if !bytes.Equal(reverted, settings) || !slices.Equal(removed, want) {
+				t.Errorf("Revert = %s with %+v, want the user's telemetry untouched, with %+v", reverted, removed, want)
 			}
 		})
 	}

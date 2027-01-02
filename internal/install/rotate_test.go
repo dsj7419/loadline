@@ -38,14 +38,33 @@ func TestReplaceToken_ChangesOnlyTheHeaderValue(t *testing.T) {
 	}
 }
 
+func TestReplaceToken_KeepsTheHeadersBesideTheToken(t *testing.T) {
+	old := tokenPrefix + strings.Repeat("ab", 32)
+	fresh := tokenPrefix + strings.Repeat("cd", 32)
+	for headers, want := range map[string]string{
+		old + ",team=red":                              fresh + ",team=red",
+		old + " , team=red":                            fresh + " , team=red",
+		"authorization=Bearer abc, " + old:             "authorization=Bearer abc, " + fresh,
+		"X-Loadline-Token = " + old[len(tokenPrefix):]: "X-Loadline-Token = " + fresh[len(tokenPrefix):],
+		"my-" + old + "," + old + "," + old + ",":      "my-" + old + "," + fresh + "," + fresh + ",",
+	} {
+		out, changed, err := install.ReplaceToken([]byte(`{"env":{"OTEL_EXPORTER_OTLP_LOGS_HEADERS":"`+headers+`"}}`), old[len(tokenPrefix):], fresh[len(tokenPrefix):])
+		if want := `{"env":{"OTEL_EXPORTER_OTLP_LOGS_HEADERS":"` + want + `"}}`; err != nil || !changed || string(out) != want {
+			t.Errorf("ReplaceToken = %s, %v, %v; want %s", out, changed, err, want)
+		}
+	}
+}
+
 func TestReplaceToken_LeavesAnotherTokenOrNoneAlone(t *testing.T) {
 	old := strings.Repeat("ab", 32)
 	fresh := strings.Repeat("cd", 32)
 	other := strings.Repeat("ef", 32)
 	for name, settings := range map[string]string{
-		"another token": `{"env":{"OTEL_EXPORTER_OTLP_LOGS_HEADERS":"` + tokenPrefix + other + `"}}`,
-		"no header":     `{"model":"opus","env":{"FOO":"bar"}}`,
-		"no env":        `{"model":"opus"}`,
+		"another token":                               `{"env":{"OTEL_EXPORTER_OTLP_LOGS_HEADERS":"` + tokenPrefix + other + `"}}`,
+		"a token that only begins like it":            `{"env":{"OTEL_EXPORTER_OTLP_LOGS_HEADERS":"` + tokenPrefix + old + `ef"}}`,
+		"another token beside a header of the user's": `{"env":{"OTEL_EXPORTER_OTLP_LOGS_HEADERS":"` + tokenPrefix + other + `,team=red"}}`,
+		"no header": `{"model":"opus","env":{"FOO":"bar"}}`,
+		"no env":    `{"model":"opus"}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			out, changed, err := install.ReplaceToken([]byte(settings), old, fresh)

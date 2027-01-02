@@ -830,6 +830,47 @@ func TestTokenRotate_ChangesWhatItCanAndReportsTheRest(t *testing.T) {
 	}
 }
 
+// Rotate changes no token but the current one and points to install, which edits
+// nothing beside a header of the user's. So install has to say what does help.
+func TestTokenRotate_AnOldTokenBesideAHeaderOfTheUsersCanBePutRight(t *testing.T) {
+	home, dir := sandbox(t, `{}`)
+	cli.SetElevated(t, false)
+	noStarts(t)
+	file := filepath.Join(dir, "settings.json")
+	edit := func(old, by string) {
+		t.Helper()
+		before := readSettings(t, dir)
+		after := strings.Replace(before, old, by, 1)
+		if after == before {
+			t.Fatalf("%s lacks %s", before, old)
+		}
+		writeSettings(t, dir, after)
+	}
+	step := func(code int, stderr string, args ...string) {
+		t.Helper()
+		if got := run(t, append(args, "--config-dir", dir)...); got.code != code || got.stderr != stderr {
+			t.Fatalf("%q = %d, stderr %q; want %d and %q", args, got.code, got.stderr, code, stderr)
+		}
+	}
+	step(0, "", "install", "--yes")
+	edit("x-loadline-token="+readTokenFile(t, home), "x-loadline-token="+oldHeaderToken+",team=red")
+
+	step(1, "loadline: "+file+": it holds no header with this installation's token\n"+
+		"loadline: run loadline install with the same --config-dir flags to finish\n", "token", "rotate")
+	step(0, "loadline: warning: "+file+": OTEL_EXPORTER_OTLP_LOGS_HEADERS holds a header of yours, so Loadline left OpenTelemetry alone, "+
+		"though the token there is not the current one. The per-model view may be unavailable until you take your header out, "+
+		"run loadline install with the same --config-dir flags and put it back\n", "install", "--yes")
+	edit(",team=red", "")
+	step(0, "", "install", "--yes")
+	edit(readTokenFile(t, home), readTokenFile(t, home)+",team=red")
+	step(0, "", "install", "--yes")
+	step(0, "", "token", "rotate")
+
+	if settings, want := readSettings(t, dir), `"x-loadline-token=`+readTokenFile(t, home)+`,team=red"`; !strings.Contains(settings, want) {
+		t.Errorf("the settings are %s; want %s in them", settings, want)
+	}
+}
+
 // stderrLineNaming returns the first line of stderr that names substr, without
 // its trailing newline.
 func stderrLineNaming(stderr, substr string) string {

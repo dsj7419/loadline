@@ -19,8 +19,9 @@ import (
 //
 // A matcher group, event, hooks or env object that Revert empties is removed
 // as well, even one the user had left empty before install. A status line
-// that starts with loadline but was changed by hand is skipped. Reverting a
-// plan gives back the bytes it was made from, except that the PowerShell
+// that starts with loadline but was changed by hand is skipped, and so are the
+// OpenTelemetry keys when a header of the user's stands beside Loadline's.
+// Reverting a plan gives back the bytes it was made from, except that the PowerShell
 // form keeps the user's command as text, so its original escapes come back
 // in the form Claude Code writes. Invalid JSON, or an object with a key
 // twice, is ErrInvalidSettings.
@@ -151,7 +152,10 @@ func (r *reverter) statusLine() error {
 
 func (r *reverter) env() error {
 	env := r.doc.Get("env")
-	if !env.IsObject() || !ownsTelemetry(env) {
+	if !ownsTelemetry(env) {
+		if own, _ := headersIn(env); len(own) > 0 {
+			r.record("env."+headersKey, ActionSkip, sharedHeaders+"; take out yourself what sends to Loadline")
+		}
 		return nil
 	}
 

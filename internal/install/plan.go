@@ -80,7 +80,9 @@ const newStatusLineRefresh = 10
 //     A command that starts with loadline but was changed by hand is skipped
 //     with a warning.
 //   - env gets the OpenTelemetry setup, unless telemetry is already configured
-//     by someone else; then it is skipped with a warning.
+//     by someone else; then it is skipped with a warning. With a header of the
+//     user's beside Loadline's, the warning says what is out of date, if
+//     anything is.
 //
 // Planning its own output again gives no edits. Invalid JSON, a hooks or env
 // value of the wrong type, or an object with a key twice is
@@ -365,9 +367,18 @@ func (p *planner) env() error {
 		return fmt.Errorf("%w: env must be an object", ErrInvalidSettings)
 	}
 	if !ownsTelemetry(env) {
+		if own, _ := headersIn(env); len(own) > 0 && ingestEndpoint.MatchString(env.Get(endpointKey).Str) {
+			if found := outOfDate(env, own, p.opts); len(found) > 0 {
+				p.skip("env."+headersKey, sharedHeaders, headersKey+" holds a header of yours, so Loadline left OpenTelemetry alone, though "+
+					strings.Join(found, " and ")+". The per-model view may be unavailable until you take your header out, "+
+					"run loadline install with the same --config-dir flags and put it back")
+			}
+			return nil
+		}
 		if keys := strings.Join(telemetryKeys(env), ", "); keys != "" {
 			p.skip("env", "telemetry is already configured by "+keys, "env already sets "+keys+
-				", so Loadline left OpenTelemetry alone and the per-model view will be unavailable")
+				", so Loadline left OpenTelemetry alone and the per-model view will be unavailable"+
+				" unless that sends to Loadline with its current token")
 			return nil
 		}
 	}
