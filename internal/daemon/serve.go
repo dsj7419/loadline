@@ -580,7 +580,6 @@ func (s *instance) listSessions(client claudecli.Client) func(context.Context, d
 			if gone {
 				message = "config dir not found; claude is not run for it"
 			}
-			s.failures.note(message, string(dir), err)
 			// With none of its sessions open, the dir is neither polled nor
 			// probed again until an event names it. One that may come back is
 			// polled while a lost one is shown, as that brings it back.
@@ -588,6 +587,8 @@ func (s *instance) listSessions(client claudecli.Client) func(context.Context, d
 				s.dropped.drop(dir)
 				s.prober.Forget(dir)
 			}
+			// Last, so that a dir to drop is dropped once the log names it.
+			s.failures.note(message, string(dir), err)
 			if gone {
 				// claude would list no session in it, once it had created it.
 				return nil, nil
