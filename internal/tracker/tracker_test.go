@@ -1802,6 +1802,38 @@ func TestTracker_ClearLinksTheNearestPredecessor(t *testing.T) {
 	}
 }
 
+// Hooks can tell of a session before the history comes, so either of the two can
+// be known already as the other is restored.
+func TestTracker_RestoreLinksWhatClearSplit(t *testing.T) {
+	const newer domain.SessionID = "s1-after-clear"
+	cleared := restoredSession(s1, domain.StateEnded, at(-60))
+	cleared.EndReason, cleared.EndedAt = "clear", at(-60)
+	successor := restoredSession(newer, domain.StateIdle, at(-30))
+	successor.StartedAt = at(-59)
+	for name, tc := range map[string]struct {
+		known    []domain.Event
+		sessions []domain.Session
+	}{
+		"both restored":                {nil, []domain.Session{cleared, successor}},
+		"the new one known before":     {[]domain.Event{hook(-59, newer, "SessionStart")}, []domain.Session{cleared}},
+		"the cleared one known before": {[]domain.Event{hook(-90, s1, "SessionStart"), sessionEnd(-60, s1, "clear")}, []domain.Session{successor}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, tracker.Config{})
+			for _, e := range tc.known {
+				h.tr.Apply(e)
+			}
+			h.tr.Restore(tracker.Restored{Sessions: tc.sessions})
+
+			v := h.tr.Snapshot()
+			got, _ := findSession(v, newer)
+			if _, shown := findSession(v, s1); got.Replaces != s1 || shown {
+				t.Errorf("replaces %q, cleared session shown %v; want it to replace %s, which is hidden", got.Replaces, shown, s1)
+			}
+		})
+	}
+}
+
 func TestTracker_EventsThatOpenNoSession(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	// A status line without a session still reports its account's limits.
