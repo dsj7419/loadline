@@ -29,8 +29,11 @@ import (
 // never dated before the response its process last heard (see date).
 //
 // The signal is the line's API time rather than its cost, which stays put for a
-// call priced at nothing. Until a line has grown or a call is known, no response
-// is known.
+// call priced at nothing. A request that is refused at the limit adds to neither,
+// and the next line has the new limits all the same. So other limits than in the
+// process's last line tell of a response too, which came between the two lines
+// (see untold). Until one of these is seen or a call is known, no response is
+// known.
 //
 // While no server runs, nobody learns of a process's responses. So its first line
 // after that is compared with the last one a store kept (see ProcessReport). One
@@ -64,8 +67,11 @@ type responseClock struct {
 	mostAPIDurationMS map[int]int64
 	// reported is what each process, by its PID, last reported.
 	reported map[int]ProcessReport
-	// unseenBy is, for each process by its PID that may have had a response while
-	// no server ran, when the server was back.
+	// lineAt is when the last line of each process, by its PID, came.
+	lineAt map[int]time.Time
+	// unseenBy is, for each process by its PID that may have had a response that
+	// nothing dates, by when that one came: when the server was back, or the line
+	// that told of it.
 	unseenBy map[int]time.Time
 }
 
@@ -75,19 +81,31 @@ type ProcessReport struct {
 	PID     int
 	// APIDurationMS is the most API time the process has reported.
 	APIDurationMS int64
-	// RespondedAt is when the newest response known of it came, zero when none is.
+	// RespondedAt is the earliest that the newest response known of it can have
+	// come, zero when none is known.
 	RespondedAt        time.Time
 	FiveHour, SevenDay *domain.Window
 }
 
 // saysAgain reports whether st, from the process of r, says the same again: its
-// API time has not grown, and each window it reports is as it was. The API time
-// alone may not tell of a request that was refused at the limit. Without one
-// nothing tells.
+// API time has not grown, and each window it reports is as it was. Without an API
+// time nothing tells.
 func (r ProcessReport) saysAgain(st domain.Status) bool {
 	return st.APIDurationMS > 0 && st.APIDurationMS == r.APIDurationMS &&
 		(st.Limits.FiveHour == nil || sameWindow(st.Limits.FiveHour, r.FiveHour)) &&
 		(st.Limits.SevenDay == nil || sameWindow(st.Limits.SevenDay, r.SevenDay))
+}
+
+// untold reports whether st, a later line from the process of r, has limits from
+// a response that its API time does not tell of: others than r has, with the API
+// time as it was. If that has grown, only a limit that is reached can be from a
+// later request, which was refused. A window that is left out has reset.
+func (r ProcessReport) untold(st domain.Status) bool {
+	grew := st.APIDurationMS > r.APIDurationMS
+	isNew := func(w, last *domain.Window) bool {
+		return w != nil && !sameWindow(w, last) && (!grew || w.AtLimit())
+	}
+	return isNew(st.Limits.FiveHour, r.FiveHour) || isNew(st.Limits.SevenDay, r.SevenDay)
 }
 
 // freshness is when the response behind a reading came: at from, or later but by
@@ -123,12 +141,22 @@ func (c *responseClock) line(st domain.Status, restoredAt time.Time) {
 		c.mostAPIDurationMS[pid] = apiDurationMS
 	}
 	process := processAccount{pid: pid, dir: dir}
-	if last := c.reported[pid]; first && last.saysAgain(st) {
+	if c.lineAt == nil {
+		c.lineAt, c.unseenBy = make(map[int]time.Time), make(map[int]time.Time)
+	}
+	last, known := c.reported[pid]
+	lastAt := c.lineAt[pid]
+	c.lineAt[pid] = later(lastAt, at)
+	switch {
+	case first && last.saysAgain(st):
 		c.date(process, last.RespondedAt)
-	} else if first {
-		if c.unseenBy == nil {
-			c.unseenBy = make(map[int]time.Time)
+	case known && !at.Before(lastAt) && last.untold(st):
+		// A call that ended since can have begun before the last line.
+		if apiDurationMS <= last.APIDurationMS {
+			c.date(process, lastAt)
 		}
+		c.unseenBy[pid] = at
+	case first:
 		c.unseenBy[pid] = restoredAt
 	}
 	if grew {
@@ -183,6 +211,7 @@ func (c *responseClock) started(pid int) {
 		return
 	}
 	delete(c.mostAPIDurationMS, pid)
+	delete(c.reported, pid)
 	maps.DeleteFunc(c.newest, func(process processAccount, _ time.Time) bool {
 		return process.pid == pid
 	})
@@ -196,10 +225,10 @@ func (c *responseClock) freshAs(dir domain.ConfigDir, pid int) freshness {
 }
 
 // report returns what the process of st, the line noted last, now reports, and
-// whether that is news. Of a response, its API time tells. What names no process
-// is not kept: nothing would tell whose it was.
+// whether that is news. A line older than the last one is none. What names no
+// process is not kept: nothing would tell whose it was.
 func (c *responseClock) report(st domain.Status) (r ProcessReport, news bool) {
-	if st.PID <= 0 {
+	if st.PID <= 0 || st.At.Before(c.lineAt[st.PID]) {
 		return ProcessReport{}, false
 	}
 	r = ProcessReport{
@@ -207,8 +236,8 @@ func (c *responseClock) report(st domain.Status) (r ProcessReport, news bool) {
 		APIDurationMS: c.mostAPIDurationMS[st.PID], RespondedAt: c.freshAs(st.Dir, st.PID).from,
 		FiveHour: st.Limits.FiveHour.Clone(), SevenDay: st.Limits.SevenDay.Clone(),
 	}
-	last := c.reported[st.PID]
-	if last.APIDurationMS == r.APIDurationMS && sameWindow(last.FiveHour, r.FiveHour) && sameWindow(last.SevenDay, r.SevenDay) {
+	last, known := c.reported[st.PID]
+	if known && last.APIDurationMS == r.APIDurationMS && sameWindow(last.FiveHour, r.FiveHour) && sameWindow(last.SevenDay, r.SevenDay) {
 		return r, false
 	}
 	c.keep(r)
@@ -225,6 +254,9 @@ func (c *responseClock) keep(r ProcessReport) {
 func (c *responseClock) shift(d time.Duration) {
 	for process, at := range c.newest {
 		c.newest[process] = at.Add(d)
+	}
+	for pid, at := range c.lineAt {
+		c.lineAt[pid] = at.Add(d)
 	}
 	for pid, at := range c.unseenBy {
 		c.unseenBy[pid] = at.Add(d)

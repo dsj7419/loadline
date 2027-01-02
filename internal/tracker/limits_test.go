@@ -614,6 +614,138 @@ func TestTracker_AReadingThatMayBeFromWhileNoServerRanGivesWayToNoneFromBefore(t
 	}
 }
 
+// A request that is refused at the limit brings the limits and no API time. The
+// session s2 has the newest response, at 63%.
+func TestTracker_ALineWithOtherLimitsTellsOfAResponse(t *testing.T) {
+	leftOut := func(st domain.Status) domain.Status {
+		st.Limits.FiveHour = nil
+		return st
+	}
+	withFiveHour := func(st domain.Status) domain.Status {
+		st.Limits.FiveHour = window(20, at(3*hour))
+		return st
+	}
+	unlimited := processLine(40, s3, 33, 0, 0)
+	unlimited.Limits = domain.Limits{}
+	for name, tc := range map[string]struct {
+		lines []domain.Status
+		want  float64
+	}{
+		"refused at the limit":            {[]domain.Status{processLine(60, s1, 11, 2, 100)}, 100},
+		"and the other one says its 63%":  {[]domain.Status{processLine(60, s1, 11, 2, 100), processLine(70, s2, 22, 2, 63)}, 100},
+		"refused twice":                   {[]domain.Status{processLine(60, s1, 11, 2, 100), processLine(65, s1, 11, 2, 100)}, 100},
+		"the first request of a session":  {[]domain.Status{unlimited, processLine(60, s3, 33, 0, 100)}, 100},
+		"refused beside calls that ended": {[]domain.Status{processLine(60, s1, 11, 52, 100)}, 100},
+		"a lower number, from then or before the 63%": {
+			[]domain.Status{processLine(60, s1, 11, 2, 5)}, 63,
+		},
+		"a lower number, from after the 63%": {
+			[]domain.Status{processLine(50, s1, 11, 2, 62), processLine(60, s1, 11, 2, 5)}, 5,
+		},
+		"a lower number, by calls that began before the 63%": {
+			[]domain.Status{processLine(50, s1, 11, 2, 62), processLine(60, s1, 11, 52, 5)}, 63,
+		},
+		"a higher one, by calls that began before the 63%": {
+			[]domain.Status{processLine(60, s1, 11, 52, 64)}, 63,
+		},
+		"the other one is cleared after that": {
+			[]domain.Status{processLine(60, s1, 11, 2, 100), processLine(70, s2, 22, 5, 5)}, 5,
+		},
+		"the other one is cleared, by a call that began before that": {
+			[]domain.Status{processLine(60, s1, 11, 2, 100), processLine(62, s2, 22, 9, 5)}, 100,
+		},
+		"and by the next one": {
+			[]domain.Status{processLine(60, s1, 11, 2, 100), processLine(62, s2, 22, 9, 5), processLine(70, s2, 22, 12, 5)}, 5,
+		},
+		"both are refused, and then it is cleared": {
+			[]domain.Status{processLine(60, s1, 11, 2, 100), processLine(70, s2, 22, 2, 100), processLine(80, s1, 11, 5, 5)}, 5,
+		},
+		"a window that has reset is left out": {
+			[]domain.Status{
+				withFiveHour(processLine(40, s1, 11, 9, 64)), processLine(50, s2, 22, 5, 5), leftOut(processLine(60, s1, 11, 9, 64)),
+			}, 5,
+		},
+		"an old line of it comes late": {
+			[]domain.Status{processLine(50, s1, 11, 2, 62), processLine(5, s1, 11, 1, 61), processLine(60, s1, 11, 2, 62)}, 63,
+		},
+		"its lines come in the wrong order": {
+			[]domain.Status{
+				processLine(42, s1, 11, 5, 65), processLine(41, s1, 11, 2, 62), processLine(50, s2, 22, 5, 5), processLine(60, s1, 11, 5, 65),
+			}, 5,
+		},
+	} {
+		for _, which := range []domain.LimitWindow{domain.SevenDayWindow, domain.FiveHourWindow} {
+			t.Run(name+", "+string(which), func(t *testing.T) {
+				h := newHarness(t, tracker.Config{})
+				shown := func(lines ...domain.Status) float64 {
+					for _, line := range lines {
+						if which == domain.FiveHourWindow {
+							line.Limits.FiveHour, line.Limits.SevenDay = line.Limits.SevenDay, line.Limits.FiveHour
+						}
+						h.applied(line)
+					}
+					if which == domain.FiveHourWindow {
+						return pctOf(h.account(dirA).FiveHour)
+					}
+					return pctOf(h.account(dirA).SevenDay)
+				}
+				if got := shown(processLine(0, s1, 11, 1, 60), processLine(10, s1, 11, 2, 62), processLine(20, s2, 22, 1, 60), processLine(30, s2, 22, 2, 63)); got != 63 {
+					t.Fatalf("shown %v%%, want the 63%% of the newest response", got)
+				}
+
+				if got := shown(tc.lines...); got != tc.want {
+					t.Errorf("shown %v%%, want %v%%", got, tc.want)
+				}
+			})
+		}
+	}
+}
+
+// s1 reached the limit of the week before by a call that began at 18 s, and s2
+// heard of the new week at 28 s. Another process can end the session in between.
+func TestTracker_ALimitReachedBeforeTheLastLineIsNoNewerThanThat(t *testing.T) {
+	said := func(sec, apiSec int, pct float64) domain.Status {
+		st := processLine(sec, s1, 11, apiSec, pct)
+		st.Limits.SevenDay.ResetsAt = weekResets.Add(-hour * time.Second)
+		return st
+	}
+	for name, between := range map[string][]domain.Event{"": nil, "the session ended": {hook(55, s1, "SessionEnd")}} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, tracker.Config{})
+			h.applied(said(0, 1, 60), said(10, 2, 62), processLine(20, s2, 22, 1, 1), processLine(30, s2, 22, 3, 2), said(50, 2, 62))
+			for _, e := range between {
+				h.clock.Set(at(55))
+				h.tr.Apply(e)
+			}
+
+			h.applied(said(60, 44, 100))
+
+			if got := pctOf(h.account(dirA).SevenDay); got != 2 {
+				t.Errorf("shown %v%%, want the 2%% of the new week", got)
+			}
+		})
+	}
+}
+
+// The process was idle as the server was back, and another one has had a response
+// since.
+func TestTracker_ARefusalAsAProcessIsFirstHeardAfterARestart(t *testing.T) {
+	for name, apiSec := range map[string]int{"with no call since": 10, "after a call": 20} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, tracker.Config{})
+			h.tr.Restore(keptBefore(62, -50, saidBefore(s1, 11, 10, -50, 62), saidBefore(s2, 22, 10, -60, 60)))
+			shownWeekly(h, processLine(5, s2, 22, 10, 60))
+			if got := shownWeekly(h, processLine(20, s2, 22, 12, 63)); got != 63 {
+				t.Fatalf("shown %v%%, want the 63%% of the newest response", got)
+			}
+
+			if got := shownWeekly(h, processLine(60, s1, 11, apiSec, 100)); got != 100 {
+				t.Errorf("shown %v%% once the other one is refused, want 100%%", got)
+			}
+		})
+	}
+}
+
 // A limit that holds steady is sampled all the same, as each line of the process
 // that it is from observes it afresh.
 func TestTracker_TheProcessBehindAReadingGoesOnObservingItAfterARestart(t *testing.T) {
@@ -750,7 +882,7 @@ func TestTracker_RecordsWhatAProcessSaysOnceForEachChange(t *testing.T) {
 		}
 	}
 	want := []tracker.ProcessReport{
-		said(10, time.Time{}, 20, 40), said(14, at(196), 20, 40), said(14, at(196), 20, 41), said(14, at(196), 21, 41),
+		said(10, time.Time{}, 20, 40), said(14, at(196), 20, 40), said(14, at(300), 20, 41), said(14, at(500), 21, 41),
 	}
 	for i, r := range want {
 		for _, sec := range []int{200 * i, 200*i + 100} {
