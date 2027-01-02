@@ -55,12 +55,9 @@ func (p Paths) ConfigInDataDir() bool {
 // instead. It creates nothing; callers create the directories they write to.
 func DefaultPaths() (Paths, error) {
 	if home := os.Getenv(homeEnv); home != "" {
-		if err := requireAbs(homeEnv, home); err != nil {
-			return Paths{}, err
-		}
-		dir, err := AbsDir(home)
+		dir, err := homeDir(home)
 		if err != nil {
-			return Paths{}, fmt.Errorf("resolve %s %q: %w", homeEnv, home, err)
+			return Paths{}, err
 		}
 		return layout(dir, dir), nil
 	}

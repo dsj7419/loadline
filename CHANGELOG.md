@@ -522,6 +522,11 @@ All notable changes to Loadline are recorded here. The format follows
   one from each folder Loadline ran in, and is now refused, as a relative `LOADLINE_HOME` already was.
 - On Windows, when `APPDATA` begins with `\\?\` and ends in a dot, `config.json` is read from the
   folder without the dot. One in the other folder stays there and is no longer used.
+- On Windows, `LOADLINE_HOME` can begin with `\\?\` or `\\.\`. With `\\.\`, `loadline install` wrote a
+  status line that Git Bash could not start, and with `\\?\` the server ran without its history.
+  Loadline now takes the path without them, and the next `loadline install` puts right what it wrote
+  into `settings.json`. A path that leads to another folder without them is refused, and so is one that
+  begins with neither a drive nor a share, such as `\\?\Volume{…}\`. (#373)
 - On Windows, a `claude.cmd`, such as npm's, runs with a bracket, a comma, a semicolon or an equals
   sign in its path, as in `C:\Tools(x64)`, however `claudePath` leads to it. Before, with
   `claudePath` empty or an absolute path, `claude` did not run from such a folder, or `cmd.exe` ran

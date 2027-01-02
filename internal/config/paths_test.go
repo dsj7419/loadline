@@ -135,7 +135,6 @@ func TestDefaultPaths_LoadlineHomeIsTheFolderItsFilesAreIn(t *testing.T) {
 			{"blank and separator", `D:\work\x \`, `D:\work\x`},
 			{"dot, blank and separator", `D:\work\x. \`, `D:\work\x`},
 			{"blank before a dot segment", `D:\work\x \. \`, `D:\work\x`},
-			{"extended-length path", `\\?\D:\work\x `, `\\?\D:\work\x`},
 			{"blank on a folder above", `D:\work \x`, `D:\work \x`},
 			{"dot and blank on a folder above", `D:\work. \x`, `D:\work. \x`},
 			{"dot on a folder above", `D:\work.\x`, `D:\work\x`},
