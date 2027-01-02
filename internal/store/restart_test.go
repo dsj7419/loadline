@@ -531,6 +531,99 @@ func TestRestart_ALimitAheadKeepsItsDate(t *testing.T) {
 	}
 }
 
+// The week is ahead since 600 s, and then nothing comes in for a while. Whoever
+// has a page open on Friday is to hear of it on Monday again.
+func TestRestart_ALimitAheadIsNewAfterALongBreak(t *testing.T) {
+	line := func(sec int, usedPct float64) domain.Status {
+		return limitsLine(sec, &domain.Window{UsedPct: usedPct, ResetsAt: at(4 * days)})
+	}
+	before := []domain.Status{line(0, 40), line(300, 42), line(600, 44)}
+	for name, tc := range map[string]struct {
+		back  int
+		since func(back int) int
+	}{
+		"an hour":     {600 + 3600, func(int) int { return 600 }},
+		"three hours": {600 + 3*3600, func(back int) int { return back + 600 }},
+		"nine hours":  {600 + 9*3600, func(back int) int { return back + 600 }},
+		"three days":  {600 + 3*days, func(back int) int { return back + 600 }},
+	} {
+		after := []domain.Status{line(tc.back, 46), line(tc.back+300, 48), line(tc.back+600, 50)}
+		for server, runs := range map[string][][]domain.Status{"ran on": {append(slices.Clone(before), after...)}, "restarted": {before, after}} {
+			t.Run(name+", the server "+server, func(t *testing.T) {
+				s, _ := openStore(t)
+				var v tracker.View
+				for _, lines := range runs {
+					v = runFrom(t, s, int(lines[0].At.Sub(at(0)).Seconds()), func(c *clocktest.Clock, tr *tracker.Tracker) {
+						for _, line := range lines {
+							c.Set(line.At)
+							tr.Apply(line)
+						}
+					})
+				}
+
+				if want := at(tc.since(tc.back)); len(v.Alerts) != 1 || !v.Alerts[0].Since.Equal(want) {
+					t.Errorf("alerts %+v, want one since %s", v.Alerts, want)
+				}
+			})
+		}
+	}
+}
+
+// The limit is ahead since 600 s, and by the last reading, at 3000 s, no more. The
+// account itself is kept as of 600 s, as its limits have not moved since.
+func TestRestart_ALimitThatIsSoonAheadAgainKeepsItsDate(t *testing.T) {
+	const resets = 9000
+	line := func(sec int, usedPct float64, resetsAt int) domain.Status {
+		st := limitsLine(sec, nil)
+		st.Limits.FiveHour = &domain.Window{UsedPct: usedPct, ResetsAt: at(resetsAt)}
+		return st
+	}
+	flat := func(from, to int) (lines []domain.Status) {
+		for sec := from; sec <= to; sec += 300 {
+			lines = append(lines, line(sec, 70, resets))
+		}
+		return lines
+	}
+	for name, tc := range map[string]struct {
+		from  int
+		lines []domain.Status
+		want  int
+	}{
+		"half an hour after the last reading": {4500, append(flat(4600, 4600), line(4800, 89, resets)), 600},
+		"longer after it":                     {4500, append(flat(4600, 4600), line(4801, 89, resets)), 4801},
+		"in a new window": {
+			9100, []domain.Status{line(9200, 10, resets+18000), line(9500, 40, resets+18000), line(9800, 70, resets+18000)}, 9800,
+		},
+	} {
+		for _, window := range []domain.LimitWindow{domain.FiveHourWindow, domain.SevenDayWindow} {
+			t.Run(name+", "+string(window), func(t *testing.T) {
+				s, _ := openStore(t)
+				apply := func(lines []domain.Status) func(*clocktest.Clock, *tracker.Tracker) {
+					return func(c *clocktest.Clock, tr *tracker.Tracker) {
+						for _, line := range lines {
+							if window == domain.SevenDayWindow {
+								line.Limits.FiveHour, line.Limits.SevenDay = nil, line.Limits.FiveHour
+							}
+							c.Set(line.At)
+							tr.Apply(line)
+						}
+					}
+				}
+				before := runFrom(t, s, 0, apply(append([]domain.Status{line(0, 50, resets), line(300, 60, resets)}, flat(600, 3000)...)))
+				if len(before.Alerts) != 0 {
+					t.Fatalf("before the restart: alerts %+v, want none", before.Alerts)
+				}
+
+				v := runFrom(t, s, tc.from, apply(tc.lines))
+
+				if len(v.Alerts) != 1 || !v.Alerts[0].Since.Equal(at(tc.want)) {
+					t.Errorf("alerts %+v, want one since %s", v.Alerts, at(tc.want))
+				}
+			})
+		}
+	}
+}
+
 // Nothing else tells how much is spent behind a gateway, and while nobody works
 // there no status line comes for a long time.
 func TestRestart_ASpendLimitStandsAsLongAsWithoutOne(t *testing.T) {

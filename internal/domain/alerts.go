@@ -262,24 +262,32 @@ func earliestRunOut(account Account, p WindowProjections) (window LimitWindow, s
 	}
 }
 
+// maxAheadGap is how long a limit keeps its date after it was ahead for the last
+// time. At the edge, one reading brings it ahead and the next takes it away.
+const maxAheadGap = 30 * time.Minute
+
 // AheadSince returns since when each limit of account has been ahead, as of now,
-// with its usage going as p has it. One that the account has as ahead and that
-// still is keeps its time, whatever other alert hides it.
-func AheadSince(account Account, p WindowProjections, now time.Time) WindowTimes {
-	since := func(was time.Time, p Projection, w *Window) time.Time {
-		switch {
-		case !onPaceToRunOut(p, w):
-			return time.Time{}
-		case was.IsZero():
-			return now
-		default:
-			return was
+// with its usage going as p has it, whatever other alert hides it. One that was
+// found not ahead keeps its time until maxAheadGap after it was for the last time.
+// lastAhead is when that was, or zero while it is ahead, and stillLast what that
+// is now. settled is when this was last worked out.
+func AheadSince(account Account, p WindowProjections, lastAhead WindowTimes, settled, now time.Time) (since, stillLast WindowTimes) {
+	next := func(was, last time.Time, p Projection, w *Window) (since, stillLast time.Time) {
+		if onPaceToRunOut(p, w) {
+			if !last.IsZero() && now.Sub(last) > maxAheadGap {
+				was = time.Time{}
+			}
+			return cmp.Or(was, now), time.Time{}
 		}
+		last = cmp.Or(last, settled)
+		if atLimit(w) || now.Sub(last) > maxAheadGap {
+			return time.Time{}, time.Time{}
+		}
+		return was, last
 	}
-	return WindowTimes{
-		FiveHour: since(account.AheadSince.FiveHour, p.FiveHour, account.Limits.FiveHour),
-		SevenDay: since(account.AheadSince.SevenDay, p.SevenDay, account.Limits.SevenDay),
-	}
+	since.FiveHour, stillLast.FiveHour = next(account.AheadSince.FiveHour, lastAhead.FiveHour, p.FiveHour, account.Limits.FiveHour)
+	since.SevenDay, stillLast.SevenDay = next(account.AheadSince.SevenDay, lastAhead.SevenDay, p.SevenDay, account.Limits.SevenDay)
+	return since, stillLast
 }
 
 // onPaceToRunOut reports whether a window is projected to reach its limit

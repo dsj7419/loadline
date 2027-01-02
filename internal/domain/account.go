@@ -67,7 +67,8 @@ type Account struct {
 	// latest. It is zero where no response is known.
 	FreshAs WindowTimes
 	// AheadSince is since when the usage of each window of Limits has been on pace
-	// to reach the limit before the window resets. It is zero where it is not.
+	// to reach the limit before the window resets, short gaps aside. It is zero
+	// where it is not.
 	AheadSince WindowTimes
 	Spend      SpendReport
 	ProbedAt   time.Time

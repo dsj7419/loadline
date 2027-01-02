@@ -347,6 +347,39 @@ func TestTracker_ClockSetBackMovesSinceWhenALimitIsAhead(t *testing.T) {
 	}
 }
 
+func TestTracker_ClockSetBackMovesSinceWhenALimitIsNoLongerAhead(t *testing.T) {
+	const resets, step = 9000, 650
+	for name, inWindow := range inEachWindow {
+		// The limit is ahead for the last time at 2700 s.
+		for when, stepped := range map[string]int{"just then": 2700, "later": 4500} {
+			t.Run(string(name)+", "+when, func(t *testing.T) {
+				h, _ := newSteppingHarness(t)
+				apiMS := int64(0)
+				read := func(sec int, pct float64) {
+					apiMS += 100
+					h.applied(withAPITime(inWindow(fiveHourAt(sec, pct, resets)), apiMS))
+				}
+				read(0, 50)
+				read(300, 60)
+				for sec := 600; sec <= stepped; sec += 300 {
+					read(sec, 70)
+				}
+				h.clock.Set(at(stepped - step))
+				h.tr.Snapshot()
+				for sec := stepped + 300; sec <= 4500; sec += 300 {
+					read(sec-step, 70)
+				}
+
+				read(4501-step, 89)
+
+				if got, want := datedAlerts(h.tr.Snapshot()), aheadOf(name, 4501-step); !slices.Equal(got, want) {
+					t.Errorf("alerts %v, want %v: it was gone for more than 30 minutes", got, want)
+				}
+			})
+		}
+	}
+}
+
 // A time after now would put the alert behind the others until then.
 func TestTracker_ARestoredLimitIsNotAheadSinceTheFuture(t *testing.T) {
 	future := domain.WindowTimes{FiveHour: at(2 * hour), SevenDay: at(2 * hour)}

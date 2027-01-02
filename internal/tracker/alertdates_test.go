@@ -41,6 +41,16 @@ func fiveHourAt(sec int, pct float64, resetSec int) domain.Status {
 	return limitsAt(sec, pct, at(resetSec), 10)
 }
 
+// inEachWindow has a line of fiveHourAt say of each window what it says of the
+// 5-hour one.
+var inEachWindow = map[domain.LimitWindow]func(domain.Status) domain.Status{
+	domain.FiveHourWindow: func(st domain.Status) domain.Status { return st },
+	domain.SevenDayWindow: func(st domain.Status) domain.Status {
+		st.Limits.FiveHour, st.Limits.SevenDay = st.Limits.SevenDay, st.Limits.FiveHour
+		return st
+	},
+}
+
 // applied has each event come in at its own time.
 func (h *harness) applied(lines ...domain.Status) {
 	h.t.Helper()
@@ -252,23 +262,73 @@ func TestTracker_AWeeklyLimitAheadKeepsItsDateBehindTheFiveHourOne(t *testing.T)
 }
 
 func TestTracker_ALimitAheadInANewWindowIsNews(t *testing.T) {
+	const next = 1800 + 5*hour
 	first := []domain.Status{fiveHourAt(0, 50, 1800), fiveHourAt(300, 60, 1800), fiveHourAt(600, 70, 1800)}
-	for name, next := range map[string][]domain.Status{
-		"after the reset":                      {fiveHourAt(1810, 20, 1800+5*hour), fiveHourAt(2110, 40, 1800+5*hour), fiveHourAt(2410, 60, 1800+5*hour)},
-		"cleared early, with the reset it had": {fiveHourAt(700, 5, 1800), fiveHourAt(1000, 40, 1800), fiveHourAt(1300, 80, 1800)},
+	gone := append(slices.Clone(first), fiveHourAt(1200, 70, 1800))
+	little := []domain.Status{fiveHourAt(0, 1, 17000), fiveHourAt(300, 3, 17000), fiveHourAt(600, 5, 17000)}
+	leftOut := fiveHourAt(1810, 0, 0)
+	leftOut.Limits.FiveHour = nil
+	for name, tc := range map[string]struct {
+		first, next []domain.Status
+		since       int
+	}{
+		"after the reset":                      {first, []domain.Status{fiveHourAt(1810, 20, next), fiveHourAt(2110, 40, next), fiveHourAt(2410, 60, next)}, 2410},
+		"after the reset, and gone before it":  {gone, []domain.Status{fiveHourAt(1810, 20, next), fiveHourAt(2110, 40, next), fiveHourAt(2410, 60, next)}, 2410},
+		"after the reset, which a line showed": {first, []domain.Status{leftOut, fiveHourAt(1820, 20, next), fiveHourAt(2120, 40, next), fiveHourAt(2420, 60, next)}, 2420},
+		"cleared early, with the reset it had": {first, []domain.Status{fiveHourAt(700, 5, 1800), fiveHourAt(1000, 40, 1800), fiveHourAt(1300, 80, 1800)}, 1300},
+		"cleared early, with little used":      {little, []domain.Status{fiveHourAt(700, 4, 17100), fiveHourAt(1000, 9, 17100)}, 1000},
+	} {
+		for which, inWindow := range inEachWindow {
+			t.Run(name+", "+string(which), func(t *testing.T) {
+				h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
+				read := func(lines []domain.Status) []datedAlert {
+					for _, line := range lines {
+						h.applied(inWindow(line))
+					}
+					return datedAlerts(h.tr.Snapshot())
+				}
+				if got, want := read(tc.first[:3]), aheadOf(which, 600); !slices.Equal(got, want) {
+					t.Fatalf("in the first window the alerts are %v, want %v", got, want)
+				}
+
+				read(tc.first[3:])
+
+				if got, want := read(tc.next), aheadOf(which, tc.since); !slices.Equal(got, want) {
+					t.Errorf("in the next one the alerts are %v, want %v", got, want)
+				}
+			})
+		}
+	}
+}
+
+// At the edge, a reading can bring a limit ahead and the next one take it away.
+// This one is ahead for the last time at 2700 s.
+func TestTracker_ALimitThatIsSoonAheadAgainKeepsItsDate(t *testing.T) {
+	const resets = 9000
+	for name, tc := range map[string]struct{ flatUntil, back, since int }{
+		"after half an hour":                 {4200, 4500, 600},
+		"after longer":                       {4200, 4501, 4501},
+		"after longer, with readings so far": {4800, 4801, 4801},
+		"after longer, with none since":      {3000, 4501, 4501},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, tracker.Config{Alerts: defaultAlerts})
-			h.applied(first...)
-			if got, want := datedAlerts(h.tr.Snapshot()), aheadOf(domain.FiveHourWindow, 600); !slices.Equal(got, want) {
-				t.Fatalf("in the first window the alerts are %v, want %v", got, want)
+			h.applied(fiveHourAt(0, 50, resets), fiveHourAt(300, 60, resets))
+			for sec := 600; sec <= tc.flatUntil; sec += 300 {
+				h.applied(fiveHourAt(sec, 70, resets))
+				var want []datedAlert
+				if sec < 3000 {
+					want = aheadOf(domain.FiveHourWindow, 600)
+				}
+				if got := datedAlerts(h.tr.Snapshot()); !slices.Equal(got, want) {
+					t.Errorf("at %d s: alerts %v, want %v", sec, got, want)
+				}
 			}
 
-			h.applied(next...)
+			h.applied(fiveHourAt(tc.back, 99, resets))
 
-			last := int(next[len(next)-1].At.Sub(t0).Seconds())
-			if got, want := datedAlerts(h.tr.Snapshot()), aheadOf(domain.FiveHourWindow, last); !slices.Equal(got, want) {
-				t.Errorf("in the next one the alerts are %v, want %v", got, want)
+			if got, want := datedAlerts(h.tr.Snapshot()), aheadOf(domain.FiveHourWindow, tc.since); !slices.Equal(got, want) {
+				t.Errorf("once it is back: alerts %v, want %v", got, want)
 			}
 		})
 	}
