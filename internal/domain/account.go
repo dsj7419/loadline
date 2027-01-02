@@ -63,9 +63,15 @@ type Account struct {
 	Label, Email, Plan, Org string
 	Auth                    AuthKind
 	Limits                  Limits
-	Spend                   SpendReport
-	ProbedAt                time.Time
+	// FreshAs is when the response behind each window of Limits came, at the
+	// latest. It is zero where no response is known.
+	FreshAs  WindowTimes
+	Spend    SpendReport
+	ProbedAt time.Time
 }
+
+// WindowTimes is a time for each of an account's rate-limit windows.
+type WindowTimes struct{ FiveHour, SevenDay time.Time }
 
 // AccountConfig is what the user's config says of an account. A field at its
 // zero value says nothing.

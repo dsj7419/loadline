@@ -65,7 +65,7 @@ func (b ValueBase) dated(date func(time.Time) time.Time) ValueBase {
 // fresh as freshAs reports, before the account's limits take it, and returns
 // the value base when that changed it, or nil. It compares the reading with the
 // latest one it counted, by when their responses came, and not with the window
-// held: the age of that one's reading is unknown after a restart.
+// held, which also takes readings of unknown age.
 //
 // A fresher reading of the same window that is no lower becomes the latest. Any
 // other is either no newer than the latest, and changes nothing, or of a window

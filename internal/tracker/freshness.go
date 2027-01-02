@@ -29,8 +29,12 @@ import (
 // never dated before the response its process last heard (see date).
 //
 // The signal is the line's API time rather than its cost, which stays put for a
-// call priced at nothing. Until a line has grown or a call is known, and so for
-// every session after a restart, no response is known.
+// call priced at nothing. Until a line has grown or a call is known, no response
+// is known.
+//
+// While no server runs, nobody learns of a process's responses. So its first line
+// after that is compared with the last one a store kept (see ProcessReport). One
+// that says the same again has heard nothing since. Any other may have.
 //
 // One session ID can belong to two live processes at once, as Claude Code keeps
 // it when a session is resumed while its first terminal is still open, on the
@@ -58,7 +62,38 @@ type responseClock struct {
 	// line of it has reported since the session last ended or the process
 	// started. A process with no line seen since is absent.
 	mostAPIDurationMS map[int]int64
+	// reported is what each process, by its PID, last reported.
+	reported map[int]ProcessReport
+	// unseenBy is, for each process by its PID that may have had a response while
+	// no server ran, when the server was back.
+	unseenBy map[int]time.Time
 }
+
+// ProcessReport is what a process of a session last reported in a status line.
+type ProcessReport struct {
+	Session domain.SessionID
+	PID     int
+	// APIDurationMS is the most API time the process has reported.
+	APIDurationMS int64
+	// RespondedAt is when the newest response known of it came, zero when none is.
+	RespondedAt        time.Time
+	FiveHour, SevenDay *domain.Window
+}
+
+// saysAgain reports whether st, from the process of r, says the same again: its
+// API time has not grown, and each window it reports is as it was. The API time
+// alone may not tell of a request that was refused at the limit. Without one
+// nothing tells.
+func (r ProcessReport) saysAgain(st domain.Status) bool {
+	return st.APIDurationMS > 0 && st.APIDurationMS == r.APIDurationMS &&
+		(st.Limits.FiveHour == nil || sameWindow(st.Limits.FiveHour, r.FiveHour)) &&
+		(st.Limits.SevenDay == nil || sameWindow(st.Limits.SevenDay, r.SevenDay))
+}
+
+// freshness is when the response behind a reading came: at from, or later but by
+// to. Both are the same unless the server cannot have seen each response. They
+// are zero when it has seen none.
+type freshness struct{ from, to time.Time }
 
 // processAccount is a process of a session, by its PID, zero when unknown,
 // on the account in dir.
@@ -75,10 +110,10 @@ func (c *responseClock) call(at time.Time, durationMS int64) {
 	}
 }
 
-// line notes a status line of the session, from the process pid on the
-// account in dir and observed at at, that reports the process's API time as
-// apiDurationMS.
-func (c *responseClock) line(dir domain.ConfigDir, pid int, apiDurationMS int64, at time.Time) {
+// line notes st, a status line of the session, in a server that took over from an
+// earlier one at restoredAt, zero when there was none.
+func (c *responseClock) line(st domain.Status, restoredAt time.Time) {
+	dir, pid, apiDurationMS, at := st.Dir, st.PID, st.APIDurationMS, st.At
 	previous, seen := c.mostAPIDurationMS[pid]
 	first, grew := !seen, seen && apiDurationMS > previous
 	if first || grew {
@@ -88,6 +123,14 @@ func (c *responseClock) line(dir domain.ConfigDir, pid int, apiDurationMS int64,
 		c.mostAPIDurationMS[pid] = apiDurationMS
 	}
 	process := processAccount{pid: pid, dir: dir}
+	if last := c.reported[pid]; first && last.saysAgain(st) {
+		c.date(process, last.RespondedAt)
+	} else if first {
+		if c.unseenBy == nil {
+			c.unseenBy = make(map[int]time.Time)
+		}
+		c.unseenBy[pid] = restoredAt
+	}
 	if grew {
 		c.date(process, domain.StartOf(at, growth(previous, apiDurationMS)))
 	}
@@ -145,34 +188,66 @@ func (c *responseClock) started(pid int) {
 	})
 }
 
-// freshAs returns when the newest response known for the process pid on the
-// account in dir came, zero when none is known.
-func (c *responseClock) freshAs(dir domain.ConfigDir, pid int) time.Time {
-	return c.newest[processAccount{pid: pid, dir: dir}]
+// freshAs returns when the newest response of the process pid on the account in
+// dir came.
+func (c *responseClock) freshAs(dir domain.ConfigDir, pid int) freshness {
+	known := c.newest[processAccount{pid: pid, dir: dir}]
+	return freshness{from: known, to: later(known, c.unseenBy[pid])}
+}
+
+// report returns what the process of st, the line noted last, now reports, and
+// whether that is news. Of a response, its API time tells. What names no process
+// is not kept: nothing would tell whose it was.
+func (c *responseClock) report(st domain.Status) (r ProcessReport, news bool) {
+	if st.PID <= 0 {
+		return ProcessReport{}, false
+	}
+	r = ProcessReport{
+		Session: st.Session, PID: st.PID,
+		APIDurationMS: c.mostAPIDurationMS[st.PID], RespondedAt: c.freshAs(st.Dir, st.PID).from,
+		FiveHour: st.Limits.FiveHour.Clone(), SevenDay: st.Limits.SevenDay.Clone(),
+	}
+	last := c.reported[st.PID]
+	if last.APIDurationMS == r.APIDurationMS && sameWindow(last.FiveHour, r.FiveHour) && sameWindow(last.SevenDay, r.SevenDay) {
+		return r, false
+	}
+	c.keep(r)
+	return r, true
+}
+
+func (c *responseClock) keep(r ProcessReport) {
+	if c.reported == nil {
+		c.reported = make(map[int]ProcessReport)
+	}
+	c.reported[r.PID] = r
 }
 
 func (c *responseClock) shift(d time.Duration) {
 	for process, at := range c.newest {
 		c.newest[process] = at.Add(d)
 	}
+	for pid, at := range c.unseenBy {
+		c.unseenBy[pid] = at.Add(d)
+	}
 	c.unplaced = shifted(c.unplaced, d)
+	for pid, r := range c.reported {
+		r.RespondedAt = shifted(r.RespondedAt, d)
+		c.reported[pid] = r
+	}
 }
 
-// compareFreshness compares two readings by the newest response known of the
-// process each came from, zero where none is known: +1 when a is the fresher,
-// -1 when b is, and 0 when they are as fresh or neither is known. A reading
-// whose response is known is the fresher when the other's is not: the tracker
-// learns of every response a process gets while it watches the session, so a
-// process it knows of none from has had none since its first line.
-func compareFreshness(a, b time.Time) int {
+// compareFreshness compares two readings by when the responses behind them came:
+// +1 when a is the fresher, -1 when b is, and 0 when they are as fresh or nothing
+// tells. A reading whose response is known is the fresher when the other's is
+// not: the tracker learns of every response a process gets while it watches the
+// session, so a process it knows of none from has had none since its first line.
+func compareFreshness(a, b freshness) int {
 	switch {
-	case a.IsZero() && b.IsZero():
-		return 0
-	case b.IsZero():
+	case a.from.After(b.to):
 		return 1
-	case a.IsZero():
+	case b.from.After(a.to):
 		return -1
 	default:
-		return a.Compare(b)
+		return 0
 	}
 }

@@ -82,6 +82,8 @@ type Restored struct {
 	// had come to.
 	ValueBases map[domain.ConfigDir]ValueBase
 	Timelines  map[domain.SessionID][]domain.Transition
+	// Processes are what the processes of the sessions last reported.
+	Processes []ProcessReport
 }
 
 // KeyBy puts each session under the key of its path, and leaves out what r
@@ -134,7 +136,10 @@ type Tracker struct {
 	mu sync.Mutex
 	// newest is the latest reading of the clock, which tells when the clock
 	// has been set back.
-	newest     time.Time
+	newest time.Time
+	// restoredAt is when Restore took over what an earlier server kept, zero
+	// before that.
+	restoredAt time.Time
 	sessions   map[domain.SessionID]*sessionEntry
 	accounts   map[domain.ConfigDir]*accountEntry
 	usage      usageBook
@@ -377,6 +382,7 @@ func (t *Tracker) Restore(s Restored) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	now := t.now()
+	t.restoredAt = now
 	for _, a := range s.Accounts {
 		if _, known := t.accounts[a.Dir]; known {
 			continue
@@ -402,6 +408,10 @@ func (t *Tracker) Restore(s Restored) {
 		}
 	}
 
+	processes := make(map[domain.SessionID][]ProcessReport)
+	for _, r := range s.Processes {
+		processes[r.Session] = append(processes[r.Session], r)
+	}
 	var restored []*sessionEntry
 	for _, session := range s.Sessions {
 		if _, known := t.sessions[session.ID]; known || !isDated(session) {
@@ -416,6 +426,10 @@ func (t *Tracker) Restore(s Restored) {
 		}
 		t.sessions[session.ID] = e
 		restored = append(restored, e)
+		for _, r := range processes[session.ID] {
+			r.RespondedAt = earlier(r.RespondedAt, now)
+			e.responses.keep(r)
+		}
 		for _, r := range t.pending.take(session.ID, now.Add(-pendingFor)) {
 			t.attach(e, r)
 		}
@@ -699,12 +713,19 @@ func appendTransition(timeline []domain.Transition, tr domain.Transition) []doma
 // have got on that account, and the spend limit. session is the line's
 // session, nil when it has none, and then no response is known.
 func (t *Tracker) observeStatus(st domain.Status, session *sessionEntry) {
-	var freshAs time.Time
+	var freshAs freshness
 	if session != nil {
-		session.responses.line(st.Dir, st.PID, st.APIDurationMS, st.At)
+		session.responses.line(st, t.restoredAt)
 		freshAs = session.responses.freshAs(st.Dir, st.PID)
 	}
 	t.observeLimits(st.Dir, st.Limits, freshAs)
+	if session != nil {
+		// After the account: if only one of the two is kept, the process's next
+		// line says something new, and not that its reading is the older.
+		if report, news := session.responses.report(st); news {
+			t.rec.ProcessReported(report)
+		}
+	}
 	if entry := t.account(st.Dir); entry.observeSpend(st.SpendLimit, st.At) {
 		t.rec.AccountChanged(entry.account, nil)
 	}
@@ -712,9 +733,9 @@ func (t *Tracker) observeStatus(st domain.Status, session *sessionEntry) {
 
 // observeLimits applies a status line's rate limits, as fresh as freshAs, to
 // the account it came from.
-func (t *Tracker) observeLimits(dir domain.ConfigDir, l domain.Limits, freshAs time.Time) {
+func (t *Tracker) observeLimits(dir domain.ConfigDir, l domain.Limits, freshAs freshness) {
 	entry := t.account(dir)
-	counted := entry.countReading(l, freshAs)
+	counted := entry.countReading(l, freshAs.from)
 	moved, sampled := entry.observe(l, freshAs)
 	switch {
 	case moved:

@@ -154,20 +154,9 @@ func storedFigures(t *testing.T, path string, dir domain.ConfigDir) {
 	reading := domain.Sample{At: at, UsedPct: 40, ResetsAt: at.Add(2 * day)}
 	base := tracker.ValueBase{Reading: reading, SpendUSD: 0.25, Latest: tracker.CountedReading{At: reading.At, FreshAs: at, UsedPct: 40}}
 	keepValueBase(t, db, dir, base)
-}
-
-// storedProcess is what the process of s1 last reported. It is written with SQL,
-// as no Recorder writes one.
-func storedProcess(t *testing.T, path string) {
-	t.Helper()
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO session_processes (session, pid, api_ms) VALUES ('s1', 4242, 900)`); err != nil {
-		t.Fatalf("store a process: %v", err)
-	}
+	record(t, db, func(r tracker.Recorder) {
+		r.ProcessReported(tracker.ProcessReport{Session: "s1", PID: 4242, APIDurationMS: 900})
+	})
 }
 
 // record writes each change to db through a real AsyncRecorder and waits for
@@ -315,7 +304,6 @@ func newRestoreRun(t *testing.T) restoreRun {
 	}
 	storedSession(t, r.paths.DBFile, r.account)
 	storedFigures(t, r.paths.DBFile, r.account)
-	storedProcess(t, r.paths.DBFile)
 	return r
 }
 

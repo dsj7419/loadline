@@ -113,6 +113,11 @@ func (r *AsyncRecorder) ValueBaseSet(dir domain.ConfigDir, base tracker.ValueBas
 	r.enqueue(func(ctx context.Context, tx *sql.Tx) error { return setValueBase(ctx, tx, dir, base) })
 }
 
+// ProcessReported implements tracker.Recorder.
+func (r *AsyncRecorder) ProcessReported(p tracker.ProcessReport) {
+	r.enqueue(func(ctx context.Context, tx *sql.Tx) error { return setProcess(ctx, tx, p) })
+}
+
 // Dropped returns how many changes were dropped, because the queue was full
 // or the recorder closed.
 func (r *AsyncRecorder) Dropped() int64 { return r.dropped.Load() }

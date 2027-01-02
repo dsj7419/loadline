@@ -2,6 +2,7 @@ package tracker_test
 
 import (
 	"math"
+	"reflect"
 	"testing"
 	"time"
 
@@ -542,9 +543,9 @@ func TestTracker_OnceTheWindowHeldHasResetAnyReadingIsNews(t *testing.T) {
 	}
 }
 
-// After a restart the tracker knows no session's responses, and judges every
-// reading by its window until a session's next response, which a reset that
-// kept its reset time then shows from.
+// With a history that knows of no responses, the tracker judges every reading by
+// its window until a session's next response, which a reset that kept its reset
+// time then shows from.
 func TestTracker_AfterARestartFreshnessIsUnknownUntilTheNextResponse(t *testing.T) {
 	h := newHarness(t, tracker.Config{})
 	h.tr.Restore(tracker.Restored{
@@ -560,6 +561,207 @@ func TestTracker_AfterARestartFreshnessIsUnknownUntilTheNextResponse(t *testing.
 	}
 	if got := shownWeekly(h, withAPITime(weeklyFrom(10, s1, 0), 3400)); got != 0 {
 		t.Errorf("shown %v%% once the session's API time grew, want 0%%", got)
+	}
+}
+
+// processLine is a status line at sec of the process pid of id, which has spent
+// apiSec on API calls and reports the week at pct.
+func processLine(sec int, id domain.SessionID, pid, apiSec int, pct float64) domain.Status {
+	st := withAPITime(weeklyFrom(sec, id, pct), int64(apiSec)*1000)
+	st.PID = pid
+	return st
+}
+
+// keptBefore is what a store kept of an account whose week is at pct as of a
+// response at freshSec, and of the processes of s1, s2 and s3.
+func keptBefore(pct float64, freshSec int, processes ...tracker.ProcessReport) tracker.Restored {
+	kept := tracker.Restored{
+		Accounts: []domain.Account{{
+			Dir: dirA, Limits: domain.Limits{SevenDay: window(pct, weekResets), ObservedAt: at(-10)}, FreshAs: domain.WindowTimes{SevenDay: at(freshSec)},
+		}},
+		Processes: processes,
+	}
+	for _, id := range []domain.SessionID{s1, s2, s3} {
+		kept.Sessions = append(kept.Sessions, restoredSession(id, domain.StateIdle, at(-60)))
+	}
+	return kept
+}
+
+func saidBefore(id domain.SessionID, pid, apiSec, respondedSec int, pct float64) tracker.ProcessReport {
+	return tracker.ProcessReport{Session: id, PID: pid, APIDurationMS: int64(apiSec) * 1000, RespondedAt: at(respondedSec), SevenDay: window(pct, weekResets)}
+}
+
+// Nothing tells whether a process had a response while no server ran, and so
+// neither which of the two readings is the older. The one that stays is not to
+// give way to one from before, after the next restart either.
+func TestTracker_AReadingThatMayBeFromWhileNoServerRanGivesWayToNoneFromBefore(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	h.clock.Set(at(5))
+	h.tr.Restore(keptBefore(5, -50, saidBefore(s2, 22, 10, -40, 5)))
+
+	if got := shownWeekly(h, processLine(10, s1, 11, 60, 100)); got != 100 {
+		t.Fatalf("shown %v%%, want the 100%% of a process that may have had a response", got)
+	}
+	if got := shownWeekly(h, processLine(15, s2, 22, 10, 5)); got != 100 {
+		t.Errorf("shown %v%% once one that had none says its 5%% again, want the 100%% still", got)
+	}
+	_, accounts, _, _ := h.rec.recorded()
+	if got := accounts[len(accounts)-1].FreshAs.SevenDay; !got.Equal(at(5)) {
+		t.Errorf("recorded the week as of a response at %s, want %s, by when the server was back", got, at(5))
+	}
+	if got := shownWeekly(h, processLine(30, s2, 22, 14, 7)); got != 7 {
+		t.Errorf("shown %v%% after the next response, want its 7%%", got)
+	}
+}
+
+// A limit that holds steady is sampled all the same, as each line of the process
+// that it is from observes it afresh.
+func TestTracker_TheProcessBehindAReadingGoesOnObservingItAfterARestart(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	h.tr.Restore(keptBefore(5, -50, saidBefore(s1, 11, 60, -50, 5), saidBefore(s2, 22, 60, -90, 5)))
+
+	for _, tc := range []struct {
+		line domain.Status
+		want int
+	}{{processLine(10, s1, 11, 60, 5), 10}, {processLine(20, s2, 22, 60, 5), 10}} {
+		shownWeekly(h, tc.line)
+		if got := time.Time(h.account(dirA).SevenDay.ObservedAt); !got.Equal(at(tc.want)) {
+			t.Errorf("after the line of the process %d the week was observed at %s, want %s", tc.line.PID, got, at(tc.want))
+		}
+	}
+}
+
+// Of a request that is refused at the limit, the API time may not tell.
+func TestTracker_AnotherReadingWithTheSameAPITimeCountsAfterARestart(t *testing.T) {
+	for name, want := range map[string][2]float64{"the 5-hour limit": {100, 40}, "the week": {40, 100}} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, tracker.Config{})
+			fiveHour := window(40, at(3*hour))
+			kept := keptBefore(40, -50, tracker.ProcessReport{
+				Session: s1, PID: 11, APIDurationMS: 60_000, RespondedAt: at(-90), FiveHour: fiveHour, SevenDay: window(40, weekResets),
+			})
+			kept.Accounts[0].Limits.FiveHour, kept.Accounts[0].FreshAs.FiveHour = fiveHour, at(-50)
+			h.tr.Restore(kept)
+
+			h.tr.Apply(onProcess(withAPITime(withWindows(statusLine(0, s1), window(want[0], at(3*hour)), window(want[1], weekResets)), 60_000), 11))
+
+			if a := h.account(dirA); pctOf(a.FiveHour) != want[0] || pctOf(a.SevenDay) != want[1] {
+				t.Errorf("the 5-hour limit at %v%% and the week at %v%%, want %v", pctOf(a.FiveHour), pctOf(a.SevenDay), want)
+			}
+			_, accounts, _, _ := h.rec.recorded()
+			if got, want := accounts[len(accounts)-1].FreshAs, (domain.WindowTimes{FiveHour: at(0), SevenDay: at(0)}); got != want {
+				t.Errorf("recorded the limits as of responses at %v, want %v, by when the server was back", got, want)
+			}
+		})
+	}
+}
+
+// The process's first line came before its call ended, so the growth dates the
+// response, but one before it can have gone unseen.
+func TestTracker_ACallUnderWayAtARestartCountsAsTheWindowTells(t *testing.T) {
+	for _, tc := range []struct{ said, want float64 }{{100, 100}, {60, 98}} {
+		h := newHarness(t, tracker.Config{})
+		h.tr.Restore(keptBefore(98, -20))
+		shownWeekly(h, processLine(5, s1, 11, 10, 97))
+
+		if got := shownWeekly(h, processLine(60, s1, 11, 110, tc.said)); got != tc.want {
+			t.Errorf("shown %v%% after a call since %s said %v%%, want %v%%", got, at(-40), tc.said, tc.want)
+		}
+	}
+}
+
+// A reading that may be from while no server ran can also be as old as the
+// process's last known response. What is older than that one is old all the same.
+func TestTracker_AReadingTakenInDoubtIsNoOlderThanTheOneBefore(t *testing.T) {
+	old := saidBefore(s3, 33, 60, -50, 100)
+	for name, tc := range map[string]struct {
+		kept  tracker.Restored
+		lines []domain.Status
+		want  float64
+	}{
+		"the one before is from a known response": {
+			keptBefore(5, -20, old), []domain.Status{processLine(5, s1, 11, 10, 7)}, 7,
+		},
+		"it is from a call under way at the restart": {
+			keptBefore(98, -60, old), []domain.Status{processLine(5, s1, 11, 10, 98.5), processLine(60, s1, 11, 110, 99)}, 99,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, tracker.Config{})
+			h.tr.Restore(tc.kept)
+			for _, line := range tc.lines {
+				shownWeekly(h, line)
+			}
+
+			if got := shownWeekly(h, processLine(70, s3, 33, 60, 100)); got != tc.want {
+				t.Errorf("shown %v%% once a process says again what it heard at %s, want %v%%", got, at(-50), tc.want)
+			}
+		})
+	}
+}
+
+// Claude Code leaves a window out once it has reset.
+func TestTracker_AProcessThatLeavesAWindowOutCanSayTheSameAgain(t *testing.T) {
+	fiveHour, sevenDay := window(100, at(3*hour)), window(100, weekResets)
+	for name, tc := range map[string]struct {
+		line    domain.Limits
+		freshAs domain.WindowTimes
+		shown   func(tracker.AccountView) *tracker.WindowView
+	}{
+		"the week": {
+			domain.Limits{FiveHour: fiveHour},
+			domain.WindowTimes{FiveHour: at(-50), SevenDay: at(-90)},
+			func(a tracker.AccountView) *tracker.WindowView { return a.FiveHour },
+		},
+		"the 5-hour one": {
+			domain.Limits{SevenDay: sevenDay},
+			domain.WindowTimes{FiveHour: at(-90), SevenDay: at(-50)},
+			func(a tracker.AccountView) *tracker.WindowView { return a.SevenDay },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, tracker.Config{})
+			kept := keptBefore(5, 0, tracker.ProcessReport{
+				Session: s1, PID: 11, APIDurationMS: 60_000, RespondedAt: at(-70), FiveHour: fiveHour, SevenDay: sevenDay,
+			})
+			kept.Accounts[0].Limits.FiveHour, kept.Accounts[0].FreshAs = window(5, at(3*hour)), tc.freshAs
+			h.tr.Restore(kept)
+
+			h.tr.Apply(onProcess(withAPITime(withWindows(statusLine(0, s1), tc.line.FiveHour, tc.line.SevenDay), 60_000), 11))
+
+			if got := pctOf(tc.shown(h.account(dirA))); got != 5 {
+				t.Errorf("the other limit is at %v%%, want the 5%% of the newer response", got)
+			}
+		})
+	}
+}
+
+func onProcess(st domain.Status, pid int) domain.Status {
+	st.PID = pid
+	return st
+}
+
+func TestTracker_RecordsWhatAProcessSaysOnceForEachChange(t *testing.T) {
+	h := newHarness(t, tracker.Config{})
+	said := func(apiSec int, respondedAt time.Time, fiveHour, sevenDay float64) tracker.ProcessReport {
+		return tracker.ProcessReport{
+			Session: s1, PID: 11, APIDurationMS: int64(apiSec) * 1000, RespondedAt: respondedAt,
+			FiveHour: window(fiveHour, at(3*hour)), SevenDay: window(sevenDay, weekResets),
+		}
+	}
+	want := []tracker.ProcessReport{
+		said(10, time.Time{}, 20, 40), said(14, at(196), 20, 40), said(14, at(196), 20, 41), said(14, at(196), 21, 41),
+	}
+	for i, r := range want {
+		for _, sec := range []int{200 * i, 200*i + 100} {
+			fiveHour, sevenDay := r.FiveHour.Clone(), r.SevenDay.Clone()
+			h.tr.Apply(onProcess(withAPITime(withWindows(statusLine(sec, s1), fiveHour, sevenDay), r.APIDurationMS), 11))
+			fiveHour.UsedPct, sevenDay.UsedPct = 0, 0 // the caller's own again
+		}
+	}
+
+	if !reflect.DeepEqual(h.rec.processes, want) {
+		t.Errorf("recorded\n got %+v\nwant %+v", h.rec.processes, want)
 	}
 }
 

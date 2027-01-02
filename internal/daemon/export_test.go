@@ -37,13 +37,6 @@ func EveryRow(t *testing.T, path string) map[string][][]any {
 	return everyRow(t, path)
 }
 
-// StoredProcess leaves in the history at path what the process of s1 last
-// reported.
-func StoredProcess(t *testing.T, path string) {
-	t.Helper()
-	storedProcess(t, path)
-}
-
 // KeepValueBase stores base for dir's account as a server does.
 func KeepValueBase(t *testing.T, history *store.SQLite, dir domain.ConfigDir, base tracker.ValueBase) {
 	t.Helper()

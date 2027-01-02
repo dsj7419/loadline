@@ -313,6 +313,12 @@ func TestRestart_ACheckStaysNoSignOfCredits(t *testing.T) {
 // the tracker shows at the end.
 func run(t *testing.T, s *store.SQLite, sec int, play func(tr *tracker.Tracker)) tracker.View {
 	t.Helper()
+	return runFrom(t, s, sec, func(_ *clocktest.Clock, tr *tracker.Tracker) { play(tr) })
+}
+
+// runFrom is run for a server that starts at sec and goes on from there.
+func runFrom(t *testing.T, s *store.SQLite, sec int, play func(c *clocktest.Clock, tr *tracker.Tracker)) tracker.View {
+	t.Helper()
 	clock := clocktest.New(time.Time{})
 	clock.Set(at(sec))
 	restored, _, err := s.Load(t.Context(), at(sec-30*days))
@@ -320,7 +326,7 @@ func run(t *testing.T, s *store.SQLite, sec int, play func(tr *tracker.Tracker))
 	rec, _ := newRecorder(t, s)
 	tr := newCreditsTracker(t, clock, nil, 30, rec)
 	tr.Restore(restored)
-	play(tr)
+	play(clock, tr)
 	v := tr.Snapshot()
 	closeRecorder(t, rec)
 	return v
@@ -358,6 +364,128 @@ func TestRestart_ASessionOnTwoAccountsInOneMinuteLeavesEachItsUsage(t *testing.T
 				}
 			}
 		})
+	}
+}
+
+// heard is a status line at sec of the process pid, which has spent apiSec on API
+// calls and reports the week at pct.
+func heard(sec int, id domain.SessionID, pid, apiSec int, pct float64) domain.Status {
+	st := limitsLine(sec, &domain.Window{UsedPct: pct, ResetsAt: at(4 * days)})
+	st.Session, st.PID, st.APIDurationMS = id, pid, int64(apiSec)*1000
+	return st
+}
+
+// The week was at 100% and was then cleared before its reset. s1 has been idle
+// since before that, and s2 has told of it. After each restart one of them says
+// what it heard last.
+func TestRestart_TheWeekIsWhatTheNewestResponseSaid(t *testing.T) {
+	const idle, busy = 11, 22
+	clearedEarly := []domain.Status{
+		heard(0, s1, idle, 50, 90), heard(60, s1, idle, 60, 100),
+		heard(70, s2, busy, 5, 100), heard(120, s2, busy, 10, 5),
+	}
+	type restarted struct {
+		lines []domain.Status
+		want  float64
+	}
+	after := func(want float64, lines ...domain.Status) restarted { return restarted{lines, want} }
+	for name, tc := range map[string]struct {
+		before []domain.Status
+		after  []restarted
+	}{
+		"an idle session": {clearedEarly, []restarted{
+			after(5, heard(200, s1, idle, 60, 100)), after(5, heard(260, s1, idle, 60, 100)), after(5, heard(320, s2, busy, 10, 5)),
+		}},
+		"an idle session that no response is known of": {
+			[]domain.Status{heard(0, s1, idle, 60, 100), heard(70, s2, busy, 5, 100), heard(120, s2, busy, 10, 5)},
+			[]restarted{after(5, heard(200, s1, idle, 60, 100)), after(5, heard(260, s1, idle, 60, 100))},
+		},
+		"an idle process of the session that told of it": {
+			[]domain.Status{heard(0, s1, idle, 50, 90), heard(60, s1, idle, 60, 100), heard(70, s1, busy, 5, 100), heard(120, s1, busy, 10, 5)},
+			[]restarted{after(5, heard(200, s1, idle, 60, 100))},
+		},
+		"one with a response meanwhile, at the limit": {clearedEarly, []restarted{
+			after(100, heard(200, s1, idle, 70, 100), heard(205, s2, busy, 10, 5)), after(100, heard(260, s2, busy, 10, 5)),
+		}},
+		"one with a response meanwhile, lower still": {clearedEarly, []restarted{
+			after(5, heard(200, s1, idle, 70, 3)), after(5, heard(260, s1, idle, 70, 3)),
+			after(3, heard(320, s1, idle, 70, 3), heard(330, s1, idle, 75, 3)),
+		}},
+		"the first response known of comes meanwhile": {
+			[]domain.Status{heard(0, s1, idle, 60, 100), heard(70, s2, busy, 5, 100), heard(120, s2, busy, 10, 5)},
+			[]restarted{
+				after(100, heard(200, s1, idle, 62, 100)), after(7, heard(260, s2, busy, 10, 5), heard(270, s2, busy, 14, 7)),
+				after(7, heard(320, s1, idle, 62, 100)),
+			},
+		},
+		"one refused at the limit meanwhile": {
+			[]domain.Status{heard(0, s1, idle, 50, 97), heard(60, s1, idle, 60, 98), heard(70, s2, busy, 5, 98), heard(120, s2, busy, 10, 99)},
+			[]restarted{after(100, heard(200, s1, idle, 60, 100))},
+		},
+		"one resumed meanwhile, counting on":  {clearedEarly, []restarted{after(100, heard(200, s1, 33, 60, 100))}},
+		"one resumed meanwhile, from nothing": {clearedEarly, []restarted{after(100, heard(200, s1, 33, 3, 100))}},
+		"a session begun meanwhile":           {clearedEarly, []restarted{after(100, heard(200, "s9", 33, 3, 100))}},
+		"one that names no process": {
+			[]domain.Status{heard(0, s1, 0, 50, 90), heard(60, s1, 0, 60, 100), heard(70, s2, busy, 5, 100), heard(120, s2, busy, 10, 5)},
+			[]restarted{after(100, heard(200, s1, 0, 60, 100))},
+		},
+		"one that reports no API time": {
+			[]domain.Status{heard(60, s1, idle, 0, 100), heard(70, s2, busy, 5, 100), heard(120, s2, busy, 10, 5)},
+			[]restarted{after(100, heard(200, s1, idle, 0, 100))},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			play := func(lines []domain.Status) tracker.View {
+				start := int(lines[0].At.Sub(at(0)).Seconds()) - 1
+				return runFrom(t, s, start, func(c *clocktest.Clock, tr *tracker.Tracker) {
+					for _, line := range lines {
+						c.Set(line.At)
+						tr.Apply(line)
+					}
+				})
+			}
+			play(tc.before)
+			for i, r := range tc.after {
+				v := play(r.lines)
+
+				if got := v.Accounts[0].SevenDay; got == nil || got.UsedPct != r.want {
+					t.Errorf("after restart %d the week is at %+v, want %v%%", i+1, got, r.want)
+				}
+				if reached := len(v.Alerts) > 0; reached != (r.want == 100) {
+					t.Errorf("after restart %d the alerts are %+v, want one only at 100%%", i+1, v.Alerts)
+				}
+			}
+		})
+	}
+}
+
+// s1 was refused at the limit while no server ran, so after the last response
+// known of it. Once the history has what it said, saying it again is old news. So
+// the limit must be there first.
+func TestRestart_ALimitReachedStaysWhereverTheHistoryBreaksOff(t *testing.T) {
+	refused := heard(200, s1, 11, 60, 100)
+	for stops := 0; ; stops++ {
+		s, _ := openStore(t)
+		runFrom(t, s, 0, func(c *clocktest.Clock, tr *tracker.Tracker) {
+			for _, line := range []domain.Status{heard(0, s1, 11, 50, 97), heard(60, s1, 11, 60, 98), heard(70, s2, 22, 5, 98), heard(120, s2, 22, 10, 99)} {
+				c.Set(line.At)
+				tr.Apply(line)
+			}
+		})
+		clock, left := clocktest.New(time.Time{}), stops
+		clock.Set(refused.At)
+		tr, rec := restartedFrom(t, s, clock, func(rec tracker.Recorder) tracker.Recorder { return cutOff{rec, &left} })
+		tr.Apply(refused)
+		closeRecorder(t, rec)
+		if left > 0 {
+			break
+		}
+
+		v := run(t, s, 260, func(tr *tracker.Tracker) { tr.Apply(heard(260, s1, 11, 60, 100)) })
+		if got := v.Accounts[0].SevenDay; got == nil || got.UsedPct != 100 {
+			t.Errorf("stopped after change %d: the week is at %+v, want 100%%", stops, got)
+		}
 	}
 }
 

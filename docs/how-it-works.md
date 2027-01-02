@@ -58,10 +58,12 @@ Loadline never turns on Claude Code's logging of content (`OTEL_LOG_USER_PROMPTS
 The server keeps these in the data directory for `retentionDays`, 30 by default:
 
 - accounts, with their config folder, name, email, organization, plan, way of signing in, last limits
-  and last reported spend limit
+  with the time of the response that each came with, and last reported spend limit
 - sessions, with their ID, kind, process ID, project folder, model, effort, context use, cost, lines
   changed, prompt cache, running subagents and times, and each change of state with its reason, such
   as `permission prompt`
+- for each process of a session, its ID, the API time and the limits it last reported, and when it
+  last had a response
 - readings of the accounts' limits
 - tokens and costs for each minute, by account, session and model
 - for each account with a weekly limit, two readings of one week's usage and the list price of the

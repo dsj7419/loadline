@@ -321,6 +321,12 @@ func (c cutOff) ValueBaseSet(dir domain.ConfigDir, base tracker.ValueBase) {
 	}
 }
 
+func (c cutOff) ProcessReported(r tracker.ProcessReport) {
+	if c.passes() {
+		c.Recorder.ProcessReported(r)
+	}
+}
+
 // The window starts over after 45% and keeps its reset time. Wherever the
 // history breaks off, no count from before that is shown beside a reading from
 // after it, or measured by one.

@@ -40,6 +40,11 @@ func (s *SQLite) UpsertSession(ctx context.Context, session domain.Session) erro
 	return inTx(ctx, s.db, func(tx *sql.Tx) error { return upsertSession(ctx, tx, session) })
 }
 
+// SetProcess stores what a process last reported, as UpsertSession does a session.
+func (s *SQLite) SetProcess(ctx context.Context, r tracker.ProcessReport) error {
+	return inTx(ctx, s.db, func(tx *sql.Tx) error { return setProcess(ctx, tx, r) })
+}
+
 func (s *SQLite) UpsertAccount(ctx context.Context, a domain.Account) error {
 	return inTx(ctx, s.db, func(tx *sql.Tx) error { return upsertAccount(ctx, tx, a) })
 }

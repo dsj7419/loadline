@@ -113,6 +113,7 @@ func fullAccount(dir domain.ConfigDir) domain.Account {
 			SevenDay:   &domain.Window{UsedPct: 61.25, ResetsAt: at(4 * 86400)},
 			ObservedAt: at(-30),
 		},
+		FreshAs: domain.WindowTimes{FiveHour: at(-32), SevenDay: at(-90)},
 		Spend: domain.SpendReport{
 			SpendLimit: domain.SpendLimit{UsedUSD: 41.5, LimitUSD: 50, ResetsAt: at(2 * 86400)},
 			At:         at(-45),
@@ -219,10 +220,25 @@ func TestSQLite_RoundTripRestored(t *testing.T) {
 	must(t, s.AddLimitSample(ctx, dirA, account.Limits))
 	must(t, s.AddLimitSample(ctx, dirA, domain.Limits{SevenDay: &domain.Window{UsedPct: 62, ResetsAt: at(4 * 86400)}, ObservedAt: at(30)}))
 	must(t, s.AddUsage(ctx, dirA, request))
+	process := tracker.ProcessReport{
+		Session: s1, PID: 4242, APIDurationMS: 42_500, RespondedAt: at(-32),
+		FiveHour: account.Limits.FiveHour, SevenDay: account.Limits.SevenDay,
+	}
+	assertEveryFieldSet(t, process)
+	silent := tracker.ProcessReport{Session: s1, PID: 4343}
+	earlier := process
+	earlier.APIDurationMS, earlier.RespondedAt, earlier.FiveHour, earlier.SevenDay = 1, at(-90), nil, &domain.Window{UsedPct: 1}
+	for _, r := range []tracker.ProcessReport{earlier, silent, process} {
+		must(t, s.SetProcess(ctx, r))
+	}
 	must(t, s.Close())
 
-	got := load(t, reopen(t, path), at(-3600))
+	s = reopen(t, path)
+	got := load(t, s, at(-3600))
 
+	if want := []tracker.ProcessReport{process, silent}; !reflect.DeepEqual(got.Processes, want) {
+		t.Errorf("processes\n got %+v\nwant %+v", got.Processes, want)
+	}
 	if len(got.Accounts) != 1 || !reflect.DeepEqual(got.Accounts[0], account) {
 		t.Errorf("accounts\n got %+v\nwant [%+v]", got.Accounts, account)
 	}
@@ -254,6 +270,13 @@ func TestSQLite_RoundTripRestored(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got.Timelines, wantTimelines) {
 		t.Errorf("timelines\n got %+v\nwant %+v", got.Timelines, wantTimelines)
+	}
+
+	session.State = domain.StateEnded
+	must(t, s.UpsertSession(ctx, session))
+	must(t, s.Prune(ctx, at(60)))
+	if got := load(t, s, at(-3600)).Processes; len(got) != 0 {
+		t.Errorf("processes %+v once their session is pruned, want none", got)
 	}
 }
 

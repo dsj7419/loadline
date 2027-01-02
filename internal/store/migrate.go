@@ -152,9 +152,9 @@ var migrations = []string{
 
 	// spend_at is when a status line last reported the spend limit, and
 	// spend_low_since when the reports began to show most of it spent. A window's
-	// fresh_as is when the response behind its reading came, and its ahead_since
-	// when its usage came on pace to reach the limit before it resets. Each is
-	// NULL when there is none or it is not known.
+	// fresh_as is when the response behind its reading came, at the latest, and its
+	// ahead_since when its usage came on pace to reach the limit before it resets.
+	// Each is NULL when there is none or it is not known.
 	//
 	// A row of session_processes is what a process of a session last reported, and
 	// when the newest response known of it came. After a restart, a line that says
