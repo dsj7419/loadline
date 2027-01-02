@@ -189,12 +189,14 @@ In PowerShell, type `loadline start`.
 
 ## Remove an account
 
+First give the account's folders to another account in `projects`, or delete those entries: the
+command refuses while an entry names the account. Close the account's sessions, too. If you mean to
+delete its folder afterwards, sign out of Claude Code in it with `/logout`, while you can still
+start the account. Then run:
+
 ```sh
 loadline accounts remove work
 ```
-
-First give the account's folders to another account in `projects`, or delete those entries: the
-command refuses while an entry names the account. Close the account's sessions, too.
 
 It takes out the links to the main account, the launchers that it wrote, and the entry in
 `config.json`. No file of yours is deleted. `~/.claude-work` stays, with the account's sign-in and
@@ -209,9 +211,6 @@ first.
 **The account's card stays for a while.** Loadline keeps the account's history as long as any other.
 When nothing of it is left, the server's next start [forgets the
 account](how-it-works.md#what-loadline-keeps).
-
-If you mean to delete the folder, sign out of Claude Code in it first, with `/logout`. Do that
-before `accounts remove`, while you can still start the account.
 
 ## Accounts you set up yourself
 

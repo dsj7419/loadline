@@ -31,7 +31,8 @@ const (
 type mcpCopy struct {
 	steps   []accountsetup.Step
 	servers map[string]accountsetup.MCPServer
-	// notes and warnings say what is not copied, and why.
+	// notes and warnings say what is not copied and why, and what goes along with
+	// what is.
 	notes, warnings []string
 	// again says that another run can copy more.
 	again bool
@@ -58,7 +59,8 @@ func planMCPCopy(ctx context.Context, m accountMap, layout accountsetup.Layout, 
 	case len(servers) == 0:
 		return c, nil
 	}
-	own, err := accountsetup.ReadMCPServers(ctx, filepath.Join(layout.Folder, stateFile))
+	account := filepath.Join(layout.Folder, stateFile)
+	own, err := accountsetup.ReadMCPServers(ctx, account)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return unreadable(err)
 	}
@@ -82,6 +84,7 @@ func planMCPCopy(ctx context.Context, m accountMap, layout accountsetup.Layout, 
 		return c, err
 	}
 	c.steps, c.servers = accountsetup.PlanMCP(setup, servers, own), servers
+	c.notes = append(c.notes, "The MCP servers are copied with the keys and tokens in them, to "+account+". --no-mcp leaves the servers out.")
 	return c, nil
 }
 

@@ -162,7 +162,7 @@ func TestAccountsAdd_AddsNoServerOnceTheFolderLeadsElsewhere(t *testing.T) {
 			if got.code != 1 {
 				t.Errorf("add = %d; want 1", got.code)
 			}
-			mustEqual(t, "stdout", got.stdout, plan+tt.stdout+configReadLine)
+			mustEqual(t, "stdout", got.stdout, plan+f.keysNote()+tt.stdout+configReadLine)
 			mustEqual(t, "stderr", got.stderr, strings.ReplaceAll("loadline: FOLDER leads elsewhere than when Loadline looked\n"+tt.stderr, "FOLDER", f.path(".claude-b")))
 			f.wantServersAdded(tt.added...)
 		})
