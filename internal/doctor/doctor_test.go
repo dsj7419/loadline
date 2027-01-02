@@ -410,6 +410,14 @@ func TestDoctor_NotWired(t *testing.T) {
 			detail: fixed("not wired: install would change env.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT; run loadline install"),
 		},
 		{
+			name: "installed by 0.1.1, with SessionEnd in the background",
+			prepare: func(w *world, path string) {
+				w.install(path, `{}`, claudeshell.Bash)
+				w.write(path, strings.Replace(string(filetest.Read(w.t, path)), `"async": false`, `"async": true`, 1))
+			},
+			detail: fixed("not wired: install would change hooks.SessionEnd; run loadline install"),
+		},
+		{
 			name: "installed for another binary",
 			prepare: func(w *world, path string) {
 				w.installWith(path, `{}`, install.Options{Exe: oldExe, Port: w.port, Token: token, Shell: claudeshell.Bash})

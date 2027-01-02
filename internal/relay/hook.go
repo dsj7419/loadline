@@ -15,9 +15,9 @@ import (
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
-// hookSendTimeout bounds the hook's post to the server. Hooks run
-// asynchronously, so this bounds only how long the hook process lives. Tests
-// lengthen it.
+// hookSendTimeout bounds the hook's post to the server. Claude Code waits for
+// the hook at the end of a session, and ends it after 1.5 s: by then an event
+// that the server did not take has to be in the spool. Tests lengthen it.
 var hookSendTimeout = 300 * time.Millisecond
 
 // sessionStart is the hook event that starts the server when none runs.

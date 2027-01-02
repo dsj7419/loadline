@@ -226,8 +226,8 @@ directory and the config file in place.
 
 ### Hooks
 
-Install adds this entry to each of the events below. Your own hooks stay. Loadline's run in the
-background and print nothing, so they don't hold up a session.
+Install adds this entry to each of the events below. Your own hooks stay. Loadline's print nothing,
+and run in the background, so they don't hold up a session.
 
 ```json
 { "type": "command", "command": "<loadline>", "args": ["hook"], "async": true }
@@ -237,6 +237,11 @@ background and print nothing, so they don't hold up a session.
 `PostToolUse`, `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact`, `PreToolUse` (only
 `AskUserQuestion`), and `Notification` (only `permission_prompt`, `elicitation_dialog`,
 `elicitation_url_dialog`, `agent_needs_input`, `idle_prompt` and `quota_auto_resume_stale`).
+
+For `SessionEnd` the entry has `"async": false`: Claude Code waits for that hook when you close a
+session, and when `/clear` or `/resume` leaves one. In the background, the hook would be cut off as
+Claude Code ends. When the server doesn't answer within 0.3 seconds, the hook keeps the event for
+later and ends.
 
 ### Status line
 
@@ -358,6 +363,8 @@ a working copy calls itself `dev`, and `make build` names it by the last tag in 
 
 Run `./loadline install` from the new version's archive. It asks the running server to stop, puts
 the new program in place, and starts it. Do this before you run anything else from that archive.
+If you installed with `--config-dir`, give the same flags again: a `settings.json` that you leave
+out keeps what the older version wrote.
 While the installed version is another one that could not read the history afterwards,
 `loadline open` and `loadline serve` start no server, and tell you to install first.
 
