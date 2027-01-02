@@ -81,7 +81,8 @@ loadline accounts add work --purpose "Client work"
 
 The new account, **Work**, signs in for itself. It shares your main account's settings, skills,
 agents, commands, rules, plugins, `CLAUDE.md`, prompt history, transcripts and file history. The
-command shows every step first, and names the `config.json` that it adds the account to.
+command shows every step first, and names the `config.json` that it adds the account to. It also
+copies your MCP servers, with the keys and tokens in them, unless you add `--no-mcp`.
 
 Open that file, list your main account too, and say which folders belong to which account:
 

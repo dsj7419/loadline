@@ -54,6 +54,11 @@ func (f *accountsFixture) configAdded() string {
 	return "  config   \"B\" added to " + f.configFile() + "\n"
 }
 
+// keysNote follows the plan when an MCP server is to be copied.
+func (f *accountsFixture) keysNote() string {
+	return "Note: The MCP servers are copied with the keys and tokens in them, to " + f.path(".claude-b/.claude.json") + ". --no-mcp leaves the servers out.\n"
+}
+
 const (
 	mcpSteps = "  mcp      dock\n  mcp      harbor\n"
 
@@ -94,7 +99,7 @@ func TestAccountsAdd_SetsUpAnAccountThatSharesTheMainOne(t *testing.T) {
 		t.Errorf("add = %d, stderr %q; want 0 and none", got.code, got.stderr)
 	}
 	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), not done yet:\n"+
-		f.newAccountSteps()+f.configAdded()+mcpSteps+
+		f.newAccountSteps()+f.configAdded()+mcpSteps+f.keysNote()+
 		twoServersLine+"This account has the MCP servers dock, harbor now.\n"+signInsLine+
 		"ready    "+folder+". Next: run claude-b and sign in with this account's email.\n"+configReadLine)
 
@@ -163,7 +168,7 @@ func TestAccountsAdd_DryRunListsTheMCPServersAndWritesNothing(t *testing.T) {
 		t.Errorf("add = %d, stderr %q; want 0 and none", got.code, got.stderr)
 	}
 	mustEqual(t, "stdout", got.stdout, "Planned for account \"B\" (Client work), not done yet:\n"+
-		f.newAccountSteps()+f.configAdded()+mcpSteps+"Dry run: nothing was written.\n")
+		f.newAccountSteps()+f.configAdded()+mcpSteps+f.keysNote()+"Dry run: nothing was written.\n")
 	f.wantTree(before)
 	if calls := f.mcpCalls(); len(calls) > 0 {
 		t.Errorf("claude ran: %+v", calls)
@@ -178,7 +183,7 @@ func TestAccountsAdd_AsksFirst(t *testing.T) {
 		if got.code != 1 || got.stderr != "" {
 			t.Errorf("%q: add = %d, stderr %q; want 1 and none", answer, got.code, got.stderr)
 		}
-		wantHas(t, "stdout", got.stdout, mcpSteps+"Apply these changes? [y/N] ", "None of this was done.\n")
+		wantHas(t, "stdout", got.stdout, mcpSteps+f.keysNote()+"Apply these changes? [y/N] ", "None of this was done.\n")
 		f.wantTree(before)
 	}
 
@@ -277,7 +282,7 @@ func TestAccountsAdd_AsksToCloseTheSessionsWhenItChangesTheFolder(t *testing.T) 
 	f.mustRun("add", "b")
 	f.write(".claude-b/.claude.json", "{}")
 	got = f.mustRun("add", "b", "--dry-run")
-	wantHas(t, "stdout for two servers", got.stdout, mcpSteps+closeSessionsLine)
+	wantHas(t, "stdout for two servers", got.stdout, mcpSteps+f.keysNote()+closeSessionsLine)
 
 	// The first step can be one in the main account's folder.
 	for _, name := range []string{".claude-b/rules", ".claude/rules/tide.md", ".claude/rules"} {
@@ -481,7 +486,7 @@ func TestAccountsAdd_NoNativeClaudeSkipsLaunchers(t *testing.T) {
 	if got.code != 0 || got.stderr != "" {
 		t.Errorf("add = %d, stderr %q; want 0 and none", got.code, got.stderr)
 	}
-	wantHas(t, "stdout", got.stdout, mcpSteps, noLaunchersNote,
+	wantHas(t, "stdout", got.stdout, mcpSteps, noLaunchersNote+f.keysNote(),
 		"ready    "+f.path(".claude-b")+". Next: run loadline start with the environment variable LOADLINE_ACCOUNT set to \"B\", and sign in with this account's email.\n")
 	wantLacks(t, "stdout", got.stdout, "'claude-b'")
 	if names := filetest.Names(t, f.bin()); len(names) > 0 {
