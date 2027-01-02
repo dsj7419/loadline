@@ -136,7 +136,7 @@ func appendAccountAlerts(alerts []Alert, account Account, in AlertInput, cfg Ale
 	if weekly := account.Limits.SevenDay; weekly != nil && weekly.UsedPct >= cfg.WeeklyPct {
 		threshold := alert(AlertWeeklyThreshold, fmt.Sprintf("%s is at %s of its weekly limit", label, Percent(weekly.UsedPct)))
 		// Of a limit reached, runs_out tells already, except on credits.
-		threshold.Hidden = atLimit(weekly) && !in.Credits[account.Dir].Active
+		threshold.Hidden = weekly.AtLimit() && !in.Credits[account.Dir].Active
 		alerts = append(alerts, threshold)
 	}
 	return alerts
@@ -166,7 +166,7 @@ func runOut(account Account, label string, in AlertInput, now time.Time) (Alert,
 		{SevenDayWindow, limits.SevenDay, samples.SevenDay},
 		{FiveHourWindow, limits.FiveHour, samples.FiveHour},
 	} {
-		if atLimit(w.window) && !onCredits {
+		if w.window.AtLimit() && !onCredits {
 			return alert(w.name, atLimitSince(w.samples),
 				fmt.Sprintf("%s has reached its %s limit%s", label, limitNames[w.name], resetClause(w.window.ResetsAt, now)))
 		}
@@ -179,7 +179,8 @@ func runOut(account Account, label string, in AlertInput, now time.Time) (Alert,
 
 var limitNames = map[LimitWindow]string{FiveHourWindow: "5-hour", SevenDayWindow: "weekly"}
 
-func atLimit(w *Window) bool {
+// AtLimit reports whether the window, if there is one, is used up.
+func (w *Window) AtLimit() bool {
 	return w != nil && w.UsedPct >= limitPct
 }
 
@@ -280,7 +281,7 @@ func AheadSince(account Account, p WindowProjections, lastAhead WindowTimes, set
 			return cmp.Or(was, now), time.Time{}
 		}
 		last = cmp.Or(last, settled)
-		if atLimit(w) || now.Sub(last) > maxAheadGap {
+		if w.AtLimit() || now.Sub(last) > maxAheadGap {
 			return time.Time{}, time.Time{}
 		}
 		return was, last
@@ -295,7 +296,7 @@ func AheadSince(account Account, p WindowProjections, lastAhead WindowTimes, set
 // as a fact or by another alert; one that w does not report is judged by its
 // projection alone.
 func onPaceToRunOut(p Projection, w *Window) bool {
-	return p.Known && p.RunsOutBeforeReset && !atLimit(w)
+	return p.Known && p.RunsOutBeforeReset && !w.AtLimit()
 }
 
 func needsYouMessage(label, waitReason string) string {

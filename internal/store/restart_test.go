@@ -422,6 +422,12 @@ func TestRestart_TheWeekIsWhatTheNewestResponseSaid(t *testing.T) {
 			[]domain.Status{heard(0, s1, idle, 50, 97), heard(60, s1, idle, 60, 98), heard(70, s2, busy, 5, 98), heard(120, s2, busy, 10, 99)},
 			[]restarted{after(100, heard(200, s1, idle, 60, 100))},
 		},
+		"one refused at the limit before that": {
+			[]domain.Status{heard(0, s1, idle, 50, 97), heard(60, s1, idle, 60, 98), heard(70, s2, busy, 5, 98), heard(120, s2, busy, 10, 99), heard(130, s1, idle, 60, 100)},
+			[]restarted{
+				after(100, heard(200, s2, busy, 10, 99)), after(100, heard(260, s1, idle, 60, 100)), after(5, heard(320, s2, busy, 10, 99), heard(330, s2, busy, 12, 5)),
+			},
+		},
 		"one resumed meanwhile, counting on":  {clearedEarly, []restarted{after(100, heard(200, s1, 33, 60, 100))}},
 		"one resumed meanwhile, from nothing": {clearedEarly, []restarted{after(100, heard(200, s1, 33, 3, 100))}},
 		"a session begun meanwhile":           {clearedEarly, []restarted{after(100, heard(200, "s9", 33, 3, 100))}},

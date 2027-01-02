@@ -305,13 +305,44 @@ func TestTracker_ClockSetBackAfterARestartKeepsReadingsInOrder(t *testing.T) {
 		t.Errorf("the week was observed at %s, want %s, by the process that it is from", got, at(10))
 	}
 	shownWeekly(h, processLine(20, s2, 22, 12, 6))
-	for _, line := range []domain.Status{processLine(25, s1, 11, 60, 100), processLine(30, s3, 33, 60, 100)} {
-		if got := shownWeekly(h, line); got != 6 {
-			t.Errorf("shown %v%% once the process %d said 100%%, want the 6%% of the response after the step", got, line.PID)
-		}
+	if got := shownWeekly(h, processLine(30, s3, 33, 60, 100)); got != 6 {
+		t.Errorf("shown %v%% once a process not heard of before said 100%%, want the 6%% of the response after the step", got)
 	}
 	if got := shownWeekly(h, processLine(40, s1, 11, 62, 7)); got != 7 {
 		t.Errorf("shown %v%% after the next response, want its 7%%", got)
+	}
+}
+
+func TestTracker_ClockSetBackKeepsARefusalInOrder(t *testing.T) {
+	// The session s2 has the newest response as the clock is set back from an hour
+	// to zero.
+	for name, tc := range map[string]struct {
+		before, after []domain.Status
+		want          float64
+	}{
+		"the refusal is after it": {
+			nil, []domain.Status{processLine(10, s1, 11, 2, 100)}, 100,
+		},
+		"the next response is after it": {
+			[]domain.Status{processLine(hour, s1, 11, 2, 100)}, []domain.Status{processLine(10, s2, 22, 5, 5), processLine(20, s1, 11, 2, 100)}, 5,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h, _ := newSteppingHarness(t)
+			h.applied(append([]domain.Status{
+				processLine(hour-60, s1, 11, 2, 62), processLine(hour-40, s2, 22, 1, 60), processLine(hour-30, s2, 22, 2, 63),
+			}, tc.before...)...)
+			h.clock.Set(at(hour))
+			h.tr.Snapshot()
+			h.clock.Set(at(0))
+			h.tr.Snapshot()
+
+			h.applied(tc.after...)
+
+			if got := pctOf(h.account(dirA).SevenDay); got != tc.want {
+				t.Errorf("shown %v%%, want %v%%", got, tc.want)
+			}
+		})
 	}
 }
 

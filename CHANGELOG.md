@@ -233,6 +233,9 @@ All notable changes to Loadline are recorded here. The format follows
 - A 5-hour or weekly limit that was cleared before its reset time no longer comes back when the server
   restarts. A session that had been idle since before then could bring back its old, higher number,
   and the alert that the limit is reached, until the next response on that account. (#423)
+- When Claude refuses a session's request because a limit is reached, the dashboard says that it is,
+  also when another session on the account had the newest answer before that. It used to stay at the
+  other one's lower number, without an alert, until that one was refused too.
 - Once the limits of an account have reset, and until new ones come in, its card says `No current rate
   limits reported yet.` It said that none had been reported yet, also of an account that had been at
   its limit a moment before.
