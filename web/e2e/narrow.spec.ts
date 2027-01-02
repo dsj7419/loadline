@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
-import { accountOf, sessionOf, viewOf } from '../test/fixtures';
+import type { SessionView, View } from '../src/api/types';
+import { accountOf, sessionOf, viewOf, viewWith } from '../test/fixtures';
 import { expect, test } from './fixtures';
 import { startScriptedServer, type ScriptedServer } from './scripted';
 
@@ -9,6 +10,15 @@ test.use({ viewport: { width: 360, height: 800 } });
 // How far the element scrolls sideways: what overflows it, or 0.
 async function sidewaysOverflow(element: Locator): Promise<number> {
   return element.evaluate((node) => Math.max(0, node.scrollWidth - node.clientWidth));
+}
+
+// The width that the element shows, and the width that all of its text needs.
+async function widthOf(element: Locator): Promise<{ readonly shown: number; readonly needed: number }> {
+  return element.evaluate((node) => ({ shown: node.clientWidth, needed: node.scrollWidth }));
+}
+
+async function heightOf(element: Locator): Promise<number> {
+  return element.evaluate((node) => node.getBoundingClientRect().height);
 }
 
 function page360(page: Page): Locator {
@@ -148,4 +158,135 @@ test('a row with both a waiting prompt and an assignment note fits 360 px', asyn
   } finally {
     await server.close();
   }
+});
+
+// A session's name shares its line with the account's label, and an account's
+// label its line with the plan.
+test.describe('a name beside a long chip', () => {
+  // Room for about ten letters, enough to tell one name from another.
+  const readable = 100;
+  // config.json takes a label and a plan of up to 32 characters, and W is the
+  // widest letter. An account without a label goes by the name in its email
+  // address, or by its folder's, and either can be longer.
+  const widest = 'W'.repeat(32);
+  const folderName = 'W'.repeat(64);
+  const ordinary = 'Acme Corporation client work 01';
+  const shortName = 'api';
+  const usualName = 'copper-lantern';
+  const longName = 'copper-lantern-release-notes-and-changelog';
+  const names = [shortName, usualName, longName];
+
+  let server: ScriptedServer;
+
+  test.beforeEach(async () => {
+    server = await startScriptedServer(viewOf());
+  });
+
+  test.afterEach(async () => {
+    await server.close();
+  });
+
+  async function show(page: Page, view: View): Promise<void> {
+    server.send(view);
+    await page.goto(server.url);
+    await expect(page.getByRole('region', { name: 'Sessions' })).toBeVisible();
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+    });
+  }
+
+  function sessionsOn(account: string): SessionView[] {
+    return names.map((name) => sessionOf({ id: name, name, account }));
+  }
+
+  function rowOf(page: Page, name: string): Locator {
+    return page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
+  }
+
+  // At 1000 px, a row's other parts stand beside its name, which leaves the name
+  // as little room as at 360 px.
+  for (const { what, label, width } of [
+    { what: '32 wide letters', label: widest, width: 360 },
+    { what: '64 wide letters', label: folderName, width: 360 },
+    { what: '31 ordinary characters', label: ordinary, width: 360 },
+    { what: '31 ordinary characters', label: ordinary, width: 1000 },
+  ]) {
+    test(`a session's name stays readable beside an account label of ${what} at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await show(page, viewWith(...sessionsOn(label), sessionOf({ id: 'short', name: 'tidewater', account: 'Main' })));
+      const usualHeight = await heightOf(rowOf(page, 'tidewater').getByRole('button'));
+      for (const name of names) {
+        const row = rowOf(page, name);
+        const ofName = await widthOf(row.getByText(name, { exact: true }));
+        expect(ofName.shown, name).toBeGreaterThanOrEqual(Math.min(ofName.needed, readable));
+        const ofLabel = await widthOf(row.getByText(label, { exact: true }));
+        expect(ofLabel.shown, `the label beside ${name}`).toBeGreaterThanOrEqual(readable);
+        expect(await heightOf(row.getByRole('button')), `the line of ${name}`).toBe(usualHeight);
+      }
+      // The label takes the room that a short name doesn't need.
+      const besideShort = await widthOf(rowOf(page, shortName).getByText(label, { exact: true }));
+      const besideUsual = await widthOf(rowOf(page, usualName).getByText(label, { exact: true }));
+      expect(besideShort.shown).toBeGreaterThan(besideUsual.shown);
+      expect(await sidewaysOverflow(page.locator(':root'))).toBe(0);
+
+      // The details, which a click, a tap or a key opens, hold the whole label.
+      await rowOf(page, shortName).getByRole('button').press('Enter');
+      const inDetails = page.getByRole('dialog').getByText(label, { exact: true });
+      await expect(inDetails).toBeVisible();
+      expect(await sidewaysOverflow(inDetails)).toBe(0);
+    });
+  }
+
+  for (const label of ['Main', 'Acme client projects']) {
+    test(`the account label ${label} is whole beside any name, and a name that fits is too`, async ({ page }) => {
+      await show(page, viewWith(...sessionsOn(label)));
+      for (const name of names) {
+        const { shown, needed } = await widthOf(rowOf(page, name).getByText(label, { exact: true }));
+        expect(shown, `the label beside ${name}`).toBe(needed);
+      }
+      for (const name of [shortName, usualName]) {
+        const { shown, needed } = await widthOf(rowOf(page, name).getByText(name, { exact: true }));
+        expect(shown, name).toBe(needed);
+      }
+    });
+  }
+
+  test("an account's label stays readable beside a long plan", async ({ page }) => {
+    const withoutPlan = accountOf({ label: 'Main', plan: '' });
+    const accounts = [
+      { label: 'Work', plan: widest },
+      { label: widest, plan: widest },
+      { label: folderName, plan: widest },
+      { label: ordinary, plan: 'Enterprise plan for client work' },
+    ].map((fields, i) => accountOf({ dir: `C:/Users/example/.claude-${i}`, ...fields }));
+    await show(page, viewOf({ accounts: [withoutPlan, ...accounts] }));
+    const usualHeight = await heightOf(page.getByRole('article', { name: 'Main', exact: true }));
+    for (const { label, plan } of accounts) {
+      const card = page.getByRole('article', { name: label, exact: true });
+      const ofLabel = await widthOf(card.getByRole('heading', { name: label, exact: true }));
+      expect(ofLabel.shown, label).toBeGreaterThanOrEqual(Math.min(ofLabel.needed, readable));
+      const ofPlan = await widthOf(card.getByText(plan, { exact: true }).last());
+      expect(ofPlan.shown, `the plan beside ${label}`).toBeGreaterThanOrEqual(Math.min(ofPlan.needed, readable));
+      expect(await heightOf(card), `the card of ${label}`).toBe(usualHeight);
+    }
+    expect(await sidewaysOverflow(page360(page))).toBe(0);
+  });
+
+  test('a short plan is whole beside a long label', async ({ page }) => {
+    await show(page, viewOf({ accounts: [accountOf({ label: widest, plan: 'Max 20x' })] }));
+    const { shown, needed } = await widthOf(page.getByText('Max 20x', { exact: true }));
+    expect(shown).toBe(needed);
+  });
+
+  test('a label and a name that are cut end in an ellipsis', async ({ page }) => {
+    await show(page, viewWith(sessionOf({ name: longName, account: widest })));
+    for (const text of [widest, longName]) {
+      const element = page.getByText(text, { exact: true });
+      const cut = await element.screenshot();
+      await element.evaluate((node) => {
+        node.style.textOverflow = 'clip';
+      });
+      expect(cut.equals(await element.screenshot()), text).toBe(false);
+    }
+  });
 });

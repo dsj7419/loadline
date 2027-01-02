@@ -13,23 +13,23 @@
 
 .account-head {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.account-title {
+  display: flex;
   align-items: center;
-  gap: 2px 10px;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 .account-label {
-  min-width: 0;
-  overflow: hidden;
   font-size: 16px;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .account-email {
-  grid-column: 1 / -1;
-  min-width: 0;
   overflow: hidden;
   font-size: 13px;
   color: var(--muted);
@@ -39,8 +39,6 @@
 
 /* Wraps rather than truncating: the purpose is worth reading in full. */
 .account-purpose {
-  grid-column: 1 / -1;
-  min-width: 0;
   font-size: 13px;
   overflow-wrap: anywhere;
 }

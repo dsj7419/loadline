@@ -208,6 +208,14 @@ describe('AccountCard', () => {
     expect(card.querySelector('.account-purpose')?.textContent).toBe(markup);
   });
 
+  // A narrow card cuts both to one line.
+  it('gives the whole label and the whole plan to a pointer that rests on them', () => {
+    render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ label: 'Acme Corporation', plan: 'Enterprise' })} now={signal(now)} />);
+
+    expect(screen.getByText('Acme Corporation').getAttribute('title')).toBe('Acme Corporation');
+    expect(screen.getByText('Enterprise').getAttribute('title')).toBe('Enterprise');
+  });
+
   it('says the limits reset once every window has passed its reset time', () => {
     render(<AccountCard range="today" weeklyAlertPct={90} account={accountOf({ fiveHour, sevenDay: null })} now={signal(new Date('2026-11-21T20:10:00Z'))} />);
     expect(screen.queryByRole('meter')).toBeNull();

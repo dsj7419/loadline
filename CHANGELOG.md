@@ -146,6 +146,11 @@ All notable changes to Loadline are recorded here. The format follows
 - The number of alerts in the dashboard's header is no longer orange, the color of a session that
   waits for you, whatever the alerts are about. The **On credits** badge is amber, as its alert is,
   and no longer red. **On** beside the notifications button is easier to read.
+- On the dashboard, a long account label no longer hides a session's name, nor a long plan its
+  account's label. In a narrow window, a label of 31 characters left three letters of the name, and a
+  wider one could leave none. What stands first now keeps room for about ten letters, and a label or a
+  plan that would take it is cut, with an ellipsis. A session's details show the whole label, and a
+  card's tooltips the label and the plan.
 - The tooltip of a window's pace reads `Using 1.4 times the rate that would reach 100% at reset.` It
   used to say `1.4× faster` than that rate, which would be more.
 - Turning the dashboard's desktop notifications on or off now applies to all its open tabs. The others
