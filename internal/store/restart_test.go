@@ -325,6 +325,41 @@ func run(t *testing.T, s *store.SQLite, sec int, play func(tr *tracker.Tracker))
 	return v
 }
 
+// The accounts share their transcripts, so a session can end on one and go on
+// at once on another.
+func TestRestart_ASessionOnTwoAccountsInOneMinuteLeavesEachItsUsage(t *testing.T) {
+	type call struct {
+		dir domain.ConfigDir
+		usd float64
+	}
+	for name, tt := range map[string]struct {
+		calls        []call
+		wantA, wantB float64
+	}{
+		"from A to B":          {calls: []call{{dirA, 2}, {dirB, 3}}, wantA: 2, wantB: 3},
+		"from B to A":          {calls: []call{{dirB, 3}, {dirA, 2}}, wantA: 2, wantB: 3},
+		"from A to B and back": {calls: []call{{dirA, 2}, {dirB, 3}, {dirA, 4}}, wantA: 6, wantB: 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := openStore(t)
+			ranOn := run(t, s, 51, func(tr *tracker.Tracker) {
+				for i, c := range tt.calls {
+					tr.Apply(domain.Status{At: at(10 * i), Session: s1, Dir: c.dir, PID: 11 + i})
+					tr.RecordAPI(callAt(10*i+5, c.usd))
+				}
+			})
+
+			restarted := run(t, s, 52, func(*tracker.Tracker) {})
+
+			for when, v := range map[string]tracker.View{"before the restart": ranOn, "after it": restarted} {
+				if a, b := v.Accounts[0], v.Accounts[1]; a.Dir != dirA || a.SpendTodayUSD != tt.wantA || b.SpendTodayUSD != tt.wantB {
+					t.Errorf("%s: $%v on %s and $%v on %s, want $%v and $%v", when, a.SpendTodayUSD, a.Dir, b.SpendTodayUSD, b.Dir, tt.wantA, tt.wantB)
+				}
+			}
+		})
+	}
+}
+
 // A page that is open throughout knows an alert by its date, so each time at a limit
 // has one of its own, and keeps it.
 func TestRestart_TheAlertOfALimitReachedKeepsItsDate(t *testing.T) {

@@ -63,7 +63,7 @@ The server keeps these in the data directory for `retentionDays`, 30 by default:
   changed, prompt cache, running subagents and times, and each change of state with its reason, such
   as `permission prompt`
 - readings of the accounts' limits
-- tokens and costs for each minute, by session and model
+- tokens and costs for each minute, by account, session and model
 - for each account with a weekly limit, two readings of one week's usage and the list price of the
   calls since the first, for the value of 1%. These stay until `retentionDays` after that week's
   reset.

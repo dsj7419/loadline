@@ -125,6 +125,30 @@ var migrations = []string{
 	`ALTER TABLE usage_minutes ADD COLUMN no_credit_sign INTEGER NOT NULL DEFAULT 0;
 
 	PRAGMA user_version = 5;`,
+
+	// The account is part of the key, as a session can use two accounts within a
+	// minute. SQLite changes a key only by way of a new table. The rows keep their
+	// order, in which the tracker sums them.
+	`CREATE TABLE usage_minutes_by_account (
+		minute         INTEGER NOT NULL,
+		session        TEXT NOT NULL,
+		model          TEXT NOT NULL,
+		dir            TEXT NOT NULL,
+		input          INTEGER NOT NULL,
+		output         INTEGER NOT NULL,
+		cache_read     INTEGER NOT NULL,
+		cache_write    INTEGER NOT NULL,
+		cost_usd       REAL NOT NULL,
+		requests       INTEGER NOT NULL,
+		began_at       INTEGER,
+		no_credit_sign INTEGER NOT NULL,
+		PRIMARY KEY (minute, session, model, dir)
+	) STRICT;
+	INSERT INTO usage_minutes_by_account SELECT * FROM usage_minutes ORDER BY rowid;
+	DROP TABLE usage_minutes;
+	ALTER TABLE usage_minutes_by_account RENAME TO usage_minutes;
+
+	PRAGMA user_version = 6;`,
 }
 
 const readVersionSQL = `PRAGMA user_version`
