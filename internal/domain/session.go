@@ -37,9 +37,10 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //
 //   - A Hook, Poll or Status is a sighting: LastSeenAt moves forward to its
 //     time, never back. An Absent is not, nor is the record that a session left
-//     behind in another account: see below. LastActivityAt moves in the same
-//     way with every Hook and Status, but with a Poll only when the poll
-//     changes the state: being listed is nothing the session did.
+//     behind in another account, nor what comes from a process that doesn't
+//     count: see below. LastActivityAt moves in the same way with every Hook and
+//     Status, but with a Poll only when the poll changes the state: being listed
+//     is nothing the session did.
 //   - The newest observation wins. An event older than the session's last
 //     state change, or than its newest observation (a poll, an absence or a
 //     main-session hook, but not a tool that finishes while the session waits;
@@ -62,6 +63,24 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 //   - A poll entry without a live process never moves the account. From another
 //     account it is the record the session left behind there, and changes
 //     nothing: that one can stay for good.
+//   - One process of a session counts. It can run in several at once, on an
+//     account each, when it is resumed on another while its first window stays
+//     open. While the one that counts runs, no other changes anything but the
+//     subagents, which are the session's. Another one counts instead once it
+//     starts, or has a new prompt of the user or for the user. Where only lists
+//     tell, the one that started last counts.
+//   - A process that waits for the user counts before one that has nothing to do:
+//     one that idles, starts or has failed. So what another one waits on is shown
+//     then, and dates from when it began. Any other sign of a turn makes its
+//     process count in that case too. Neither idle_prompt nor a status line ever
+//     does: an idle process sends both by itself.
+//   - When the process that counts has gone, by its end or by its account's list,
+//     another one that was just listed takes over at once, and no list that still
+//     has one that ended undoes it. The end of one that doesn't count ends nothing
+//     but the subagents.
+//   - What a session did in one process, its state and its wait, is never that of
+//     the next one that counts on another account. And which observation is the
+//     newest is told for each of them alone.
 //   - A session has exited once it has ended, or once a poll lists it as a
 //     finished background session without a process. It runs again when a
 //     hook or a poll that is not stale names its process, or when it moves to
@@ -89,11 +108,11 @@ func NewSession(id SessionID, dir ConfigDir, at time.Time) Session {
 func Apply(s Session, e Event) Session {
 	switch e := e.(type) {
 	case Hook:
-		return forgetProcess(s, applyHook(s, e), e)
+		return forgetProcess(s, applyHook(s, e), e).takenOver(e.At)
 	case Poll:
-		return applyPoll(s, e)
+		return applyPoll(s, e).takenOver(e.At)
 	case Absent:
-		return applyAbsent(s, e)
+		return applyAbsent(s, e).takenOver(e.At)
 	case Status:
 		return applyStatus(s, e)
 	default:
@@ -121,6 +140,12 @@ var hookRules = map[string]hookRule{
 }
 
 func applyHook(s Session, h Hook) Session {
+	if s.leavesAside(h) {
+		return s.afterHookAside(h)
+	}
+	if s.runsBeside(h.Dir, h.PID) {
+		s = s.handedOver(h.At)
+	}
 	s.LastSeenAt, s.LastActivityAt = latest(s.LastSeenAt, h.At), latest(s.LastActivityAt, h.At)
 	s = s.heardAgain(h.At)
 	if s.State == StateEnded {
@@ -219,10 +244,11 @@ func noteHook(s Session, h Hook) Session {
 		s = s.forgetWait()
 		s.startedUnnamed = true
 	}
+	s = s.movedTo(h.Dir)
 	if h.PID > 0 {
 		s = s.runIn(h.PID).settleExited(false)
 	}
-	s.Dir, s.listedWithoutProcess = h.Dir, false
+	s.claimedAt, s.listedWithoutProcess = latest(s.claimedAt, h.At), false
 	return s
 }
 
@@ -352,8 +378,8 @@ func onSessionEnd(s Session, h Hook) Session {
 }
 
 func applyPoll(s Session, p Poll) Session {
-	if p.PID == 0 && p.Dir != s.Dir {
-		return s
+	if p.Dir != s.Dir && (p.PID == 0 || s.runsBeside(p.Dir, p.PID) || p.PID == s.other.PID && p.PID != s.PID) {
+		return s.noting(p)
 	}
 	s.LastSeenAt = latest(s.LastSeenAt, p.At)
 	if s.endedBy(p.At) {
@@ -365,12 +391,16 @@ func applyPoll(s Session, p Poll) Session {
 	if s.staleAt(p.At) {
 		return s
 	}
+	return s.listed(p)
+}
+
+// listed returns s as p has it, which is as new as all that is known.
+func (s Session) listed(p Poll) Session {
 	s = s.observed(p.At)
 	// Decide before filling: whether an ended session reopens depends on the
 	// process ID known until now.
 	state, reason, ok := pollState(s, p)
-	s.Dir = p.Dir
-	s = fillFromPoll(s, p)
+	s = fillFromPoll(s.movedTo(p.Dir), p)
 	if ok {
 		s.listedAt = p.At
 		switch {
@@ -428,6 +458,7 @@ func fillFromPoll(s Session, p Poll) Session {
 	s.Kind = p.Kind
 	if p.PID > 0 {
 		s = s.runIn(p.PID)
+		s.claimedAt = latest(s.claimedAt, p.StartedAt)
 	}
 	if p.Name != "" {
 		s.Name = p.Name
@@ -528,7 +559,10 @@ func backgroundVerdict(p Poll) (verdict State, reason string, ok bool) {
 func applyAbsent(s Session, a Absent) Session {
 	// Only the poll of the session's own account can miss it. A session known
 	// to have exited has nothing left to lose, even when its record goes.
-	if a.Dir != s.Dir || s.staleAt(a.At) || s.State == StateParked || s.Exited && !s.exitPresumed {
+	if a.Dir != s.Dir {
+		return s.noneBeside(a.Dir)
+	}
+	if s.staleAt(a.At) || s.State == StateParked || s.Exited && !s.exitPresumed {
 		return s
 	}
 	if a.Unheard && a.At.Sub(s.LastSeenAt) < UnheardAfter {
@@ -545,6 +579,8 @@ func applyAbsent(s Session, a Absent) Session {
 	}
 	s = moveTo(s, StateEnded, "", a.At)
 	s.EndReason, s.Lost = endReasonLost, true
+	// The process may live, and a list name it again.
+	s.claimedAt = time.Time{}
 	if a.Unheard {
 		s.EndReason = endReasonUnheard
 	}
@@ -552,13 +588,16 @@ func applyAbsent(s Session, a Absent) Session {
 }
 
 func applyStatus(s Session, st Status) Session {
+	if s.runsBeside(st.Dir, st.PID) {
+		return s
+	}
 	s.LastSeenAt, s.LastActivityAt = latest(s.LastSeenAt, st.At), latest(s.LastActivityAt, st.At)
 	if s.endedBy(st.At) {
 		return s
 	}
 	s = s.heardAgain(st.At)
 	if !s.staleAt(st.At) {
-		s.Dir = st.Dir
+		s = s.movedTo(st.Dir)
 	}
 	// Judged against StateAt alone: see Apply.
 	if s.State == StateStarting && !st.At.Before(s.StateAt) {
@@ -654,17 +693,20 @@ func (s Session) forgetWait() Session {
 	return s
 }
 
-// WithoutWait returns s without what it waits on and what was noted to tell
-// that. No history keeps these, but for the time of the newest wait.
+// WithoutWait returns s without what it waits on, and without what was noted to
+// tell that and which process counts. No history keeps these, but for the time of
+// the newest wait.
 func (s Session) WithoutWait() Session {
 	s.Wait, s.startedUnnamed = Wait{}, false
+	s.claimedAt, s.other = time.Time{}, otherProcess{}
 	return s
 }
 
 // CountAsListed returns s as if a poll at at had said what it does: for one that a
-// history kept, and that the first poll is yet to tell of.
+// history kept, and that the first poll is yet to tell of. The process that the
+// history names is taken to have counted until the session was last seen.
 func (s Session) CountAsListed(at time.Time) Session {
-	s.listedAt = at
+	s.listedAt, s.claimedAt = at, s.LastSeenAt
 	return s
 }
 
@@ -707,6 +749,7 @@ func (s Session) Shifted(d time.Duration) Session {
 	times := []*time.Time{
 		&s.StateAt, &s.observedAt, &s.StartedAt, &s.LastSeenAt, &s.LastActivityAt, &s.LastStatusAt, &s.EndedAt,
 		&s.WaitSince, &s.unclearUntil, &s.askedAt, &s.subagentAskedAt, &s.listedAt,
+		&s.claimedAt, &s.other.At, &s.other.StartedAt, &s.other.askedAt,
 	}
 	for i := range maxTrackedSubagents {
 		times = append(times, &s.running.seen[i].At, &s.stopped.seen[i].At, &s.carried.seen[i].At)

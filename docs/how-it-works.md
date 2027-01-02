@@ -182,6 +182,14 @@ For some waits Claude Code runs no hook, such as a command's request for the net
 finishes meanwhile starts the time again, so one such request can alert twice. So can a form that
 you begin to fill in and leave.
 
+### A session open on two accounts
+
+A session can be open in two windows, each on an account of its own. Claude Code then runs it twice,
+under one ID. The dashboard shows it once, for the window where you last started it, typed or were
+asked something. While that one has nothing to do, the row stands for the other one as soon as that
+goes on with its work or waits for you. An alert for it still counts from when the question came.
+Once the window shown is closed, the row stands for the other one.
+
 ### Dismissed sessions
 
 **Dismiss** hides a session whose process has gone, until its state changes or it runs again. A

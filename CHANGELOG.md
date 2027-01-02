@@ -377,6 +377,14 @@ All notable changes to Loadline are recorded here. The format follows
   (#208)
 - What a session uses on two accounts within the same minute still counts for each of them after the
   server restarts. All of it used to count for the account that the session was on first.
+- A session that is open in two windows, each on an account of its own, is shown for one of them:
+  where you last started it, typed or were asked something. While that one has nothing to do, it is
+  shown for the other as soon as that goes on with its work or waits for you. The row used to change
+  accounts every few seconds, and no alert came when it waited for you in one window and not in the
+  other.
+- A model call counts for the account whose email it carries, also when its session is open on two
+  accounts or has moved to another one since. It used to count for the one that the session was
+  shown on at that moment.
 - A session that you close moves to **Ended** at once. It used to stay where it was for up to half a
   minute, and was then marked **lost**. Run `loadline install` again for that, with the same
   `--config-dir` flags as before if you gave any: it has Claude Code wait for the `SessionEnd` hook,
