@@ -99,7 +99,7 @@ func TestEditingSettings_StopsAtAnInterruptBeforeTheNextFile(t *testing.T) {
 			stdout := &interruptedAt{line: tc.at, interrupt: interrupt}
 			var stdin io.Reader = strings.NewReader("y\n")
 			if tc.at == "" {
-				stdin = interruptedAnswer{interrupt: interrupt, answer: stdin}
+				stdin = lateAnswer{meanwhile: interrupt, answer: stdin}
 				stdout.interrupt = func() {}
 			}
 			var stderr bytes.Buffer

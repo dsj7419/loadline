@@ -1,6 +1,7 @@
 package accountcmd_test
 
 import (
+	"context"
 	"io"
 	"os"
 	"path/filepath"
@@ -8,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dsj7419/loadline/internal/accountcmd"
 	"github.com/dsj7419/loadline/internal/accountsetup"
+	"github.com/dsj7419/loadline/internal/filetest"
 	"github.com/dsj7419/loadline/internal/fsperm/fspermtest"
 )
 
@@ -58,6 +61,139 @@ func (f *accountsFixture) circle(name string) {
 	f.link(name+"-made", name)
 	f.remove(name)
 	f.rename(name+"-made", name)
+}
+
+// What the question showed is what gets changed, and nothing once a link has taken
+// the place of a folder.
+func TestAccounts_ChangeNothingOnceAFolderLeadsElsewhere(t *testing.T) {
+	for name, tt := range map[string]struct {
+		args  []string
+		state string
+	}{
+		"add":    {[]string{"add", "b", "--purpose", "Research"}, "the account is not changed as planned yet"},
+		"remove": {[]string{"remove", "b"}, "the account is not taken apart yet"},
+	} {
+		for _, folder := range []string{".claude", ".claude-b", ".local/bin"} {
+			t.Run(name+", "+folder, func(t *testing.T) {
+				f := usedAccount(t)
+				f.remove(".claude-b/skills")
+				var before map[string]string
+				moved := atQuestion(func() {
+					f.rename(folder, "moved")
+					f.link(folder, "moved")
+					before = f.tree()
+				})
+
+				got := f.runIn(t.Context(), moved, tt.args...)
+
+				if got.code != 1 {
+					t.Errorf("%s = %d; want 1", name, got.code)
+				}
+				mustEqual(t, "stderr", got.stderr, "loadline: "+f.path(folder)+" leads elsewhere than when Loadline looked\n"+
+					"loadline: "+tt.state+", and "+f.configFile()+" is as it was."+goesOn)
+				f.wantTree(before)
+			})
+		}
+	}
+}
+
+// Nobody is told to sign in there, and what claude did before that is said.
+func TestAccountsAdd_AddsNoServerOnceTheFolderLeadsElsewhere(t *testing.T) {
+	leadElsewhere := func(f *accountsFixture) {
+		f.rename(".claude-b", "moved")
+		f.link(".claude-b", "moved")
+	}
+	for _, tt := range []struct {
+		name    string
+		servers []string
+		// then comes after the account's folder is set up, which is FOLDER in stderr.
+		then           func(f *accountsFixture)
+		stdout, stderr string
+		added          []string
+	}{
+		{
+			"before the first",
+			[]string{"dock", "harbor"},
+			leadElsewhere,
+			twoServersLine, notAsked("dock") + notAsked("harbor") + addAgain, nil,
+		},
+		{
+			"before one that is there",
+			[]string{"dock"},
+			func(f *accountsFixture) {
+				f.write(".claude-b/.claude.json", `{"mcpServers": {"dock": {"command": "x"}}}`)
+				leadElsewhere(f)
+			},
+			oneServerLine + "This account has the MCP server dock now.\n" + signInsLine,
+			"loadline: run the command again: it goes on from here\n", nil,
+		},
+		{
+			"before the last",
+			[]string{refusedServer, switchServer, "tide"},
+			func(*accountsFixture) {},
+			"Adding 3 MCP servers with claude, which can take up to 30 seconds for each.\nThis account has the MCP server switch now.\n" + signInsLine,
+			notInAccount(refusedServer, "claude exited 1 adding MCP server refused") + notAsked("tide") + refusalUnshown,
+			[]string{refusedServer, switchServer},
+		},
+		{
+			"after one that is not where it leads now",
+			[]string{awayServer, "tide"},
+			func(*accountsFixture) {},
+			twoServersLine,
+			notInAccount(awayServer, "claude added it where FOLDER led before, with any keys in it") + notAsked("tide") + addAgain,
+			[]string{awayServer},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newAccountsFixture(t)
+			f.setServers(tt.servers...)
+			accountcmd.SetAccountSteps(t, func(ctx context.Context, steps []accountsetup.Step) (accountsetup.Applied, error) {
+				applied, err := accountsetup.Apply(ctx, steps)
+				tt.then(f)
+				return applied, err
+			})
+			plan := "Planned for account \"B\" (Client work), nothing is changed yet:\n" + f.newAccountSteps() + f.configAdded()
+			for _, server := range tt.servers {
+				plan += "  mcp      " + server + "\n"
+			}
+
+			got := f.run("", "add", "b", "--purpose", "Client work", "--yes")
+
+			if got.code != 1 {
+				t.Errorf("add = %d; want 1", got.code)
+			}
+			mustEqual(t, "stdout", got.stdout, plan+tt.stdout+configReadLine)
+			mustEqual(t, "stderr", got.stderr, strings.ReplaceAll("loadline: FOLDER leads elsewhere than when Loadline looked\n"+tt.stderr, "FOLDER", f.path(".claude-b")))
+			f.wantServersAdded(tt.added...)
+		})
+	}
+}
+
+// The data directory is made on the way to config.json.
+func TestAccountsAdd_MakesNoDataDirectoryWhereItsPathLeadsByThen(t *testing.T) {
+	f := newAccountsFixture(t)
+	root := filepath.Dir(f.home)
+	link, other := filepath.Join(root, "link"), filepath.Join(root, "other")
+	if err := os.Mkdir(other, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	fspermtest.LinkFolder(t, link, root)
+	f.loadlineHome = filepath.Join(link, "loadline")
+	t.Setenv("LOADLINE_HOME", f.loadlineHome)
+
+	got := f.runIn(t.Context(), atQuestion(func() {
+		filetest.Remove(t, link)
+		fspermtest.LinkFolder(t, link, other)
+	}), "add", "b", "--purpose", "Client work", "--no-mcp")
+
+	if got.code != 1 {
+		t.Errorf("add = %d; want 1", got.code)
+	}
+	mustEqual(t, "stderr", got.stderr, "loadline: "+f.configFile()+" leads elsewhere than when Loadline looked\n"+
+		"loadline: the account is not set up yet, and "+f.configFile()+" is as it was."+goesOn)
+	if names := filetest.Names(t, other); len(names) > 0 {
+		t.Errorf("%s holds %q; want nothing", other, names)
+	}
 }
 
 const (

@@ -16,9 +16,8 @@ var (
 	// is left as it is. It is a jsonedit.ErrInvalid.
 	ErrInvalidSettings error = &settingsError{text: "unusable settings file", kind: jsonedit.ErrInvalid}
 
-	// ErrChangedSincePlan means the settings file no longer holds the bytes a
-	// plan was made from, so applying the plan would lose someone's edit. It
-	// is a fileedit.ErrChangedSincePlan.
+	// ErrChangedSincePlan is fileedit.ErrChangedSincePlan, said of a settings
+	// file.
 	ErrChangedSincePlan error = &settingsError{
 		text: "the settings file changed after it was read",
 		kind: fileedit.ErrChangedSincePlan,
@@ -49,17 +48,16 @@ func parseSettings(settings []byte) (*jsonedit.Document, error) {
 	return nil, fmt.Errorf("%w: %w", ErrInvalidSettings, err)
 }
 
-// Apply writes out to the settings file at path as fileedit.Apply does, and
-// returns the path of the backup it made. If the file no longer holds
-// original, it returns ErrChangedSincePlan and writes nothing to the file. It
-// then returns the path of a backup that stays as well, and the error names
-// each file that does.
-func Apply(ctx context.Context, path string, original, out []byte, now time.Time) (string, error) {
-	backup, err := fileedit.Apply(ctx, path, original, out, now)
+// Apply writes out to settings as fileedit.File.Apply does, and returns the path
+// of the backup it made. If the file is not as it was read, it returns
+// ErrChangedSincePlan and writes nothing to the file. It then returns the path
+// of a backup that stays as well, and the error names each file that does.
+func Apply(ctx context.Context, settings fileedit.File, out []byte, now time.Time) (string, error) {
+	backup, err := settings.Apply(ctx, out, now)
 	if !errors.Is(err, fileedit.ErrChangedSincePlan) {
 		return backup, err
 	}
-	changed := fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
+	changed := fmt.Errorf("%s: %w", settings.Path, ErrChangedSincePlan)
 	if leftover, ok := errors.AsType[*fileedit.LeftoverError](err); ok {
 		return backup, &fileedit.LeftoverError{Err: changed, Left: leftover.Left}
 	}

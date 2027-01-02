@@ -41,7 +41,7 @@ type Removal struct {
 // A folder that is not the account's own is refused, as nothing in it is the
 // account's either.
 func PlanRemoval(l Layout, fsys FS) (Removal, error) {
-	r := remover{Layout: l, fsys: fsys}
+	r := remover{Layout: l, fsys: fsys, places: placesOf(l, fsys)}
 	if err := r.plan(); err != nil {
 		return Removal{}, err
 	}
@@ -51,12 +51,16 @@ func PlanRemoval(l Layout, fsys FS) (Removal, error) {
 type remover struct {
 	Layout
 	fsys    FS
+	places  places
 	removal Removal
 	// ways are those from every link of the main account, once one is asked for.
 	ways []way
 }
 
-func (r *remover) step(s Step) { r.removal.Steps = append(r.removal.Steps, s) }
+func (r *remover) step(s Step) {
+	s.places = r.places
+	r.removal.Steps = append(r.removal.Steps, s)
+}
 
 func (r *remover) warn(format string, args ...any) {
 	r.removal.Warnings = append(r.removal.Warnings, fmt.Sprintf(format, args...))
@@ -86,32 +90,22 @@ func (r *remover) plan() error {
 	return nil
 }
 
-// folder reports whether the account has a folder.
+// folder reports whether the account has a folder. It fails unless that is an
+// ordinary one, and not the main account's. In any other one the links can be
+// those of somebody else.
 func (r *remover) folder() (bool, error) {
-	if _, found, err := look(r.fsys, r.Folder); err != nil || !found {
+	entry, found, err := look(r.fsys, r.Folder)
+	switch {
+	case err != nil || !found:
 		return false, err
-	}
-	if err := checkOwnFolder(r.fsys, r.Folder, r.Main); err != nil {
-		return false, fmt.Errorf("%w. Nothing was changed", err)
+	case leadToOne(r.fsys, r.Folder, r.Main):
+		return false, fmt.Errorf("%s leads to %s, the main account's folder. Nothing was changed", r.Folder, r.Main)
+	case entry.Link:
+		return false, fmt.Errorf("%s is a link, and what it leads to can be another account's: the account's folder itself belongs there. Nothing was changed", r.Folder)
+	case !entry.Folder:
+		return false, fmt.Errorf("%s is not a folder. Nothing was changed", r.Folder)
 	}
 	return true, nil
-}
-
-// checkOwnFolder fails unless folder is an ordinary folder, and not main, that of
-// the main account. In any other one the links can be those of somebody else.
-func checkOwnFolder(fsys FS, folder, main string) error {
-	entry, err := fsys.Inspect(folder)
-	switch {
-	case err != nil:
-		return err
-	case leadToOne(fsys, folder, main):
-		return fmt.Errorf("%s leads to %s, the main account's folder", folder, main)
-	case entry.Link:
-		return fmt.Errorf("%s is a link, and what it leads to can be another account's: the account's folder itself belongs there", folder)
-	case !entry.Folder:
-		return fmt.Errorf("%s is not a folder", folder)
-	}
-	return nil
 }
 
 // takeOut plans to remove the link path, which is entry and leads to target in
@@ -303,10 +297,6 @@ func isLauncher(fsys FS, path string, launcher Launcher, isSame func(kind Launch
 // in there were looked at when the step was planned: to look at all of them again
 // before each step would take too long.
 func detachLink(step Step) error {
-	main := filepath.Dir(step.Target)
-	if err := checkOwnFolder(OSFS{}, filepath.Dir(step.Path), main); err != nil {
-		return err
-	}
 	entry, err := fspath.Inspect(step.Path)
 	if err != nil {
 		return err
@@ -314,6 +304,7 @@ func detachLink(step Step) error {
 	if !entry.Link || !leadsTo(OSFS{}, step.Path, step.Target) {
 		return fmt.Errorf("%s is not the link to %s any more that it was, and stays", step.Path, step.Target)
 	}
+	main := filepath.Dir(step.Target)
 	_, links, err := OSFS{}.List(main)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -334,9 +325,6 @@ func detachLink(step Step) error {
 // detachHistory takes the name step.Path from the file that step.Shared is a name
 // of. The file itself stays, under that name.
 func detachHistory(step Step) error {
-	if err := checkOwnFolder(OSFS{}, filepath.Dir(step.Path), filepath.Dir(step.Shared)); err != nil {
-		return err
-	}
 	aside, err := setAside(step.Path, func(name string) error {
 		same, err := fslink.SameFile(name, step.Shared)
 		if err != nil {

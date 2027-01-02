@@ -231,21 +231,18 @@ func (r rotation) swap(ctx context.Context) (results []fileResult, oldTok, newTo
 // swapOneFile puts newTok into one settings file in place of oldTok, with a
 // backup, and reports what it did.
 func swapOneFile(ctx context.Context, file string, oldTok, newTok []byte) fileResult {
-	original, readErr := fileedit.ReadWhenFree(ctx, file)
-	switch {
-	case errors.Is(readErr, fs.ErrNotExist):
-		original = emptySettings
-	case readErr != nil:
+	settings, readErr := fileedit.ReadWhenFree(ctx, file)
+	if readErr != nil {
 		return fileResult{file: file, reason: "it cannot be read: " + rootcause.Of(readErr).Error()}
 	}
-	out, did, replaceErr := install.ReplaceToken(original, string(oldTok), string(newTok))
+	out, did, replaceErr := install.ReplaceToken(settingsIn(settings), string(oldTok), string(newTok))
 	switch {
 	case replaceErr != nil:
 		return fileResult{file: file, reason: "it is not valid JSON"}
 	case !did:
 		return fileResult{file: file, reason: "it holds no header with this installation's token"}
 	}
-	if _, applyErr := install.Apply(ctx, file, original, out, time.Now()); applyErr != nil {
+	if _, applyErr := install.Apply(ctx, settings, out, time.Now()); applyErr != nil {
 		return fileResult{file: file, reason: "it could not be written: " + writeFailureReason(applyErr)}
 	}
 	return fileResult{file: file, changed: true}

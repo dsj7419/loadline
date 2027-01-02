@@ -21,6 +21,16 @@ func TestResolved_GivesTheReasonWhenTheFileSystemCannotSay(t *testing.T) {
 	}
 }
 
+func TestPlace_IsNoneWhereTheFileSystemCannotSay(t *testing.T) {
+	path := t.TempDir()
+	known := Place(path)
+	vartest.Set(t, &finalPath, func(string) (string, error) { return "", errors.New("the file system cannot say") })
+
+	if got := Place(path); known == "" || got != "" {
+		t.Errorf("Place = %q, and %q where the system cannot say; want a path, and none", known, got)
+	}
+}
+
 func TestFileID_FormsNeverCompareEqual(t *testing.T) {
 	const volume, index = 0x5eed, 0x0003_0000_0000_002a
 	var low [16]byte

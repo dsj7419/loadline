@@ -33,16 +33,6 @@ func TestReadWhenFree_RefusesALinkToAMissingFile(t *testing.T) {
 	}
 }
 
-// A command that creates a settings file where there is none goes by this.
-func TestReadWhenFree_StillReportsAnAbsentFile(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "settings.json")
-
-	_, err := fileedit.ReadWhenFree(t.Context(), missing)
-	if !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("ReadWhenFree = %v, want fs.ErrNotExist", err)
-	}
-}
-
 // A caller that took the link for an absent file passes a nil original.
 func TestApply_RefusesToReplaceALinkToAMissingFile(t *testing.T) {
 	dir := t.TempDir()

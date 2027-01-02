@@ -66,6 +66,8 @@ type Step struct {
 	Kind LauncherKind
 	// Mode is that of the folder or file a step makes.
 	Mode fs.FileMode
+	// places are those that the step was planned for.
+	places places
 }
 
 // String says in one line what the step does, or did.
@@ -124,6 +126,7 @@ type Setup struct {
 	Notes []string
 	// Conflicts are all that Plan found, not only the first.
 	Conflicts []Conflict
+	places    places
 }
 
 const (
@@ -148,7 +151,7 @@ var errNoMainAccount = errors.New("~/.claude does not exist; run claude once, th
 // with the main account's, and changes nothing. now is the time that a file
 // moved aside is named by.
 func Plan(l Layout, fsys FS, now time.Time) (Setup, error) {
-	p := planner{Layout: l, fsys: fsys, now: now}
+	p := planner{Layout: l, fsys: fsys, now: now, setup: Setup{places: placesOf(l, fsys)}}
 	if err := p.plan(); err != nil {
 		return Setup{}, err
 	}
@@ -165,7 +168,10 @@ type planner struct {
 	setup Setup
 }
 
-func (p *planner) step(s Step) { p.setup.Steps = append(p.setup.Steps, s) }
+func (p *planner) step(s Step) {
+	s.places = p.setup.places
+	p.setup.Steps = append(p.setup.Steps, s)
+}
 
 func (p *planner) warn(format string, args ...any) {
 	p.setup.Warnings = append(p.setup.Warnings, fmt.Sprintf(format, args...))

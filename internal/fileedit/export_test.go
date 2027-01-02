@@ -1,7 +1,9 @@
 package fileedit
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/dsj7419/loadline/internal/vartest"
 )
@@ -15,6 +17,18 @@ var PrivateMode = privateMode
 func SetBeforeRecheck(t *testing.T, f func()) {
 	t.Helper()
 	vartest.Set(t, &testHookBeforeRecheck, f)
+}
+
+// Apply edits the file at path, which held original, or was missing where that is
+// nil.
+func Apply(ctx context.Context, path string, original, out []byte, now time.Time) (string, error) {
+	return File{Path: path, Content: original, place: placeOf(path)}.Apply(ctx, out, now)
+}
+
+// SetPlace replaces, for the rest of the test, where a file's path is said to lead.
+func SetPlace(t *testing.T, f func(path string) string) {
+	t.Helper()
+	vartest.Set(t, &placeOf, f)
 }
 
 // SetFinalPath replaces, for the rest of the test, how Apply asks the system

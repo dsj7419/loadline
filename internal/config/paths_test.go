@@ -1,9 +1,7 @@
 package config_test
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -408,16 +406,16 @@ func TestEnsureToken_BesideABackupOfTheConfigFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, purpose := range []string{"Clients", "Example"} {
-		held, err := os.ReadFile(paths.ConfigFile)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Fatal(err)
-		}
-		account := config.AccountSetting{ConfigDir: "~/.claude-b", Label: "B", Purpose: purpose}
-		edited, _, err := config.AddAccount(held, account, t.TempDir())
+		held, err := fileedit.ReadWhenFree(t.Context(), paths.ConfigFile)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := fileedit.Apply(t.Context(), paths.ConfigFile, held, edited, time.Now()); err != nil {
+		account := config.AccountSetting{ConfigDir: "~/.claude-b", Label: "B", Purpose: purpose}
+		edited, _, err := config.AddAccount(held.Content, account, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := held.Apply(t.Context(), edited, time.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -20,15 +20,14 @@ import (
 	"github.com/dsj7419/loadline/internal/server/servertest"
 )
 
-// interruptedAnswer answers yes to the prompt, once Ctrl+C has ended the
-// command's context.
-type interruptedAnswer struct {
-	interrupt func()
+// lateAnswer gives answer to the prompt, once meanwhile is done.
+type lateAnswer struct {
+	meanwhile func()
 	answer    io.Reader
 }
 
-func (a interruptedAnswer) Read(p []byte) (int, error) {
-	a.interrupt()
+func (a lateAnswer) Read(p []byte) (int, error) {
+	a.meanwhile()
 	return a.answer.Read(p)
 }
 
@@ -64,7 +63,7 @@ func TestInstall_InterruptedAtThePromptChangesNothing(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	code := cli.Run(ctx, []string{"install", "--config-dir", dir}, console.IO{
-		In:  interruptedAnswer{interrupt: interrupt, answer: strings.NewReader("y\n")},
+		In:  lateAnswer{meanwhile: interrupt, answer: strings.NewReader("y\n")},
 		Out: &stdout,
 		Err: &stderr,
 	}, cli.SealedPlatform)

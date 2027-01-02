@@ -40,7 +40,7 @@ type mcpCopy struct {
 // planMCPCopy finds the servers that the account lacks. Whatever is wrong with
 // them, the rest of the account can be set up, so the only error is that of a
 // claude that is too old to take any.
-func planMCPCopy(ctx context.Context, m accountMap, layout accountsetup.Layout) (mcpCopy, error) {
+func planMCPCopy(ctx context.Context, m accountMap, layout accountsetup.Layout, setup accountsetup.Setup) (mcpCopy, error) {
 	var c mcpCopy
 	unreadable := func(err error) (mcpCopy, error) {
 		c.warnings = append(c.warnings, fmt.Sprintf("MCP servers are not copied: %v. Run the command again once that is right; %s", err, leaveOutNote))
@@ -74,14 +74,14 @@ func planMCPCopy(ctx context.Context, m accountMap, layout accountsetup.Layout) 
 	}
 	if err := checkClaudeIsThere(m.cfg.ClaudePath); err != nil {
 		c.warnings = append(c.warnings, fmt.Sprintf("%s not copied: %v (config.json is %s). Then run the command again; %s",
-			serversAre(missing), err, m.file, leaveOutNote))
+			serversAre(missing), err, m.file.Path, leaveOutNote))
 		c.again = true
 		return c, nil
 	}
 	if err := checkClaudeTakesServers(ctx, claudecli.NewExec(m.cfg, m.home)); err != nil {
 		return c, err
 	}
-	c.steps, c.servers = accountsetup.PlanMCP(servers, own), servers
+	c.steps, c.servers = accountsetup.PlanMCP(setup, servers, own), servers
 	return c, nil
 }
 
@@ -133,23 +133,30 @@ func (c mcpCopy) exitCode() int {
 
 // carryOut has claude add the servers, and says which of them the account has
 // then. claude's own answer does not tell: it exits alike for a server that is
-// there already and for one that it cannot add.
-func (c mcpCopy) carryOut(ctx context.Context, report accountReport, m accountMap, layout accountsetup.Layout) int {
+// there already and for one that it cannot add. ready tells whether to sign in to
+// the account comes next: not where one of its paths leads elsewhere by now, or
+// where claude's own file in its folder cannot be read.
+func (c mcpCopy) carryOut(ctx context.Context, report accountReport, m accountMap, layout accountsetup.Layout) (code int, ready bool) {
 	if len(c.steps) == 0 {
-		return c.exitCode()
+		return c.exitCode(), true
 	}
 	servers, each := "1 MCP server", ""
 	if len(c.steps) > 1 {
 		servers, each = fmt.Sprintf("%d MCP servers", len(c.steps)), " for each"
 	}
 	report.line("Adding %s with claude, which can take up to %d seconds%s.", servers, claudecli.MCPAddTimeout/time.Second, each)
-	copied, refusals := accountsetup.CopyMCPServers(ctx, c.steps, c.servers, dirOf(layout), mcpClaude(m.cfg, m.home))
+	copied, refusals, elsewhere := accountsetup.CopyMCPServers(ctx, c.steps, c.servers, dirOf(layout), mcpClaude(m.cfg, m.home))
+	added := "claude ended as if it had added it"
+	if elsewhere != nil {
+		report.say("%v", elsewhere)
+		added = "claude added it where " + layout.Folder + " led before, with any keys in it"
+	}
 
 	// The look at the file takes no longer than a moment, also after a Ctrl+C.
 	has, err := accountsetup.ReadMCPServers(context.WithoutCancel(ctx), filepath.Join(layout.Folder, stateFile))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		report.say("cannot tell which MCP servers this account has now: %v. Run the command again once that is right: it adds those that are missing. %s", err, leaveOutNote)
-		return console.ExitFailure
+		return console.ExitFailure, false
 	}
 	var there, missing []string
 	for _, step := range c.steps {
@@ -167,11 +174,15 @@ func (c mcpCopy) carryOut(ctx context.Context, report accountReport, m accountMa
 		report.line("This account has the MCP server%s %s now.", plural, strings.Join(there, ", "))
 		report.out.Printf(signInsLine)
 	}
-	if len(missing) == 0 {
-		return c.exitCode()
+	switch {
+	case len(missing) > 0:
+		sayMissing(report, m, missing, copied, added, refusals)
+	case elsewhere != nil:
+		report.say("run the command again: it goes on from here")
+	default:
+		return c.exitCode(), true
 	}
-	sayMissing(report, m, missing, copied, refusals)
-	return console.ExitFailure
+	return console.ExitFailure, elsewhere == nil
 }
 
 // mcpClaude is claudecli.NewExec for adding MCP servers, which claude has more
@@ -182,14 +193,14 @@ func mcpClaude(cfg config.Config, home string) claudecli.Exec {
 	return claude
 }
 
-// sayMissing says of each server in missing what claude made of it, and what can
-// help.
-func sayMissing(report accountReport, m accountMap, missing, copied []string, refusals []*claudecli.MCPAddError) {
+// sayMissing says of each server in missing what claude made of it, which is added
+// for those in copied, and what can help.
+func sayMissing(report accountReport, m accountMap, missing, copied []string, added string, refusals []*claudecli.MCPAddError) {
 	met := map[claudecli.MCPAddFailure]bool{}
 	for _, name := range missing {
-		why := "interrupted before claude was asked to add it"
+		why := "Loadline stopped before claude was asked to add it"
 		if slices.Contains(copied, name) {
-			why = "claude ended as if it had added it"
+			why = added
 		}
 		for _, refusal := range refusals {
 			if refusal.Name == name {
@@ -209,7 +220,7 @@ func sayMissing(report accountReport, m accountMap, missing, copied []string, re
 		if err != nil {
 			tried = "claude"
 		}
-		report.say("the claude that Loadline tried is %s. loadline doctor shows why it does not start, and claudePath in %s names another one", tried, m.file)
+		report.say("the claude that Loadline tried is %s. loadline doctor shows why it does not start, and claudePath in %s names another one", tried, m.file.Path)
 		again = "once that is right"
 	}
 	report.say("run the command again %s, or with --no-mcp, which leaves them out", again)

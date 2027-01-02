@@ -92,16 +92,18 @@ What it defends against:
   rate-limited. The hook handler drops every field outside a short allowlist before anything leaves
   its process.
 - **Damage to your settings.** Install and uninstall refuse a settings file that is not valid JSON,
-  back it up first, write it atomically, and leave it alone if it changed after you saw the diff. A
-  change saved in the instant between their last check and the replacement is still overwritten, and
-  an edit that had to wait for a program to let go of the file can overwrite, or be overwritten by,
-  what that program saves.
+  back it up first, write it atomically, and leave it alone if it changed after you saw the diff, or
+  if a link leads its path elsewhere by then. A change saved in the instant between their last check
+  and the replacement is still overwritten, and an edit that had to wait for a program to let go of
+  the file can overwrite, or be overwritten by, what that program saves.
 - **Losing files through an account's links.** `loadline accounts add` puts a link only where
   nothing is, or an empty folder, and writes no file over another. It edits only the account's
   `settings.json` and `config.json`, in the way that install edits settings and with the same
   limits. It sets how long the account keeps transcripts before it links any. `loadline accounts
   remove` removes a link itself and never what it leads to, removes a launcher only if it runs the
-  lines that Loadline writes, and deletes no folder.
+  lines that Loadline writes, and deletes no folder. Before each step, both check that `~/.claude`,
+  the account's folder and `~/.local/bin` still lead where they led when you saw the steps, and stop
+  if one doesn't.
 
 ## The data directory
 

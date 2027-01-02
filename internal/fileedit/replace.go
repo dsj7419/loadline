@@ -75,16 +75,16 @@ var rename = os.Rename
 // to replace the file, just before it reads the file again.
 var testHookBeforeRecheck func()
 
-// ReadWhenFree reads the file at path. On Windows, where a program can keep
-// others from reading a file that it has open, it waits up to two seconds for
-// that to end. It then leaves that program a moment to write the file, which
-// may be gone until then, and reads it again. Once ctx ends, it waits no longer
-// and returns ErrInterrupted.
-func ReadWhenFree(ctx context.Context, path string) ([]byte, error) {
-	var data []byte
+// ReadWhenFree reads the file at path, for File.Apply to edit. That there is none
+// is no error. On Windows, where a program can keep others from reading a file
+// that it has open, it waits up to two seconds for that to end. It then leaves
+// that program a moment to write the file, which may be gone until then, and
+// reads it again. Once ctx ends, it waits no longer and returns ErrInterrupted.
+func ReadWhenFree(ctx context.Context, path string) (File, error) {
+	file := File{Path: path, place: placeOf(path)}
 	refused := false
 	read := func() (err error) {
-		data, err = os.ReadFile(filepath.Clean(path))
+		file.Content, err = os.ReadFile(filepath.Clean(path))
 		refused = refused || filehold.Transient(err)
 		return err
 	}
@@ -96,21 +96,21 @@ func ReadWhenFree(ctx context.Context, path string) ([]byte, error) {
 	}
 	switch {
 	case err == nil:
-		return data, nil
+		return file, nil
 	case errors.Is(err, ErrInterrupted):
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return File{}, fmt.Errorf("%s: %w", path, err)
 	case errors.Is(err, fs.ErrNotExist):
 		// Taken for an absent file, the link would be replaced by a plain one.
 		if target, linkErr := os.Readlink(path); linkErr == nil {
-			return nil, fmt.Errorf("%s is a link that leads nowhere (it points to %s), so nothing was written to it; "+
+			return File{}, fmt.Errorf("%s is a link that leads nowhere (it points to %s), so nothing was written to it; "+
 				"bring that file back or remove the link, and try again", path, target)
 		}
-		return nil, fmt.Errorf("read %s: %w", path, err)
+		return file, nil
 	case filehold.Transient(err):
-		return nil, fmt.Errorf("read %s: another program may have it open, or you may not have the right to read it; "+
+		return File{}, fmt.Errorf("read %s: another program may have it open, or you may not have the right to read it; "+
 			"nothing was written to it, so close that program or correct the file's permissions, and try again: %w", path, err)
 	default:
-		return nil, fmt.Errorf("read %s: %w", path, err)
+		return File{}, fmt.Errorf("read %s: %w", path, err)
 	}
 }
 

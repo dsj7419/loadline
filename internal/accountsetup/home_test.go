@@ -195,20 +195,38 @@ func movedTo(t *testing.T, applied Applied) string {
 	return ""
 }
 
-// mustPlan is Plan on the files of this computer.
+// mustPlan is Plan on the files of this computer, with bare steps.
 func mustPlan(t *testing.T, l Layout) Setup {
+	t.Helper()
+	return bareSetup(t, l, OSFS{})
+}
+
+func bareSetup(t *testing.T, l Layout, fsys FS) Setup {
+	t.Helper()
+	setup, err := Plan(l, fsys, testNow)
+	if err != nil {
+		t.Fatalf("Plan: %v", err)
+	}
+	setup.places, setup.Steps = nil, bare(setup.Steps)
+	return setup
+}
+
+// bare are steps without the places that they were planned for, as a test writes
+// steps down. Apply takes those wherever the paths lead.
+func bare(steps []Step) []Step {
+	for i := range steps {
+		steps[i].places = nil
+	}
+	return steps
+}
+
+// mustPlanSteps are the steps of Plan for a home in which nothing is in the way.
+func mustPlanSteps(t *testing.T, l Layout) []Step {
 	t.Helper()
 	setup, err := Plan(l, OSFS{}, testNow)
 	if err != nil {
 		t.Fatalf("Plan: %v", err)
 	}
-	return setup
-}
-
-// mustPlanSteps is mustPlan for a home in which nothing is in the way.
-func mustPlanSteps(t *testing.T, l Layout) []Step {
-	t.Helper()
-	setup := mustPlan(t, l)
 	if len(setup.Conflicts) > 0 {
 		t.Fatalf("Plan found conflicts: %v", setup.Conflicts)
 	}
@@ -358,6 +376,8 @@ func (f *fakeFS) Follow(path string) (fspath.Entry, error) {
 	return entry.Entry, err
 }
 
+func (f *fakeFS) Place(path string) string { return path }
+
 func (f *fakeFS) Target(path string) (string, error) {
 	entry, err := f.at(path)
 	if err == nil && entry.target == "" {
@@ -432,14 +452,10 @@ func TestFakeFS_FailsWhereTheSystemDoes(t *testing.T) {
 	}
 }
 
-// planFake is Plan on f, and has nothing to do with an error.
+// planFake is Plan on f, with bare steps.
 func planFake(t *testing.T, f *fakeFS, l Layout) Setup {
 	t.Helper()
-	setup, err := Plan(l, f, testNow)
-	if err != nil {
-		t.Fatalf("Plan: %v", err)
-	}
-	return setup
+	return bareSetup(t, l, f)
 }
 
 // about are the steps that make, move or remove one of the names in folder.

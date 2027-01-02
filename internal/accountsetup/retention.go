@@ -235,14 +235,14 @@ func RetentionProblem(home, folder string, fsys FS) string {
 // kept beside it as it was, under the name that keepDays returns as the step's
 // Target. A file that says as many days by now, or more, stays as it is.
 func keepDays(ctx context.Context, step Step) (Step, error) {
-	original, err := fileedit.ReadWhenFree(ctx, step.Path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return step, writeNew(Step{Path: step.Path, Content: fmt.Appendf(nil, "{\n  %q: %s\n}\n", daysKey, step.Content), Mode: fileMode})
-	}
+	file, err := fileedit.ReadWhenFree(ctx, step.Path)
 	if err != nil {
 		return step, err
 	}
-	doc, err := jsonedit.Parse(original)
+	if file.Content == nil {
+		return step, writeNew(Step{Path: step.Path, Content: fmt.Appendf(nil, "{\n  %q: %s\n}\n", daysKey, step.Content), Mode: fileMode})
+	}
+	doc, err := jsonedit.Parse(file.Content)
 	if err != nil {
 		return step, fmt.Errorf("%s %s", step.Path, unreadable(err.Error()))
 	}
@@ -261,6 +261,6 @@ func keepDays(ctx context.Context, step Step) (Step, error) {
 	if err != nil {
 		return step, fmt.Errorf("edit %s: %w", step.Path, err)
 	}
-	step.Target, err = fileedit.Apply(ctx, step.Path, original, doc.Bytes(), time.Now())
+	step.Target, err = file.Apply(ctx, doc.Bytes(), time.Now())
 	return step, err
 }

@@ -60,9 +60,9 @@ type Applied struct {
 // step that waits for another program to let go of the settings ends then, too,
 // with fileedit.ErrInterrupted.
 //
-// No step of Plan notices a link that has taken the place of the account's folder
-// itself since then, but only a program of the same user can put one there. The
-// steps of PlanRemoval do, as they would take out the links of another account.
+// Nor does it begin one once the path of the main account's folder, the account's,
+// its settings or the launchers' folder leads elsewhere than it did. It returns
+// ErrLeadsElsewhere then.
 //
 // Where the file system has no hard links the history stays as it is, with a
 // warning, and the other steps are still taken.
@@ -92,12 +92,13 @@ func Apply(ctx context.Context, steps []Step) (Applied, error) {
 
 // takeBackEmpty removes the folder that this run made for other steps to put
 // something in, the account's, when nothing is in it. A folder made in the main
-// account's stays: a link can lead to it.
+// account's stays: a link can lead to it. So does one whose path leads elsewhere by
+// now.
 func (a *Applied) takeBackEmpty(steps []Step) {
 	var kept []Step
 	for _, made := range a.Steps {
 		inIt := func(step Step) bool { return filepath.Dir(step.Path) == made.Path }
-		if made.Op == MakeDir && slices.ContainsFunc(steps, inIt) && removeEmptyDir(made.Path) == nil {
+		if made.Op == MakeDir && slices.ContainsFunc(steps, inIt) && made.places.check() == nil && removeEmptyDir(made.Path) == nil {
 			continue
 		}
 		kept = append(kept, made)
@@ -110,6 +111,9 @@ func (a *Applied) takeBackEmpty(steps []Step) {
 func take(ctx context.Context, step Step) (Step, error) {
 	if ctx.Err() != nil {
 		return step, ErrInterrupted
+	}
+	if err := step.places.check(); err != nil {
+		return step, err
 	}
 	switch step.Op {
 	case MakeDir:

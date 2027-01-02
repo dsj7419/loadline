@@ -20,6 +20,7 @@ func TestApply_NamesTheBackupOfSettingsThatChangedMeanwhile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
 	original := []byte(`{"model": "opus"}`)
 	filetest.Write(t, path, original)
+	settings := readSettings(t, path)
 	editor, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +33,7 @@ func TestApply_NamesTheBackupOfSettingsThatChangedMeanwhile(t *testing.T) {
 			_, _ = editor.WriteAt([]byte(`{"model": "nova"}`), 0)
 			_ = editor.Close()
 		})
-		backup, err = install.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+		backup, err = install.Apply(context.Background(), settings, []byte(`{}`), applyTime)
 	})
 
 	want := path + ".loadline-20261121-093005.bak"
@@ -43,13 +44,14 @@ func TestApply_NamesTheBackupOfSettingsThatChangedMeanwhile(t *testing.T) {
 	}
 }
 
-// What fileedit.Apply says that it leaves is said of settings as well: the new
+// What fileedit says that it leaves is said of settings as well: the new
 // file with the token in it, which a virus scanner may keep open.
 func TestApply_NamesEverythingThatStaysBesideSettingsThatChanged(t *testing.T) {
 	dir := pathtest.RealTempDir(t)
 	path := filepath.Join(dir, "settings.json")
 	original := []byte(`{"model": "opus"}`)
 	filetest.Write(t, path, original)
+	settings := readSettings(t, path)
 	reader, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +78,7 @@ func TestApply_NamesEverythingThatStaysBesideSettingsThatChanged(t *testing.T) {
 				t.Error(err)
 			}
 		})
-		_, err = install.Apply(context.Background(), path, original, []byte(`{}`), applyTime)
+		_, err = install.Apply(context.Background(), settings, []byte(`{}`), applyTime)
 	})
 
 	assertRefusal(t, "Apply", err, path+": the settings file changed after it was read (the text that was to replace it is still in "+temp+

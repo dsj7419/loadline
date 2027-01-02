@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -654,15 +653,15 @@ func TestReadWhenFree_WaitsUntilTheFileIsLetGo(t *testing.T) {
 			}
 			holder := hold(t, path, access, share)
 
-			var got []byte
+			var got fileedit.File
 			var err error
 			waited := deadlinetest.Waited(t, func() {
 				releaseAfter(holder, 20*time.Millisecond)
 				got, err = fileedit.ReadWhenFree(context.Background(), path)
 			})
 
-			if err != nil || !bytes.Equal(got, original) {
-				t.Errorf("ReadWhenFree = %q, %v; want what the file holds", got, err)
+			if err != nil || !bytes.Equal(got.Content, original) {
+				t.Errorf("ReadWhenFree = %q, %v; want what the file holds", got.Content, err)
 			}
 			if waited > 150*time.Millisecond {
 				t.Errorf("ReadWhenFree waited %v for a file let go after 20 ms", waited)
@@ -680,7 +679,7 @@ func TestReadWhenFree_LeavesAReaderTimeToWriteTheFileBack(t *testing.T) {
 	filetest.Write(t, path, []byte(`{"model": "opus"}`))
 	reader := hold(t, path, windows.GENERIC_READ, 0)
 
-	var got []byte
+	var got fileedit.File
 	var err, writeErr error
 	deadlinetest.Waited(t, func() {
 		releaseAfter(reader, letGoAfter)
@@ -697,8 +696,8 @@ func TestReadWhenFree_LeavesAReaderTimeToWriteTheFileBack(t *testing.T) {
 		t.Fatalf("the other program could not write: %v", writeErr)
 	}
 
-	if err != nil || !bytes.Equal(got, theirs) {
-		t.Errorf("ReadWhenFree = %q, %v; want what the other program wrote", got, err)
+	if err != nil || !bytes.Equal(got.Content, theirs) {
+		t.Errorf("ReadWhenFree = %q, %v; want what the other program wrote", got.Content, err)
 	}
 }
 
@@ -711,7 +710,7 @@ func TestReadWhenFree_WaitsForAFileMovedAsideToBeWrittenAnew(t *testing.T) {
 	filetest.Write(t, path, []byte(`{"model": "opus"}`))
 	reader := hold(t, path, windows.GENERIC_READ, 0)
 
-	var got []byte
+	var got fileedit.File
 	var err, moveErr, writeErr error
 	deadlinetest.Waited(t, func() {
 		time.AfterFunc(20*time.Millisecond, func() {
@@ -724,8 +723,8 @@ func TestReadWhenFree_WaitsForAFileMovedAsideToBeWrittenAnew(t *testing.T) {
 		t.Fatalf("the other program could not save: %v", err)
 	}
 
-	if err != nil || !bytes.Equal(got, theirs) {
-		t.Errorf("ReadWhenFree = %q, %v; want what the other program wrote", got, err)
+	if err != nil || !bytes.Equal(got.Content, theirs) {
+		t.Errorf("ReadWhenFree = %q, %v; want what the other program wrote", got.Content, err)
 	}
 }
 
@@ -735,7 +734,7 @@ func TestReadWhenFree_DoesNotWaitWhereNoProgramHoldsTheFile(t *testing.T) {
 	filetest.Write(t, free, []byte(`{}`))
 	for name, path := range map[string]string{"a free file": free, "no file": filepath.Join(dir, "none.json")} {
 		waited := deadlinetest.Waited(t, func() {
-			if _, err := fileedit.ReadWhenFree(context.Background(), path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			if _, err := fileedit.ReadWhenFree(context.Background(), path); err != nil {
 				t.Errorf("%s: %v", name, err)
 			}
 		})

@@ -26,8 +26,14 @@ import (
 // This file holds what install and uninstall share: both plan an edit of one
 // or more Claude Code settings files, show it, ask, and write it.
 
-// emptySettings stands in for a settings file that does not exist yet.
-var emptySettings = []byte("{}\n")
+// settingsIn returns what file holds. Empty settings stand in for a file that does
+// not exist yet.
+func settingsIn(file fileedit.File) []byte {
+	if file.Content == nil {
+		return []byte("{}\n")
+	}
+	return file.Content
+}
 
 // editFlags are the flags of a command that edits settings files.
 type editFlags struct {
@@ -176,8 +182,7 @@ type planner func(settings []byte) (out []byte, changes []install.Change, warnin
 
 // settingsEdit is a settings file and what a command will write to it.
 type settingsEdit struct {
-	path     string
-	original []byte // nil when the file does not exist
+	file     fileedit.File
 	out      []byte
 	changes  []install.Change
 	warnings []string
@@ -186,13 +191,9 @@ type settingsEdit struct {
 func (e settingsEdit) pending() bool { return install.HasEdits(e.changes) }
 
 func (e *settingsEdit) plan(plan planner) error {
-	input := e.original
-	if input == nil {
-		input = emptySettings
-	}
-	out, changes, warnings, err := plan(input)
+	out, changes, warnings, err := plan(settingsIn(e.file))
 	if err != nil {
-		return fmt.Errorf("%s: %w", e.path, err)
+		return fmt.Errorf("%s: %w", e.file.Path, err)
 	}
 	e.out, e.changes, e.warnings = out, changes, warnings
 	return nil
@@ -203,16 +204,14 @@ func (e *settingsEdit) plan(plan planner) error {
 func planEdits(ctx context.Context, files []string, plan planner) ([]settingsEdit, error) {
 	edits := make([]settingsEdit, 0, len(files))
 	for _, path := range files {
-		original, err := fileedit.ReadWhenFree(ctx, path)
+		file, err := fileedit.ReadWhenFree(ctx, path)
 		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			original = nil
 		case errors.Is(err, fileedit.ErrInterrupted):
 			return nil, fmt.Errorf("%w, so %s", err, console.RunAgain)
 		case err != nil:
 			return nil, err
 		}
-		edit := settingsEdit{path: path, original: original}
+		edit := settingsEdit{file: file}
 		if err := edit.plan(plan); err != nil {
 			return nil, err
 		}
@@ -240,7 +239,7 @@ func review(out *console.Printer, stdio console.IO, edits []settingsEdit, o revi
 	for _, e := range edits {
 		show(out, e)
 		for _, warning := range e.warnings {
-			console.Warn(stdio, fmt.Errorf("%s: %s", e.path, warning))
+			console.Warn(stdio, fmt.Errorf("%s: %s", e.file.Path, warning))
 		}
 	}
 
@@ -281,8 +280,8 @@ func show(out *console.Printer, e settingsEdit) {
 	if len(e.changes) == 0 {
 		return
 	}
-	showChanges(out, e.path, e.changes)
-	out.Printf("%s", textdiff.Unified(e.path, install.MaskToken(e.original), install.MaskToken(e.out)))
+	showChanges(out, e.file.Path, e.changes)
+	out.Printf("%s", textdiff.Unified(e.file.Path, install.MaskToken(e.file.Content), install.MaskToken(e.out)))
 }
 
 func showChanges(out *console.Printer, header string, changes []install.Change) {
@@ -313,7 +312,7 @@ func writeEdits(ctx context.Context, out *console.Printer, edits []settingsEdit,
 	var left, changed []string
 	for _, e := range edits {
 		if e.pending() {
-			left = append(left, e.path)
+			left = append(left, e.file.Path)
 		}
 	}
 	interrupted := func(err error) error {
@@ -334,7 +333,7 @@ func writeEdits(ctx context.Context, out *console.Printer, edits []settingsEdit,
 		if ctx.Err() != nil {
 			return interrupted(errors.New("interrupted"))
 		}
-		backup, err := install.Apply(ctx, e.path, e.original, e.out, time.Now())
+		backup, err := install.Apply(ctx, e.file, e.out, time.Now())
 		switch {
 		case errors.Is(err, fileedit.ErrInterrupted):
 			return interrupted(err)
@@ -343,11 +342,11 @@ func writeEdits(ctx context.Context, out *console.Printer, edits []settingsEdit,
 		case err != nil:
 			return err
 		}
-		left, changed = left[1:], append(changed, e.path)
+		left, changed = left[1:], append(changed, e.file.Path)
 		if backup == "" {
-			out.Printf("Created %s\n", e.path)
+			out.Printf("Created %s\n", e.file.Path)
 		} else {
-			out.Printf("Updated %s (backup: %s)\n", e.path, backup)
+			out.Printf("Updated %s (backup: %s)\n", e.file.Path, backup)
 		}
 	}
 	return nil

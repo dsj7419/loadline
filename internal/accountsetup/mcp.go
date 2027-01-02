@@ -317,12 +317,12 @@ func shownName(name string) string {
 
 // PlanMCP returns a step for each MCP server that is missing, as
 // MissingMCPServers says, in order of their names. A step says the name and
-// nothing else of the server.
-func PlanMCP(from, to map[string]MCPServer) []Step {
+// nothing else of the server. setup is that of the account.
+func PlanMCP(setup Setup, from, to map[string]MCPServer) []Step {
 	missing, _ := MissingMCPServers(from, to)
 	steps := make([]Step, 0, len(missing))
 	for _, name := range missing {
-		steps = append(steps, Step{Op: CopyMCP, Path: name})
+		steps = append(steps, Step{Op: CopyMCP, Path: name, places: setup.places})
 	}
 	return steps
 }
@@ -338,7 +338,10 @@ func PlanMCP(from, to map[string]MCPServer) []Step {
 //
 // A server that failed can have been added all the same, or by a session of the
 // account in the meantime. What the account has is in its own file.
-func CopyMCPServers(ctx context.Context, steps []Step, from map[string]MCPServer, dir domain.ConfigDir, r claudecli.InputRunner) (copied []string, failed []*claudecli.MCPAddError) {
+//
+// The error is ErrLeadsElsewhere, as Apply returns it, and no server was tried
+// after that.
+func CopyMCPServers(ctx context.Context, steps []Step, from map[string]MCPServer, dir domain.ConfigDir, r claudecli.InputRunner) (copied []string, failed []*claudecli.MCPAddError, err error) {
 	for _, step := range steps {
 		if step.Op != CopyMCP {
 			continue
@@ -346,13 +349,16 @@ func CopyMCPServers(ctx context.Context, steps []Step, from map[string]MCPServer
 		if ctx.Err() != nil {
 			break
 		}
+		if err = step.places.check(); err != nil {
+			break
+		}
 		var failure *claudecli.MCPAddError
-		switch err := claudecli.AddMCPServer(ctx, r, dir, step.Path, configOf(from[step.Path])); {
-		case err == nil:
+		switch added := claudecli.AddMCPServer(ctx, r, dir, step.Path, configOf(from[step.Path])); {
+		case added == nil:
 			copied = append(copied, step.Path)
-		case errors.As(err, &failure):
+		case errors.As(added, &failure):
 			failed = append(failed, failure)
 		}
 	}
-	return copied, failed
+	return copied, failed, err
 }

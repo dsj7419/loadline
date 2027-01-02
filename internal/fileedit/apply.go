@@ -18,8 +18,8 @@ import (
 	"github.com/dsj7419/loadline/internal/rootcause"
 )
 
-// ErrChangedSincePlan means the file no longer holds the bytes an edit was
-// planned from, so applying the edit would lose someone else's.
+// ErrChangedSincePlan means the path leads elsewhere than when an edit was planned,
+// or the file holds something else by now.
 var ErrChangedSincePlan = errors.New("the file changed after it was read")
 
 const (
@@ -35,18 +35,56 @@ const (
 	leftoverAge = time.Hour
 )
 
-// finalPath is fspath.FinalPath. Tests replace it: no file system at hand
-// leaves the system unable to say where a file is.
-var finalPath = fspath.FinalPath
+// finalPath and placeOf are fspath.FinalPath and fspath.Place. Tests replace
+// them: no file system at hand leaves the system unable to say where a file is.
+var (
+	finalPath = fspath.FinalPath
+	placeOf   = fspath.Place
+)
 
-// Apply writes out to the file at path, if it still holds original; an empty
-// original means the file did not exist when it was read. Otherwise it returns
-// ErrChangedSincePlan and writes nothing to the file.
+// File is a file as ReadWhenFree read it. Only that one can be edited.
+type File struct {
+	Path string
+	// Content is what the file holds, or nil when there is none.
+	Content []byte
+	// place is where Path led.
+	place string
+}
+
+// LeadsThere reports whether the path still leads where it led.
+func (f File) LeadsThere() bool { return placeOf(f.Path) == f.place }
+
+// is returns ErrChangedSincePlan unless now, the same path read later, led to the
+// same place and holds the same. An empty file counts as none: it has nothing to
+// lose.
+func (f File) is(now File) error {
+	if now.place != f.place || !bytes.Equal(now.Content, f.Content) {
+		return fmt.Errorf("%s: %w", f.Path, ErrChangedSincePlan)
+	}
+	return nil
+}
+
+// recheck reads the file once more and returns ErrChangedSincePlan unless it is as
+// it was. The content comes last: whatever is saved between that and a rename is
+// lost.
+func (f File) recheck() error {
+	now := File{place: placeOf(f.Path)}
+	var err error
+	now.Content, err = os.ReadFile(filepath.Clean(f.Path))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("read %s: %w", f.Path, err)
+	}
+	return f.is(now)
+}
+
+// Apply writes out to the file, if its path still leads where it led when f was
+// read and it still holds the same. Otherwise it returns ErrChangedSincePlan and
+// writes nothing to the file.
 //
 // It first copies the current file to <path>.loadline-<20060102-150405>.bak,
 // never overwriting an earlier backup, and returns that backup's path. It then
 // writes out to a temporary file in the same directory, checks once more that
-// the file still holds original, and renames the temporary file over it, so
+// the file is as it was read, and renames the temporary file over it, so
 // readers see either the old file or the new, never a mix. A file that is a
 // symlink stays one: the file it points to is replaced. Temporary files that
 // an earlier, crashed Apply left beside the file are removed once they are an
@@ -64,7 +102,7 @@ var finalPath = fspath.FinalPath
 // end.
 //
 // An edit that fails removes its backup if the file still holds what the
-// backup does. If the file has changed, if path leads to another by now, or if
+// backup does. If the file has changed, if path leads elsewhere by now, or if
 // it cannot be read, the backup may be the only copy of that, so it stays. The
 // error is a LeftoverError that names each file that stays, also one that Apply
 // could not remove, and Apply returns the backup's path with it.
@@ -74,58 +112,43 @@ var finalPath = fspath.FinalPath
 // Windows both take the access list that their folder passes down: whoever may
 // read the folder's files may read them, even if the old file had a stricter
 // list of its own.
-func Apply(ctx context.Context, path string, original, out []byte, now time.Time) (string, error) {
-	current, err := ReadWhenFree(ctx, path)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		if len(original) != 0 {
-			return "", fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
-		}
-		place := realPath(path)
-		recheck := func() error {
-			if realPath(path) != place {
-				return fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
-			}
-			return unchanged(path, nil)
-		}
-		if err := writeAtomically(ctx, path, out, newFileMode, now, recheck); err != nil {
+func (f File) Apply(ctx context.Context, out []byte, now time.Time) (string, error) {
+	current, err := ReadWhenFree(ctx, f.Path)
+	if err == nil {
+		err = f.is(current)
+	}
+	if err != nil {
+		return "", err
+	}
+	if f.Content == nil {
+		if err := writeAtomically(ctx, f.Path, out, newFileMode, now, f.recheck); err != nil {
 			return "", err
 		}
-		pruneBackups(path, "")
+		pruneBackups(f.Path, "")
 		return "", nil
-	case err != nil:
-		return "", err
-	case !bytes.Equal(current, original):
-		return "", fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
 	}
 
-	place, _ := finalPath(path)
-	target, err := linkTarget(path)
+	target, err := linkTarget(f.Path)
 	if err != nil {
+		return "", err
+	}
+	// The path can have led elsewhere for that moment alone.
+	if err := f.is(File{Content: f.Content, place: placeOf(target)}); err != nil {
 		return "", err
 	}
 	info, err := os.Stat(target)
 	if err != nil {
-		return "", fmt.Errorf("read %s: %w", path, err)
+		return "", fmt.Errorf("read %s: %w", f.Path, err)
 	}
 	mode := privateMode(info.Mode().Perm())
-	backup, err := writeBackup(ctx, path, current, mode, now)
+	backup, err := writeBackup(ctx, f.Path, f.Content, mode, now)
 	if err != nil {
 		return "", err
 	}
-	recheck := func() error {
-		// Where path leads to another file by now, that one can hold the same.
-		// Where the system cannot say, what the file holds has to do. The read
-		// comes last: whatever is saved between it and the rename is lost.
-		if now, err := finalPath(path); err == nil && now != place {
-			return fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
-		}
-		return unchanged(path, current)
+	if err := writeAtomically(ctx, target, out, mode, now, f.recheck); err != nil {
+		return withoutBackup(ctx, err, backup, f.recheck)
 	}
-	if err := writeAtomically(ctx, target, out, mode, now, recheck); err != nil {
-		return withoutBackup(ctx, err, backup, recheck)
-	}
-	pruneBackups(path, backup.path)
+	pruneBackups(f.Path, backup.path)
 	return backup.path, nil
 }
 
@@ -228,25 +251,6 @@ func realPath(path string) string {
 // privateMode is mode without any permission for group or others.
 func privateMode(mode fs.FileMode) fs.FileMode {
 	return mode &^ 0o077
-}
-
-// unchanged reads the file at path once more and returns ErrChangedSincePlan
-// unless it still holds original, or is still missing when original is nil.
-func unchanged(path string, original []byte) error {
-	current, err := os.ReadFile(filepath.Clean(path))
-	if errors.Is(err, fs.ErrNotExist) {
-		if original == nil {
-			return nil
-		}
-		return fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
-	}
-	if err != nil {
-		return fmt.Errorf("read %s: %w", path, err)
-	}
-	if original == nil || !bytes.Equal(current, original) {
-		return fmt.Errorf("%s: %w", path, ErrChangedSincePlan)
-	}
-	return nil
 }
 
 // writeBackup writes data, which the file at path holds, to a new file beside

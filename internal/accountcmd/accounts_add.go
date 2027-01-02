@@ -109,7 +109,7 @@ func runAccountsAdd(ctx context.Context, args []string, stdio console.IO, platfo
 		return report.exit(console.ExitFailure)
 	}
 	if !*flags.noMCP {
-		if addition.mcp, err = planMCPCopy(ctx, m, layout); err != nil {
+		if addition.mcp, err = planMCPCopy(ctx, m, layout, addition.setup); err != nil {
 			return report.endsWith(err)
 		}
 	}
@@ -181,7 +181,7 @@ func planAccountAddition(m accountMap, layout accountsetup.Layout, entry config.
 		report.out.Printf(unchangedLine)
 		return a, false, nil
 	}
-	a.edited, a.change, err = config.AddAccount(m.content, entry, m.home)
+	a.edited, a.change, err = config.AddAccount(m.file.Content, entry, m.home)
 	switch {
 	case errors.Is(err, config.ErrLabelTaken):
 		return a, false, m.refused(err, "; give this one another with --label")
@@ -206,9 +206,9 @@ func (a accountAddition) carryOut(ctx context.Context, report accountReport, dry
 		report.steps(a.setup.Steps)
 		switch a.change {
 		case config.AccountAdded:
-			report.line("  config   %s added to %s", named, a.accounts.file)
+			report.line("  config   %s added to %s", named, a.accounts.file.Path)
 		case config.AccountUpdated:
-			report.line("  config   %s changed in %s", named, a.accounts.file)
+			report.line("  config   %s changed in %s", named, a.accounts.file.Path)
 		case config.AccountUnchanged:
 		}
 		report.steps(a.mcp.steps)
@@ -254,7 +254,7 @@ func (a accountAddition) apply(ctx context.Context, report accountReport, isNew 
 	if a.change != config.AccountAdded {
 		state = "the account is not changed as planned yet"
 	}
-	state += ", and " + a.accounts.file + " is as it was"
+	state += ", and " + a.accounts.file.Path + " is as it was"
 	if err := a.accounts.makeDir(); err != nil {
 		return report.endedBy(nil, err, state)
 	}
@@ -274,15 +274,17 @@ func (a accountAddition) apply(ctx context.Context, report accountReport, isNew 
 	}
 	if a.change != config.AccountUnchanged {
 		if err := a.accounts.replace(ctx, a.edited); err != nil {
-			entry := "the account is not entered in " + a.accounts.file + " yet"
+			entry := "the account is not entered in " + a.accounts.file.Path + " yet"
 			if a.change == config.AccountUpdated {
-				entry = "its entry in " + a.accounts.file + " is not changed yet"
+				entry = "its entry in " + a.accounts.file.Path + " is not changed yet"
 			}
 			return report.endedBy(nil, err, "the account's folder is set up, but "+entry)
 		}
 	}
-	code := a.mcp.carryOut(ctx, report, a.accounts, a.layout)
-	report.line("%s", a.ready(isNew))
+	code, ready := a.mcp.carryOut(ctx, report, a.accounts, a.layout)
+	if ready {
+		report.line("%s", a.ready(isNew))
+	}
 	if a.change != config.AccountUnchanged {
 		report.out.Printf(configReadLine)
 	}

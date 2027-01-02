@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dsj7419/loadline/internal/console"
+	"github.com/dsj7419/loadline/internal/fileedit"
 	"github.com/dsj7419/loadline/internal/install"
 )
 
@@ -19,8 +20,11 @@ import (
 // was written, where the earlier settings are and what to do.
 func TestWriteEdits_SaysWhereTheBackupOfChangedSettingsIs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	original := []byte(`{"model": "opus"}`)
-	if err := os.WriteFile(path, original, 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"model": "opus"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := fileedit.ReadWhenFree(t.Context(), path)
+	if err != nil {
 		t.Fatal(err)
 	}
 	editor, err := os.OpenFile(path, os.O_RDWR, 0)
@@ -29,7 +33,7 @@ func TestWriteEdits_SaysWhereTheBackupOfChangedSettingsIs(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = editor.Close() })
 	edit := settingsEdit{
-		path: path, original: original, out: []byte(`{}`),
+		file: file, out: []byte(`{}`),
 		changes: []install.Change{{Action: install.ActionAdd, Path: "hooks.Stop"}},
 	}
 
