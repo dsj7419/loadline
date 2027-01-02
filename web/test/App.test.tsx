@@ -262,10 +262,11 @@ describe('App', () => {
     expect(drawFavicon).toHaveBeenLastCalledWith(false);
   });
 
-  it('announces changes to the alert count politely', () => {
+  // A screen reader hears of it in one place, which says what is new as well.
+  it('shows the number of alerts without announcing it there', () => {
     const { send } = renderApp();
     send(viewOf({ alerts: [alertOf(), alertOf({ kind: 'runs_out', session: '' })] }));
-    expect(screen.getByText('2 alerts').closest('[aria-live="polite"]')).not.toBeNull();
+    expect(screen.getByText('2 alerts').closest('[aria-live], [role="status"]')).toBeNull();
   });
 
   it('lists the alerts in the order the server gives', () => {
@@ -676,7 +677,7 @@ describe('App', () => {
 
     send(viewOf({ alerts: [wordless] }));
     expect(screen.queryByRole('region', { name: /alerts/i })).toBeNull();
-    expect(screen.getByText('1 alert')).toBeTruthy();
+    expect(within(screen.getByRole('banner')).getByText('1 alert')).toBeTruthy();
     expect(document.title).toBe('(1) Loadline');
   });
 

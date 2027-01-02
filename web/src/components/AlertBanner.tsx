@@ -1,6 +1,6 @@
 import { useId } from 'preact/hooks';
 import { unrecognised, type AlertKind, type AlertView, type SessionView } from '../api/types';
-import { waitingAlert } from '../model/describe';
+import { alertText } from '../model/alerts';
 import { StateIcon } from './StateTag';
 import { WarningIcon } from './Icons';
 
@@ -43,19 +43,12 @@ export function AlertBanner({ alerts, sessions }: AlertBannerProps) {
               {alert.kind === 'needs_you' ? <StateIcon state="needs_you" /> : <WarningIcon />}
               {kindLabels[alert.kind]}
             </span>
-            <span class="alert-message">{messageOf(alert, sessions)}</span>
+            <span class="alert-message">{alertText(alert, sessions)}</span>
           </li>
         ))}
       </ul>
     </section>
   );
-}
-
-// The server's words, which go to desktop notifications and the terminal too,
-// leave out what a permission prompt is for. The page adds it.
-function messageOf({ kind, session: id, message }: AlertView, sessions: readonly SessionView[]): string {
-  const session = kind === 'needs_you' ? sessions.find((candidate) => candidate.id === id) : undefined;
-  return session === undefined ? message : waitingAlert(session);
 }
 
 // An account or session has one alert of each kind. Alerts of kinds the page

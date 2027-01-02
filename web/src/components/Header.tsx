@@ -1,4 +1,4 @@
-import type { AlertCount } from '../model/alerts';
+import { alertCountText, type AlertCount } from '../model/alerts';
 import type { StreamStatus } from '../model/stream';
 import { BellIcon, LoadLineMark, WarningIcon } from './Icons';
 import type { Notifier } from './Notifier';
@@ -41,7 +41,7 @@ export function Header({ status, demo, alertCount, notifier }: HeaderProps) {
           {demo ? demoText(linkText[status]) : linkText[status]}
         </p>
         {typeof alertCount === 'number' && (
-          <p class={alertCount > 0 ? 'alert-count has-alerts' : 'alert-count'} aria-live="polite">
+          <p class={alertCount > 0 ? 'alert-count has-alerts' : 'alert-count'}>
             {alertCount > 0 && <WarningIcon />}
             {alertCountText(alertCount)}
           </p>
@@ -55,13 +55,6 @@ export function Header({ status, demo, alertCount, notifier }: HeaderProps) {
 // Nothing in a demo is live.
 function demoText(link: string): string {
   return link === linkText.live ? 'Demo' : `Demo · ${link}`;
-}
-
-function alertCountText(count: number): string {
-  if (count === 0) {
-    return 'No alerts';
-  }
-  return count === 1 ? '1 alert' : `${count} alerts`;
 }
 
 // Reads the notifier's state, so it alone re-renders when that changes.

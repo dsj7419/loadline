@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
-import { unrecognised } from '../src/api/types';
-import { createNotifier, type OptInStore } from '../src/components/Notifier';
-import { alertOf } from './fixtures';
+import { unrecognised, type AlertView } from '../src/api/types';
+import { createNotifier, type Notifier, type OptInStore } from '../src/components/Notifier';
+import { createAlertWatch } from '../src/model/alerts';
+import { alertOf, viewOf } from './fixtures';
 import { fakeNotifications, memoryOptIn } from './render';
+
+// Returns a function that takes each view's alerts to the notifier, as the page
+// does.
+function following(notifier: Notifier): (alerts: readonly AlertView[]) => void {
+  const watchAlerts = createAlertWatch();
+  return (alerts) => notifier.notify(watchAlerts(viewOf({ alerts })).fresh);
+}
 
 describe('createNotifier', () => {
   const needsYou = alertOf();
@@ -14,20 +22,21 @@ describe('createNotifier', () => {
   it('notifies once for each new needs-you, runs-out or credits-active alert', async () => {
     const notifications = fakeNotifications('granted');
     const notifier = createNotifier(notifications.api, memoryOptIn().store);
+    const update = following(notifier);
     await notifier.toggle();
     expect(notifier.state.value).toBe('on');
 
     // The page's first view, with nothing showing yet.
-    notifier.update([]);
-    notifier.update([needsYou, weekly]);
-    notifier.update([needsYou, weekly]);
-    notifier.update([needsYou, runsOut, weekly]);
-    notifier.update([needsYou, runsOut, onCredits, weekly]);
-    notifier.update([needsYou, runsOut, onCredits, weekly]);
-    notifier.update([]);
-    notifier.update([alertOf({ since: '2026-11-21T18:05:00Z' })]);
+    update([]);
+    update([needsYou, weekly]);
+    update([needsYou, weekly]);
+    update([needsYou, runsOut, weekly]);
+    update([needsYou, runsOut, onCredits, weekly]);
+    update([needsYou, runsOut, onCredits, weekly]);
+    update([]);
+    update([alertOf({ since: '2026-11-21T18:05:00Z' })]);
     // Answered and asked again between two views: a new wait, so a new alert.
-    notifier.update([alertOf({ since: '2026-11-21T18:09:00Z' })]);
+    update([alertOf({ since: '2026-11-21T18:09:00Z' })]);
 
     expect(notifications.shown).toEqual([
       needsYou.message,
@@ -42,24 +51,26 @@ describe('createNotifier', () => {
   it('stays quiet while off, and about alerts it already knew of when turned on', async () => {
     const notifications = fakeNotifications('granted');
     const notifier = createNotifier(notifications.api, memoryOptIn().store);
-    notifier.update([needsYou]);
+    const update = following(notifier);
+    update([needsYou]);
     await notifier.toggle();
-    notifier.update([needsYou]);
+    update([needsYou]);
     expect(notifications.shown).toEqual([]);
 
     await notifier.toggle();
     expect(notifier.state.value).toBe('off');
-    notifier.update([needsYou, runsOut]);
+    update([needsYou, runsOut]);
     expect(notifications.shown).toEqual([]);
   });
 
   it('never notifies of context, weekly limit, budget or credits-low alerts', async () => {
     const notifications = fakeNotifications('granted');
     const notifier = createNotifier(notifications.api, memoryOptIn().store);
+    const update = following(notifier);
     await notifier.toggle();
-    notifier.update([]);
+    update([]);
 
-    notifier.update([
+    update([
       alertOf({ kind: 'context_high', message: 'harbor-api is at 87% of its context window' }),
       alertOf({ kind: 'weekly_threshold', session: '', message: 'Main is at 93% of its weekly limit' }),
       alertOf({ kind: 'budget', session: '', message: 'API has spent its daily budget' }),
@@ -67,16 +78,17 @@ describe('createNotifier', () => {
     ]);
     expect(notifications.shown).toEqual([]);
 
-    notifier.update([needsYou]);
+    update([needsYou]);
     expect(notifications.shown).toEqual([needsYou.message]);
   });
 
   it('never notifies of an alert of a kind the page does not know', async () => {
     const notifications = fakeNotifications('granted');
     const notifier = createNotifier(notifications.api, memoryOptIn().store);
+    const update = following(notifier);
     await notifier.toggle();
-    notifier.update([]);
-    notifier.update([alertOf({ kind: unrecognised, message: 'harbor-api has run for 12 hours' })]);
+    update([]);
+    update([alertOf({ kind: unrecognised, message: 'harbor-api has run for 12 hours' })]);
     expect(notifications.shown).toEqual([]);
   });
 
@@ -91,20 +103,22 @@ describe('createNotifier', () => {
   it('never notifies of the alerts in the first view, even when turned on before it', async () => {
     const notifications = fakeNotifications('granted');
     const notifier = createNotifier(notifications.api, memoryOptIn().store);
+    const update = following(notifier);
     await notifier.toggle();
 
-    notifier.update([needsYou, runsOut]);
+    update([needsYou, runsOut]);
     expect(notifications.shown).toEqual([]);
   });
 
   it('stays quiet about the alerts showing when it comes back on, and notifies of later ones', () => {
     const notifications = fakeNotifications('granted');
     const notifier = createNotifier(notifications.api, memoryOptIn(true).store);
+    const update = following(notifier);
     expect(notifier.state.value).toBe('on');
 
-    notifier.update([needsYou]);
+    update([needsYou]);
     expect(notifications.shown).toEqual([]);
-    notifier.update([needsYou, runsOut]);
+    update([needsYou, runsOut]);
     expect(notifications.shown).toEqual([runsOut.message]);
   });
 
@@ -113,15 +127,16 @@ describe('createNotifier', () => {
   it('does not notify again of an alert that a restarted server brings back', () => {
     const notifications = fakeNotifications('granted');
     const notifier = createNotifier(notifications.api, memoryOptIn(true).store);
-    notifier.update([]);
-    notifier.update([alertOf({ since: '2026-11-21T18:05:00.123456789Z' })]);
+    const update = following(notifier);
+    update([]);
+    update([alertOf({ since: '2026-11-21T18:05:00.123456789Z' })]);
     expect(notifications.shown).toHaveLength(1);
 
-    notifier.update([]);
-    notifier.update([alertOf({ since: '2026-11-21T18:05:00.123Z' })]);
+    update([]);
+    update([alertOf({ since: '2026-11-21T18:05:00.123Z' })]);
     expect(notifications.shown).toHaveLength(1);
 
-    notifier.update([alertOf({ since: '2026-11-21T18:05:00.124Z' })]);
+    update([alertOf({ since: '2026-11-21T18:05:00.124Z' })]);
     expect(notifications.shown).toHaveLength(2);
   });
 
@@ -148,18 +163,19 @@ describe('createNotifier', () => {
       },
     };
     const notifier = createNotifier(notifications.api, store);
+    const update = following(notifier);
     expect(notifier.state.value).toBe('off');
 
     // The baseline: an alert already showing when the other tab turns them on.
-    notifier.update([needsYou]);
+    update([needsYou]);
     on = true;
     notifier.sync();
     expect(notifier.state.value).toBe('on');
     expect(notifications.requestPermission).not.toHaveBeenCalled();
 
-    notifier.update([needsYou]);
+    update([needsYou]);
     expect(notifications.shown).toEqual([]);
-    notifier.update([needsYou, runsOut]);
+    update([needsYou, runsOut]);
     expect(notifications.shown).toEqual([runsOut.message]);
 
     on = false;
