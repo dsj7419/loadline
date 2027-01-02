@@ -6,6 +6,7 @@ package tracker
 
 import (
 	"cmp"
+	"iter"
 	"log/slog"
 	"maps"
 	"slices"
@@ -410,8 +411,14 @@ func (t *Tracker) Restore(s Restored) {
 			t.attach(e, r)
 		}
 	}
+	// A store can keep thousands of sessions, and only those of one process are
+	// linked, so each looks among those of its own alone.
+	byProcess := make(map[process][]*sessionEntry)
+	for _, e := range t.sessions {
+		byProcess[processOf(e)] = append(byProcess[processOf(e)], e)
+	}
 	for _, e := range restored {
-		t.link(e)
+		link(e, slices.Values(byProcess[processOf(e)]))
 	}
 	// The store keeps many days, and the view shows the last one. Assigning a
 	// session has its folder looked up, so only those shown have it done now;
@@ -598,7 +605,7 @@ func (t *Tracker) applyToSession(e domain.Event, id domain.SessionID, dir domain
 			t.attach(entry, r)
 		}
 	}
-	t.link(entry)
+	link(entry, maps.Values(t.sessions))
 	return entry
 }
 
@@ -735,18 +742,26 @@ func (t *Tracker) accountEntry(dir domain.ConfigDir) (entry *accountEntry, isNew
 	return entry, true
 }
 
+// process tells sessions that one process ran from those of others.
+type process struct {
+	dir domain.ConfigDir
+	pid int
+}
+
+func processOf(e *sessionEntry) process { return process{e.session.Dir, e.session.PID} }
+
 // link joins e to the session /clear ended to start it, or to the session it
-// started by ending with /clear, whichever applies. Either side can be known
-// first: a hook's event can wait in the spool while a later one arrives, and
-// the process ID may come only with a later event.
-func (t *Tracker) link(e *sessionEntry) {
+// started by ending with /clear, whichever applies, of those among. Either side
+// can be known first: a hook's event can wait in the spool while a later one
+// arrives, and the process ID may come only with a later event.
+func link(e *sessionEntry, among iter.Seq[*sessionEntry]) {
 	if e.session.PID <= 0 {
 		return
 	}
-	if before := t.nearest(func(c *sessionEntry) (time.Duration, bool) { return clearGap(c, e) }); before != nil {
+	if before := nearest(among, func(c *sessionEntry) (time.Duration, bool) { return clearGap(c, e) }); before != nil {
 		before.replacedBy, e.replaces = e.session.ID, before.session.ID
 	}
-	if next := t.nearest(func(c *sessionEntry) (time.Duration, bool) { return clearGap(e, c) }); next != nil {
+	if next := nearest(among, func(c *sessionEntry) (time.Duration, bool) { return clearGap(e, c) }); next != nil {
 		e.replacedBy, next.replaces = next.session.ID, e.session.ID
 	}
 }
@@ -754,22 +769,20 @@ func (t *Tracker) link(e *sessionEntry) {
 // clearGap reports how far from the /clear that ended before the session next
 // began, and whether next is what replaced it.
 func clearGap(before, next *sessionEntry) (time.Duration, bool) {
-	b, n := before.session, next.session
 	if before == next || before.replacedBy != "" || next.replaces != "" ||
-		b.State != domain.StateEnded || b.EndReason != endReasonClear ||
-		b.Dir != n.Dir || b.PID != n.PID {
+		before.session.EndReason != endReasonClear || processOf(before) != processOf(next) {
 		return 0, false
 	}
-	gap := next.firstSeen.Sub(b.EndedAt).Abs()
+	gap := next.firstSeen.Sub(before.session.EndedAt).Abs()
 	return gap, gap <= clearLinkWindow
 }
 
-// nearest returns the session for which gap holds with the smallest gap, the
-// lower ID breaking a tie, or nil when there is none.
-func (t *Tracker) nearest(gap func(*sessionEntry) (time.Duration, bool)) *sessionEntry {
+// nearest returns the session of those among for which gap holds with the
+// smallest gap, the lower ID breaking a tie, or nil when there is none.
+func nearest(among iter.Seq[*sessionEntry], gap func(*sessionEntry) (time.Duration, bool)) *sessionEntry {
 	var best *sessionEntry
 	var bestGap time.Duration
-	for _, c := range t.sessions {
+	for c := range among {
 		g, ok := gap(c)
 		if !ok {
 			continue

@@ -140,6 +140,10 @@ All notable changes to Loadline are recorded here. The format follows
   restart of the server no longer changes them. Until it restarted, they also counted older days.
   For a month after the clocks go back, a restart late in the evening no longer takes up to an hour
   from the 30-day total either.
+- The server starts quickly with a long history. Its time to take the sessions back in grew with the
+  square of their number: on one computer, 3,000 sessions took 2.6 seconds and 9,000 took 80, which is
+  what many sessions a day and a high `retentionDays` come to. Until it was done, the dashboard had
+  nothing to show, and what status lines reported was dropped. 9,000 now take 0.025 seconds.
 - The tokens left in a session's context go by the same window as the percentage beside them. From
   Claude Code 2.1.336 on, that is the window at which it compacts the conversation, and a session at
   75% of a 400K window was shown with 700k left, counted from the model's 1M. It now reads `about
