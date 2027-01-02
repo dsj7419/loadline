@@ -446,7 +446,7 @@ func newInstance(ctx context.Context, o Options, cfg config.Config, projects *pr
 		failures:  newFailureLog(log, clock),
 		opener:    newDashboardOpener(o, cfg),
 		stopAsked: make(chan struct{}),
-		spool:     spool.Queue{Dir: o.Paths.SpoolDir, MaxFiles: spool.DefaultMaxFiles},
+		spool:     spool.Queue{Dir: o.Paths.SpoolDir},
 	}
 
 	trackerCfg := tracker.Config{

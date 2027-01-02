@@ -77,7 +77,7 @@ func RunHook(ctx context.Context, in io.Reader, env Env, paths config.Paths, cfg
 		_ = env.Spawn(env.Exe, "serve")
 	}
 
-	queue := spool.Queue{Dir: paths.SpoolDir, MaxFiles: spool.DefaultMaxFiles}
+	queue := spool.Queue{Dir: paths.SpoolDir}
 	// The copy is made only when there is something to spool, never on the send
 	// that succeeds.
 	spoolCopy := func() {

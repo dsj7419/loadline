@@ -14,12 +14,12 @@ func TestDroppedSpoolNote(t *testing.T) {
 		{1, "1 waiting hook event was dropped"},
 		{2, "2 waiting hook events were dropped"},
 	} {
-		got := DroppedSpoolNote(tt.dropped)
+		got := droppedSpoolNote(tt.dropped)
 		if tt.want == "" && got != "" {
-			t.Errorf("DroppedSpoolNote(%d) = %q, want nothing", tt.dropped, got)
+			t.Errorf("droppedSpoolNote(%d) = %q, want nothing", tt.dropped, got)
 		}
 		if tt.want != "" && !strings.Contains(got, tt.want) {
-			t.Errorf("DroppedSpoolNote(%d) = %q, want it to contain %q", tt.dropped, got, tt.want)
+			t.Errorf("droppedSpoolNote(%d) = %q, want it to contain %q", tt.dropped, got, tt.want)
 		}
 	}
 }

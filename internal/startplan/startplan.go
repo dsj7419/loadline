@@ -26,12 +26,9 @@ const (
 	settingsFlag = "--settings"
 )
 
-// Why Make refuses to start Claude Code in the account that was chosen.
-var (
-	ErrUnknownAccount   = config.ErrNoSuchAccount
-	ErrAmbiguousAccount = config.ErrAmbiguousLabel
-	ErrMissingFolder    = errors.New("has no folder")
-)
+// ErrMissingFolder is why Make refuses to start Claude Code in an account that
+// was chosen but has no folder.
+var ErrMissingFolder = errors.New("has no folder")
 
 // Input is all that a Plan follows from.
 type Input struct {
@@ -166,7 +163,7 @@ func choose(in Input) (domain.ConfigDir, Reason, error) {
 	if label := override(in.Environ, in.FoldEnv); strings.TrimSpace(label) != "" {
 		account, err := in.Config.AccountByLabel(label)
 		switch {
-		case errors.Is(err, ErrAmbiguousAccount):
+		case errors.Is(err, config.ErrAmbiguousLabel):
 			return "", ByNothing, fmt.Errorf("%s %w; give each a label of its own in config.json", OverrideVar, err)
 		case err != nil:
 			return "", ByNothing, fmt.Errorf(

@@ -911,8 +911,8 @@ func TestTracker_SharesAndModelTotals(t *testing.T) {
 	h.tr.Apply(onDir(hook(-7200, s3, "SessionStart"), dirB))
 
 	h.tr.RecordAPI(request(at(-600), s1, "Opus 5.5", 3))
-	h.tr.RecordAPI(request(at(-300), s2, "Sonnet 5.5", 1))
-	// Outside the hour the share covers, but still today.
+	// Either side of where the hour that the share covers begins, all of it today.
+	h.tr.RecordAPI(request(at(-3540), s2, "Sonnet 5.5", 1))
 	h.tr.RecordAPI(request(at(-3660), s1, "Opus 5.5", 2))
 	h.tr.RecordAPI(request(at(-60), s3, "Haiku 5.5", 0.5))
 

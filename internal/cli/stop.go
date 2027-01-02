@@ -82,9 +82,9 @@ func stopOutcomeFailure(stdio console.IO, port int, outcome serverctl.Outcome) (
 		return console.Fail(stdio, fmt.Errorf("%w; run loadline stop again in a moment", stillRunningError(port, outcome))), true
 	case serverctl.Unwatched:
 		return console.Fail(stdio, unwatchedError(port, outcome.PID)), true
-	default:
-		return console.Fail(stdio, fmt.Errorf("stop the server on port %d: %w; run loadline doctor to check the server", port, outcome.Err)), true
+	case serverctl.Failed:
 	}
+	return console.Fail(stdio, fmt.Errorf("stop the server on port %d: %w; run loadline doctor to check the server", port, outcome.Err)), true
 }
 
 // noServerMessage says that no server runs on port, and names the one on

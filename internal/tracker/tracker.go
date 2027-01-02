@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	// defaultShareWindow is how far back session shares look unless Config
-	// says otherwise.
-	defaultShareWindow = 60 * time.Minute
+	// shareWindow is how far back a session's share of its account's spend
+	// looks. The page calls it the last hour.
+	shareWindow = time.Hour
 	// finishedKeep is how long a session is shown after it was parked, ended,
 	// or failed and left no process.
 	finishedKeep = 24 * time.Hour
@@ -57,9 +57,6 @@ type Config struct {
 	// most 30, the days the view's spend covers; zero means 30.
 	HistoryDays int
 	Alerts      domain.AlertConfig
-	// ShareWindow is how far back a session's share of its account's spend
-	// looks. Zero means 60 minutes.
-	ShareWindow time.Duration
 	// Location is the time zone whose calendar days usage is totaled by. Nil
 	// means the local time zone.
 	Location *time.Location
@@ -161,9 +158,6 @@ func New(clock Clock, cfg Config, rec Recorder) *Tracker {
 	for dir, account := range cfg.Accounts {
 		account.Credits = slices.Clone(account.Credits)
 		cfg.Accounts[dir] = account
-	}
-	if cfg.ShareWindow <= 0 {
-		cfg.ShareWindow = defaultShareWindow
 	}
 	if cfg.HistoryDays <= 0 || cfg.HistoryDays > keepDays {
 		cfg.HistoryDays = keepDays
@@ -798,7 +792,7 @@ func (t *Tracker) expire(now time.Time) {
 			delete(t.sessions, id)
 		}
 	}
-	t.usage.prune(dayOf(now, t.cfg.Location)-civilDay(t.cfg.HistoryDays)+1, now.Add(-t.cfg.ShareWindow))
+	t.usage.prune(dayOf(now, t.cfg.Location)-civilDay(t.cfg.HistoryDays)+1, now.Add(-shareWindow))
 	t.pending.prune(now.Add(-pendingFor))
 	horizon, oldest := now.Add(-sampleHorizon), now.Add(-t.creditHistory())
 	for _, a := range t.accounts {
