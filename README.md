@@ -7,6 +7,9 @@ folders belong to it, and `loadline start` runs Claude Code on the right one.
 
 It is one program that runs only on your computer, and it keeps no prompts, responses or code.
 
+> This page describes version 0.2.0, which is not released yet. For 0.1.1, the latest release, see
+> [its own README](https://github.com/dsj7419/loadline/blob/v0.1.1/README.md).
+
 ![Part of the Loadline dashboard, showing demo data: three accounts, one session that needs you and two at work. Main is at 100% of its weekly limit, reached at a pace of ×1.4, and works on usage credits](docs/img/dashboard.png)
 
 ## Look at it first
