@@ -183,6 +183,31 @@ func TestStatus_GivesASlowServerTimeToAnswer(t *testing.T) {
 	}
 }
 
+func TestStatus_OnlyZeroReads0PercentAndOnlyFull100(t *testing.T) {
+	port := statusHome(t)
+	servertest.ServeOn(t, port, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			_, _ = io.WriteString(w, `{"app":"loadline"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"accounts":[{"dir":"a","label":"Main","sevenDay":{"usedPct":99.9}},`+
+			`{"dir":"b","label":"B","sevenDay":{"usedPct":0.4}},{"dir":"c","label":"C","sevenDay":{"usedPct":0}}],`+
+			`"sessions":[{"dir":"a","name":"copper-lantern","state":"idle","contextPct":0.4},`+
+			`{"dir":"b","name":"tidewater","state":"idle","contextPct":99.9}]}`)
+	})
+
+	got := runStatus(t)
+
+	want := "" +
+		"ACCOUNT  WEEK  RESETS  SESSION         STATE  MODEL  CTX\n" +
+		"Main     >99%  -       copper-lantern  idle   -      <1%\n" +
+		"B        <1%   -       tidewater       idle   -      >99%\n" +
+		"C        0%    -       -               -      -      -\n"
+	if got.code != 0 || got.stdout != want || got.stderr != "" {
+		t.Errorf("status = %d, stderr %q, stdout:\n%s\nwant 0 and:\n%s", got.code, got.stderr, got.stdout, want)
+	}
+}
+
 func TestStatus_SaysWhenWhatHasThePortDoesNotAnswer(t *testing.T) {
 	cli.SetServerHealthTimeout(t, pastAHooksWait)
 	port := statusHome(t)

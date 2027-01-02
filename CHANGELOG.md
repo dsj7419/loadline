@@ -158,6 +158,10 @@ All notable changes to Loadline are recorded here. The format follows
   card's tooltips the label and the plan.
 - The tooltip of a window's pace reads `Using 1.4 times the rate that would reach 100% at reset.` It
   used to say `1.4× faster` than that rate, which would be more.
+- Only zero reads `0%`, and nothing short of 100 reads `100%`, on the dashboard, in its alerts, in
+  `loadline status` and in Loadline's own status line. What used to round to them reads `<1%` and
+  `>99%`. In the same way, a limit's rise reads `<0.1%/h` for `+0.0%/h`, and its pace `<×0.1` for
+  `×0.0`. Alerts and `loadline status` now round half a percent up, as the dashboard does.
 - Turning the dashboard's desktop notifications on or off now applies to all its open tabs. The others
   used to keep their own setting until they were reloaded, so one could go on notifying.
 - The dashboard no longer says `No alerts` before it has heard from the server.

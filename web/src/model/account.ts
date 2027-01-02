@@ -1,5 +1,5 @@
 import { unrecognised, type AccountView, type CreditsView, type WindowView } from '../api/types';
-import { formatPct, formatReset, paceCap } from './format';
+import { formatPct, formatReset, spokenPace } from './format';
 
 // What the page makes of an account: its sign-in, its limits, and how its
 // figures stand.
@@ -38,9 +38,9 @@ export function planOf(account: AccountView): string {
   }
 }
 
-/** A pace in words, given as rounded and as shown. */
-export function paceInWords(rounded: number, shown: string): string {
-  return `Using ${rounded > paceCap ? `more than ${paceCap}` : shown} times the rate that would reach 100% at reset.`;
+/** A pace in words. */
+export function paceInWords(pace: number): string {
+  return `Using ${spokenPace(pace)} times the rate that would reach 100% at reset.`;
 }
 
 /**
@@ -97,11 +97,19 @@ export function windowNote(window: WindowView, now: Date): WindowNote | null {
   if (projection === null) {
     return resets === null ? null : { text: resets, runsOut: false };
   }
-  const rate = projection.ratePerHour > 0 ? `+${projection.ratePerHour.toFixed(1)}%/h` : null;
+  const rate = risePerHour(projection.ratePerHour);
   if (projection.runsOutBeforeReset && projection.eta !== null) {
     return { text: joined([rate, `runs out ${formatReset(projection.eta, now)}`, resets]), runsOut: true };
   }
   return { text: joined([resets, rate, `on pace for ${formatPct(projection.atReset)} at reset`]), runsOut: false };
+}
+
+// A rise that rounds to nothing is a rise all the same.
+function risePerHour(points: number): string | null {
+  if (!(points > 0)) {
+    return null;
+  }
+  return points < 0.05 ? '<0.1%/h' : `+${points.toFixed(1)}%/h`;
 }
 
 function joined(parts: readonly (string | null)[]): string {

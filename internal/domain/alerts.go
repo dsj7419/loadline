@@ -130,7 +130,7 @@ func appendAccountAlerts(alerts []Alert, account Account, in AlertInput, cfg Ale
 	weekly, onCredits := account.Limits.SevenDay, in.Credits[account.Dir].Active
 	if weekly != nil && weekly.UsedPct >= cfg.WeeklyPct && (onCredits || !atLimit(weekly)) {
 		alerts = append(alerts, alert(AlertWeeklyThreshold,
-			fmt.Sprintf("%s is at %.0f%% of its weekly limit", label, weekly.UsedPct)))
+			fmt.Sprintf("%s is at %s of its weekly limit", label, Percent(weekly.UsedPct))))
 	}
 	return alerts
 }
@@ -221,7 +221,7 @@ func appendSessionAlerts(alerts []Alert, session Session, cfg AlertConfig, now t
 	if session.Metrics.ContextPct >= cfg.ContextPct {
 		alerts = append(alerts, Alert{
 			Kind: AlertContextHigh, Dir: session.Dir, Session: session.ID, Since: now,
-			Message: fmt.Sprintf("%s is at %.0f%% of its context window", label, session.Metrics.ContextPct),
+			Message: fmt.Sprintf("%s is at %s of its context window", label, Percent(session.Metrics.ContextPct)),
 		})
 	}
 	return alerts

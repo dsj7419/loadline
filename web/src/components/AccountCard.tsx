@@ -12,7 +12,7 @@ import {
   usageTone,
   windowNote,
 } from '../model/account';
-import { formatPace, formatPct, formatUSD, formatUSDBrief, formatWhen, roundPace } from '../model/format';
+import { formatPace, formatPct, formatUSD, formatUSDBrief, formatWhen, roundPace, spokenPct } from '../model/format';
 import { Gauge } from './Gauge';
 import { WarningIcon } from './Icons';
 import { ModelSplit, rangeLegend, type Range } from './ModelsBar';
@@ -118,7 +118,7 @@ function WindowGauge({ label, window, ownerId, now, alertPct }: WindowGaugeProps
       ownerId={ownerId}
       value={window.usedPct}
       reading={formatPct(window.usedPct)}
-      spoken={`${formatPct(window.usedPct)} used`}
+      spoken={`${spokenPct(window.usedPct)} used`}
       heading={window.projection?.atReset ?? null}
       tone={runsOut ? 'bad' : usageTone(window.usedPct, alertPct)}
     >
@@ -135,15 +135,13 @@ function WindowGauge({ label, window, ownerId, now, alertPct }: WindowGaugeProps
 
 // How fast a window is burning, as a multiple of the rate that would reach
 // 100% at reset. A screen reader hears the tooltip's words in place of the
-// figure and its × sign. The color goes by the figure shown.
+// figure and its signs. The color goes by the figure shown.
 function Pace({ pace }: { readonly pace: number }) {
-  const rounded = roundPace(pace);
-  const shown = formatPace(pace);
-  const words = paceInWords(rounded, shown);
+  const words = paceInWords(pace);
   return (
     <>
-      <span class={`pace num tone-${paceTone(rounded)}`} aria-hidden="true" title={words}>
-        ×{shown}
+      <span class={`pace num tone-${paceTone(roundPace(pace))}`} aria-hidden="true" title={words}>
+        {formatPace(pace)}
       </span>
       <span class="visually-hidden">{words}</span>
     </>
