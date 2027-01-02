@@ -726,8 +726,13 @@ func TestSQLite_LoadReturnsWhatTheViewNeedsSince(t *testing.T) {
 	must(t, s.UpsertAccount(ctx, domain.Account{Dir: dirB}))
 	must(t, s.UpsertSession(ctx, sessionAt(s1, domain.StateWorking, -100)))
 	must(t, s.UpsertSession(ctx, sessionAt(s2, domain.StateEnded, -100)))
-	must(t, s.UpsertSession(ctx, sessionAt(s3, domain.StateEnded, 10)))
+	// A status line can come in after the end, and a poll finds a session ended
+	// that was last seen before.
+	seen, lost := sessionAt(s3, domain.StateEnded, -1), sessionAt(s5, domain.StateEnded, 0)
+	seen.LastSeenAt, lost.LastSeenAt = at(0), at(-1)
+	must(t, s.UpsertSession(ctx, seen))
 	must(t, s.UpsertSession(ctx, sessionAt(s4, domain.StateParked, -100)))
+	must(t, s.UpsertSession(ctx, lost))
 	for _, sec := range []int{-1, 0} {
 		must(t, s.AddLimitSample(ctx, dirA, domain.Limits{SevenDay: &domain.Window{UsedPct: float64(50 + sec)}, ObservedAt: at(sec)}))
 	}
@@ -744,11 +749,11 @@ func TestSQLite_LoadReturnsWhatTheViewNeedsSince(t *testing.T) {
 	for _, session := range got.Sessions {
 		ids = append(ids, session.ID)
 	}
-	if want := []domain.SessionID{s1, s3, s4}; !reflect.DeepEqual(ids, want) {
-		t.Errorf("sessions %v, want %v: the live and parked ones, and the one that ended since", ids, want)
+	if want := []domain.SessionID{s1, s3, s4, s5}; !reflect.DeepEqual(ids, want) {
+		t.Errorf("sessions %v, want %v: the live and parked ones, and those seen or ended since", ids, want)
 	}
-	if _, ok := got.Timelines[s2]; ok || len(got.Timelines) != 3 {
-		t.Errorf("timelines for %d sessions, s2's included %v; want the three loaded", len(got.Timelines), ok)
+	if _, ok := got.Timelines[s2]; ok || len(got.Timelines) != 4 {
+		t.Errorf("timelines for %d sessions, s2's included %v; want the four loaded", len(got.Timelines), ok)
 	}
 	if want := []domain.Sample{{At: at(0), UsedPct: 50}}; !reflect.DeepEqual(got.Samples[dirA].SevenDay, want) {
 		t.Errorf("samples %+v, want only %+v", got.Samples[dirA].SevenDay, want)
@@ -807,6 +812,9 @@ func TestSQLite_PruneRemovesOld(t *testing.T) {
 	}
 	if len(got.Usage) != 1 || !got.Usage[0].Minute.Equal(at(0)) {
 		t.Errorf("usage %+v, want only the minute at %s", got.Usage, at(0))
+	}
+	if since := load(t, s, before); !reflect.DeepEqual(since, got) {
+		t.Errorf("from the cut on, the history gives\n%+v\nwant all that the prune kept\n%+v", since, got)
 	}
 }
 

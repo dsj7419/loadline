@@ -397,10 +397,10 @@ const (
 		lost, subagents, subagent_ids, metrics_json
 	FROM sessions `
 	sessionSQL = selectSessionsSQL + `WHERE id = ?`
-	// A session is loaded when it has not ended or was seen since the cut,
-	// and so are its state changes. The first parameter is the ended state.
-	// One without a last-seen time cannot be read, but is to be counted.
-	loadSessionsSQL = selectSessionsSQL + `WHERE state != ? OR coalesce(last_seen_at, state_at, started_at) >= ? ORDER BY id`
+	// A session is loaded when it has not ended, or was seen or ended since
+	// the cut, and so are its state changes. The first parameter is the ended
+	// state. One without a last-seen time cannot be read, but is to be counted.
+	loadSessionsSQL = selectSessionsSQL + `WHERE state != ? OR ` + sessionUsedAtSQL + ` >= ? ORDER BY id`
 
 	// A timeline runs in the order its changes were written, which a clock
 	// set back puts out of the order of their times.
@@ -408,7 +408,7 @@ const (
 		SELECT c.id, c.session, c.at, c.state, c.reason,
 			row_number() OVER (PARTITION BY c.session ORDER BY c.id DESC) AS newness
 		FROM state_changes AS c JOIN sessions AS s ON s.id = c.session
-		WHERE s.state != ? OR s.last_seen_at >= ?
+		WHERE s.state != ? OR ` + sessionUsedAtSQL + ` >= ?
 	) WHERE newness <= ? ORDER BY session, id`
 
 	// Each window's samples come in the order they were taken, and those
@@ -432,12 +432,12 @@ type Skipped struct {
 }
 
 // Load returns what a new run of the tracker needs: every account and value
-// base, the sessions that have not ended or were seen at or after since, with
-// their last 50 state changes, and the samples and usage from since on. Each
-// window's samples begin with the one that Prune keeps for a span on credits
-// open at since, so the spans come back the same whether or not a prune came
-// first. Usage comes in the order its minutes were first written, in which the
-// tracker sums it.
+// base, the sessions that have not ended, or were seen or ended at or after
+// since, with their last 50 state changes, and the samples and usage from since
+// on. Each window's samples begin with the one that Prune keeps for a span on
+// credits open at since, so the spans come back the same whether or not a prune
+// came first. Usage comes in the order its minutes were first written, in which
+// the tracker sums it.
 //
 // A row that cannot be read is left out and counted in skipped: it costs that
 // row alone. An account's or a session's is never written over; a value base's

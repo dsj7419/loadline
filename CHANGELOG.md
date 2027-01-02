@@ -345,6 +345,8 @@ All notable changes to Loadline are recorded here. The format follows
 - A session is shown as lost after 24 hours without a sign of it, too, when `claude agents` fails for
   its account each time, or when the account's folder never answers, as on a network drive whose
   server is gone. Its alert used to stay for good. (#351)
+- A session that is shown as lost stays on the dashboard for its day when the server restarts, also
+  when it was last seen more than `retentionDays` ago by then. It used to disappear at that restart.
 - On Linux and macOS, install reports a rename that the system refuses with the binary it could not
   replace and the reason, instead of trying to move the installed binary aside. (#93)
 - On macOS and Linux, `loadline install` replaces the installed binary when it has lost its execute
