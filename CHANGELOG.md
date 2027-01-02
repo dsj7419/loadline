@@ -506,6 +506,10 @@ All notable changes to Loadline are recorded here. The format follows
   that cannot be made anew is refused, with what to do. Two runs of Loadline that come to an empty
   data directory at the same moment, such as an install beside a server or a hook, both go on with
   the new one. The default location is not affected. (#355)
+- When there is a file in the place of the data directory, or of a folder above it, `loadline doctor`,
+  `loadline install` and the server say so, and what to do. On Windows, doctor used to find nothing
+  wrong, or sent you to `loadline install`. With `--dry-run` that showed what it would put there, and
+  without it failed with "The system cannot find the path specified".
 - On Windows, a browser given as a batch file is refused when its path holds a character that
   `cmd.exe`, which runs it, can act on, as a folder named `R&D`, `Tools(x64)` or `100%` does.
   Before, from a folder such as the first two, the dashboard did not open and Loadline did not say

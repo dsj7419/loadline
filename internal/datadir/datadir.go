@@ -355,6 +355,9 @@ func Verify(dir, top string) error {
 
 // verify is one try of Verify.
 func verify(dir, top string) error {
+	if problem := fileInPlace(dir); problem != "" {
+		return errors.New(problem)
+	}
 	problem, regainable, err := lockout(dir)
 	if err == nil && problem == "" && !regainable {
 		problem, err = refusal(dir, top)
@@ -373,11 +376,12 @@ func verify(dir, top string) error {
 // others have to dir or to one of Loadline's files in it, a file still being
 // written there with that name alone among them. It passes over what it can't
 // look into of a moved spool (walkAnew). It returns "" when there is none. A
-// dir whose own permissions keep the user from listing it is reported first,
-// saying whether install can let them back in. A dir that does not exist yet
-// is reported with what install would refuse to make it for, judged from the
-// folders above it that exist, or, when install would make it, is an error
-// that matches fs.ErrNotExist. It changes nothing.
+// file in the way is reported first (fileInPlace), and next a dir whose own
+// permissions keep the user from listing it, saying whether install can let
+// them back in. A dir that does not exist yet is reported with what install
+// would refuse to make it for, judged from the folders above it that exist, or,
+// when install would make it, is an error that matches fs.ErrNotExist. It
+// changes nothing.
 func Check(dir, top string) (problem string, err error) {
 	dir = filepath.Clean(dir)
 	_ = judgedAnew(dir, func() error {
@@ -389,6 +393,9 @@ func Check(dir, top string) (problem string, err error) {
 
 // check is one try of Check.
 func check(dir, top string) (string, error) {
+	if problem := fileInPlace(dir); problem != "" {
+		return problem, nil
+	}
 	// A dir that Windows does not let the user look at is locked, and one
 	// that is a link is refused as that: lockout and refusal tell.
 	if _, err := lookAt(dir); err != nil && !filehold.Transient(err) {
@@ -627,6 +634,22 @@ func cloudProblem(dir string) string {
 	}
 	return dir + " is in " + synced + " keeps in sync with the cloud, so the token and the binary every hook runs " +
 		`would be copied there: set LOADLINE_HOME to a folder outside it, such as the default %LOCALAPPDATA%\loadline`
+}
+
+// fileInPlace reports a file that has the place of dir or of a folder above it, links
+// followed, or "" when there is none. Windows says of what would be in a file only that
+// it is not there, as of a folder that is still to be made.
+func fileInPlace(dir string) string {
+	for x := dir; ; x = filepath.Dir(x) {
+		info, err := os.Stat(x)
+		switch {
+		case err == nil && !info.IsDir():
+			return x + " is not a folder, so Loadline's files cannot be kept there: " +
+				"move it away, or set LOADLINE_HOME to a new folder"
+		case err == nil, filepath.Dir(x) == x:
+			return ""
+		}
+	}
 }
 
 // dirLinkProblem reports dir as a link, in the words its kind calls for, or
