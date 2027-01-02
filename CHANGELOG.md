@@ -212,6 +212,11 @@ All notable changes to Loadline are recorded here. The format follows
 - Nor does it notify you a second time, when the server restarts, that an account has reached its
   limit. When an account reaches the limit it was on pace to reach, you now get a notification of
   that as well: there was none, as both counted as one alert. (#342)
+- A screen reader now says each new request on the dashboard once, by the session's name and what it
+  waits for, and the same for an account that is about to run out or goes on with credits. It used to
+  say only the number of alerts, and nothing when that stayed the same, as when one session was
+  answered and the next began to wait. While a session's details were open, it said nothing at all.
+  (#427)
 - After a reset, the rate of a 5-hour or weekly window, such as `+0.3%/h`, goes by the new window alone.
   When little of the old one had been used, its readings still counted, and an account could be said
   to be on pace to run out just after the reset.

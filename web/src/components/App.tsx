@@ -7,6 +7,7 @@ import { createStream, type StreamStatus } from '../model/stream';
 import { pageVersion } from '../model/version';
 import { Accounts } from './Accounts';
 import { AlertBanner } from './AlertBanner';
+import { Announcer } from './Announcer';
 import { DetailPanel } from './DetailPanel';
 import { drawFavicon as drawTabIcon } from './Favicon';
 import { Header, type LinkStatus } from './Header';
@@ -17,6 +18,7 @@ import { createNotifier, optInKey, storedOptIn, type NotificationApi } from './N
 import { followOtherTabs } from './otherTabs';
 import { useKeepRowFocus, useReturnFocus } from './rowFocus';
 import { Sessions } from './Sessions';
+import { useAlertNews } from './useAlertNews';
 import { useDismissed } from './useDismissed';
 
 /** Follows the server's views until the returned function is called. */
@@ -120,11 +122,7 @@ export function App({
   useEffect(() => {
     drawFavicon(alerting);
   }, [alerting, drawFavicon]);
-  useEffect(() => {
-    if (view !== null) {
-      notifier?.update(view.alerts);
-    }
-  }, [view, notifier]);
+  const announcement = useAlertNews({ view, behind, notifier });
 
   const open = openId === null ? null : (view?.sessions.find(({ id }) => id === openId) ?? null);
   const closeDetail = useCallback(() => setOpenId(null), []);
@@ -173,6 +171,7 @@ export function App({
         </main>
       </div>
       {open !== null && <DetailPanel session={open} now={now} notice={notice} onClose={closeDetail} />}
+      <Announcer {...announcement} />
     </>
   );
 }

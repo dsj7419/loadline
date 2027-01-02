@@ -1,5 +1,6 @@
 import { signal, type ReadonlySignal } from '@preact/signals';
-import type { AlertKind, AlertView } from '../api/types';
+import type { AlertView } from '../api/types';
+import { alertKey } from '../model/alerts';
 import type { PageStorage } from '../model/storage';
 
 /** The parts of the browser's Notification API the dashboard uses. */
@@ -79,30 +80,16 @@ export type Notifier = {
    * takes a click, nor notifies of alerts that are already showing.
    */
   readonly sync: () => void;
-  /** Hears each view's alerts, and notifies of those that are new while on. */
-  readonly update: (alerts: readonly AlertView[]) => void;
+  /** Notifies of each of the alerts while on, and of none while off. */
+  readonly notify: (alerts: readonly AlertView[]) => void;
 };
 
-// The alerts worth interrupting for: they want something done now, and an
-// account on credits is spending money.
-const notifyingKinds: ReadonlySet<AlertKind> = new Set<AlertKind>(['needs_you', 'runs_out', 'credits_active']);
-
 /**
- * Notifies once for each needs-you, runs-out or credits-active alert that no
- * earlier update had. One that clears and comes back is new, because it comes
- * back with a new since. With the same one it never cleared: a server that
- * starts sends a view without alerts before it has read its history. The
- * first update is the baseline: alerts already showing when the page loads,
- * or when notifications are turned on, never notify.
- *
- * It starts on only when the user turned it on before and the browser still
- * allows notifications; it never asks the browser by itself.
+ * Desktop notifications, which start on only when the user turned them on before
+ * and the browser still allows them; it never asks the browser by itself.
  */
 export function createNotifier(api: NotificationApi, optIn: OptInStore): Notifier {
   const state = signal<NotifierState>(initialState(api.permission(), optIn.load()));
-  const known = new Set<string>();
-  // The first update only records what is showing.
-  let first = true;
 
   return {
     state,
@@ -122,18 +109,13 @@ export function createNotifier(api: NotificationApi, optIn: OptInStore): Notifie
     sync: () => {
       state.value = initialState(api.permission(), optIn.load());
     },
-    update: (alerts) => {
-      for (const alert of alerts) {
-        if (!notifyingKinds.has(alert.kind)) {
-          continue;
-        }
-        const key = keyOf(alert);
-        if (state.value === 'on' && !first && !known.has(key)) {
-          api.show('Loadline', alert.message, key);
-        }
-        known.add(key);
+    notify: (alerts) => {
+      if (state.value !== 'on') {
+        return;
       }
-      first = false;
+      for (const alert of alerts) {
+        api.show('Loadline', alert.message, alertKey(alert));
+      }
     },
   };
 }
@@ -163,10 +145,4 @@ function stateFor(permission: NotificationPermission): NotifierState {
     case 'default':
       return 'off';
   }
-}
-
-// To the millisecond, which is all that a server knows of the time once it has
-// restarted.
-function keyOf(alert: AlertView): string {
-  return [alert.kind, alert.dir, alert.session, Date.parse(alert.since)].join('\n');
 }
