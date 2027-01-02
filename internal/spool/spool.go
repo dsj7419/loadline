@@ -4,8 +4,6 @@ package spool
 
 import (
 	"cmp"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,8 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 
 	"github.com/dsj7419/loadline/internal/datadir"
 	"github.com/dsj7419/loadline/internal/fsperm"
@@ -23,11 +19,7 @@ import (
 )
 
 const (
-	spoolExt   = ".json"
 	badDirName = "bad"
-	// nameSuffixBytes is the randomness in a file name that keeps two events
-	// stamped in the same nanosecond apart.
-	nameSuffixBytes = 4
 	// maxSpoolFile is the largest file a drain reads. An envelope is its
 	// payload, capped at protocol.MaxPayloadBytes, and a few hundred bytes.
 	maxSpoolFile = protocol.MaxPayloadBytes + 4<<10
@@ -62,12 +54,10 @@ type Queue struct {
 	MaxFiles int
 }
 
-// spooled is a spool file, named <unixnano>-<8 hex>.json after its event's
-// time.
+// spooled is a spool file, with the time in its name (datadir.ParseEventName).
 type spooled struct {
-	name   string
-	at     int64
-	suffix string
+	name string
+	at   int64
 }
 
 // Put stores env, then deletes the oldest events while the spool holds more
@@ -84,17 +74,13 @@ func (s Queue) Put(env protocol.Envelope) error {
 	if err != nil {
 		return fmt.Errorf("spool event: encode: %w", err)
 	}
-	suffix := make([]byte, nameSuffixBytes)
-	if _, err := rand.Read(suffix); err != nil {
+	name, err := datadir.NewEventName(env.At)
+	if err != nil {
 		return fmt.Errorf("spool event: name: %w", err)
 	}
 	if err := fsperm.MkdirAll(s.Dir); err != nil {
 		return fmt.Errorf("spool event: create spool directory: %w", err)
 	}
-	// An event time before 1970, which only a broken clock gives, sorts
-	// first rather than making a name that no drain would read.
-	stamp := max(env.At.UnixNano(), 0)
-	name := strconv.FormatInt(stamp, 10) + "-" + hex.EncodeToString(suffix) + spoolExt
 	if err := writeFile(s.Dir, name, data); err != nil {
 		return fmt.Errorf("spool event: %w", err)
 	}
@@ -224,13 +210,11 @@ func (s Queue) scan() (files []spooled, orphans []string, err error) {
 			orphans = append(orphans, entry.Name())
 			continue
 		}
-		if f, ok := parseName(entry.Name()); ok {
-			files = append(files, f)
+		if at, ok := datadir.ParseEventName(entry.Name()); ok {
+			files = append(files, spooled{name: entry.Name(), at: at})
 		}
 	}
-	slices.SortFunc(files, func(a, b spooled) int {
-		return cmp.Or(cmp.Compare(a.at, b.at), strings.Compare(a.suffix, b.suffix))
-	})
+	slices.SortFunc(files, func(a, b spooled) int { return cmp.Compare(a.at, b.at) })
 	return files, orphans, nil
 }
 
@@ -240,31 +224,6 @@ func (s Queue) remove(names []string) {
 	for _, name := range names {
 		_ = os.Remove(filepath.Join(s.Dir, name))
 	}
-}
-
-func parseName(name string) (spooled, bool) {
-	base, ok := strings.CutSuffix(name, spoolExt)
-	if !ok {
-		return spooled{}, false
-	}
-	stamp, suffix, ok := strings.Cut(base, "-")
-	if !ok || len(suffix) != 2*nameSuffixBytes || !isLowerHex(suffix) {
-		return spooled{}, false
-	}
-	at, err := strconv.ParseInt(stamp, 10, 64)
-	if err != nil || at < 0 {
-		return spooled{}, false
-	}
-	return spooled{name: name, at: at, suffix: suffix}, true
-}
-
-func isLowerHex(s string) bool {
-	for i := range len(s) {
-		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return false
-		}
-	}
-	return true
 }
 
 // readEnvelope reads the envelope stored at path. A file that is too large,
