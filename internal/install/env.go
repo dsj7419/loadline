@@ -6,6 +6,7 @@ import (
 
 	"github.com/tidwall/gjson"
 
+	"github.com/dsj7419/loadline/internal/jsonedit"
 	"github.com/dsj7419/loadline/internal/wire"
 )
 
@@ -16,8 +17,13 @@ const (
 	maskedToken = "****"
 )
 
-// headerPrefix stands before the token in the value of headersKey.
+// headerPrefix stands before the token where Loadline writes it.
 var headerPrefix = wire.OTLPHeaderPrefix()
+
+// tokenHeader matches the header that carries the token, in a list of headers as
+// headersKey holds one: up to the comma before the next, whatever characters the
+// token holds. Its name has no case in HTTP, and blanks around that do not count.
+var tokenHeader = regexp.MustCompile(`(?i)(\s*` + regexp.QuoteMeta(wire.TokenHeader) + `\s*=\s*)[^,]*`)
 
 // envVar is an environment variable install sets in the env object.
 type envVar struct {
@@ -44,8 +50,8 @@ func telemetryEnv(port int, token string) []envVar {
 // ownsTelemetry reports whether the OpenTelemetry settings in env are
 // Loadline's.
 func ownsTelemetry(env gjson.Result) bool {
-	headers := env.Get(headersKey)
-	return headers.Type == gjson.String && strings.HasPrefix(headers.Str, headerPrefix)
+	at := tokenHeader.FindStringIndex(env.Get(headersKey).Str)
+	return at != nil && at[0] == 0
 }
 
 // telemetryKeys lists the keys in env that configure Claude Code's telemetry.
@@ -63,13 +69,25 @@ func telemetryKeys(env gjson.Result) []string {
 	return keys
 }
 
-// tokenPattern matches a header's whole value, up to the comma before the
-// next header, the end of the JSON string or the end of the line, taking
-// JSON escapes with it, whatever characters the value holds.
-var tokenPattern = regexp.MustCompile(regexp.QuoteMeta(headerPrefix) + `(?:[^",\\\r\n]|\\.)*`)
+// stringPattern matches a string of a JSON document, a key or a value.
+var stringPattern = regexp.MustCompile(`"(?:[^"\\]|\\.)*"`)
 
-// MaskToken replaces the value of every ingest token header in text with
-// ****, so that settings and diffs can be shown without revealing it.
-func MaskToken(text []byte) []byte {
-	return tokenPattern.ReplaceAllLiteral(text, []byte(headerPrefix+maskedToken))
+// MaskToken replaces the value of every ingest token header in settings, which
+// are valid JSON, with ****, so that they can be shown without revealing it. It
+// reads each string as the edits do, since JSON can spell any character as an
+// escape.
+func MaskToken(settings []byte) []byte {
+	return stringPattern.ReplaceAllFunc(settings, func(literal []byte) []byte {
+		held := decodeString(string(literal))
+		masked := maskHeader(held)
+		if masked == held {
+			return literal
+		}
+		return []byte(jsonedit.Quote(masked))
+	})
+}
+
+// maskHeader is MaskToken for what one string holds.
+func maskHeader(held string) string {
+	return tokenHeader.ReplaceAllString(held, "${1}"+maskedToken)
 }

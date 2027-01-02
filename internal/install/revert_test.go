@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/tidwall/gjson"
@@ -364,11 +365,38 @@ func TestRevert_LeavesTheUsersOwnEmptyHooks(t *testing.T) {
 	}
 }
 
+func TestRevert_ShowsNoToken(t *testing.T) {
+	const headers = `"OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token\u003dab\"cd"`
+	shown := install.Change{Path: "env.OTEL_EXPORTER_OTLP_LOGS_HEADERS", Action: install.ActionRemove, Detail: "x-loadline-token=****"}
+	tests := map[string]struct {
+		settings string
+		want     []install.Change
+	}{
+		"a token with a quote in it": {`{"env": {` + headers + `}}`, []install.Change{shown}},
+		"a header in what is no string": {
+			`{"env": {` + headers + `, "OTEL_METRICS_EXPORTER": ["x-loadline-token\u003dab"]}}`,
+			[]install.Change{shown, {Path: "env.OTEL_METRICS_EXPORTER", Action: install.ActionRemove, Detail: `["x-loadline-token=****`}},
+		},
+		"a status line that sends the token": {
+			`{"statusLine": {"type": "command", "command": "\"/opt/loadline/bin/loadline\" tap | status.sh \"x-loadline-token\u003dab\""}}`,
+			[]install.Change{{Path: "statusLine.command", Action: install.ActionUpdate, Detail: `status.sh "x-loadline-token=****`}},
+		},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, changes := revert(t, []byte(tt.settings), ""); !slices.Equal(changes, tt.want) {
+				t.Errorf("Revert changes %+v, want %+v", changes, tt.want)
+			}
+		})
+	}
+}
+
 func TestPlanAndRevert_LeaveHeadersThatOnlyMentionLoadline(t *testing.T) {
 	for _, headers := range []string{
 		"authorization=Bearer abc,x-loadline-token=abc",
 		"x-api-key=loadline-dashboard",
 		"x-loadline-token",
+		"my-x-loadline-token=abc",
 	} {
 		t.Run(headers, func(t *testing.T) {
 			settings := []byte(`{"env": {"OTEL_EXPORTER_OTLP_LOGS_HEADERS": ` + jsonQuote(t, headers) + `, "OTEL_LOGS_EXPORTER": "otlp"}}`)

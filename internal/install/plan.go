@@ -156,7 +156,7 @@ type planner struct {
 }
 
 func (p *planner) record(path, action, detail string) {
-	p.changes = append(p.changes, Change{Path: path, Action: action, Detail: detail})
+	p.changes = append(p.changes, Change{Path: path, Action: action, Detail: maskHeader(detail)})
 }
 
 func (p *planner) skip(path, reason, warning string) {
@@ -381,18 +381,17 @@ func (p *planner) env() error {
 		path := "env." + v.key
 		current := p.doc.Get(path)
 		literal := []byte(jsonedit.Quote(v.value))
-		detail := string(MaskToken([]byte(v.value)))
 		switch {
 		case !current.Exists():
 			if err := p.doc.AppendMember("env", v.key, literal); err != nil {
 				return err
 			}
-			p.record(path, ActionAdd, detail)
+			p.record(path, ActionAdd, v.value)
 		case current.Type != gjson.String || current.Str != v.value:
 			if err := p.doc.Set(path, literal); err != nil {
 				return err
 			}
-			p.record(path, ActionUpdate, detail)
+			p.record(path, ActionUpdate, v.value)
 		}
 	}
 	return nil

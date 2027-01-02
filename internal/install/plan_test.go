@@ -812,22 +812,34 @@ func TestPlan_SkipsUserOTel(t *testing.T) {
 	}
 }
 
-func TestPlan_ManagesOwnOTelNextToOtherKeys(t *testing.T) {
-	settings := []byte(`{"env": {"OTEL_EXPORTER_OTLP_LOGS_HEADERS": "x-loadline-token=stale", "OTEL_RESOURCE_ATTRIBUTES": "team=a"}}`)
+// The name of a header has no case in HTTP, and blanks around it do not count.
+func TestPlanAndRevert_ManageOwnOTelNextToOtherKeys(t *testing.T) {
+	for _, headers := range []string{"x-loadline-token=stale", "X-Loadline-Token=stale", " x-loadline-token = stale"} {
+		t.Run(headers, func(t *testing.T) {
+			settings := []byte(`{"env": {"OTEL_EXPORTER_OTLP_LOGS_HEADERS": ` + jsonQuote(t, headers) + `, "OTEL_RESOURCE_ATTRIBUTES": "team=a"}}`)
+			o := options(claudeshell.Bash)
 
-	out, changes, warnings := plan(t, settings, options(claudeshell.Bash))
+			out, changes, warnings := plan(t, settings, o)
 
-	if len(warnings) != 0 {
-		t.Errorf("warnings = %q, want none", warnings)
-	}
-	if hasChange(changes, "env", install.ActionSkip) {
-		t.Errorf("changes %+v skip env, which is Loadline's", changes)
-	}
-	if !hasChange(changes, "env.OTEL_EXPORTER_OTLP_LOGS_HEADERS", install.ActionUpdate) {
-		t.Errorf("changes %+v do not update the stale headers", changes)
-	}
-	if got := gjson.GetBytes(out, "env.OTEL_RESOURCE_ATTRIBUTES").Str; got != "team=a" {
-		t.Errorf("OTEL_RESOURCE_ATTRIBUTES = %q, want it kept", got)
+			if len(warnings) != 0 {
+				t.Errorf("warnings = %q, want none", warnings)
+			}
+			if !hasChange(changes, "env.OTEL_EXPORTER_OTLP_LOGS_HEADERS", install.ActionUpdate) {
+				t.Errorf("changes %+v do not update the stale headers", changes)
+			}
+			if got, want := gjson.GetBytes(out, "env.OTEL_EXPORTER_OTLP_LOGS_HEADERS").Str, "x-loadline-token="+o.Token; got != want {
+				t.Errorf("headers = %q, want %q", got, want)
+			}
+			if got := gjson.GetBytes(out, "env.OTEL_RESOURCE_ATTRIBUTES").Str; got != "team=a" {
+				t.Errorf("OTEL_RESOURCE_ATTRIBUTES = %q, want it kept", got)
+			}
+
+			reverted, _ := revert(t, settings, goldenExe)
+
+			if got, want := gjson.GetBytes(reverted, "env").Raw, `{"OTEL_RESOURCE_ATTRIBUTES": "team=a"}`; got != want {
+				t.Errorf("Revert leaves env as %s, want %s", got, want)
+			}
+		})
 	}
 }
 

@@ -46,7 +46,7 @@ type reverter struct {
 }
 
 func (r *reverter) record(path, action, detail string) {
-	r.changes = append(r.changes, Change{Path: path, Action: action, Detail: detail})
+	r.changes = append(r.changes, Change{Path: path, Action: action, Detail: maskHeader(detail)})
 }
 
 func (r *reverter) hooks() error {
@@ -163,7 +163,7 @@ func (r *reverter) env() error {
 		if err := r.doc.RemoveMember("env", v.key); err != nil {
 			return err
 		}
-		r.record("env."+v.key, ActionRemove, string(MaskToken([]byte(current.String()))))
+		r.record("env."+v.key, ActionRemove, gjson.ParseBytes(MaskToken([]byte(current.Raw))).String())
 	}
 	if r.doc.IsEmpty("env") {
 		return r.doc.RemoveMember("", "env")
